@@ -1,0 +1,297 @@
+# Voice Recorder
+
+A pocket recorder built on the Waveshare ESP32-S3-Touch-AMOLED-1.75 (or 1.75-B). It uploads
+raw recordings straight to Google Drive whenever it finds one of your Wi-Fi networks. A Mac
+tool then splits recordings at pauses and works out who is speaking, ready for transcription
+and translation.
+
+```
+Board: tap to record → WAV on SD card → uploads to Google Drive/Voice Recorder/ on any saved Wi-Fi
+Mac:   vrec daily → download from Drive → transcribe → English conversation + summary + amounts
+```
+
+- Recording never depends on Wi-Fi. A file is only marked as uploaded after Google Drive
+  confirms it has the whole file.
+- The recorder can only see the files it uploads, not the rest of your Drive.
+
+## Google Drive setup (once)
+
+The recorder signs in with Google's sign-in for devices without a keyboard. You create the
+"app" it signs in as, in your own Google account:
+
+1. Go to **console.cloud.google.com**, sign in, and create a project (e.g. "Voice Recorder").
+2. **APIs & Services → Library**: search for **Google Drive API** and click **Enable**.
+3. **Google Auth Platform** (also called **OAuth consent screen**) → **Get started**: enter an
+   app name and your email, choose **External** audience, and finish.
+4. **Audience**: click **Publish app** and confirm. While an app is in "Testing", Google ends
+   its sign-ins after 7 days. The recorder only asks for access to files it creates
+   (`drive.file`), which Google lets you publish without a review.
+5. **Clients → Create client**: application type **TVs and Limited Input devices**, any name,
+   **Create**. Copy the **Client ID** and **Client secret**.
+6. Paste both into `firmware/secrets.defaults` (`CONFIG_VREC_GOOGLE_CLIENT_ID` and
+   `CONFIG_VREC_GOOGLE_CLIENT_SECRET`), delete `firmware/sdkconfig`, and rebuild and flash.
+
+When the recorder next has Wi-Fi it shows **Connect Google Drive** with a code. Open
+**google.com/device** on your phone, enter the code, and approve. Google will warn that the
+app isn't verified: that's expected for an app you made yourself. Choose **Advanced → Go to
+… (unsafe)** and allow it. The recorder then creates a **Voice Recorder** folder in your
+Drive and uploads into it. You only do this once; the sign-in survives restarts.
+
+To disconnect the recorder, remove it at **myaccount.google.com → Security → Third-party
+apps with account access**. It will show a new sign-in code next time.
+
+To upload to a Mac running `vrec serve` instead, choose **Upload recordings to → Mac** in
+`idf.py menuconfig`.
+
+## What you get for each recording
+
+```
+Voice Recorder/2026-11-15/recorder1_REC-20261115-101500/
+├── clips/
+│   ├── 0001_Ravi_00m00s.wav
+│   ├── 0002_Speaker-2_00m06s.wav
+│   └── ...
+├── manifest.csv        file, speaker, start, end, duration (seconds)
+├── manifest.json       the same, plus recording time and device
+└── original.wav        the full recording
+```
+
+Clips are 16 kHz mono WAV, at most 15 seconds long, which is the format Whisper and
+IndicConformer expect and short enough that Whisper doesn't cut off Kannada text.
+
+## 1. Set up the Mac server (once)
+
+1. Install **Google Drive for desktop** from google.com/drive/download and sign in. Your Drive
+   then appears in Finder under `~/Library/CloudStorage/GoogleDrive-…/My Drive`.
+2. Create the config:
+
+   ```bash
+   cd ~/PycharmProjects/asr/voice-recorder/server
+   cp config.example.toml config.toml
+   ```
+
+   In `config.toml`, set `token` to a password of your choice and `output` to a folder in
+   your Drive, for example
+   `output = "~/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/Voice Recorder"`.
+3. Start it:
+
+   ```bash
+   uv run vrec serve
+   ```
+
+   The first run downloads the speech models (about 35 MB). If macOS asks whether Python may
+   accept incoming connections, click **Allow**, or the board can't reach it.
+
+## 2. Flash the board (once)
+
+This firmware is for the **1.75 and 1.75-B** (16 MB flash, microSD slot). It will not work on
+the aluminium-case 1.75C. To check which board you have, connect it and run
+`esptool flash-id`: 16 MB means 1.75 or 1.75-B.
+
+1. Put your Wi-Fi details and the same token in `firmware/secrets.defaults`, then delete the
+   generated `firmware/sdkconfig` file (it caches old values).
+2. Connect the board by USB-C and find its port with `ls /dev/cu.usbmodem*`.
+3. Back up the factory firmware, then build and flash:
+
+   ```bash
+   cd ~/PycharmProjects/asr/voice-recorder/firmware
+   source ~/esp/esp-idf/export.sh
+   esptool --port /dev/cu.usbmodem1101 read-flash 0 0x1000000 factory-backup.bin
+   idf.py -p /dev/cu.usbmodem1101 flash monitor
+   ```
+
+   Press `Ctrl+]` to leave the monitor. If flashing hangs at "Connecting", hold **BOOT**
+   while plugging the board in. To restore the factory firmware later:
+   `esptool --port /dev/cu.usbmodem1101 write-flash 0 factory-backup.bin`.
+
+Insert a microSD card (32 GB, FAT32) before recording.
+
+## 3. Using it
+
+- **Tap the big button** (or press **BOOT**) to start or stop. The ring shows the mic level.
+- **Play last** replays the newest recording. **Swipe left** for the recordings list: tap one
+  to play it, hold to delete it. Ticks mark recordings already on the Mac; arrows mark ones
+  still waiting to upload. Playback needs a speaker plugged into the 2-pin speaker socket.
+- The top of the screen shows the battery (⚡ while charging) and the IST date and time. The
+  board's clock chip keeps time while it's off, so file names are right even without Wi-Fi;
+  it's corrected from the internet whenever Wi-Fi is available.
+- Recordings are named by their IST start time (`REC-20261116-143205-IST.wav`), carry the
+  same time as a recording-date tag inside the WAV, and use it as their date in Google Drive.
+- Uploaded recordings stay on the card for playback. When less than 1 GB is free, the oldest
+  uploaded ones are deleted automatically; recordings not yet on the Mac are never deleted.
+- The screen turns off after 30 s; tap once to wake it (that tap doesn't stop recording).
+- **Switching off to save battery:** swipe right from the record screen to the **Power** page
+  and tap **Switch off**. A recording in progress is stopped and saved first; recordings not
+  yet uploaded stay on the card and upload next time. Press **PWR** briefly to switch on again.
+  Holding PWR for several seconds also switches it off (it doesn't save a running recording
+  first). The clock keeps time while it's off. Over USB: `poweroff`.
+- Bottom of the screen: Wi-Fi and Mac status (green = connected), files waiting/sent, SD space.
+- While recording, a new file starts every 10 minutes so uploads begin sooner.
+
+### Settings (no rebuild needed)
+
+Swipe left twice for the **Settings** page, or type commands over USB (`settings`,
+`set NAME VALUE`). Values are kept through restarts and firmware updates.
+
+| Setting (USB name) | Range | Notes |
+| --- | --- | --- |
+| Noise suppression (`noise-suppression`) | On/Off | ESP-SR NSNet2 neural noise suppression. Applies from the next recording |
+| Auto gain (`auto-gain`) | On/Off | Evens out quiet and loud voices. Applies from the next recording |
+| Auto gain up to (`auto-gain-max`) | 3-30 dB | How much quiet speech may be lifted (default 18). Raise if voices are still quiet; lower if pauses get noisy. Applies from the next recording |
+| Skip silence after (`skip-silence`) | 0-60 s | Pauses longer than this aren't saved (0 = save everything). Uses ESP-SR's neural voice detection |
+| Speaker volume (`volume`) | 0-100 % | Also the − / + buttons beside **Play last** |
+| Speaker boost (`boost`) | 0-12 dB | Extra loudness above 100 %, with peaks rounded off so it doesn't crackle |
+| Mic gain (`mic-gain`) | 0-37 dB | Default 37 (the maximum). Applies from the next recording |
+| New file every (`file-minutes`) | 1-120 min | Applies from the next file |
+| Screen off after (`screen-timeout`) | 0-600 s | 0 = never |
+
+To change them over USB from the Mac (Ctrl+] to quit):
+
+```bash
+cd ~/PycharmProjects/asr/voice-recorder/firmware && source ~/esp/esp-idf/export.sh && idf.py -p /dev/cu.usbmodem1201 monitor
+```
+
+Then type, for example, `set file-minutes 20`. `status` also shows the last recording's
+mic and speech loudness in dBFS: speech around -20 is ideal. Other commands: `poweroff`, `resend-all`,
+`drive-switch`, `drive-switch-resend`.
+
+Time zone and keeping files after upload are under **Voice Recorder** in `idf.py menuconfig`.
+
+## 4. Naming people
+
+Unknown voices are saved as `Speaker-1`, `Speaker-2`, … and keep that name in later
+recordings. To give them real names:
+
+```bash
+uv run vrec speakers                       # list known voices
+uv run vrec speakers rename Speaker-2 Ravi # name a voice (merges if Ravi already exists)
+uv run vrec enroll Ravi ravi_alone.wav     # or teach a voice from a clip of only them talking
+```
+
+Renaming affects new recordings; clips already saved keep their old names.
+
+If two different people keep getting the same name, raise `match_threshold` in
+`config.toml`; if one person keeps getting new names, lower it.
+
+## 5. Download recordings to the Mac every day
+
+`vrec fetch` downloads the recorder's WAVs from Google Drive into
+`asr/recordings/<IST date>/`, one folder per IST day (the date in each file name).
+It signs in as the same Google app the recorder uses, so it only sees the recorder's files.
+
+```bash
+cd ~/PycharmProjects/asr/voice-recorder/server
+uv run vrec fetch --login           # once: approve the code with the account the recorder uploads to
+uv run vrec fetch-schedule install  # download, transcribe and translate daily, just after IST midnight
+```
+
+The schedule runs at 11:40 and 12:40 local time (IST midnight is 11:30 MST and 12:30 MDT;
+whichever run comes second finds nothing new). If the Mac is asleep it runs on wake.
+Each run downloads every finished IST day it hasn't fetched yet, so recordings the board
+uploads late, or days the Mac was off, are picked up on the next run. Downloads are checked
+against Drive's checksum, and files you delete or move locally aren't downloaded again
+(the list is in `recordings/.fetched.json`).
+
+Other options: `vrec fetch --today` (include today's unfinished IST day),
+`vrec fetch --day 2026-11-17`, `vrec fetch-schedule status` (shows the last log lines),
+`vrec fetch-schedule remove`. Log: `~/Library/Logs/vrec-fetch.log`.
+
+## 6. Recordings from other devices
+
+Phone or Veena recordings go through the same pipeline:
+
+```bash
+uv run vrec process ~/Downloads/meeting.m4a
+```
+
+## 7. Transcribe conversations
+
+The daily schedule runs `vrec daily`: download (section 5), then transcribe every finished
+IST day into `asr/conversations/<IST date>/<HHMM>_conv-NN/`:
+
+```
+audio.wav          the conversation's recordings joined, at a steady level (-20 dBFS)
+clips/             one clip per speaker turn
+transcript.json    per turn: speaker, start, end, clip, text, language
+transcript.md      readable transcript
+```
+
+- Recordings that start within 10 minutes of the previous one ending are one conversation
+  (`gap_minutes` under `[transcribe]` in `config.toml`).
+- Transcription is Whisper large-v3, fully offline. English speech stays English; Kannada is
+  in Kannada script with English words left in English where Whisper recognises them.
+- Times are minutes into the conversation; pauses the recorder skipped aren't counted.
+- Conversations already transcribed are skipped. If a recording arrives late, the
+  conversation it belongs to is redone (and translated again).
+
+```bash
+uv run vrec transcribe                    # all finished days not yet done
+uv run vrec transcribe --day 2026-11-21   # one day (any day, including today)
+uv run vrec transcribe --day 2026-11-21 --force   # redo it
+```
+
+## 8. English conversations, summaries and amounts
+
+`vrec daily` then translates each conversation into English and summarises it, with a local
+model in LM Studio (Gemma 4 26B; nothing leaves the Mac). Three files are added to each
+conversation folder:
+
+```
+conversation.md    the conversation in English, the original Kannada under each turn
+summary.md         summary, key points, amounts and quantities, decisions, to-dos
+amounts.csv        one row per amount: value, unit, what it's for, time, the words said
+```
+
+`asr/conversations/amounts.csv` combines every conversation's amounts in one table.
+
+**Amounts are checked, not trusted.** The model reads the amounts from the original
+Kannada-English transcript, and a script then finds the number in those words itself
+(Kannada and English number words, lakh and crore, ranges, and common speech-recognition
+misspellings such as ಸಾವರ for ಸಾವಿರ). In `summary.md`:
+
+- ✓ means the number is in what was transcribed.
+- ⚠ means it isn't, or the transcript says something else ("⚠ original says 5000, 7000").
+  Play the clip at that time before relying on it.
+
+In `conversation.md` a ⚠ after a turn means the translation contains a number the
+transcript doesn't. A ✓ only shows the model didn't invent or change the number; if Whisper
+misheard the speaker, the number is still wrong, so check anything important against the
+recording.
+
+LM Studio needs to be installed, not running: vrec starts its server, loads the model
+(about 16 GB of memory) and LM Studio unloads it after 30 idle minutes. If translation
+fails, the next daily run catches up.
+
+```bash
+uv run vrec translate                          # conversations not yet translated
+uv run vrec translate --day 2026-11-21 --force # redo a day, e.g. after correcting a transcript
+uv run vrec translate --recheck                # re-check amounts and rewrite summaries (fast, no model)
+```
+
+Long conversations (more than about 15 minutes of talk) are summarised in sections of about
+120 turns: `summary.md` then has a **Section by section** part with time ranges, and the
+overall summary is written from those. An amount shows ⚠ "original says 1.5" when the
+speaker said only "1.5" and the "crore" came from context: check those by ear.
+
+To translate today's unfinished IST day straight away instead of waiting for the night run:
+
+```bash
+uv run vrec fetch --today && uv run vrec transcribe --today && uv run vrec translate
+```
+
+To try another model, set `model` under `[understand]` in `config.toml` to its LM Studio
+name and run with `--force`.
+
+## Troubleshooting
+
+| Screen shows | Fix |
+| --- | --- |
+| Wi-Fi grey | Check the name and password in `secrets.defaults`; the board needs 2.4 GHz Wi-Fi. |
+| Drive grey | Waiting for Wi-Fi, the clock, or Google sign-in. If no code appears, check the client ID and secret. |
+| "Google sign-in expired" | Access was removed or the app is still in Testing (step 4 above). Approve the new code. |
+| Mac grey (Mac mode) | Is `vrec serve` running? Are the Mac and board on the same network? Try the Mac's IP address instead of `.local` for `CONFIG_VREC_SERVER_HOST`. |
+| "Upload token doesn't match the Mac" | Make `token` in `config.toml` and `CONFIG_VREC_UPLOAD_TOKEN` identical. |
+| No SD card | Reinsert the card; it must be FAT32. |
+
+Failed processing jobs are kept in `server/inbox/failed` with the error printed by
+`vrec serve`. Run `uv run vrec process server/inbox/failed/<file>` to retry.

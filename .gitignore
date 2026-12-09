@@ -1,0 +1,53 @@
+# --- Personal data: recordings, transcripts, conversations, GPS (never committed) ---
+/recordings/
+/conversations/
+/alpha/
+/clips/
+/test1_kn/
+/test_en/
+/testset/*
+!/testset/README.md
+!/testset/tools/
+*.wav
+*.m4a
+*.mp3
+*.flac
+*.opus
+*.csv
+*.kml
+*.gpx
+
+# --- Secrets and per-machine config ---
+.env
+.env.*
+!.env.example
+secrets.defaults
+drive_token.json
+**/server/config.toml
+speakers.json
+*.pem
+*.key
+
+# --- Firmware build output, downloads and device images ---
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+*.bin
+*.elf
+
+# --- Models, environments, caches ---
+models/
+.venv/
+__pycache__/
+*.pyc
+inbox/
+output/
+
+# --- The public homepage has its own repo (MakInte/voice-recorder-site) ---
+*/site/
+
+# --- Editors / macOS ---
+.idea/
+.vscode/
+.DS_Store

@@ -1,0 +1,112 @@
+menu "Voice Recorder"
+
+    menu "Wi-Fi networks"
+        comment "The recorder joins the strongest of these it can see. Leave unused ones empty."
+
+        config VREC_WIFI_SSID
+            string "Network 1 name"
+            default ""
+        config VREC_WIFI_PASSWORD
+            string "Network 1 password"
+            default ""
+        config VREC_WIFI2_SSID
+            string "Network 2 name (e.g. phone hotspot)"
+            default ""
+        config VREC_WIFI2_PASSWORD
+            string "Network 2 password"
+            default ""
+        config VREC_WIFI3_SSID
+            string "Network 3 name"
+            default ""
+        config VREC_WIFI3_PASSWORD
+            string "Network 3 password"
+            default ""
+    endmenu
+
+    choice VREC_UPLOAD_TARGET
+        prompt "Upload recordings to"
+        default VREC_UPLOAD_DRIVE
+
+        config VREC_UPLOAD_DRIVE
+            bool "Google Drive (directly, from any Wi-Fi)"
+        config VREC_UPLOAD_MAC
+            bool "Mac running vrec serve (home Wi-Fi only)"
+    endchoice
+
+    if VREC_UPLOAD_DRIVE
+        config VREC_GOOGLE_CLIENT_ID
+            string "Google OAuth client ID (TVs and Limited Input devices)"
+            default ""
+        config VREC_GOOGLE_CLIENT_SECRET
+            string "Google OAuth client secret"
+            default ""
+        config VREC_DRIVE_FOLDER
+            string "Google Drive folder for recordings"
+            default "Voice Recorder"
+    endif
+
+    if VREC_UPLOAD_MAC
+        config VREC_SERVER_HOST
+            string "Mac server host name or IP address"
+            default "your-mac.local"
+            help
+                The computer running "vrec serve". A name ending in .local is found with mDNS,
+                so it keeps working when the Mac's IP address changes.
+
+        config VREC_SERVER_PORT
+            int "Mac server port"
+            default 8765
+
+        config VREC_UPLOAD_TOKEN
+            string "Upload token (same as token in the server's config.toml)"
+            default "change-me"
+    endif
+
+    config VREC_DEVICE_NAME
+        string "Device name added to uploaded file names"
+        default "recorder1"
+
+    config VREC_FILE_MINUTES
+        int "Start a new file every N minutes while recording"
+        range 1 120
+        default 10
+        help
+            Shorter files upload sooner and less is lost if power fails mid-file.
+
+    config VREC_MIC_GAIN_DB
+        int "Microphone gain in dB"
+        range 0 37
+        default 37
+
+    config VREC_KEEP_UPLOADED
+        bool "Keep files on the SD card after a confirmed upload"
+        default y
+        help
+            When on, uploaded recordings move to /sdcard/rec/sent so they can still be played
+            on the device; the oldest are deleted automatically when less than 1 GB is free.
+            When off, a recording is deleted as soon as the upload is confirmed complete.
+
+    config VREC_TIMEZONE
+        string "Time zone (POSIX TZ string) for file names"
+        default "IST-5:30"
+
+    config VREC_SCREEN_TIMEOUT_S
+        int "Turn the screen off after N seconds without a touch (0 = never)"
+        default 30
+
+config VREC_CHARGE_MA
+    int "Battery charge current (mA)"
+    range 100 1000
+    default 500
+    help
+        Set to at most half the battery's capacity (a 2000 mAh cell: up to 1000 mA).
+        Rounded down to what the power chip supports: 25 mA steps to 200, then 100 mA steps.
+
+config VREC_CHARGE_FULL_MV
+    int "Battery full-charge voltage (mV)"
+    range 4000 4400
+    default 4200
+    help
+        4200 for a normal 3.7 V LiPo. 4350 only for a "LiHV" cell labelled 4.35 V.
+
+endmenu

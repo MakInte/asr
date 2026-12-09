@@ -1,0 +1,8 @@
+models/
+inbox/
+output/
+speakers.json
+config.toml
+.venv/
+__pycache__/
+drive_token.json

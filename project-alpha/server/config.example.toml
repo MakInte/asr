@@ -1,0 +1,71 @@
+# Copy this file to config.toml and edit it. Relative paths are relative to this folder.
+
+[server]
+# The recorder uploads finished recordings here. 0.0.0.0 accepts connections from your home network.
+host = "0.0.0.0"
+port = 8765
+# Shared secret. Put the same value in the firmware's "Upload token" setting.
+token = "change-me"
+
+[paths]
+# Uploads land here until they are processed.
+inbox = "inbox"
+# Finished clips go here. Point this at a folder inside Google Drive for desktop, for example:
+# output = "~/Library/CloudStorage/GoogleDrive-you@gmail.com/My Drive/Voice Recorder"
+output = "output"
+
+[split]
+# A silence at least this long ends a clip.
+pause_seconds = 0.6
+# Longer speech is cut into pieces no longer than this (keeps Whisper from truncating Kannada).
+max_clip_seconds = 15.0
+# Clips shorter than this are dropped (coughs, clicks).
+min_clip_seconds = 0.5
+# Extra audio kept before and after each clip so words are not clipped.
+padding_seconds = 0.15
+# 0-1. Higher ignores more background noise but may miss quiet speech.
+vad_threshold = 0.5
+
+[speakers]
+# Number of people in each recording, or 0 to detect it automatically.
+num_speakers = 0
+# Lower values split voices into more speakers; higher values merge more.
+cluster_threshold = 0.5
+# How similar a voice must be (0-1) to match a known or enrolled person. Raise it if different
+# people get the same name; lower it if one person keeps getting new Speaker-N names.
+match_threshold = 0.75
+
+[sync]
+# Optional: an rclone remote to copy each finished recording to, e.g. "gdrive:Voice Recorder".
+# Leave empty when "output" is already inside Google Drive for desktop.
+rclone_remote = ""
+
+[archive]
+# Keep the full original recording next to its clips.
+keep_original = true
+
+[fetch]
+# `vrec fetch` downloads the recorder's WAVs from Google Drive into one folder per IST day here.
+dest = "../../recordings"
+# The Drive folder the recorder uploads into (CONFIG_VREC_DRIVE_FOLDER in the firmware).
+drive_folder = "Voice Recorder"
+
+[transcribe]
+# `vrec transcribe` writes one folder per conversation here: joined audio, speaker clips and
+# the transcript.
+dest = "../../conversations"
+# Recordings starting within this many minutes of the previous one ending are one conversation.
+gap_minutes = 10
+
+[understand]
+# Translation to English and summaries, with a local model in LM Studio. vrec starts LM
+# Studio's server and loads the model itself. Gemma 4 kept meaning (and negatives) best in
+# tests; IndicTrans3 dropped words and qwen3.8 flipped negatives.
+model = "google/gemma-4-26b-a4b-qat"
+url = "http://localhost:1234/v1"
+
+# [drive]
+# Google client ID and secret. Normally read from ../firmware/secrets.defaults; set them here
+# only if that file isn't on this Mac.
+# client_id = ""
+# client_secret = ""

@@ -1,0 +1,106 @@
+#pragma once
+
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "esp_codec_dev.h"
+
+#define REC_DIR "/sdcard/rec"
+#define SENT_DIR "/sdcard/rec/sent"
+#define SAMPLE_RATE 16000
+#define WAV_HEADER_BYTES 44
+
+enum { VOICE_IDLE, VOICE_WAITING, VOICE_SAVING };
+
+/* Live status shared between the recorder, player, uploader and screen. */
+typedef struct {
+    atomic_bool sd_ok;
+    atomic_bool recording;
+    atomic_int rec_seconds;      /* length of the current recording session */
+    atomic_int level;            /* microphone level 0-100 */
+    atomic_int mic_dbfs;         /* raw microphone loudness, last few seconds (dBFS) */
+    atomic_int speech_dbfs;      /* loudness of saved speech after processing (dBFS) */
+    atomic_int voice_state;      /* VOICE_IDLE / VOICE_WAITING / VOICE_SAVING */
+    atomic_int saved_seconds;    /* audio actually saved this session (silences skipped) */
+    atomic_bool playing;
+    atomic_int play_ms;          /* position in the file being played */
+    atomic_int play_total_ms;
+    atomic_bool wifi_ok;
+    atomic_bool server_ok;       /* upload destination (Drive or Mac) reachable and ready */
+    char wifi_name[33];          /* network currently joined */
+    char auth_url[48];           /* Google sign-in in progress: where to go ... */
+    char auth_code[24];          /* ... and the code to enter there (empty = not signing in) */
+    char drive_account[64];      /* Google account uploads go to */
+    atomic_int pending;          /* finished files waiting to upload */
+    atomic_int uploaded;         /* files uploaded since power-on */
+    atomic_int sd_free_mb;
+    atomic_int battery_pct;      /* 0-100, or -1 with no battery */
+    atomic_int battery_mv;
+    atomic_bool charging;
+    atomic_bool usb_power;
+    char last_recording[96];     /* path of the newest finished recording */
+    char playing_path[96];
+    char message[64];            /* last error or notice, shown on screen for a while */
+    atomic_llong message_ms;     /* when the message was set */
+} app_state_t;
+
+extern app_state_t g_app;
+
+void app_message(const char *fmt, ...);
+
+/* The speaker and microphones share one audio bus, so only one of recording and
+ * playback can hold it. audio_acquire returns false if the hardware failed to start. */
+void audio_init(void);
+bool audio_acquire(esp_codec_dev_handle_t *mic, esp_codec_dev_handle_t *speaker);
+void audio_release(void);
+
+void recorder_start_task(void);
+void recorder_toggle(void);
+void recorder_stop_wait(void);  /* stop recording and wait until the file is closed */
+
+void player_start_task(void);
+void player_play(const char *path);
+void player_stop(void);       /* stops and waits up to half a second */
+void player_stop_soon(void);  /* asks playback to stop without waiting */
+
+void uploader_start_task(void);
+
+/* Google Drive (drive.c). drive_tick advances sign-in and returns true once uploads can
+ * start. drive_upload returns true when Drive has the complete file. */
+bool drive_tick(void);
+bool drive_upload(const char *path, const char *name, const char *recorded_at);
+/* Disconnect Google Drive so a different account can sign in; optionally upload the
+ * recordings already sent again, to the new account. */
+void drive_sign_out(bool reupload);
+/* Queue every recording already uploaded to be uploaded again. */
+void uploads_requeue_all(void);
+
+/* Settings changeable without rebuilding (settings.c). */
+enum { SET_FILE_MINUTES, SET_MIC_GAIN, SET_SCREEN_TIMEOUT, SET_VOLUME, SET_BOOST,
+       SET_NOISE_SUPPRESSION, SET_AUTO_GAIN, SET_SKIP_SILENCE, SET_AUTO_GAIN_MAX, SET_COUNT };
+typedef struct {
+    const char *name;   /* used in USB commands */
+    const char *label;  /* shown on screen */
+    const char *unit;
+    int min, max, step;
+    int fallback;       /* starting value until changed */
+    atomic_int value;
+} setting_t;
+void settings_load(void);
+int setting_get(int id);
+int setting_set(int id, int value);   /* clamps to the allowed range; returns the stored value */
+const setting_t *setting_info(int id);
+int setting_find(const char *name);   /* -1 if unknown */
+void volume_step(int direction);      /* +1/-1: volume to 100%, then boost */
+
+/* Battery and real-time clock (power.c). */
+void power_init(void);   /* also sets the clock from the clock chip */
+void power_update(void); /* refresh battery readings */
+void rtc_save(void);     /* store the current time in the clock chip */
+void power_report(void); /* log charger and fuel-gauge settings */
+void power_off(void);    /* switch the board off through the power chip; PWR switches it on */
+void app_power_off(void); /* stop recording and playback cleanly, then power_off() */
+
+void ui_start(void);
+void ui_wake(void);
