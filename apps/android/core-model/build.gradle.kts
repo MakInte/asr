@@ -1,6 +1,8 @@
 plugins {
     alias(libs.plugins.fieldvoice.jvm.library)
     alias(libs.plugins.kotlin.serialization)
+    // VirtualClock & co. for other modules' tests: testImplementation(testFixtures(project(":core-model")))
+    `java-test-fixtures`
 }
 
 dependencies {
