@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fieldvoice:schema:review-bundle:1",
+  "title": "ReviewBundle",
+  "description": "GET /sessions/{sid}/result: everything the phone needs to review one Session. Shape from 09 §2.3 (S9), plus the review fields the phone needs from 08 §1.2 (slots, review_policy, confidence, location verdict). Readers ignore unknown properties.",
+  "type": "object",
+  "required": ["session", "reports"],
+  "properties": {
+    "session": {
+      "type": "object",
+      "required": ["id", "state"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ulid" },
+        "state": { "enum": ["receiving", "queued", "processing", "processed", "failed"] },
+        "stage": { "type": ["string", "null"], "description": "current pipeline stage while processing" },
+        "outcome": { "enum": ["report", "answer", "command", "empty", null] },
+        "poll_after_s": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "transcript": { "oneOf": [{ "$ref": "#/$defs/transcript" }, { "type": "null" }] },
+    "reports": { "type": "array", "items": { "$ref": "#/$defs/report" } },
+    "answer": { "oneOf": [{ "$ref": "#/$defs/answer" }, { "type": "null" }] }
+  },
+  "$defs": {
+    "ulid": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "lonlat": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [
+        { "type": "number", "minimum": -180, "maximum": 180 },
+        { "type": "number", "minimum": -90, "maximum": 90 }
+      ]
+    },
+    "point": {
+      "type": "object", "required": ["type", "coordinates"],
+      "properties": { "type": { "const": "Point" }, "coordinates": { "$ref": "#/$defs/lonlat" } }
+    },
+    "polygon": {
+      "type": "object", "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "Polygon" },
+        "coordinates": { "type": "array", "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/$defs/lonlat" } } }
+      }
+    },
+    "line": {
+      "type": "object", "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "LineString" },
+        "coordinates": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/lonlat" } }
+      }
+    },
+    "transcript": {
+      "type": "object",
+      "required": ["id", "kind", "engine", "segments"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["draft", "final", "human"] },
+        "engine": { "type": "string" },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["idx", "start_ms", "end_ms", "text"],
+            "properties": {
+              "idx": { "type": "integer", "minimum": 0 },
+              "start_ms": { "type": "integer", "minimum": 0 },
+              "end_ms": { "type": "integer", "minimum": 0 },
+              "text": { "type": "string" },
+              "words": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["w", "t_ms"],
+                  "properties": {
+                    "w": { "type": "string" },
+                    "t_ms": { "type": "integer", "minimum": 0 },
+                    "end_ms": { "type": "integer", "minimum": 0 },
+                    "conf": { "type": "number", "minimum": 0, "maximum": 1 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object", "required": ["text", "start_ms", "end_ms"],
+      "description": "The words in the transcript a value came from.",
+      "properties": {
+        "text": { "type": "string" },
+        "start_ms": { "type": "integer", "minimum": 0 },
+        "end_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "slot": {
+      "type": "object", "required": ["key", "label", "display", "confidence", "editable"],
+      "description": "One extracted value, in read-back order.",
+      "properties": {
+        "key": { "type": "string" },
+        "label": { "type": "string" },
+        "display": { "type": "string" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "evidence": { "$ref": "#/$defs/evidence" },
+        "editable": { "type": "boolean" }
+      }
+    },
+    "location": {
+      "type": "object", "required": ["verdict"],
+      "description": "Computed by the geo engine, never by the LLM. Regions are highest-density regions holding 68% and 95% of the probability.",
+      "properties": {
+        "verdict": { "enum": ["pin", "cloud", "candidates", "corridor", "unresolved"] },
+        "point": { "$ref": "#/$defs/point" },
+        "radius68_m": { "type": "number", "minimum": 0 },
+        "radius95_m": { "type": "number", "minimum": 0 },
+        "region68": { "$ref": "#/$defs/polygon" },
+        "region95": { "$ref": "#/$defs/polygon" },
+        "corridor": { "$ref": "#/$defs/line" },
+        "candidates": { "type": "array", "items": { "$ref": "#/$defs/point" } },
+        "explanation": { "type": "string" }
+      },
+      "allOf": [
+        { "if": { "properties": { "verdict": { "const": "pin" } } }, "then": { "required": ["point", "radius68_m"] } },
+        { "if": { "properties": { "verdict": { "const": "cloud" } } }, "then": { "required": ["point", "region68", "region95"] } },
+        { "if": { "properties": { "verdict": { "const": "candidates" } } }, "then": { "required": ["candidates"] } },
+        { "if": { "properties": { "verdict": { "const": "corridor" } } }, "then": { "required": ["corridor"] } }
+      ]
+    },
+    "confidence": {
+      "type": "object", "required": ["overall"],
+      "properties": {
+        "asr_mean": { "type": "number", "minimum": 0, "maximum": 1 },
+        "low_conf_word_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "geo": { "type": "number", "minimum": 0, "maximum": 1 },
+        "overall": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "review_policy": {
+      "description": "How the phone should ask for review (04 §1.4, 08 §6). A Q&A answer is never 'confirmed'.",
+      "oneOf": [
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "implicit" }, "undo_seconds": { "type": "integer", "minimum": 1, "default": 5 } } },
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "explicit" }, "offer_escalation": { "type": "boolean", "default": false } } },
+        { "type": "object", "required": ["kind", "slot", "heard"], "properties": { "kind": { "const": "ask_slot" }, "slot": { "type": "string" }, "heard": { "type": "string" } } },
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "screen_only" } } },
+        { "type": "object", "required": ["kind", "citation"], "properties": { "kind": { "const": "answer" }, "citation": { "type": "string" } } }
+      ]
+    },
+    "report": {
+      "type": "object",
+      "required": ["id", "version", "type", "severity", "urgent", "review_state", "fields", "slots", "confidence", "review_policy", "spoken_summary"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "integer", "minimum": 1 },
+        "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+@[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "report type id and version, e.g. utility.hazard@1.0.0" },
+        "severity": { "enum": ["info", "low", "medium", "high", "critical"] },
+        "urgent": { "type": "boolean" },
+        "review_state": { "enum": ["machine_draft", "pending_review", "confirmed", "auto_accepted", "withdrawn"] },
+        "auto_accept_eligible": { "type": "boolean", "default": false },
+        "title": { "type": "string" },
+        "fields": { "type": "object", "description": "validated server-side against the report type's schema" },
+        "slots": { "type": "array", "items": { "$ref": "#/$defs/slot" } },
+        "location": { "$ref": "#/$defs/location" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "review_policy": { "$ref": "#/$defs/review_policy" },
+        "spoken_summary": { "type": "string", "description": "plain text, no SSML, en-US" }
+      }
+    },
+    "answer": {
+      "type": "object", "required": ["question", "covered", "refused", "citations"],
+      "properties": {
+        "question": { "type": "string" },
+        "answer": { "type": ["string", "null"] },
+        "covered": { "type": "boolean" },
+        "refused": { "type": "boolean" },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["doc_id", "version", "section_path", "quote"],
+            "properties": {
+              "doc_id": { "type": "string" }, "version": { "type": "string" },
+              "section_path": { "type": "string" }, "quote": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

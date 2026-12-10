@@ -1,0 +1,18 @@
+# Schemas: the contract between phone and server
+
+JSON Schema 2020-12. These files are the source of truth; Kotlin (`apps/android/core-model`) and Python (`packages/fieldvoice-core`) models follow them, and CI round-trips examples through both (T0.6).
+
+| File | What it describes |
+|---|---|
+| `session-event.schema.json` | One line of a Session's `events.jsonl` (envelope + typed body). Unknown `type`s and properties must be ignored by readers |
+| `trail-point.schema.json` | One line of `trail.jsonl` |
+| `session-manifest.schema.json` | `manifest.json`, written last when a Session is sealed |
+| `review-bundle.schema.json` | `GET /sessions/{sid}/result`: what the phone reviews |
+
+`examples/` holds a complete example Session package; `fixtures/review-bundle/` holds canned results that the stub report endpoint (T4.1) and the phone's JVM tests both use. `tests/` validates everything: `uv run --no-project --with pytest --with jsonschema pytest schemas`.
+
+## Changes from the research drafts
+
+- Taken from 08 §5.5–5.6 with Kannada examples replaced by en-US (ADR-0001).
+- **`chunk` event:** its body field is `chunk_seq`, not `seq`. In 08 it collided with the envelope's `seq` (duplicate JSON key).
+- **Review bundle:** 08 (`ReportDraft`, camelCase, per-locale summaries) and 09 (`ReviewBundle`) disagreed. The wire format is 09's `ReviewBundle` in snake_case, extended with what the phone's review needs from 08: `slots`, `review_policy`, `confidence`, and a `location.verdict` of pin / cloud / candidates / corridor / unresolved. `spoken_summary` is a single en-US string. Severity uses 09's scale (`info`…`critical`).
