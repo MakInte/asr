@@ -1,0 +1,74 @@
+package fieldvoice.sync.api
+
+import fieldvoice.core.model.session.FieldVoiceJson
+import kotlinx.serialization.KSerializer
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.Base64
+
+/** Supplies the bearer token for one credential slot (12 R5). Returns null when the slot is empty. */
+fun interface TokenSource {
+    fun bearer(): String?
+}
+
+/** Marks the client method that implements an OpenAPI `operationId` (checked by OpenApiCoverageTest). */
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.RUNTIME)
+annotation class ApiOperation(val id: String)
+
+internal val JSON = "application/json".toMediaType()
+internal val NDJSON = "application/x-ndjson".toMediaType()
+internal val FLAC = "audio/flac".toMediaType()
+
+/** RFC 9530 `Repr-Digest` value for [bytes]: `sha-256=:<base64>:`. */
+fun reprDigest(bytes: ByteArray): String =
+    "sha-256=:" + Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes)) + ":"
+
+/** Shared plumbing. Blocking: call from a background thread or worker. */
+internal class HttpCore(private val base: HttpUrl, private val http: OkHttpClient, private val tokens: TokenSource) {
+
+    fun url(vararg segments: String): HttpUrl =
+        base.newBuilder().apply { segments.forEach { addPathSegment(it) } }.build()
+
+    fun <T> json(value: T, serializer: KSerializer<T>): RequestBody =
+        FieldVoiceJson.encodeToString(serializer, value).toRequestBody(JSON)
+
+    /**
+     * Sends the request with the slot's bearer token. [ok] sees only 2xx responses; everything else,
+     * including an undecodable 2xx body, goes to [fail] as an [ApiFailure].
+     */
+    fun <R> exchange(build: Request.Builder.() -> Unit, fail: (ApiFailure) -> R, ok: (Response) -> R): R {
+        val token = tokens.bearer() ?: return fail(ApiFailure.NoCredential)
+        val request = Request.Builder().apply(build).header("Authorization", "Bearer $token").build()
+        return try {
+            http.newCall(request).execute().use { r ->
+                if (!r.isSuccessful) return fail(failure(r))
+                try {
+                    ok(r)
+                } catch (e: IllegalArgumentException) { // includes SerializationException
+                    fail(ApiFailure.BadResponse(r.code, e.message))
+                }
+            }
+        } catch (e: IOException) {
+            fail(ApiFailure.Network(e))
+        }
+    }
+
+    fun failure(r: Response): ApiFailure.Http {
+        val body = runCatching { r.body.string() }.getOrNull()
+        val problem = body?.takeIf { it.isNotBlank() }?.let {
+            runCatching { FieldVoiceJson.decodeFromString(Problem.serializer(), it) }.getOrNull()
+        }
+        return ApiFailure.Http(r.code, problem, r.header("Retry-After")?.trim()?.toLongOrNull())
+    }
+
+    fun <T> decode(r: Response, serializer: KSerializer<T>): T =
+        FieldVoiceJson.decodeFromString(serializer, r.body.string())
+}

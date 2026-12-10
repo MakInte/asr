@@ -1,0 +1,135 @@
+package fieldvoice.sync.api
+
+import fieldvoice.core.model.review.GeoPoint
+import fieldvoice.core.model.review.Severity
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
+import kotlinx.serialization.json.JsonElement
+
+// Wire types from schemas/openapi.yaml `components.schemas` that have no JSON Schema of their own.
+// Manifest, trail point and review bundle come from core-model. Encode and decode with FieldVoiceJson.
+
+/** RFC 9457 problem with the stable `code` from 09 §2.5. Unknown codes are kept as strings. */
+@Serializable
+data class Problem(
+    val type: String,
+    val title: String,
+    val status: Int,
+    val code: String,
+    val detail: String? = null,
+    val instance: String? = null,
+    val requestId: String? = null,
+)
+
+/** The server's view of a Session (`Session`), not the review bundle's `SessionState`. */
+@Serializable
+data class ServerSession(
+    val id: String,
+    val state: String,
+    val deviceId: String,
+    val userId: String,
+    val stage: String? = null,
+    val outcome: String? = null,
+    val urgent: Boolean? = null,
+    val t0Utc: String? = null,
+    val chunksReceived: Int? = null,
+    val chunksExpected: Int? = null,
+    val missing: List<Int>? = null,
+    val missingEventParts: List<Int>? = null,
+)
+
+@Serializable enum class ReceiptStatus { @SerialName("stored") STORED, @SerialName("duplicate") DUPLICATE }
+
+@Serializable
+data class ChunkReceipt(val status: ReceiptStatus, val seq: Int, val sha256: String, val receivedAt: String? = null)
+
+@Serializable
+data class PartReceipt(val status: ReceiptStatus, val part: Int, val sha256: String, val receivedAt: String? = null)
+
+@Serializable
+data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val points: Int)
+
+@Serializable data class ChunkDigest(val seq: Int, val sha256: String)
+
+@Serializable
+data class FinalizeRequest(
+    val chunkCount: Int,
+    val chunks: List<ChunkDigest>,
+    val eventsParts: Int,
+    val manifestSha256: String,
+)
+
+@Serializable
+data class FinalizeResponse(val session: ServerSession, val receipt: FinalizeReceipt? = null)
+
+/**
+ * 12 R4 receipt. **Unsigned in v1** (ADR-0002): [jws] is null, so it is not a licence to delete local audio.
+ */
+@Serializable
+data class FinalizeReceipt(
+    val sessionId: String,
+    val chunks: List<ChunkDigest>,
+    val manifestSha256: String,
+    val storedAt: String,
+    val jws: String? = null,
+)
+
+@Serializable
+data class DeviceRegistration(
+    val installId: String,
+    val platform: String,
+    val manufacturer: String,
+    val model: String,
+    val osSdk: Int,
+    val appVersion: String,
+    /** Base64 SubjectPublicKeyInfo of the Keystore key. */
+    val publicKeySpki: String,
+    val attestationChain: List<String>? = null,
+    val fcmToken: String? = null,
+)
+
+@Serializable data class Device(val deviceId: String, val enrolledAt: String? = null)
+
+@Serializable data class PushTokenRequest(val fcmToken: String)
+
+@Serializable
+enum class ConfirmationAction {
+    @SerialName("confirm") CONFIRM, @SerialName("cancel") CANCEL,
+    @SerialName("location_ok") LOCATION_OK, @SerialName("location_wrong") LOCATION_WRONG,
+}
+
+@Serializable enum class ConfirmationChannel { @SerialName("voice") VOICE, @SerialName("screen") SCREEN, @SerialName("auto") AUTO }
+
+@Serializable
+data class ConfirmationRequest(
+    val action: ConfirmationAction,
+    val channel: ConfirmationChannel,
+    val utteranceSessionId: String? = null,
+    val note: String? = null,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("op")
+sealed interface RevisionOp {
+    @Serializable @SerialName("fix_words")
+    data class FixWords(val transcriptId: String, val segment: Int, val fromWord: Int, val toWord: Int, val text: String) : RevisionOp
+
+    @Serializable @SerialName("set_field")
+    data class SetField(val path: String, val value: JsonElement) : RevisionOp
+
+    @Serializable @SerialName("move_pin")
+    data class MovePin(val point: GeoPoint) : RevisionOp
+
+    @Serializable @SerialName("change_type")
+    data class ChangeType(val reportType: String) : RevisionOp
+
+    @Serializable @SerialName("set_severity")
+    data class SetSeverity(val severity: Severity, val justification: String? = null) : RevisionOp
+}
+
+@Serializable data class RevisionRequest(val ops: List<RevisionOp>, val reason: String? = null)
+
+@Serializable data class RevisionAccepted(val revisionId: String, val version: Int, val rerun: String? = null)

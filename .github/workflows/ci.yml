@@ -39,8 +39,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Schema tests
-        run: uv run --no-project --with pytest --with jsonschema pytest schemas -q
+      - name: Schema and OpenAPI tests (incl. the 12 R10 no-remote-start contract)
+        run: uv run --no-project --with pytest --with jsonschema --with pyyaml --with openapi-spec-validator pytest schemas -q
       - name: fieldvoice-core conformance tests
         working-directory: packages/fieldvoice-core
         run: uv run --locked pytest -q

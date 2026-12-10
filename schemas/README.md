@@ -10,8 +10,9 @@ Both test suites check the same three things on the same files: every example ro
 | `trail-point.schema.json` | One line of `trail.jsonl` |
 | `session-manifest.schema.json` | `manifest.json`, written last when a Session is sealed |
 | `review-bundle.schema.json` | `GET /sessions/{sid}/result`: what the phone reviews |
+| `openapi.yaml` | OpenAPI 3.1, the v1 minimum slice (plan 13 T0.7). `$ref`s the files above. Each operation's `security` says whether the upload-only token is accepted (`oidc: [upload]`, 12 R5). The phone's client is hand-written in `apps/android/sync` (`fieldvoice.sync.api`) and a JVM test checks it covers every `operationId` |
 
-`examples/` holds a complete example Session package; `fixtures/review-bundle/` holds canned results that the stub report endpoint (T4.1) and the phone's JVM tests both use. `tests/` validates everything: `uv run --no-project --with pytest --with jsonschema pytest schemas`.
+`examples/` holds a complete example Session package; `fixtures/review-bundle/` holds canned results that the stub report endpoint (T4.1) and the phone's JVM tests both use. `tests/` validates everything, including the OpenAPI lint, `$ref` resolution and the 12 R10 contract test (no operation, push message or callback can start capture): `uv run --no-project --with pytest --with jsonschema --with pyyaml --with openapi-spec-validator pytest schemas`.
 
 ## Changes from the research drafts
 

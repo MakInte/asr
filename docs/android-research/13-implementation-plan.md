@@ -80,7 +80,7 @@ Each ticket lists: **deps**, **does**, **done when** and **test**. Section refer
   - `PUT /sessions/{sid}`, `PUT chunks/{seq}`, `PUT events/{part}`, `POST finalize`, `GET result`;
   - `POST /devices`, `PUT /devices/{id}/trail/{batch}`, `PUT push-token`;
   - `POST /reports/{rid}/confirmations`, `POST /reports/{rid}/revisions`.
-- Done when: the OpenAPI document lints, and a Kotlin client is generated into `sync`.
+- Done when: the OpenAPI document lints, and a Kotlin client exists in `sync`. (Done as a hand-written OkHttp client over the core-model types, with a test that it covers every `operationId`; a generator would have duplicated the core-model types. See 13-progress.)
 
 ### M1 — Measurement build
 

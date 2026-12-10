@@ -1,0 +1,44 @@
+package fieldvoice.sync.api
+
+import org.junit.Test
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * The hand-written client is held to schemas/openapi.yaml: every operationId has exactly one client
+ * method, and the upload-only client implements exactly the operations that accept the upload scope (12 R5).
+ */
+class OpenApiCoverageTest {
+    private val spec = File(System.getProperty("fieldvoice.schemasDir") ?: error("fieldvoice.schemasDir not set"))
+        .resolve("openapi.yaml").readText()
+
+    /** operationId → accepts the upload-only token. Each operation's `security` follows its operationId. */
+    private val operations: Map<String, Boolean> = run {
+        val ids = Regex("""^\s+operationId:\s*(\w+)\s*$""", RegexOption.MULTILINE).findAll(spec).toList()
+        ids.mapIndexed { i, m ->
+            val block = spec.substring(m.range.last, ids.getOrNull(i + 1)?.range?.first ?: spec.length)
+            val security = Regex("""security:\s*\n((?:\s+- oidc: \[\w+]\s*\n)+)""").find(block)
+                ?: error("${m.groupValues[1]}: no security block after operationId")
+            m.groupValues[1] to security.groupValues[1].contains("oidc: [upload]")
+        }.toMap()
+    }
+
+    private fun implemented(type: Class<*>): List<String> =
+        type.declaredMethods.mapNotNull { it.getAnnotation(ApiOperation::class.java)?.id }
+
+    @Test fun `spec parses to the T0_7 slice`() {
+        assertEquals(12, operations.size, operations.keys.toString())
+    }
+
+    @Test fun `every operation has exactly one client method`() {
+        val all = implemented(UploadClient::class.java) + implemented(ReadClient::class.java)
+        assertEquals(all.size, all.toSet().size, "duplicate @ApiOperation: $all")
+        assertEquals(operations.keys, all.toSet())
+    }
+
+    @Test fun `upload client implements exactly the upload-scope operations`() {
+        assertEquals(operations.filterValues { it }.keys, implemented(UploadClient::class.java).toSet())
+        assertTrue(operations.filterValues { !it }.keys.none { it in implemented(UploadClient::class.java) })
+    }
+}
