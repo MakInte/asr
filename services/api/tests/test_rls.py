@@ -1,0 +1,135 @@
+"""Cross-tenant isolation in the database itself, driven by the catalog (09 §9.1, 11 §3.7)."""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import contextmanager
+
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from fieldvoice_api.auth import StaticKeySource
+from fieldvoice_api.db import SET_CTX_SQL
+from fieldvoice_api.main import create_app
+
+from .conftest import Caller, flac, jwks, make_settings, ulid
+from .test_api import open_session, put_chunk, put_events, events_ndjson
+
+TENANT_TABLES_SQL = """
+SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attisdropped
+WHERE n.nspname = 'app' AND c.relkind IN ('r','p') ORDER BY 1"""
+
+
+def tenant_tables(conn) -> list[str]:
+    return [r[0] for r in conn.execute(TENANT_TABLES_SQL).fetchall()]
+
+
+@contextmanager
+def tx(conn, org=None, user=None, roles=("supervisor",)):
+    with conn.transaction():
+        conn.execute(SET_CTX_SQL, (str(org or ""), str(user or ""), ",".join(roles), "test"))
+        yield conn
+
+
+@pytest.fixture(scope="module")
+def seeded(client, pg):
+    """At least one row in every tenant table for both orgs, written through the API."""
+    out = {}
+    for org in ("A", "B"):
+        c = Caller(client, org=org)
+        device = c.enrol()
+        sid, _, _ = open_session(c, device=device)
+        put_chunk(c, sid, 1, flac(org))
+        put_events(c, sid, 1, events_ndjson())
+        body = b'{"t_mono_ns":5,"boot":1,"lat":41.9,"lon":-87.6,"provider":"gps","tier":"raw"}\n'
+        from .conftest import digest
+        r = client.put(f"/api/v1/devices/{device}/trail/{ulid()}", content=body,
+                       headers={**c.upload, "Repr-Digest": digest(body), "Content-Type": "application/x-ndjson"})
+        assert r.status_code == 201, r.text
+        out[org] = uuid.UUID(pg["orgs"][org])
+    return out
+
+
+@pytest.fixture
+def app_conn(pg):
+    with psycopg.connect(pg["app"]) as conn:
+        yield conn
+
+
+def test_every_tenant_table_has_forced_rls(superuser):
+    tables = superuser.execute(TENANT_TABLES_SQL).fetchall()
+    assert {t for t, *_ in tables} >= {"app_user", "device", "session", "audio_chunk", "session_events_part",
+                                       "context_event", "device_trail", "trail_batch"}
+    for name, rls, force in tables:
+        assert rls and force, name
+        n = superuser.execute("SELECT count(*) FROM pg_policies WHERE schemaname = 'app' AND tablename = %s "
+                              "AND policyname = 'tenant_isolation'", (name,)).fetchone()[0]
+        assert n == 1, name
+
+
+def test_every_primary_key_leads_with_org_id(superuser):
+    rows = superuser.execute("""
+        SELECT c.relname, (SELECT attname FROM pg_attribute WHERE attrelid = c.oid AND attnum = i.indkey[0])
+        FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'app' AND i.indisprimary AND c.relname NOT IN ('org', 'alembic_version')""").fetchall()
+    assert rows and all(col == "org_id" for _, col in rows), rows
+
+
+def test_app_role_cannot_bypass(superuser):
+    assert superuser.execute("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = 'fv_app'").fetchone() == \
+        (False, False)
+    owned = superuser.execute("SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+                              "WHERE n.nspname = 'app' AND pg_get_userbyid(c.relowner) = 'fv_app'").fetchone()[0]
+    assert owned == 0
+
+
+def test_cross_tenant_read_is_empty(app_conn, seeded, superuser):
+    for table in tenant_tables(superuser):
+        with tx(app_conn, org=seeded["A"]):
+            rows = app_conn.execute(f"SELECT org_id FROM app.{table}").fetchall()
+            assert rows and all(r[0] == seeded["A"] for r in rows), table
+
+
+def test_no_context_sees_nothing(app_conn, seeded, superuser):
+    for table in [*tenant_tables(superuser), "org"]:
+        with app_conn.transaction():
+            assert app_conn.execute(f"SELECT count(*) FROM app.{table}").fetchone()[0] == 0, table
+
+
+def test_cannot_write_into_another_org(app_conn, seeded):
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with tx(app_conn, org=seeded["A"]):
+            app_conn.execute("INSERT INTO app.app_user (org_id, kc_sub, display_name) VALUES (%s, 'x', 'x')",
+                             (seeded["B"],))
+
+
+def test_cannot_update_delete_or_move_another_orgs_rows(app_conn, seeded, superuser):
+    for table in tenant_tables(superuser):
+        with tx(app_conn, org=seeded["A"]):
+            try:
+                n = app_conn.execute(f"UPDATE app.{table} SET org_id = org_id WHERE org_id = %s",
+                                     (seeded["B"],)).rowcount
+            except psycopg.errors.InsufficientPrivilege:
+                n = 0  # append-only ledger: no UPDATE grant at all
+            assert n == 0, table
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        with tx(app_conn, org=seeded["A"]):
+            app_conn.execute("UPDATE app.session SET org_id = %s WHERE org_id = %s", (seeded["B"], seeded["A"]))
+
+
+def test_context_does_not_leak_across_transactions(app_conn, seeded):
+    with tx(app_conn, org=seeded["A"]):
+        pass
+    with app_conn.transaction():
+        assert app_conn.execute("SELECT app.current_org()").fetchone()[0] is None
+
+
+def test_api_refuses_to_start_as_a_privileged_role(pg):
+    app = create_app(make_settings(pg).model_copy(update={"database_url": pg["super"]}),
+                     keys=StaticKeySource(jwks()))
+    with pytest.raises(RuntimeError, match="fv_app"):
+        with TestClient(app):
+            pass

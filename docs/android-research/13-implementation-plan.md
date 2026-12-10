@@ -158,6 +158,7 @@ Write the decisions back into this plan.
   - Docker Compose including Keycloak with a dev realm;
   - Caddy and a tunnel script.
 - Test: pytest API tests that include the idempotency and 409 cases, and a test that tenant isolation returns 404 for another organisation's IDs.
+- Contract change (done in T2.4, see 13-progress): `PUT /sessions/{sid}` takes the start-time **open body** (`schemas/session-open.schema.json`) when the Session begins, so chunks upload while it records; the sealed manifest moves into `POST finalize`.
 
 **T2.5 Auth and enrolment.** deps: T2.4, T2.3.
 - Does: AppAuth sign-in against Keycloak; device registration; **two token slots** (read and upload-only, 12 R5) in `SecretStore`; and the 401 → refresh → "Sign in again" notice.

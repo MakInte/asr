@@ -106,14 +106,19 @@ def test_every_ref_resolves():
     resolve_all(SPEC_PATH, seen)
     names = {p.name for p in seen}
     # payloads come from the shared schemas, not copies
-    assert {"session-manifest.schema.json", "review-bundle.schema.json",
+    assert {"session-manifest.schema.json", "session-open.schema.json", "review-bundle.schema.json",
             "trail-point.schema.json", "session-event.schema.json"} <= names
 
 
 def test_shared_payloads_are_referenced_not_copied():
     ops = {op["operationId"]: op for _, _, op in OPS}
     body = lambda op, ct="application/json": op["requestBody"]["content"][ct]
-    assert body(ops["putSession"])["schema"]["$ref"] == "./session-manifest.schema.json"
+    # Session opens at start (start-time subset); the sealed manifest arrives with finalize (T2.4).
+    assert body(ops["putSession"])["schema"]["$ref"] == "./session-open.schema.json"
+    fin = SPEC["components"]["schemas"]["FinalizeRequest"]
+    assert body(ops["finalizeSession"])["schema"]["$ref"] == "#/components/schemas/FinalizeRequest"
+    assert fin["properties"]["manifest"]["$ref"] == "./session-manifest.schema.json"
+    assert "manifest" in fin["required"]
     assert body(ops["putTrailBatch"], "application/x-ndjson")["x-item-schema"]["$ref"] == "./trail-point.schema.json"
     assert body(ops["putEvents"], "application/x-ndjson")["x-item-schema"]["$ref"] == "./session-event.schema.json"
     result = ops["getSessionResult"]["responses"]["200"]["content"]["application/json"]["schema"]
@@ -143,6 +148,12 @@ def test_every_operation_declares_security_explicitly():
     for path, method, op in OPS:
         assert "security" in op, f"{method} {path}: state which credentials are accepted"
         assert scopes(op) <= {"upload", "read"}
+
+
+def test_read_only_operations_document_the_403_for_upload_only_tokens():
+    for path, method, op in OPS:
+        if "upload" not in scopes(op) and method != "head":
+            assert "403" in op["responses"], f"{method} {path}: upload-only token gets 403"
 
 
 def test_upload_only_credential_is_limited_to_uploads():

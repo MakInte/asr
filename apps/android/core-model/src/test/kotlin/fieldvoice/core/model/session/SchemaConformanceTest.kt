@@ -95,6 +95,16 @@ class SchemaConformanceTest {
         }
     }
 
+    @Test fun `session open round-trips, validates and is what its manifest implies`() {
+        val s = schema("session-open")
+        sessions.forEach { sess ->
+            val raw = json.parseToJsonElement(File(sess, "open.json").readText())
+            assertRoundTrip(SessionOpen.serializer(), raw, s, "${sess.name}/open.json")
+            val manifest = json.decodeFromString(SessionManifest.serializer(), File(sess, "manifest.json").readText())
+            assertEquals(json.decodeFromJsonElement(SessionOpen.serializer(), raw), manifest.toOpen(), sess.name)
+        }
+    }
+
     @Test fun `review fixtures round-trip and validate`() {
         val s = schema("review-bundle")
         val fixtures = File(dir, "fixtures/review-bundle").listFiles { f -> f.extension == "json" }!!

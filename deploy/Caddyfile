@@ -1,0 +1,21 @@
+# TLS is terminated by the tunnel (Cloudflare Tunnel / Tailscale Funnel; plan 13 P9), so Caddy serves
+# plain HTTP inside the Compose network. On a VM with its own hostname, set FV_SITE_ADDRESS to that
+# hostname and publish 443: Caddy then gets a certificate itself.
+{$FV_SITE_ADDRESS::80} {
+	encode zstd gzip
+	request_body /api/v1/sessions/* {
+		max_size 9MB
+	}
+	handle /auth/* {
+		reverse_proxy idp:8080
+	}
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+	handle /healthz {
+		reverse_proxy api:8000
+	}
+	handle {
+		respond 404
+	}
+}

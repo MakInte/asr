@@ -21,7 +21,7 @@ def validator(name: str) -> Draft202012Validator:
     return Draft202012Validator(schema)
 
 
-SCHEMAS = ["session-event", "session-manifest", "trail-point", "review-bundle"]
+SCHEMAS = ["session-event", "session-manifest", "session-open", "trail-point", "review-bundle"]
 
 
 @pytest.mark.parametrize("name", SCHEMAS)
@@ -44,7 +44,16 @@ def test_session_package_validates(session):
         v.validate(e)
     seqs = [e["seq"] for e in events]
     assert seqs == sorted(set(seqs)), "seq must be strictly increasing"
-    validator("session-manifest").validate(json.loads((session / "manifest.json").read_text()))
+    manifest = json.loads((session / "manifest.json").read_text())
+    validator("session-manifest").validate(manifest)
+    opened = json.loads((session / "open.json").read_text())
+    validator("session-open").validate(opened)
+    # The open body is the start-time subset of the sealed manifest: every value it has agrees.
+    for key, value in opened.items():
+        if key in ("audio", "location"):
+            assert value.items() <= manifest[key].items(), key
+        else:
+            assert value == manifest[key], key
     tv = validator("trail-point")
     for p in jsonl(session / "trail.jsonl"):
         tv.validate(p)
@@ -96,3 +105,30 @@ def test_manifest_slot_answer_needs_parent():
     m = json.loads((SESSIONS[0] / "manifest.json").read_text())
     m["purpose"] = "slot_answer"
     assert not validator("session-manifest").is_valid(m)
+
+
+# ---- session-open is a subset of the manifest, defined identically --------------------------
+
+def test_session_open_properties_are_the_manifests():
+    """Every session-open property is defined exactly as in the manifest (no drift), except the
+    documented trims: audio without chunks/gaps_ms_total, location without trail_points."""
+    manifest, opened = load("session-manifest"), load("session-open")
+    trims = {"audio": {"chunks", "gaps_ms_total"}, "location": {"trail_points"}}
+    for key, definition in opened["properties"].items():
+        expected = copy.deepcopy(manifest["properties"][key])
+        if key in trims:
+            for k in trims[key]:
+                expected["properties"].pop(k)
+            expected["required"] = [r for r in expected.get("required", []) if r not in trims[key]]
+            definition = {**definition, "required": definition.get("required", [])}
+        assert definition == expected, key
+    assert set(opened["required"]) <= set(manifest["required"])
+    assert opened["if"] == manifest["if"] and opened["then"] == manifest["then"]
+    # Nothing that only exists once the Session has ended.
+    assert not {"end", "duration_ms", "files"} & set(opened["properties"])
+
+
+def test_session_open_without_device_fails():
+    o = json.loads((SESSIONS[0] / "open.json").read_text())
+    del o["device"]
+    assert not validator("session-open").is_valid(o)

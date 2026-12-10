@@ -1,0 +1,60 @@
+"""The app implements exactly schemas/openapi.yaml's operations, each with the credentials it declares."""
+
+from __future__ import annotations
+
+import yaml
+from fastapi.routing import APIRoute
+
+from fieldvoice_api import devices, reports, sessions
+from fieldvoice_api.auth import StaticKeySource
+from fieldvoice_api.main import API_PREFIX, PUBLIC_ROUTES, create_app
+from fieldvoice_api.settings import Settings
+from fieldvoice_api.store import MemoryStore
+
+from .conftest import SCHEMAS, jwks
+
+SPEC = yaml.safe_load((SCHEMAS / "openapi.yaml").read_text())
+METHODS = {"get", "put", "post", "delete", "patch", "head"}
+
+
+def app():
+    return create_app(Settings(check_db_role=False), store=MemoryStore(), keys=StaticKeySource(jwks()))
+
+
+def spec_operations() -> dict[str, tuple[str, str, frozenset[str]]]:
+    out = {}
+    for path, item in SPEC["paths"].items():
+        for method, op in item.items():
+            if method in METHODS:
+                scopes = frozenset(s for req in op["security"] for v in req.values() for s in v)
+                out[op["operationId"]] = (method.upper(), API_PREFIX + path, scopes)
+    return out
+
+
+def all_routes():
+    """The app's own routes plus those of the routers it includes under /api/v1."""
+    yield from ((r.path, r) for r in app().routes if isinstance(r, APIRoute))
+    for module in (sessions, devices, reports):
+        yield from ((API_PREFIX + r.path, r) for r in module.router.routes)
+
+
+def app_operations() -> dict[str, tuple[str, str, frozenset[str]]]:
+    out = {}
+    for path, route in all_routes():
+        if path in PUBLIC_ROUTES:
+            continue
+        scopes = [getattr(d.call, "accepted_scopes", None) for d in route.dependant.dependencies]
+        scopes = [s for s in scopes if s is not None]
+        assert len(scopes) == 1, f"{route.path}: every non-public route needs exactly one require(...)"
+        for method in route.methods:
+            out[route.operation_id] = (method, path, scopes[0])
+    return out
+
+
+def test_app_implements_every_operation_with_the_declared_scopes():
+    assert app_operations() == spec_operations()
+
+
+def test_only_health_routes_are_public():
+    paths = {path for path, _ in all_routes()}
+    assert paths - {p for _, p, _ in spec_operations().values()} == PUBLIC_ROUTES

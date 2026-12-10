@@ -6,12 +6,16 @@ info:
   description: |
     Taken from docs/android-research/09-server-model.md §2 and changed by 12-reconciliation.md
     (R4, R5, R7, R10) and the implementation plan (13). Payloads that already have a JSON Schema in
-    this directory are referenced, never copied: the session manifest, the trail point, the session
-    event and the review bundle.
+    this directory are referenced, never copied: the session open body, the session manifest, the
+    trail point, the session event and the review bundle.
+
+    Upload order (T2.4): `putSession` with the open body when the Session begins; chunks and event
+    parts whenever they are ready (also during recording, for the hazard fast path); then
+    `finalizeSession` with the sealed manifest.
 
     Credentials (12 R5, ADR-0002). The phone holds two bearer tokens. The **read** token is the user's
     normal OIDC token. The **upload-only** token can only push a Session package and the location trail;
-    it is rejected by every operation whose `security` lists only `read`. Each operation's `security`
+    it is rejected with 403 `forbidden` by every operation whose `security` lists only `read`. Each operation's `security`
     says which tokens it accepts: `oidc: [upload]` means the upload-only token is accepted.
 
     Nothing remote can make the phone listen (12 R10): there is no operation, push message or callback
@@ -41,18 +45,23 @@ paths:
         - oidc: [upload]
         - oidc: [read]
       tags: [sessions]
-      summary: Create the session from its sealed manifest (idempotent)
+      summary: Open the session at its beginning, before it is sealed (idempotent)
       description: |
-        The body is the Session's `manifest.json`. `session_id` in the body must equal `{sid}`.
-        A repeat PUT with the same immutable fields (device, user, tool, `start`) returns 200;
-        a repeat that changes them returns 409 `session_conflict`. `urgent_hint` is a hint only
-        (12 R7): it creates an unconfirmed placeholder and is rate-limited per device.
+        Sent when the Session starts, so chunks and event parts can upload while it is still being
+        kept (hazard fast path, 09 §4.7). The body is the start-time subset of the manifest
+        (`session-open.schema.json`); the sealed `manifest.json` follows in `finalizeSession`.
+        `session_id` in the body must equal `{sid}`, and `device.device_id` must be a device the
+        caller enrolled (else 403 `device_not_owned`). A repeat PUT with the same immutable fields
+        (shift, purpose, device, user, tool, `start`) returns 200; a repeat that changes them returns
+        409 `session_conflict`. `urgent_hint` is a hint only (12 R7): it is rate-limited per device.
+        Over the limit the session is still created and stays urgent, but `urgent_throttled` is set
+        and supervisors are not notified again (11 §4.6: a hazard is never dropped).
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: './session-manifest.schema.json'
+              $ref: './session-open.schema.json'
       responses:
         '201':
           description: Created
@@ -83,6 +92,7 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Session' }
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -98,7 +108,8 @@ paths:
       tags: [sessions]
       summary: Upload one audio chunk
       description: |
-        The 2xx comes only after the object and its row are both durable. The same `(sid, seq)` with
+        The session must have been opened with `putSession` (else 404); chunks may arrive before or
+        after `finalizeSession`. The 2xx comes only after the object and its row are both durable. The same `(sid, seq)` with
         the same sha256 returns 200 `duplicate`; with a different sha256 it returns 409
         `chunk_digest_mismatch` (a seq is never reused for other content). A body that does not
         match its `Repr-Digest` returns 422 `digest_mismatch`. Maximum 8 MiB.
@@ -207,9 +218,13 @@ paths:
       tags: [sessions]
       summary: Declare the upload complete and queue the pipeline (idempotent)
       description: |
-        Idempotent: calling it again returns the current answer. 200 when every chunk and event part
-        is stored (pipeline queued, `receipt` present); 202 when parts are missing (`missing`,
-        `missing_event_parts`; `receipt` is null). The receipt is **unsigned** until pilot hardening
+        Carries the sealed manifest. Its immutable fields must equal those given to `putSession`, and
+        a chunk already stored must have the digest the manifest lists, else 409 (`session_conflict`,
+        `chunk_digest_mismatch`). Chunk seqs must be 1..n (else 422). Idempotent: calling it again with
+        the same manifest returns the current answer; a different manifest after the first finalize is
+        409 `session_conflict`. 200 when every chunk and event part is stored (pipeline queued,
+        `receipt` present); 202 when parts are missing (`missing`, `missing_event_parts`; `receipt`
+        is null). The receipt is **unsigned** until pilot hardening
         (ADR-0002, 12 R4): `jws` is always null, and the phone must not delete local audio because of it.
       requestBody:
         required: true
@@ -253,6 +268,7 @@ paths:
               schema:
                 $ref: './review-bundle.schema.json'
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -379,6 +395,7 @@ paths:
               schema:
                 $ref: './review-bundle.schema.json#/$defs/report'
         '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
@@ -548,6 +565,9 @@ components:
           type: [string, 'null']
           enum: [report, answer, command, empty, null]
         urgent: { type: boolean }
+        urgent_throttled:
+          type: boolean
+          description: The device was over its urgent-hint limit (12 R7); the session is urgent but not re-notified.
         device_id: { type: string }
         user_id: { type: string }
         t0_utc: { type: string, format: date-time }
@@ -580,21 +600,14 @@ components:
 
     FinalizeRequest:
       type: object
-      required: [chunk_count, chunks, events_parts, manifest_sha256]
-      description: The expected set. Must agree with the manifest sent to `putSession`, or 422.
+      required: [manifest, events_parts]
+      description: |
+        The sealed manifest and the number of `events.jsonl` parts. The expected chunk set is
+        `manifest.audio.chunks`.
       properties:
-        chunk_count: { type: integer, minimum: 1 }
-        chunks:
-          type: array
-          items:
-            type: object
-            required: [seq, sha256]
-            properties:
-              seq: { type: integer, minimum: 1 }
-              sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        manifest:
+          $ref: './session-manifest.schema.json'
         events_parts: { type: integer, minimum: 0 }
-        manifest_sha256:
-          $ref: '#/components/schemas/Sha256Hex'
 
     FinalizeResponse:
       type: object
@@ -610,7 +623,8 @@ components:
       type: object
       description: |
         What the server holds for the session (12 R4). Unsigned in v1 (ADR-0002): `jws` is null.
-        When signing lands, `jws` carries a JWS over the other fields with an org key pinned at enrolment.
+        `manifest_sha256` is the sha256 of the manifest in RFC 8785 (JCS) canonical form, so the phone
+        can recompute it from its own copy. When signing lands, `jws` carries a JWS over the other fields with an org key pinned at enrolment.
       required: [session_id, chunks, manifest_sha256, stored_at, jws]
       properties:
         session_id: { $ref: '#/components/schemas/Ulid' }

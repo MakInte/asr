@@ -1,0 +1,158 @@
+{
+  "realm": "fieldvoice",
+  "displayName": "FieldVoice (dev)",
+  "enabled": true,
+  "organizationsEnabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 600,
+  "ssoSessionIdleTimeout": 604800,
+  "ssoSessionMaxLifespan": 2592000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "roles": {
+    "realm": [
+      { "name": "field_worker", "description": "Crew member using the phone app" },
+      { "name": "supervisor", "description": "Reviews and dispatches reports" },
+      { "name": "admin", "description": "Org administrator" },
+      { "name": "auditor", "description": "Read-only audit access" }
+    ]
+  },
+  "defaultRole": { "name": "default-roles-fieldvoice", "composite": true, "composites": { "realm": ["offline_access"] } },
+  "clientScopes": [
+    {
+      "name": "read",
+      "description": "The user's normal access: read sessions, results and reports (12 R5)",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "upload",
+      "description": "Upload-only: push a Session package and the trail; cannot read (12 R5)",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "fieldvoice-api-audience",
+      "description": "aud=fieldvoice-api and the realm roles on every access token",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "false", "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        {
+          "name": "audience fieldvoice-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "fieldvoice-api", "access.token.claim": "true", "id.token.claim": "false" }
+        },
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "realm_access.roles", "multivalued": "true", "access.token.claim": "true",
+                      "id.token.claim": "false", "userinfo.token.claim": "false", "jsonType.label": "String" }
+        },
+        {
+          "name": "username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": { "user.attribute": "username", "claim.name": "preferred_username", "access.token.claim": "true",
+                      "id.token.claim": "true", "jsonType.label": "String" }
+        }
+      ]
+    },
+    {
+      "name": "organization",
+      "description": "Organization membership with the organization id (09 §2.1)",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        {
+          "name": "organization",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-organization-membership-mapper",
+          "config": { "claim.name": "organization", "addOrganizationId": "true", "multivalued": "true",
+                      "access.token.claim": "true", "id.token.claim": "false", "jsonType.label": "JSON" }
+        }
+      ]
+    },
+    {
+      "name": "basic",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "false", "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        { "name": "sub", "protocol": "openid-connect", "protocolMapper": "oidc-sub-mapper",
+          "config": { "access.token.claim": "true", "introspection.token.claim": "true" } },
+        { "name": "auth_time", "protocol": "openid-connect", "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "config": { "user.session.note": "AUTH_TIME", "claim.name": "auth_time", "jsonType.label": "long",
+                      "access.token.claim": "true", "id.token.claim": "true" } }
+      ]
+    }
+  ],
+  "defaultDefaultClientScopes": ["basic", "fieldvoice-api-audience"],
+  "defaultOptionalClientScopes": ["read", "upload", "organization"],
+  "clients": [
+    {
+      "clientId": "fieldvoice-android",
+      "name": "FieldVoice Android",
+      "description": "Phone app: public client, authorization code + PKCE S256 (AppAuth, T2.5)",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": ["fieldvoice://oauth2redirect"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "fieldvoice://oauth2redirect" },
+      "fullScopeAllowed": true,
+      "defaultClientScopes": ["basic", "fieldvoice-api-audience"],
+      "optionalClientScopes": ["read", "upload", "organization", "offline_access"]
+    },
+    {
+      "clientId": "fieldvoice-dev-cli",
+      "name": "Dev CLI (dev realm only)",
+      "description": "Password grant for curl and smoke tests. Never present in a pilot realm.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "fullScopeAllowed": true,
+      "defaultClientScopes": ["basic", "fieldvoice-api-audience"],
+      "optionalClientScopes": ["read", "upload", "organization"]
+    }
+  ],
+  "users": [
+    {
+      "username": "worker",
+      "email": "worker@dev-org.fieldvoice.invalid",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Worker",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "${FV_DEV_PASSWORD}", "temporary": false }],
+      "realmRoles": ["default-roles-fieldvoice", "field_worker"]
+    },
+    {
+      "username": "supervisor",
+      "email": "supervisor@dev-org.fieldvoice.invalid",
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Supervisor",
+      "enabled": true,
+      "credentials": [{ "type": "password", "value": "${FV_DEV_PASSWORD}", "temporary": false }],
+      "realmRoles": ["default-roles-fieldvoice", "supervisor"]
+    }
+  ],
+  "organizations": [
+    {
+      "name": "Dev org",
+      "alias": "dev-org",
+      "enabled": true,
+      "domains": [{ "name": "dev-org.fieldvoice.invalid", "verified": false }],
+      "members": [
+        { "username": "worker", "membershipType": "UNMANAGED" },
+        { "username": "supervisor", "membershipType": "UNMANAGED" }
+      ]
+    }
+  ]
+}

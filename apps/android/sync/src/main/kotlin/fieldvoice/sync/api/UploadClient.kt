@@ -1,7 +1,7 @@
 package fieldvoice.sync.api
 
 import fieldvoice.core.model.session.FieldVoiceJson
-import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.TrailPoint
 import kotlinx.serialization.KSerializer
 import okhttp3.HttpUrl
@@ -19,10 +19,14 @@ import okhttp3.RequestBody.Companion.toRequestBody
 class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSource) {
     private val core = HttpCore(baseUrl, http, uploadToken)
 
-    /** 201 created or 200 already there. 409 `session_conflict` comes back as [ApiFailure.Http]. */
+    /**
+     * Opens the session when it starts, so chunks can upload while it records (hazard fast path).
+     * 201 created or 200 already there. 409 `session_conflict` comes back as [ApiFailure.Http].
+     * The sealed manifest goes with [finalizeSession].
+     */
     @ApiOperation("putSession")
-    fun putSession(manifest: SessionManifest): ApiResult<ServerSession> = core.exchange(
-        { url(core.url("sessions", manifest.sessionId)).put(core.json(manifest, SessionManifest.serializer())) },
+    fun putSession(open: SessionOpen): ApiResult<ServerSession> = core.exchange(
+        { url(core.url("sessions", open.sessionId)).put(core.json(open, SessionOpen.serializer())) },
         { it },
         { ApiResult.Ok(core.decode(it, ServerSession.serializer()), it.code) },
     )
@@ -55,7 +59,10 @@ class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSourc
                 .put(ndjson.toRequestBody(NDJSON))
         }
 
-    /** 200 complete (with the unsigned receipt) or 202 with `missing` parts. Idempotent. */
+    /**
+     * Sends the sealed manifest. 200 complete (with the unsigned receipt) or 202 with `missing` parts.
+     * Idempotent for the same manifest; 409 if it disagrees with the open body or a stored chunk.
+     */
     @ApiOperation("finalizeSession")
     fun finalizeSession(sid: String, request: FinalizeRequest): ApiResult<FinalizeResponse> = core.exchange(
         { url(core.url("sessions", sid, "finalize")).post(core.json(request, FinalizeRequest.serializer())) },

@@ -1,0 +1,48 @@
+# Development server (plan 13 T2.4, P9)
+
+Docker Compose on the Mac, reached by the phone through an HTTPS tunnel. Services: Postgres 18 + PostGIS 3.7 (`db`), Garage S3 (`s3`), Keycloak 26.8 with the dev realm (`idp`), the api (`api`, plus a one-shot `migrate`), and Caddy on `127.0.0.1:8088` routing `/api/*` and `/auth/*`.
+
+```sh
+deploy/gen-env.sh                 # once: deploy/.env with random secrets (gitignored)
+# edit FV_PUBLIC_URL in deploy/.env to the tunnel's https origin (see below)
+deploy/up.sh                      # compose up --build, Garage layout/key/bucket, waits for /healthz and Keycloak
+deploy/tunnel.sh cloudflare       # or: deploy/tunnel.sh tailscale
+docker compose -f deploy/docker-compose.yml down       # add -v to wipe the database and objects
+```
+
+The phone then uses `${FV_PUBLIC_URL}/api/v1` and the issuer `${FV_PUBLIC_URL}/auth/realms/fieldvoice`. Dev users `worker` and `supervisor` (password `FV_DEV_PASSWORD`) are members of the Keycloak organization `dev-org`, which `migrate` seeds as the api's org. A token for curl (dev realm only):
+
+```sh
+curl -s -X POST "$FV_PUBLIC_URL/auth/realms/fieldvoice/protocol/openid-connect/token" \
+  -d grant_type=password -d client_id=fieldvoice-dev-cli -d username=worker \
+  --data-urlencode "password=$FV_DEV_PASSWORD" -d 'scope=openid read organization'   # or: scope=upload organization
+```
+
+`postgis/postgis` publishes amd64 images only; on Apple silicon `db` runs emulated (`platform: linux/amd64`).
+
+## Environment (`deploy/.env`)
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `FV_PUBLIC_URL` | idp, api | Public https origin, no trailing slash. **Must be stable**: Keycloak puts it in every token's `iss`, and the api checks `iss` = `$FV_PUBLIC_URL/auth/realms/fieldvoice`. `http://localhost:8088` for local-only use |
+| `FV_HTTP_PORT` | caddy | Loopback port Caddy listens on (default 8088) |
+| `FV_SITE_ADDRESS` | caddy | Only on a VM where Caddy terminates TLS: its hostname. Default `:80` (TLS ends at the tunnel) |
+| `FV_DB_SUPERUSER_PASSWORD` | db | Postgres superuser; used only by the init script |
+| `FV_DB_MIGRATE_PASSWORD` | db, migrate | `fv_migrate`, which runs Alembic as `fv_owner` |
+| `FV_DB_APP_PASSWORD` | db, api | `fv_app`: the api's runtime role. Not an owner, `NOBYPASSRLS`; the api refuses to start otherwise |
+| `KC_DB_PASSWORD`, `KC_ADMIN_PASSWORD` | db, idp | Keycloak's own database role, and the bootstrap admin (`admin`) |
+| `FV_DEV_PASSWORD` | idp | Password of the dev realm users (substituted into the realm import) |
+| `FV_DEV_ORG_ALIAS` | migrate | Keycloak organization alias seeded as the api's org (default `dev-org`) |
+| `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | s3 | Garage node secrets (32-byte hex; any string) |
+| `FV_S3_ACCESS_KEY_ID`, `FV_S3_SECRET_ACCESS_KEY` | s3, api | The api's Garage key (`GK` + 24 hex; 64 hex), imported by `garage-init.sh` |
+| `CLOUDFLARE_TUNNEL_TOKEN` | tunnel | Named Cloudflare Tunnel token; its public hostname routes to `http://caddy:80` |
+
+The api reads `FV_*` settings (`services/api/src/fieldvoice_api/settings.py`); Compose sets them from the table above. Others with defaults: `FV_URGENT_HINTS_PER_DEVICE_PER_HOUR` (10, 12 R7), `FV_MAX_CHUNK_BYTES` (8 MiB), `FV_MAX_NDJSON_BYTES` (5 MiB), `FV_STORE` (`s3` or `file` with `FV_FILE_STORE_ROOT`).
+
+## Tunnel
+
+Quick tunnels (`trycloudflare.com`) change hostname every run, which breaks the token issuer, so `tunnel.sh` supports only a **named Cloudflare Tunnel** (runs `cloudflared` as the Compose `tunnel` profile) or **Tailscale Funnel** (`https://<machine>.<tailnet>.ts.net`, runs on the Mac). Set `FV_PUBLIC_URL` first, then `up.sh`, then `tunnel.sh`.
+
+## Tests
+
+`cd services/api && uv run pytest -q`. DB tests use `FV_TEST_PG_URL` (a superuser URL, as in CI) or start a throwaway `postgis/postgis:18-3.7` container with the Docker CLI; without either they skip with the reason.

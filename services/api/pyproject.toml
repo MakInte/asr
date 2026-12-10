@@ -1,0 +1,38 @@
+[project]
+name = "fieldvoice-api"
+version = "0.1.0"
+description = "FieldVoice minimum server slice (plan 13, T2.4): sessions, chunks, events, finalize, devices, trail"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fieldvoice-core",
+    "fastapi>=0.135",
+    "uvicorn[standard]>=0.30",
+    "psycopg[binary,pool]>=3.2",
+    "alembic>=1.14",
+    "pyjwt[crypto]>=2.10",
+    "boto3>=1.35",
+    "pydantic-settings>=2.6",
+]
+
+[project.scripts]
+fieldvoice-admin = "fieldvoice_api.admin:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27", "moto[s3]>=5", "jsonschema>=4.23", "pyyaml>=6"]
+
+[tool.uv]
+# 09 §0: newest release that is at least two weeks old.
+exclude-newer = "2026-11-26T00:00:00Z"
+
+[tool.uv.sources]
+fieldvoice-core = { path = "../../packages/fieldvoice-core", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fieldvoice_api"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

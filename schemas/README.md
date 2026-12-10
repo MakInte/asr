@@ -8,11 +8,12 @@ Both test suites check the same three things on the same files: every example ro
 |---|---|
 | `session-event.schema.json` | One line of a Session's `events.jsonl` (envelope + typed body). Unknown `type`s and properties must be ignored by readers |
 | `trail-point.schema.json` | One line of `trail.jsonl` |
-| `session-manifest.schema.json` | `manifest.json`, written last when a Session is sealed |
+| `session-manifest.schema.json` | `manifest.json`, written last when a Session is sealed; sent with `POST /sessions/{sid}/finalize` |
+| `session-open.schema.json` | `PUT /sessions/{sid}` at the Session's start: the start-time subset of the manifest, so chunks upload while it records (T2.4). Each property is defined exactly as in the manifest (a test checks it) |
 | `review-bundle.schema.json` | `GET /sessions/{sid}/result`: what the phone reviews |
 | `openapi.yaml` | OpenAPI 3.1, the v1 minimum slice (plan 13 T0.7). `$ref`s the files above. Each operation's `security` says whether the upload-only token is accepted (`oidc: [upload]`, 12 R5). The phone's client is hand-written in `apps/android/sync` (`fieldvoice.sync.api`) and a JVM test checks it covers every `operationId` |
 
-`examples/` holds a complete example Session package; `fixtures/review-bundle/` holds canned results that the stub report endpoint (T4.1) and the phone's JVM tests both use. `tests/` validates everything, including the OpenAPI lint, `$ref` resolution and the 12 R10 contract test (no operation, push message or callback can start capture): `uv run --no-project --with pytest --with jsonschema --with pyyaml --with openapi-spec-validator pytest schemas`.
+`examples/` holds a complete example Session package (plus its `open.json`); `fixtures/review-bundle/` holds canned results that the stub report endpoint (T4.1) and the phone's JVM tests both use. `tests/` validates everything, including the OpenAPI lint, `$ref` resolution and the 12 R10 contract test (no operation, push message or callback can start capture): `uv run --no-project --with pytest --with jsonschema --with pyyaml --with openapi-spec-validator pytest schemas`.
 
 ## Changes from the research drafts
 

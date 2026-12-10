@@ -1,0 +1,110 @@
+# Development server for the phone (plan 13 P9, T2.4): Postgres 18 + PostGIS, Garage (S3), Keycloak,
+# the api and Caddy. Expose it with deploy/tunnel.sh. Usage: deploy/README.md.
+#
+#   deploy/gen-env.sh            # once: writes deploy/.env with random secrets (gitignored)
+#   deploy/up.sh                 # compose up + Garage bucket/key + dev org
+name: fieldvoice
+
+x-api: &api
+  build: { context: .., dockerfile: deploy/api.Dockerfile }
+  image: fieldvoice/api:${FV_VERSION:-dev}
+  environment: &api-env
+    FV_DATABASE_URL: postgresql://fv_app:${FV_DB_APP_PASSWORD:?}@db:5432/fieldvoice
+    FV_MIGRATE_DATABASE_URL: postgresql://fv_migrate:${FV_DB_MIGRATE_PASSWORD:?}@db:5432/fieldvoice
+    FV_OIDC_ISSUER: ${FV_PUBLIC_URL:?}/auth/realms/fieldvoice
+    FV_OIDC_JWKS_URL: http://idp:8080/auth/realms/fieldvoice/protocol/openid-connect/certs
+    FV_OIDC_AUDIENCE: fieldvoice-api
+    FV_STORE: s3
+    FV_S3_ENDPOINT: http://s3:3900
+    FV_S3_REGION: garage
+    FV_S3_BUCKET: fv-audio
+    FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
+    FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgis/postgis:18-3.7
+    platform: linux/amd64            # the image is amd64 only; emulated on Apple silicon
+    environment:
+      POSTGRES_PASSWORD: ${FV_DB_SUPERUSER_PASSWORD:?}
+      POSTGRES_DB: fieldvoice
+      FV_DB_MIGRATE_PASSWORD: ${FV_DB_MIGRATE_PASSWORD:?}
+      FV_DB_APP_PASSWORD: ${FV_DB_APP_PASSWORD:?}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+    volumes:
+      - pg:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ../services/api/sql/bootstrap.sql:/fieldvoice/bootstrap.sql:ro
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d fieldvoice"], interval: 5s, retries: 30 }
+    restart: unless-stopped
+
+  migrate:
+    <<: *api
+    restart: "no"
+    command: ["sh", "-c", "fieldvoice-admin migrate && fieldvoice-admin seed-org ${FV_DEV_ORG_ALIAS:-dev-org} 'Dev org'"]
+    depends_on: { db: { condition: service_healthy } }
+
+  s3:
+    image: dxflrs/garage:v2.6.0
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?}
+      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?}
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    restart: unless-stopped
+    # bucket fv-audio and the api key are created by deploy/garage-init.sh (the image has no shell)
+
+  idp:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm", "--http-relative-path=/auth"]   # pilot: `start --optimized`
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?}
+      KC_HOSTNAME: ${FV_PUBLIC_URL:?}/auth     # stable issuer, whatever the tunnel's internal hop
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"  # the api fetches JWKS from http://idp:8080 directly
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      FV_DEV_PASSWORD: ${FV_DEV_PASSWORD:?}    # used by the realm import for the dev users
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  api:
+    <<: *api
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      s3: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+
+  caddy:
+    image: caddy:2.11.9
+    environment:
+      FV_SITE_ADDRESS: ${FV_SITE_ADDRESS:-:80}
+    ports: ["127.0.0.1:${FV_HTTP_PORT:-8088}:80"]   # loopback only: the tunnel is the way in
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [api, idp]
+    restart: unless-stopped
+
+  tunnel:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:2026.11.1
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}   # named tunnel whose public hostname routes to http://caddy:80
+    depends_on: [caddy]
+    restart: unless-stopped
+
+volumes: { pg: {}, garage-meta: {}, garage-data: {}, caddy-data: {} }

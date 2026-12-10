@@ -44,3 +44,29 @@ jobs:
       - name: fieldvoice-core conformance tests
         working-directory: packages/fieldvoice-core
         run: uv run --locked pytest -q
+
+  server:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:18-3.7
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fieldvoice
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d fieldvoice"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: API, upload protocol and RLS tests (Postgres 18 + PostGIS service container)
+        env:
+          FV_TEST_PG_URL: postgresql://postgres:postgres@localhost:5432/fieldvoice
+        run: uv run --locked pytest -q
+      - name: Compose file is valid
+        working-directory: deploy
+        run: cp .env.example .env && docker compose config --quiet

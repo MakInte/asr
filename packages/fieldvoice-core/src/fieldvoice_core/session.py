@@ -459,3 +459,70 @@ class SessionManifest(_Open):
     def model_post_init(self, _: Any) -> None:
         if self.purpose == "slot_answer" and (self.parent_report_id is None or self.slot is None):
             raise ValueError("a slot_answer needs parent_report_id and slot")
+
+
+# ---- session open (PUT /sessions/{sid}) ----------------------------------------------------
+
+
+class OpenAudio(_Open):
+    """``audio`` as known at start: the manifest's without ``chunks`` and ``gaps_ms_total``."""
+
+    codec: Literal["flac"]
+    sample_rate: Literal[16000]
+    channels: Literal[1]
+    bits: Literal[16]
+    source: Literal["voice_recognition", "unprocessed", "mic"]
+    chunk_ms: Literal[30000]
+    routes: list[AudioRoute] | None = None
+
+
+class OpenLocation(_Open):
+    permission: Literal["fine", "coarse", "none"] | None = None
+    services_on: bool | None = None
+    trail_from_mono_ns: int | None = None
+
+
+class SessionOpen(_Open):
+    """Body of ``PUT /sessions/{sid}`` (/schemas/session-open): the start-time subset of the manifest.
+
+    Sent when the Session starts so chunks can upload while it records; the sealed
+    :class:`SessionManifest` follows with finalize and must agree on :data:`IMMUTABLE_OPEN_FIELDS`.
+    """
+
+    schema_version: Literal["1.0"]
+    session_id: ULID
+    shift_id: ULID
+    purpose: Literal["report", "slot_answer"]
+    tool: ManifestTool
+    app: ManifestApp
+    device: ManifestDevice
+    user_id: str
+    tz: str
+    boot: Annotated[int, Field(ge=0)]
+    created_utc_ms: int
+    start: ManifestStart
+    engines: ManifestEngines
+    privacy: ManifestPrivacy
+    parent_report_id: str | None = None
+    slot: str | None = None
+    org_id: str | None = None
+    locale: str | None = None
+    urgent_hint: bool | None = None
+    audio: OpenAudio | None = None
+    location: OpenLocation | None = None
+
+    def model_post_init(self, _: Any) -> None:
+        if self.purpose == "slot_answer" and (self.parent_report_id is None or self.slot is None):
+            raise ValueError("a slot_answer needs parent_report_id and slot")
+
+
+#: Fields a sealed manifest must repeat unchanged from its :class:`SessionOpen` (09 §2.3 S1).
+IMMUTABLE_OPEN_FIELDS = ("session_id", "shift_id", "purpose", "parent_report_id", "slot", "tool", "device", "user_id", "start")
+
+
+def open_conflicts(opened: dict[str, Any], manifest: dict[str, Any]) -> list[str]:
+    """Names of the immutable fields where a manifest (or a repeated open) disagrees with the open.
+
+    Both arguments are wire dicts (``dump`` output), so unknown extra properties take part too.
+    """
+    return [k for k in IMMUTABLE_OPEN_FIELDS if opened.get(k) != manifest.get(k)]

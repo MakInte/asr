@@ -17,7 +17,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from fieldvoice_core.review import ReviewBundle
-from fieldvoice_core.session import EVENT_TYPES, Event, SessionManifest, TrailPoint, dump, parse_event
+from fieldvoice_core.session import EVENT_TYPES, Event, SessionManifest, SessionOpen, TrailPoint, dump, open_conflicts, parse_event
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "schemas"
 SESSIONS = sorted((SCHEMAS / "examples").glob("session-*"))
@@ -78,6 +78,17 @@ def test_manifest_round_trips(session):
     out = dump(SessionManifest.model_validate(raw))
     assert normal(out) == normal(raw)
     validator("session-manifest").validate(out)
+
+
+@pytest.mark.parametrize("session", SESSIONS, ids=lambda p: p.name)
+def test_session_open_round_trips_and_matches_its_manifest(session):
+    raw = json.loads((session / "open.json").read_text())
+    out = dump(SessionOpen.model_validate(raw))
+    assert normal(out) == normal(raw)
+    validator("session-open").validate(out)
+    manifest = dump(SessionManifest.model_validate_json((session / "manifest.json").read_text()))
+    assert open_conflicts(out, manifest) == []
+    assert open_conflicts(out, {**manifest, "tool": {**manifest["tool"], "id": "other"}}) == ["tool"]
 
 
 @pytest.mark.parametrize("fixture", FIXTURES, ids=lambda p: p.stem)

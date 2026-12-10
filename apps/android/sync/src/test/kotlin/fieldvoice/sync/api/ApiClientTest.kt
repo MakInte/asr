@@ -7,6 +7,7 @@ import fieldvoice.core.model.review.ReviewBundle
 import fieldvoice.core.model.review.Severity
 import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.TrailPoint
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -152,18 +153,19 @@ class ApiClientTest {
 
     // ---- session, events, trail, finalize ------------------------------------------------------------
 
-    @Test fun `putSession sends the manifest as written by core-model`() {
-        val manifestJson = exampleSession.resolve("manifest.json").readText()
-        val manifest = FieldVoiceJson.decodeFromString(SessionManifest.serializer(), manifestJson)
-        respond(201, """{"id":"$sid","state":"receiving","device_id":"dev_7Q2","user_id":"usr_41"}""")
+    @Test fun `putSession sends the start-time open body as written by core-model`() {
+        val openJson = exampleSession.resolve("open.json").readText()
+        val open = FieldVoiceJson.decodeFromString(SessionOpen.serializer(), openJson)
+        respond(201, """{"id":"$sid","state":"receiving","device_id":"dev_7Q2","user_id":"usr_41","urgent":true,"urgent_throttled":false}""")
 
-        val result = upload.putSession(manifest)
+        val result = upload.putSession(open)
 
         assertIs<ApiResult.Ok<ServerSession>>(result)
         assertEquals(201, result.status)
+        assertEquals(false, result.value.urgentThrottled)
         val req = taken()
         assertEquals("/api/v1/sessions/$sid", req.url.encodedPath)
-        assertEquals(Json.parseToJsonElement(manifestJson), Json.parseToJsonElement(req.body!!.utf8()))
+        assertEquals(Json.parseToJsonElement(openJson), Json.parseToJsonElement(req.body!!.utf8()))
     }
 
     @Test fun `putEvents and putTrailBatch send NDJSON with a digest`() {
@@ -192,14 +194,16 @@ class ApiClientTest {
     @Test fun `finalize surfaces 202 missing parts and the unsigned receipt`() {
         val session = """{"id":"$sid","state":"receiving","device_id":"d","user_id":"u","missing":[2]}"""
         respond(202, """{"session":$session,"receipt":null}""")
-        val request = FinalizeRequest(2, listOf(ChunkDigest(1, "a".repeat(64)), ChunkDigest(2, "b".repeat(64))), 1, "c".repeat(64))
+        val manifestJson = exampleSession.resolve("manifest.json").readText()
+        val request = FinalizeRequest(FieldVoiceJson.decodeFromString(SessionManifest.serializer(), manifestJson), eventsParts = 1)
         val partial = upload.finalizeSession(sid, request)
         assertIs<ApiResult.Ok<FinalizeResponse>>(partial)
         assertEquals(202, partial.status)
         assertEquals(listOf(2), partial.value.session.missing)
         assertNull(partial.value.receipt)
         val sent = Json.parseToJsonElement(taken().body!!.utf8()).jsonObject
-        assertEquals(setOf("chunk_count", "chunks", "events_parts", "manifest_sha256"), sent.keys)
+        assertEquals(setOf("manifest", "events_parts"), sent.keys)
+        assertEquals(Json.parseToJsonElement(manifestJson), sent["manifest"])
 
         val receipt = """{"session_id":"$sid","chunks":[{"seq":1,"sha256":"${"a".repeat(64)}"}],"manifest_sha256":"${"c".repeat(64)}","stored_at":"2026-12-10T12:00:00Z","jws":null}"""
         respond(200, """{"session":${session.replace("\"missing\":[2]", "\"missing\":[]")},"receipt":$receipt}""")

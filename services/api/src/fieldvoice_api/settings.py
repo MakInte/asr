@@ -1,0 +1,46 @@
+"""Process settings (09 §7.4): `FV_` environment variables; secrets may come from /run/secrets files."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_SECRETS = "/run/secrets"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="FV_", secrets_dir=_SECRETS if Path(_SECRETS).is_dir() else None, extra="ignore"
+    )
+
+    # Postgres as the runtime role fv_app (never an owner, never BYPASSRLS).
+    database_url: str = "postgresql://fv_app@localhost:5432/fieldvoice"
+    db_pool_max: int = 10
+    # Refuse to start as a superuser, BYPASSRLS role or table owner (09 §7.4). Only tests turn it off.
+    check_db_role: bool = True
+
+    # OIDC (Keycloak). JWKS defaults to the issuer's Keycloak certs endpoint.
+    oidc_issuer: str = "http://localhost:8080/auth/realms/fieldvoice"
+    oidc_audience: str = "fieldvoice-api"
+    oidc_jwks_url: str | None = None
+    oidc_algorithms: list[str] = ["RS256", "ES256"]
+
+    # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
+    store: Literal["s3", "file"] = "s3"
+    s3_endpoint: str | None = None
+    s3_region: str = "garage"
+    s3_bucket: str = "fv-audio"
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    file_store_root: str = "./.objects"
+
+    # Limits
+    max_chunk_bytes: int = 8 * 1024 * 1024        # openapi putChunk
+    max_ndjson_bytes: int = 5 * 1024 * 1024       # 11 §4.2
+    urgent_hints_per_device_per_hour: int = 10    # 12 R7, 11 §4.6
+
+    @property
+    def jwks_url(self) -> str:
+        return self.oidc_jwks_url or self.oidc_issuer.rstrip("/") + "/protocol/openid-connect/certs"

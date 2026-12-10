@@ -2,6 +2,7 @@ package fieldvoice.sync.api
 
 import fieldvoice.core.model.review.GeoPoint
 import fieldvoice.core.model.review.Severity
+import fieldvoice.core.model.session.SessionManifest
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -33,6 +34,8 @@ data class ServerSession(
     val stage: String? = null,
     val outcome: String? = null,
     val urgent: Boolean? = null,
+    /** Over the per-device urgent-hint limit (12 R7): still urgent, but supervisors aren't re-notified. */
+    val urgentThrottled: Boolean? = null,
     val t0Utc: String? = null,
     val chunksReceived: Int? = null,
     val chunksExpected: Int? = null,
@@ -53,19 +56,16 @@ data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val poin
 
 @Serializable data class ChunkDigest(val seq: Int, val sha256: String)
 
+/** The sealed manifest; the expected chunk set is `manifest.audio.chunks`. */
 @Serializable
-data class FinalizeRequest(
-    val chunkCount: Int,
-    val chunks: List<ChunkDigest>,
-    val eventsParts: Int,
-    val manifestSha256: String,
-)
+data class FinalizeRequest(val manifest: SessionManifest, val eventsParts: Int)
 
 @Serializable
 data class FinalizeResponse(val session: ServerSession, val receipt: FinalizeReceipt? = null)
 
 /**
  * 12 R4 receipt. **Unsigned in v1** (ADR-0002): [jws] is null, so it is not a licence to delete local audio.
+ * [manifestSha256] is over the manifest's RFC 8785 (JCS) form.
  */
 @Serializable
 data class FinalizeReceipt(
