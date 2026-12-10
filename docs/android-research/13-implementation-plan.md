@@ -1,0 +1,277 @@
+# 13 — Android app implementation plan
+
+Status: agreed 2026-12-10. This plan turns 07 (architecture), 08 (phone model), 10 (phone security) and 12 (reconciliation) into milestones and tickets. **It takes precedence over 01–12 wherever they conflict.** The research documents are kept as historical record and are not being rewritten. Terms follow [/GLOSSARY.md](../../GLOSSARY.md).
+
+## 1. Decisions that shape this plan
+
+| # | Decision | Effect on the research | Record |
+|---|---|---|---|
+| P1 | **US only, US English only** | Drops Kannada-English, the DPDP Act, Xiaomi phones and the on-site Mac. Adds BIPA, CUBI and all-party consent to the scope | [ADR-0001](../adr/0001-us-only-english-pilot.md) |
+| P2 | **No speaker identification** of any kind, wearer verification included | Removes wearer verification from 07 §2 | ADR-0001 |
+| P3 | Scope is **Android plus the minimum server slice** it needs (`/schemas`, session, chunk, events, finalize, result, plus a stub report endpoint). ASR, extraction, geo and the dashboard get a separate server plan | — | — |
+| P4 | **Two-tier security.** A structural baseline from the start; DPoP or mTLS, attestation, signed receipts and hardened mode come in the pilot milestone | Changes 10 §0 items 3 and 5 and 12 R4/R5 timing | [ADR-0002](../adr/0002-two-tier-phone-security.md) |
+| P5 | The **first milestone is a measurement build**. Phase 0 data comes from production capture code | Replaces 07 §8's script-based Phase 0 on the phone side | — |
+| P6 | **minSdk 29**, targetSdk and compileSdk 36 | Drops 08 §8.4's API 26–28 fallbacks | — |
+| P7 | The review flow is built against a **stub report endpoint** that returns canned `ReportDraft` fixtures | Review doesn't wait for the AI pipeline | — |
+| P8 | The legacy code moves to **`legacy/`** (`voice-recorder/`, `project-alpha/`, `testset/`) | As in 07 §6.1 | — |
+| P9 | Development server: **Docker Compose on the Mac behind a TLS tunnel** (Cloudflare Tunnel or Tailscale Funnel). Pilot: a small cloud VM | Required by 08 F15 (no LAN IPs) | — |
+| P10 | Builder: one developer with Claude agents. Tickets are about 1–2 days each, have an acceptance test, and are JVM-testable where possible | — | — |
+| P11 | **Legal sign-off gate.** Only the consenting in-house team uses the app until legal review signs off on the consent notice, location notice and retention | — | — |
+
+Small corrections to the research, adopted here:
+- The commit call is **`POST /sessions/{sid}/finalize`** (09). 08 §3.5 calls it `commit`. Session create is **`PUT /sessions/{sid}`** (09), not `POST /sessions`.
+- compileSdk is **37.1** (Compose 1.13 requires it); targetSdk stays 36.
+- The `chunk` event body uses `chunk_seq` (08's `seq` collided with the envelope). The review payload is 09's `ReviewBundle` extended with 08's review fields. See [schemas/README.md](../../schemas/README.md).
+- The 08 §9.5 screenshot matrix drops `kn` and keeps `en` at 1× and 2× font scale.
+- Battery and fault-matrix devices are **Pixel and Samsung**.
+- Until the signed receipt exists (P4), the phone keeps encrypted audio until local retention expires (7 days) instead of crypto-shredding on acknowledgement.
+
+### Hardware status
+
+There's no physical phone yet, only the emulator: SDK 37 images, and Android Studio's bundled JDK 25 (the system `java` isn't installed). Tickets tagged **[HW]** need a real Pixel or Samsung and/or Bluetooth earbuds. They can be written and unit-tested on the emulator, but they aren't **done** until they've run on hardware.
+
+## 2. Milestones
+
+| M | Name | Research phase | Exit criterion |
+|---|---|---|---|
+| M0 | Foundations | — | `./gradlew check` and `uv run pytest` are green in CI. A schema round-trip runs Kotlin → Python → Kotlin. The legacy code is moved |
+| M1 | Measurement build | Phase 0 (phone side) | The team can run a shift, capture button-triggered Sessions on the phone mic and on the earbud mic, log KWS detections, and export a battery report. **[HW]** for the numbers themselves |
+| M2 | Skeleton | Phase 1 | A button-triggered Session appears on the server with an aligned GPS trail, and survives airplane mode, process death and reboot |
+| M3 | Hands-free capture | Phase 2a | A Session is started by the wake phrase and stopped by the end phrase, by silence, by the length cap or by a button. Every fixture-replay case passes |
+| M4 | Review | Phase 2b | Against the stub, a Report can be confirmed, changed or cancelled by voice alone, and edited on screen. Hazards upload on the fast path |
+| M5 | Pilot hardening | Phase 3 | Scope only (§4). Broken into tickets once M4 has landed and the M1 data exists |
+
+The order is strict for M0 → M2. Within M3 and M4, tickets run in parallel wherever the dependency list allows.
+
+## 3. Tickets
+
+Each ticket lists: **deps**, **does**, **done when** and **test**. Section references (08 §x) point to where the detail already lives, so tickets don't repeat it.
+
+### M0 — Foundations
+
+**T0.1 Move legacy code.** deps: none.
+- Does: `git mv` `voice-recorder/`, `project-alpha/` and `testset/` into `legacy/`. Fix the root `pyproject.toml` and uv workspace paths. Add a `legacy/README.md` saying it's frozen.
+- Done when: `uv sync` works and nothing outside `legacy/` imports it.
+
+**T0.2 Repo skeleton.** deps: T0.1.
+- Does: create `apps/android/`, `schemas/`, `services/api/`, `packages/fieldvoice-core/` and `evals/`. Add a note in the research README that 13 takes precedence.
+- Done when: the tree matches 07 §6.1, minus the parts not yet needed.
+
+**T0.3 Android Gradle skeleton.** deps: T0.2.
+- Does: a version catalog; convention plugins (`fieldvoice.android.library`, `fieldvoice.jvm.library`); empty modules matching the 08 §1.1 graph (`core-model`, `wakeword-api`, `core-audio`, `context-sensors`, `storage`, `sync`, `capture-sdk`, `ui-components`, `app-fieldcrew`; `wakeword-sherpa` added in M3, `security-impl` in M2); minSdk 29, target 36; Kotlin 2.x, Hilt, Compose M3.
+- Pin the JDK to Android Studio's JBR through `org.gradle.java.home` or a toolchain.
+- Done when: `./gradlew assembleDebug` and `check` pass, and the empty app launches on the emulator.
+- Test: a dependency-rule check (08 §1.1 rules 1–3) that fails if `ui-components` depends on `storage` or `sync`, or if `core-model` pulls in Android.
+
+**T0.4 CI.** deps: T0.3.
+- Does: GitHub Actions running `./gradlew check` (JVM tests plus lint), a 16 KB `.so` alignment check (08 §1.1 rule 5), Gradle dependency verification with a pinned wrapper checksum (10 §0.12), and `uv run pytest`.
+- Done when: a PR shows all four checks.
+
+**T0.5 Schemas v1.** deps: T0.2.
+- Does: JSON Schema 2020-12 for `manifest`, `session-event` and `field-report` (`ReportDraft`), taken from 08 §5.5, §5.6 and §1.2. Drop Kannada fields and any speaker-ID fields. Add golden examples to `schemas/examples/`.
+- Done when: the examples validate.
+
+**T0.6 Codegen both ways.** deps: T0.5, T0.3.
+- Does: generate the Kotlin kotlinx.serialization classes into `core-model` and the pydantic models into `fieldvoice-core`.
+- Done when: the cross-language round trip (08 §9.1) passes in CI.
+
+**T0.7 OpenAPI v1 (minimum slice).** deps: T0.5.
+- Does: extract from 09 §2.6 only the operations below, and add the 12 R10 contract test (no operation can start capture):
+  - `PUT /sessions/{sid}`, `PUT chunks/{seq}`, `PUT events/{part}`, `POST finalize`, `GET result`;
+  - `POST /devices`, `PUT /devices/{id}/trail/{batch}`, `PUT push-token`;
+  - `POST /reports/{rid}/confirmations`, `POST /reports/{rid}/revisions`.
+- Done when: the OpenAPI document lints, and a Kotlin client is generated into `sync`.
+
+### M1 — Measurement build
+
+**T1.1 Clocks and IDs.** deps: T0.6.
+- Does: `MonoNanos`, `FramePos`, `AudioEpoch`, `MonoClock`, ULID `IdGenerator`, and clock-anchor events (08 §1.2, §4.6).
+- Test: JVM tests with a virtual clock.
+
+**T1.2 PCM ring buffer.** deps: T1.1.
+- Does: a preallocated `PcmRing` of 8.19 s, RAM only, with no serialiser (12 R1).
+- Test: a **build-failing test** that no type reachable from `PcmRing` is serialisable and that `storage` and `sync` can't see it (10 §0.1, ADR-0002 baseline).
+- Also: the pre-roll cap is a compile-time 2 s, 0.5 s by default.
+
+**T1.3 AudioRecord capture.** deps: T1.2.
+- Does: one `AudioRecord` per audio epoch (`VOICE_RECOGNITION`, 16 kHz mono), a reader thread, `getTimestamp` anchors, a route-change and silencing detector, and the zero-run detector (08 §4.1–4.2, F1–F3).
+- Test: a `FixtureAudioCapture` JVM test (08 §9.2), plus an emulator smoke test.
+
+**T1.4 FLAC chunk writer.** deps: T1.3.
+- Does: write PCM parts → native FLAC stream in 30 s chunks (08 §4.5, F14). Choose MediaCodec or bundled libFLAC after an encoder self-test. Encryption is a no-op `FileCipher` until T2.2.
+- Test: bit-exact decode on the host.
+
+**T1.5 Location trail.** deps: T1.1.
+- Does: fused location, balanced every 30–60 s while idle and 1 Hz while recording. Douglas–Peucker thinning that keeps the cumulative distance; retention of max(90 min, 50 km); boot-boundary slicing (08 §5.1–5.2).
+- Test: JVM trail-math tests (08 §9.1).
+
+**T1.6 Session package writer.** deps: T1.4, T1.5.
+- Does: `sessions/<ulid>/` holding the manifest, audio chunks, `events.jsonl` and a `trail.jsonl` slice (07 §5.3).
+- Test: every emitted event validates against the schema.
+
+**T1.7 Minimal CaptureService.** deps: T1.6.
+- Does: an FGS with type `microphone|location`, Start shift from the visible screen, record by app button and notification action, an ongoing notification, and Stop. Only the Off / Idle / Recording states, with a simple local reducer; the full reducer comes in T2.1.
+- Done when: a Session is captured with the screen locked on the emulator.
+
+**T1.8 Mic route A/B.** deps: T1.7. **[HW]**
+- Does: a "record via earbud" setting that opens SCO on trigger, measures SCO setup time, and tags the route in the manifest (03 §3, 07 §2).
+- Done when: there are paired phone and earbud Sessions for the same speech.
+
+**T1.9 KWS detection logger.** deps: T1.3.
+- Does: `wakeword-api` plus a first `wakeword-sherpa` that runs on the idle stream and logs **only** detection timestamps, keyword and score, never audio. Also a JVM `jvmTest` that runs the same model on host WAV fixtures and writes `evals/wakeword/report.json`.
+- Done when: the false accepts per hour per keyword can be computed from a shift log. **[HW]** for field shifts.
+
+**T1.10 Bench sampler and export.** deps: T1.7.
+- Does: a `bench` build flag; a 5-min sampler (charge counter, current, CPU time per thread, KWS decode count; 08 §9.4); `tools/battery/run.sh`; and an export of Sessions and logs as a zip through the share sheet (debug and bench builds only).
+- Done when: a battery report is produced from the emulator. **[HW]** for real numbers.
+
+**M1 data review (not a ticket).** Decide from the data:
+- Is the battery ≤ 15 % per 9 h? If not, apply 07 §5.5's mitigations in order.
+- Is sherpa-onnx KWS good enough, or should we buy Porcupine?
+- Is the phone mic or the earbud the default for recording?
+- MediaCodec FLAC or libFLAC?
+- The answers to 08 §11 items 1–10.
+
+Write the decisions back into this plan.
+
+### M2 — Skeleton (Phase 1)
+
+**T2.1 Capture reducer, full.** deps: T1.7.
+- Does: the pure `(State, Event) → (State, Effects)` reducer with the Off / IdleListening / Recording / Finalizing / Paused states, 08 §2.1–2.4 kept as data in `transitions.csv`, and the timers from 08 §2.2. Cap recording at 15 min (compiled), 5 min by default (12 R2).
+- Test: table-driven tests and property-test invariants 1–7 (08 §9.1).
+- Then: replace T1.7's simple reducer.
+
+**T2.2 Encryption at rest.** deps: T1.6.
+- Does: `security-impl` with a `KeyProvider` (Keystore wrapping key → Tink keyset → a data key per Session), a `FileCipher` (StreamingAead, appendable, with torn-segment recovery), and a `DatabaseKeyProvider` (SQLCipher) (10 §4.1–4.2, 08 §10).
+- Test: an instrumented round-trip test, plus a truncated-file recovery test.
+
+**T2.3 Room storage.** deps: T2.2.
+- Does: entities and DAOs from 08 §3.2–3.3; the session lifecycle from 08 §3.1 with compare-and-set `transition()`; the migration test harness from v1.
+- Test: concurrent compare-and-set and lease tests (08 §9.3).
+
+**T2.4 Minimum server slice.** deps: T0.7.
+- Does:
+  - FastAPI with the T0.7 operations;
+  - Postgres 18 + PostGIS tables only for `org`, `user`, `device`, `session`, `audio_chunk`, `context_event`, with an `(org_id, id)` primary key and RLS (09 §3, 12 R9);
+  - an S3 store (Garage) for chunks, with sha256 checks and the 409 on hash mismatch;
+  - `finalize` returning the unsigned receipt;
+  - Docker Compose including Keycloak with a dev realm;
+  - Caddy and a tunnel script.
+- Test: pytest API tests that include the idempotency and 409 cases, and a test that tenant isolation returns 404 for another organisation's IDs.
+
+**T2.5 Auth and enrolment.** deps: T2.4, T2.3.
+- Does: AppAuth sign-in against Keycloak; device registration; **two token slots** (read and upload-only, 12 R5) in `SecretStore`; and the 401 → refresh → "Sign in again" notice.
+- Done when: the upload-only token is rejected on every read endpoint (server test).
+
+**T2.6 Uploader.** deps: T2.3, T2.5.
+- Does: `SessionUploader.syncOnce` with a Room lease; the in-service uploader during a shift; `SessionSyncWorker` as the fallback; chunk upload while recording; the retry table; and the trail slice upload (08 §3.5, F4).
+- Test: WorkManager `work-testing` plus MockWebServer cases (08 §9.3); an Android 16 quota override test.
+
+**T2.7 Triggers.** deps: T2.1.
+- Does: the app button, notification actions, a Glance widget, the Quick Settings tile through a visible trampoline activity (F11), and a boot receiver that only posts "Start shift" (F12). The media-button trigger is **off by default** (12, open question 2).
+- Test: a UiAutomator test per entry point.
+
+**T2.8 Onboarding and permissions.** deps: T2.7.
+- Does: the permission order from 08 §8.2, with notifications required before Start shift (F7); an OEM battery-exemption checklist (Pixel and Samsung); a consent and location notice screen that records its version (`ConsentRecorder`); manifest hardening (backups excluded, cleartext off, only the necessary components exported, 08 §10).
+- Done when: the merged-manifest lint passes and `FOREGROUND_SERVICE_DATA_SYNC` is absent (F13).
+
+**T2.9 Process death and recovery.** deps: T2.6, T2.7.
+- Does: the 08 §2.6 behaviour for each state; the `ApplicationExitInfo` user-stop path (F8); the "Tap to resume" alert; a dismissed-notification re-post (F6); `SweepWorker` and `RetentionWorker` (7-day local audio, 12 h trail).
+- Test: the fault matrix (08 §9.3) on the emulator. **[HW]** for the Samsung OEM-kill row.
+
+**T2.10 Logging hygiene and screen policy.** deps: T0.3.
+- Does: `Telemetry` and `Redactor` in place of `Log.*`; R8 stripping of `Log.v/d`; `FLAG_SECURE` on content screens; lock-screen notifications that show only the report type.
+- Test: a lint rule banning `android.util.Log` outside the `Telemetry` implementation.
+
+**M2 exit test.** Script it: start a shift → press the button → speak → stop → turn on airplane mode → kill the process → reboot → turn off airplane mode. The Session then appears on the server with its chunks, events and trail, and the trail is aligned on one clock.
+
+### M3 — Hands-free capture (Phase 2a)
+
+**T3.1 Keyword sets and engine.** deps: T1.9, M1 data review.
+- Does: start, end, confirm, cancel, continue, urgent and change-location phrases in English (08 §4.4); the `WakeWordEngine` with sherpa-onnx (or the Porcupine adapter, if M1 chose it); Silero VAD; tuning from the M1 thresholds.
+
+**T3.2 Wake → Recording with pre-roll.** deps: T3.1, T2.1.
+- Does: on wake, copy at most the pre-roll from the ring into the Session; run a latency test (08 §4.7).
+- Test: fixture replay "clean wake + report", with the start time within ±150 ms.
+
+**T3.3 Layered stop.** deps: T3.2.
+- Does: stop on whichever comes first: the end phrase plus 0.7 s of silence; the 8 s silence knock then the 20 s auto-stop; the length cap; or a button. "Continue" within 3 s re-opens recording.
+- Test: fixture cases for "end phrase mid-sentence must not stop", "missed end word" and "continue".
+
+**T3.4 Earcons and feedback.** deps: T3.2.
+- Does: the earcon set from 04 §1.2; audio focus only while the FGS runs (F5); a Live Update notification only while Recording (F10); no earcons during a call.
+- Test: reducer invariant 4.
+
+**T3.5 Interruptions.** deps: T3.3.
+- Does: Paused during a phone call, on the mic toggle, or on the user's pause, with a spoken notice and auto-resume; Bluetooth drop mid-Session starts a new epoch.
+- Test: fixture cases for the call, the mic block and the Bluetooth drop. **[HW]** for the real Bluetooth drop.
+
+**T3.6 Urgent hint and hazard fast path.** deps: T3.1, T2.6.
+- Does: the urgent hint is set only from a local signal (the urgent keyword, the Hazard button or a report-type preset; 12 R7); while recording, chunks and partial events upload immediately; Wi-Fi-only is ignored for urgent Sessions.
+- Server: a per-device rate limit on the urgent hint (in T2.4's slice).
+
+**T3.7 Fixture replay suite.** deps: T3.3, T3.5.
+- Does: every case in 08 §9.2 except the Kannada one, both on the JVM and through Hilt-injected on-device replay; run on the 16 KB-page emulator image.
+- Done when: every case is green in CI.
+
+### M4 — Review (Phase 2b)
+
+**T4.1 Stub report endpoint.** deps: T2.4, T0.5.
+- Does: `GET /sessions/{sid}/result` returns a `ReportDraft` fixture chosen by a dev header or by round robin. Add fixtures in `schemas/fixtures/` for PIN, CLOUD, CORRIDOR, CANDIDATES, UNRESOLVED, a hazard (urgent, unconfirmed), screen-only and a Q&A answer. Also handle `confirmations` and `revisions`, bumping the version and returning 409 on a stale base.
+- Test: the fixtures validate, and the same fixtures feed the JVM tests.
+
+**T4.2 Result fetch and FCM.** deps: T4.1, T2.6.
+- Does: `FetchResultWorker`; FCM `{"t":"sync"}` only (10 §0.8); expedited fetch on high priority (F9); a server-side push sender stub; and SSE while a screen is open (optional, after polling works).
+- Test: MockWebServer plus an FCM test message on the emulator.
+
+**T4.3 Voice review dialog.** deps: T4.2, T3.1.
+- Does: the pure dialog state machine from 08 §6.2 in `core-model`; the review policies Implicit (with an undo window), Explicit, AskSlot, ScreenOnly and Answer; "confirm", "change location" and "cancel"; and **never confirm silence** (invariant 5).
+- Test: table-driven tests plus property tests.
+
+**T4.4 TTS read-back.** deps: T4.3.
+- Does: en-US TTS of `spokenSummary`; barge-in; only while the FGS is running.
+- Test: the fixture case for TTS audio mixed into the mic.
+
+**T4.5 Revision outbox.** deps: T4.3.
+- Does: `ReviewRepository.submit` writes to the outbox; `RevisionOutboxWorker` sends in order; a 409 rebases automatically or shows the conflict UI (08 §6.5).
+
+**T4.6 Screen review.** deps: T4.5.
+- Does: a Compose review screen (04 §2.3) with slot chips, evidence playback using word timestamps (`PlaybackController`), and a MapLibre Native map drawing pin, 68/95 % clouds, a corridor, candidates and unresolved, following 04 §3.3. Drag the pin to change the location. Also the queue screen and batch review (04 §2.4).
+- Test: screenshot tests for every geometry fixture at 1× and 2× font scale, light, dark and high contrast; 72 dp targets.
+
+**T4.7 Hands-free end-to-end against the stub.** deps: T4.4, T4.6, T3.6.
+- Done when: a scripted run (speaker → emulator mic, or a fixture injection) shows a wake → hazard report → urgent chunk upload → stub result → spoken summary → "confirm" → `DONE`, with no touch input.
+
+**M4 → server handoff.** When the separate server plan delivers real ASR, extraction and geo, the stub moves behind a dev flag. The phone changes nothing, because the contract is the same `ReportDraft` schema.
+
+## 4. M5 — Pilot hardening (scope only)
+
+These are broken into tickets after M4 and the M1 data review.
+
+- **Gate:** legal sign-off covers the consent notice, earcons, pre-roll length, location notice, retention, all-party-consent states and BIPA/CUBI. Nobody outside the team uses the app before this (P11).
+- **Security tier 2 (ADR-0002):**
+  - DPoP or an mTLS fallback (12, open question 1);
+  - Keystore key attestation at enrolment;
+  - Play Integrity as a signal, never a gate for hazards;
+  - the signed finalize receipt verified before crypto-shredding (12 R4);
+  - the API 35+ hardened mode with the `enc` manifest block (12 R3);
+  - CA-level pinning;
+  - an app lock on content screens.
+- **OEM and battery hardening:** the Samsung battery-killer flow; the 07 §5.5 mitigations if M1 showed > 15 %; the media-button trigger if the security test passes.
+- **On-device draft STT:** sherpa-onnx with an English streaming model, used offline or as a preview, uploaded as `draft.json`.
+- **Distribution:** a Managed Google Play private app (12 R11), Play App Signing, Play Console declarations (08 §8.5) and staged rollouts.
+- **Observability:** OpenTelemetry for end-of-speech → draft latency, queue lag and battery % per shift (07 §7).
+
+## 5. What this plan doesn't cover
+
+- The server pipeline beyond the minimum slice and the stub: ASR engine selection, extraction, the geo engine, RAG, the dashboard, overlays and exporters. That's the separate server plan.
+- The Claude skills in `skills-draft/`. They depend on `fieldvoice-geo`.
+- A second vertical (`app-sitelog`).
+- Spanish or any other locale.
+
+## 6. Risks specific to this plan
+
+- **No hardware yet.** M1's purpose is measurement, so its exit depends on getting a Pixel, a Samsung and earbuds. Every [HW] ticket is coded and emulator-tested ahead of that, but M1 can't finish without them.
+- **sherpa-onnx JVM bindings on the host** are [K] in 08 §9.2. If they don't work on macOS arm64, fixture replay is on-device only, and CI needs an emulator job.
+- **DPoP is unverified** with Keycloak and AppAuth. This is deferred to M5, but the two-slot credential design in T2.5 has to stay compatible with it.
+- **English wake-phrase choice** is still open. It's picked in T3.1 from false accepts per hour on M1's field noise, not by taste.
