@@ -14,6 +14,13 @@ val pureJvmModules = setOf(":core-model", ":wakeword-api")
 val forbiddenDirect = mapOf(
     ":ui-components" to setOf(":storage", ":sync"),
 )
+// Idle audio must never reach disk or network (10 §0.1, ADR-0002): no path, direct or transitive.
+val forbiddenTransitive = mapOf(
+    ":storage" to setOf(":core-audio"),
+    ":sync" to setOf(":core-audio"),
+)
+// Modules whose main sources may opt in to minting a RecordingSession (keep-audio capability).
+val recordingAuthorityModules = setOf("core-audio", "capture-sdk")
 val allowedDeps = mapOf(
     ":core-model" to emptySet<String>(),
     ":wakeword-api" to setOf(":core-model"),
@@ -41,12 +48,31 @@ val checkModuleGraph by tasks.registering {
     val pure = pureJvmModules
     val forbidden = forbiddenDirect
     val allowed = allowedDeps
+    val forbiddenDeep = forbiddenTransitive
+    val authorityOk = recordingAuthorityModules
+    val mainSources = fileTree(layout.projectDirectory) {
+        include("*/src/main/**/*.kt")
+        exclude("build-logic/**")
+    }
+    inputs.files(mainSources).withPropertyName("mainSources")
+    val rootDir = layout.projectDirectory.asFile
     doLast {
         val g = graph.get().mapValues { (_, v) -> v.split(',').filter(String::isNotEmpty).toSet() }
         val errors = buildList {
             pure.filter { it in android.get() }.forEach { add("$it must be pure JVM but applies an Android plugin") }
             forbidden.forEach { (m, bad) -> (g[m].orEmpty() intersect bad).forEach { add("$m must not depend on $it") } }
             allowed.forEach { (m, ok) -> (g[m].orEmpty() - ok).forEach { add("$m may not depend on $it") } }
+            fun closure(m: String): Set<String> {
+                val seen = mutableSetOf<String>()
+                val todo = ArrayDeque(g[m].orEmpty())
+                while (todo.isNotEmpty()) { val d = todo.removeFirst(); if (seen.add(d)) todo += g[d].orEmpty() }
+                return seen
+            }
+            forbiddenDeep.forEach { (m, bad) -> (closure(m) intersect bad).forEach { add("$m must not depend on $it, even transitively") } }
+            mainSources.files.filter { "RecordingAuthority" in it.readText() }
+                .map { it.relativeTo(rootDir).path }
+                .filter { it.substringBefore('/') !in authorityOk }
+                .forEach { add("$it uses RecordingAuthority; only ${authorityOk.joinToString()} may mint a RecordingSession") }
             g.filterKeys { it.startsWith(":wakeword-") && it != ":wakeword-api" }
                 .forEach { (m, d) -> (d - setOf(":wakeword-api", ":core-model")).forEach { add("$m (engine) may not depend on $it") } }
         }
