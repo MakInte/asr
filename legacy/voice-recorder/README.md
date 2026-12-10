@@ -1,126 +1,18 @@
-# Project Alpha
+# Voice Recorder
 
-A copy of the voice recorder for the **ESP32-S3-Touch-AMOLED-1.75-G** (the GPS version, with
-the Quectel LC76G and a ceramic antenna). Everything the voice recorder does, plus a GPS log
-with timestamps that runs whether or not it is recording. It is kept separate from the
-voice recorder at every step:
-
-| | Voice recorder | Project Alpha |
-|---|---|---|
-| Code | `asr/voice-recorder/` | `asr/project-alpha/` |
-| Files on the SD card | `/rec/` | `/alpha/` (recordings), `/alpha/gps/` (GPS logs) |
-| File names | `recorder1_REC-…-IST.wav` | `alpha1_REC-…-MST.wav`, `alpha1_GPS-YYYYMMDD-MST.csv` (zone as set) |
-| Time zone | India (IST), fixed | **Time zone** setting on the device (now Mountain); the Mac follows it |
-| Google Drive folder | Voice Recorder | Project Alpha |
-| On the Mac | `asr/recordings/`, `conversations/` | `asr/alpha/recordings/`, `alpha/conversations/`, `alpha/maps/` |
-| Daily Mac job | `com.voicerecorder.fetch` | `com.projectalpha.fetch` (log `~/Library/Logs/alpha-fetch.log`) |
-
-A card moved from the voice recorder keeps its `/rec/` files untouched; Project Alpha
-neither plays nor uploads them. Put the card back in the voice recorder to upload any it
-hadn't sent.
-
-The factory firmware of this board is saved as `firmware/factory-backup-alpha.bin`.
-
-## GPS
-
-- On the record screen, the third status item is the GPS: **green with a number** = position
-  fixed (the number is satellites used), **amber** = searching, **grey** = not answering.
-- Every minute (setting **GPS log every**, `gps-log`: 1 = every second, 0 = off) a line goes
-  to `/alpha/gps/GPS-YYYYMMDD-ZONE.csv` on the SD card (e.g. `GPS-20261206-MST.csv`), one file per local day:
-
-  ```
-  time_local,time_utc,fix,latitude,longitude,altitude_m,accuracy_hdop,sats_used,sats_in_view,best_signal_db,speed_kmh,fix_age_s,recording
-  2026-12-06T16:05:17-07:00,2026-12-06T23:05:17Z,1,39.7393000,-104.9848000,1609.3,0.73,18,27,30,0.9,0,0
-  ```
-
-  `fix` 0 means no position at that moment; the line then repeats the last known position
-  with `fix_age_s`, or leaves it empty if there has been none. `recording` is 1 while
-  recording. HDOP under 1 is excellent, 1-2 good (a few metres), above 5 poor.
-- Each recording's WAV carries the position too (an `ICMT` tag: `GPS lat,lon hdop … age …`).
-- The clock is set from GPS when it's more than 5 s out, so file names are right without Wi-Fi.
-- Over USB: `gps` (fix, satellites, position, the log file's last line), `gps raw` (also the
-  last NMEA sentences), `gps dump` (today's log; `gps dump 20261206` for another day),
-  `gps reset`, `set gps-log 1`.
-- Hardware notes: the LC76G is on the shared I2C bus (addresses 0x50/0x54, Quectel's I2C
-  read protocol) and its reset is EXIO7 on the TCA9554 expander. It stays in reset until
-  that line is pulsed, which the firmware does at start and whenever it goes quiet for 30 s.
-- First fix outdoors or near a window: about 20 s. Indoors away from windows there may be
-  none; the log then shows `fix` 0 with the satellites it can see.
-
-## Time zone
-
-The board's clock chip keeps UTC (set from the internet or GPS), so the local time zone is a
-setting: **Settings → Time zone** on the device (tap − / + to step through the list), or over USB:
+A pocket recorder built on the Waveshare ESP32-S3-Touch-AMOLED-1.75 (or 1.75-B). It uploads
+raw recordings straight to Google Drive whenever it finds one of your Wi-Fi networks. A Mac
+tool then splits recordings at pauses and works out who is speaking, ready for transcription
+and translation.
 
 ```
-settings                      # shows the current zone and the list
-set timezone pacific          # by name, number, or IANA name (America/Los_Angeles)
+Board: tap to record → WAV on SD card → uploads to Google Drive/Voice Recorder/ on any saved Wi-Fi
+Mac:   vrec daily → download from Drive → transcribe → English conversation + summary + amounts
 ```
 
-Zones: hawaii, alaska, pacific, arizona (no daylight saving), mountain, central, eastern, utc,
-uk, central-europe, india, japan, sydney. Daylight saving is automatic. A change takes effect
-at once (clock, new file names, GPS log) and is kept through restarts and reflashing; the
-`menuconfig` value (Project Alpha → Starting time zone) is only the starting value.
-
-File names carry the zone they were made in (`REC-…-MST.wav`, `REC-…-PDT.wav`,
-`GPS-20261206-MST.csv`), so older files, including the IST ones from before 6 Dec 2026, keep
-reading correctly. The GPS log starts a new file when the zone changes (daylight saving, or a
-new setting); the old one uploads as finished.
-
-The Mac follows the device: each upload's Drive description ends with "device time zone
-America/Denver", and `vrec fetch` saves the newest in `alpha/recordings/.device-timezone`. Day
-folders, summaries and maps use that zone. To pin a zone on the Mac instead, add
-`timezone = "America/Denver"` under `[fetch]` in `server/config.toml`. A day's map takes every GPS
-point that falls on that date, from whichever logs hold it.
-
-## Live tracking on the Mac (device tracker)
-
-The device tracker (`~/dockerapps/device-tracker`, map at http://localhost:8009) shows every
-device's track and pins each AI-summarised conversation, with its summary and recordings playable.
-While on a Wi-Fi network that can reach the Mac, the device also sends its position, battery and
-recording state there every minute:
-
-- Setting **Live position every** (`set live-report 60`; 0 = off).
-- Firmware settings (`idf.py menuconfig` → Project Alpha → Device tracker): host
-  `your-mac.local` (found with mDNS), port 8010, and the device token, which lives in
-  `secrets.defaults` as `CONFIG_VREC_TRACKER_TOKEN` (same as `DEVICE_TOKENS` in the tracker's `.env`).
-- Over USB the log shows `Live reports reaching …` once it works. A wrong token shows
-  "Tracker token doesn't match" on screen.
-
-Away from home the device just keeps its SD card log; the track fills in when the day's log arrives.
-
-## Getting the GPS data and mapping it
-
-**From Drive (automatic):** once a day is over (local midnight), the board
-uploads that day's GPS log to the Project Alpha folder with its recordings. On the Mac:
-
-```bash
-cd ~/PycharmProjects/asr/project-alpha/server
-uv run vrec fetch --login           # once, approving the same Google account
-uv run vrec fetch                   # or: uv run vrec fetch-schedule install  (daily)
-uv run vrec gps-map                 # make the map files
-```
-
-**From the SD card (straight away):** switch the board off, put the card in the Mac, and copy
-`/alpha/gps/*.csv` into `asr/alpha/gps-live/<date>/`, then run `vrec gps-map`.
-
-`vrec gps-map` writes `asr/alpha/maps/<date>/`:
-
-| File | Open with |
-|---|---|
-| `map.html` | Any browser: OpenStreetMap with the track, each point's time, and a pin where each recording started |
-
-Recording pins use the position stored in each WAV, so a day's recordings can be mapped before its
-GPS log arrives (the log uploads after midnight). To map today so far:
-`uv run vrec fetch --day YYYY-MM-DD && uv run vrec gps-map --day YYYY-MM-DD`.
-| `track.kml` | **Google Earth** (double-click it, or File → Open) and **Google My Maps** (Import). Includes a time slider |
-| `track.gpx` | OsmAnd, Organic Maps, gpx.studio, QGIS, Garmin BaseCamp, Strava |
-| `track.geojson` | QGIS, geojson.io, uMap, Felt |
-
-The raw CSV also imports directly into Google My Maps and Google Earth Pro (choose
-`latitude`/`longitude` as the position columns).
-
----
+- Recording never depends on Wi-Fi. A file is only marked as uploaded after Google Drive
+  confirms it has the whole file.
+- The recorder can only see the files it uploads, not the rest of your Drive.
 
 ## Google Drive setup (once)
 
@@ -174,7 +66,7 @@ IndicConformer expect and short enough that Whisper doesn't cut off Kannada text
 2. Create the config:
 
    ```bash
-   cd ~/PycharmProjects/asr/voice-recorder/server
+   cd ~/PycharmProjects/asr/legacy/voice-recorder/server
    cp config.example.toml config.toml
    ```
 
@@ -202,7 +94,7 @@ the aluminium-case 1.75C. To check which board you have, connect it and run
 3. Back up the factory firmware, then build and flash:
 
    ```bash
-   cd ~/PycharmProjects/asr/voice-recorder/firmware
+   cd ~/PycharmProjects/asr/legacy/voice-recorder/firmware
    source ~/esp/esp-idf/export.sh
    esptool --port /dev/cu.usbmodem1101 read-flash 0 0x1000000 factory-backup.bin
    idf.py -p /dev/cu.usbmodem1101 flash monitor
@@ -220,10 +112,10 @@ Insert a microSD card (32 GB, FAT32) before recording.
 - **Play last** replays the newest recording. **Swipe left** for the recordings list: tap one
   to play it, hold to delete it. Ticks mark recordings already on the Mac; arrows mark ones
   still waiting to upload. Playback needs a speaker plugged into the 2-pin speaker socket.
-- The top of the screen shows the battery (⚡ while charging) and the date and time (MST, or MDT in summer). The
+- The top of the screen shows the battery (⚡ while charging) and the IST date and time. The
   board's clock chip keeps time while it's off, so file names are right even without Wi-Fi;
   it's corrected from the internet whenever Wi-Fi is available.
-- Recordings are named by their local start time (`REC-20261206-160512-MST.wav`), carry the
+- Recordings are named by their IST start time (`REC-20261116-143205-IST.wav`), carry the
   same time as a recording-date tag inside the WAV, and use it as their date in Google Drive.
 - Uploaded recordings stay on the card for playback. When less than 1 GB is free, the oldest
   uploaded ones are deleted automatically; recordings not yet on the Mac are never deleted.
@@ -256,14 +148,14 @@ Swipe left twice for the **Settings** page, or type commands over USB (`settings
 To change them over USB from the Mac (Ctrl+] to quit):
 
 ```bash
-cd ~/PycharmProjects/asr/voice-recorder/firmware && source ~/esp/esp-idf/export.sh && idf.py -p /dev/cu.usbmodem1201 monitor
+cd ~/PycharmProjects/asr/legacy/voice-recorder/firmware && source ~/esp/esp-idf/export.sh && idf.py -p /dev/cu.usbmodem1201 monitor
 ```
 
 Then type, for example, `set file-minutes 20`. `status` also shows the last recording's
 mic and speech loudness in dBFS: speech around -20 is ideal. Other commands: `poweroff`, `resend-all`,
 `drive-switch`, `drive-switch-resend`.
 
-Keeping files after upload is under **Voice Recorder** in `idf.py menuconfig`; the time zone is a device setting (see Time zone).
+Time zone and keeping files after upload are under **Voice Recorder** in `idf.py menuconfig`.
 
 ## 4. Naming people
 
@@ -284,23 +176,23 @@ If two different people keep getting the same name, raise `match_threshold` in
 ## 5. Download recordings to the Mac every day
 
 `vrec fetch` downloads the recorder's WAVs from Google Drive into
-`asr/alpha/recordings/<date>/`, one folder per day in the device's time zone.
+`asr/recordings/<IST date>/`, one folder per IST day (the date in each file name).
 It signs in as the same Google app the recorder uses, so it only sees the recorder's files.
 
 ```bash
-cd ~/PycharmProjects/asr/voice-recorder/server
+cd ~/PycharmProjects/asr/legacy/voice-recorder/server
 uv run vrec fetch --login           # once: approve the code with the account the recorder uploads to
-uv run vrec fetch-schedule install  # download, transcribe and translate daily, just after midnight (device time zone)
+uv run vrec fetch-schedule install  # download, transcribe and translate daily, just after IST midnight
 ```
 
-The schedule runs just after midnight in the device's time zone (00:10 when the Mac is in the
-same zone). If you change the device's zone, run `vrec fetch-schedule install` again. If the Mac is asleep it runs on wake.
-Each run downloads every finished day it hasn't fetched yet, so recordings the board
+The schedule runs at 11:40 and 12:40 local time (IST midnight is 11:30 MST and 12:30 MDT;
+whichever run comes second finds nothing new). If the Mac is asleep it runs on wake.
+Each run downloads every finished IST day it hasn't fetched yet, so recordings the board
 uploads late, or days the Mac was off, are picked up on the next run. Downloads are checked
 against Drive's checksum, and files you delete or move locally aren't downloaded again
 (the list is in `recordings/.fetched.json`).
 
-Other options: `vrec fetch --today` (include today's unfinished day),
+Other options: `vrec fetch --today` (include today's unfinished IST day),
 `vrec fetch --day 2026-11-17`, `vrec fetch-schedule status` (shows the last log lines),
 `vrec fetch-schedule remove`. Log: `~/Library/Logs/vrec-fetch.log`.
 
@@ -315,7 +207,7 @@ uv run vrec process ~/Downloads/meeting.m4a
 ## 7. Transcribe conversations
 
 The daily schedule runs `vrec daily`: download (section 5), then transcribe every finished
-day into `asr/alpha/conversations/<date>/<HHMM>_conv-NN/`:
+IST day into `asr/conversations/<IST date>/<HHMM>_conv-NN/`:
 
 ```
 audio.wav          the conversation's recordings joined, at a steady level (-20 dBFS)
@@ -381,7 +273,7 @@ Long conversations (more than about 15 minutes of talk) are summarised in sectio
 overall summary is written from those. An amount shows ⚠ "original says 1.5" when the
 speaker said only "1.5" and the "crore" came from context: check those by ear.
 
-To translate today's unfinished day straight away instead of waiting for the night run:
+To translate today's unfinished IST day straight away instead of waiting for the night run:
 
 ```bash
 uv run vrec fetch --today && uv run vrec transcribe --today && uv run vrec translate

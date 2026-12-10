@@ -5,9 +5,9 @@
 /clips/
 /test1_kn/
 /test_en/
-/testset/*
-!/testset/README.md
-!/testset/tools/
+/legacy/testset/*
+!/legacy/testset/README.md
+!/legacy/testset/tools/
 *.wav
 *.m4a
 *.mp3
