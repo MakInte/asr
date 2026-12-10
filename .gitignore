@@ -51,3 +51,6 @@ output/
 .idea/
 .vscode/
 .DS_Store
+
+# --- New code (apps, packages, services) ---
+.pytest_cache/

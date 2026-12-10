@@ -39,12 +39,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Tests
-        # Legacy (mlx-whisper, macOS-only) is not part of CI; only new packages and services.
-        run: |
-          set +e
-          uv run --no-project --with pytest --with jsonschema pytest packages services schemas -q
-          code=$?
-          # 5 = no tests collected yet (before T0.6)
-          if [ "$code" = 5 ]; then exit 0; fi
-          exit $code
+      - name: Schema tests
+        run: uv run --no-project --with pytest --with jsonschema pytest schemas -q
+      - name: fieldvoice-core conformance tests
+        working-directory: packages/fieldvoice-core
+        run: uv run --locked pytest -q

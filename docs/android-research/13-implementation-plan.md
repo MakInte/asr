@@ -71,9 +71,9 @@ Each ticket lists: **deps**, **does**, **done when** and **test**. Section refer
 - Does: JSON Schema 2020-12 for `manifest`, `session-event` and `field-report` (`ReportDraft`), taken from 08 §5.5, §5.6 and §1.2. Drop Kannada fields and any speaker-ID fields. Add golden examples to `schemas/examples/`.
 - Done when: the examples validate.
 
-**T0.6 Codegen both ways.** deps: T0.5, T0.3.
-- Does: generate the Kotlin kotlinx.serialization classes into `core-model` and the pydantic models into `fieldvoice-core`.
-- Done when: the cross-language round trip (08 §9.1) passes in CI.
+**T0.6 Models both ways.** deps: T0.5, T0.3.
+- Does: Kotlin kotlinx.serialization classes in `core-model` and pydantic models in `fieldvoice-core`. **Hand-written, not generated** (generators can't model the flat envelope with `if/then` bodies and open types); held to the schemas by conformance tests on both sides.
+- Done when: both sides round-trip the shared corpus losslessly, validate their output, and agree with the schema's event-type list (which makes Kotlin → Python → Kotlin lossless).
 
 **T0.7 OpenAPI v1 (minimum slice).** deps: T0.5.
 - Does: extract from 09 §2.6 only the operations below, and add the 12 R10 contract test (no operation can start capture):

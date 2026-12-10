@@ -1,0 +1,106 @@
+"""T0.6: the pydantic models agree with /schemas, mirroring apps/android core-model's SchemaConformanceTest.
+
+1. Every shared example parses and dumps back to the same JSON (lossless on the golden corpus).
+2. Everything dumped validates against the schema.
+3. Python knows exactly the event types the schema defines.
+
+Kotlin passes the same three checks on the same files, so Kotlin -> Python -> Kotlin is lossless
+for everything in the corpus.
+"""
+
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
+
+from fieldvoice_core.review import ReviewBundle
+from fieldvoice_core.session import EVENT_TYPES, Event, SessionManifest, TrailPoint, dump, parse_event
+
+SCHEMAS = Path(__file__).resolve().parents[3] / "schemas"
+SESSIONS = sorted((SCHEMAS / "examples").glob("session-*"))
+FIXTURES = sorted((SCHEMAS / "fixtures" / "review-bundle").glob("*.json"))
+
+
+def validator(name: str) -> Draft202012Validator:
+    return Draft202012Validator(json.loads((SCHEMAS / f"{name}.schema.json").read_text()))
+
+
+def jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def normal(x):
+    """Semantic JSON equality: null == absent, numbers compare by value."""
+    if isinstance(x, dict):
+        return {k: normal(v) for k, v in x.items() if v is not None}
+    if isinstance(x, list):
+        return [normal(v) for v in x]
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return x
+    return Decimal(str(x)).normalize()
+
+
+def test_corpus_exists():
+    assert SESSIONS and FIXTURES
+
+
+@pytest.mark.parametrize("session", SESSIONS, ids=lambda p: p.name)
+def test_events_round_trip(session):
+    v = validator("session-event")
+    for raw in jsonl(session / "events.jsonl"):
+        out = dump(parse_event(raw))
+        assert normal(out) == normal(raw)
+        v.validate(out)
+
+
+def test_unknown_event_kept_verbatim():
+    raw = {"v": 1, "seq": 3, "t_mono_ns": 5, "boot": 1, "type": "ext.fieldcrew.truck_ignition", "on": True}
+    e = parse_event(raw)
+    assert type(e) is Event
+    assert dump(e) == raw
+
+
+@pytest.mark.parametrize("session", SESSIONS, ids=lambda p: p.name)
+def test_trail_round_trips(session):
+    v = validator("trail-point")
+    for raw in jsonl(session / "trail.jsonl"):
+        out = dump(TrailPoint.model_validate(raw))
+        assert normal(out) == normal(raw)
+        v.validate(out)
+
+
+@pytest.mark.parametrize("session", SESSIONS, ids=lambda p: p.name)
+def test_manifest_round_trips(session):
+    raw = json.loads((session / "manifest.json").read_text())
+    out = dump(SessionManifest.model_validate(raw))
+    assert normal(out) == normal(raw)
+    validator("session-manifest").validate(out)
+
+
+@pytest.mark.parametrize("fixture", FIXTURES, ids=lambda p: p.stem)
+def test_review_fixture_round_trips(fixture):
+    raw = json.loads(fixture.read_text())
+    out = dump(ReviewBundle.model_validate(raw))
+    assert normal(out) == normal(raw)
+    validator("review-bundle").validate(out)
+
+
+def test_python_knows_exactly_the_schema_event_types():
+    schema = json.loads((SCHEMAS / "session-event.schema.json").read_text())
+    schema_types = {rule["if"]["properties"]["type"]["const"] for rule in schema["allOf"]}
+    assert set(EVENT_TYPES) == schema_types
+
+
+def test_models_reject_what_the_schema_rejects():
+    start = next(e for e in jsonl(SESSIONS[0] / "events.jsonl") if e["type"] == "session_start")
+    with pytest.raises(ValidationError):
+        parse_event({**start, "pre_roll_ms": 2001})
+    with pytest.raises(ValidationError):
+        parse_event({**start, "trigger": "fcm"})
+    bundle = json.loads((SCHEMAS / "fixtures" / "review-bundle" / "hazard-pin.json").read_text())
+    del bundle["reports"][0]["location"]["point"]
+    with pytest.raises(ValidationError):
+        ReviewBundle.model_validate(bundle)

@@ -1,6 +1,8 @@
 # Schemas: the contract between phone and server
 
-JSON Schema 2020-12. These files are the source of truth; Kotlin (`apps/android/core-model`) and Python (`packages/fieldvoice-core`) models follow them, and CI round-trips examples through both (T0.6).
+JSON Schema 2020-12. These files are the source of truth. The Kotlin (`apps/android/core-model`, `fieldvoice.core.model.session` / `.review`) and Python (`packages/fieldvoice-core`) models are **hand-written and held to the schemas by conformance tests**, not generated: the event schema is a flat envelope with `if/then` bodies and an open set of types, which code generators don't model.
+
+Both test suites check the same three things on the same files: every example round-trips losslessly; everything the models write validates against the schema; and the model knows exactly the event types the schema defines. Because both sides reproduce the corpus exactly, Kotlin → Python → Kotlin is lossless for it. **When you change a schema, add or update an example, and both suites will tell you which model to fix.**
 
 | File | What it describes |
 |---|---|
