@@ -37,6 +37,8 @@ data class ShiftHomeLabels(
     val startShift: String, val stopShift: String, val record: String, val stopRecording: String,
     val grantPermissions: String, val missingPrefix: String, val locationWarning: String,
     val sessionsTitle: String, val noSessions: String,
+    /** Banner when the shift notification was swiped away twice (F6, 08 §2.5 E13). */
+    val notificationHidden: String = "",
 )
 
 /**
@@ -66,6 +68,9 @@ fun ShiftHome(
             UiPhase.RECORDING -> labels.recording + (state.recordingSinceElapsedMs?.let { " " + timer(it, elapsedRealtimeMs) } ?: "")
         }
         Text(title, style = MaterialTheme.typography.headlineMedium)
+        if (state.notificationHidden && labels.notificationHidden.isNotEmpty()) {
+            Text(labels.notificationHidden, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+        }
         val primary = Modifier.fillMaxWidth().heightIn(min = 72.dp)
         val secondary = Modifier.fillMaxWidth().heightIn(min = 56.dp)
         when (state.phase) {

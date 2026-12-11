@@ -13,11 +13,13 @@ import androidx.core.app.ServiceCompat
 import fieldvoice.capture.sdk.CaptureSdk.TAG
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
+import fieldvoice.capture.sdk.runtime.NotificationDismissals
 import fieldvoice.capture.sdk.runtime.SignalQueue
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureReducer
 import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.state.Effect
 import fieldvoice.core.audio.android.AndroidAudioCapture
 import fieldvoice.core.audio.android.MediaCodecFlacEncoder
 import fieldvoice.core.audio.flac.FlacSelfTest
@@ -52,6 +54,8 @@ class CaptureService : Service(), CaptureHost {
     private var inForeground = false
     /** Uploads during the shift (F4); created on the capture thread (it opens the encrypted database). */
     private var inService: InServiceUploader? = null
+    /** F6: swipes of the ongoing notification in this shift (capture thread). */
+    private val dismissals = NotificationDismissals()
 
     /** Upload kicks from the controller and from [CaptureSdk.onCredentialsChanged]. */
     internal val uploads: UploadScheduler = object : UploadScheduler {
@@ -67,6 +71,8 @@ class CaptureService : Service(), CaptureHost {
         executor = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "fv-capture-state") }
         // First task on the capture thread, so every later controller call sees it.
         executor.execute {
+            // Startup recovery (08 §2.6) must not seal a package this shift is about to write: wait for it.
+            if (!CaptureSdk.awaitRecovery(RECOVERY_WAIT_MS)) Log.w(TAG, "startup recovery still running; starting anyway")
             guarded {
                 val up = rt.uploads
                 inService = InServiceUploader(up.uploader, up.repo, up.work, log = { Log.i(TAG, it) })
@@ -98,6 +104,7 @@ class CaptureService : Service(), CaptureHost {
             log = { msg, t -> Log.w(TAG, msg, t) },
             index = rt.uploads.index,
             uploads = uploads,
+            snapshots = rt.snapshots,
         )
         executor.scheduleWithFixedDelay({ guarded { controller.tick() } }, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
         CaptureSdk.attach(this)
@@ -121,6 +128,7 @@ class CaptureService : Service(), CaptureHost {
             CaptureIntents.ACTION_RECORD -> post { it.recordNow(trigger) }
             CaptureIntents.ACTION_STOP_RECORDING -> post { it.stopRecording(trigger) }
             CaptureIntents.ACTION_STOP_SHIFT -> post { it.stopShift(trigger) }
+            CaptureIntents.ACTION_NOTIFICATION_DISMISSED -> post { if (it.model.value.state == CaptureState.Off) stopService() else it.notificationDismissed() }
             else -> post { if (it.model.value.state == CaptureState.Off) stopService() }
         }
         return START_NOT_STICKY
@@ -183,8 +191,25 @@ class CaptureService : Service(), CaptureHost {
 
     override fun publish(model: CaptureModel) {
         CaptureSdk.publish(model)
-        if (model.state == CaptureState.Off || !inForeground) return
+        // Dismissed twice (F6): respect it; the home banner says the shift still runs.
+        if (model.state == CaptureState.Off || !inForeground || dismissals.hidden) return
         notifications.update(notifications.build(model, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtimeNanos()))
+    }
+
+    override fun notificationDismissed() {
+        val model = controller.model.value
+        when (dismissals.onDismissed()) {
+            NotificationDismissals.Action.REPOST_COMPACT -> if (inForeground) {
+                notifications.update(notifications.build(model, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtimeNanos(), compact = true))
+            }
+            NotificationDismissals.Action.HIDE -> CaptureSdk.setNotificationHidden(true)
+        }
+        Log.i(TAG, "notification dismissed (${dismissals.count})")
+    }
+
+    override fun cue(effect: Effect) {
+        // Earcons, speech and haptics come with M3; alerts are notifications on the `alerts` channel.
+        if (effect is Effect.Alert) notifications.postShiftAlert(effect.kind, effect.cancel)
     }
 
     override fun wakeLock(on: Boolean, timeoutMs: Long) {
@@ -210,6 +235,7 @@ class CaptureService : Service(), CaptureHost {
 
     private companion object {
         const val TICK_MS = 250L
+        const val RECOVERY_WAIT_MS = 15_000L
         /** The compiled recording cap (12 R2) + 60 s. */
         const val WAKE_LOCK_TIMEOUT_MS = CaptureParams.MAX_DURATION_CAP_MS + CaptureParams.WAKE_LOCK_SLACK_MS
     }

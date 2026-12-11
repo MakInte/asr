@@ -13,6 +13,7 @@
     <string name="location_warning">Location is off: reports will have no position.</string>
     <string name="sessions_title">Recordings on this phone</string>
     <string name="no_sessions">None yet</string>
+    <string name="notification_hidden">The shift notification is hidden. The shift is still on: stop it here.</string>
     <!-- Consent and location notice (T2.8; draft until the legal review, 07 §7). Bump
          consent_notice_version whenever any of this text changes: Start shift is blocked until the
          worker accepts the new version, and every Session records the version it was made under. -->

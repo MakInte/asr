@@ -35,6 +35,12 @@ interface CaptureHost {
      * and hands-free milestones), so the default drops them.
      */
     fun cue(effect: Effect) {}
+
+    /**
+     * The worker swiped the ongoing notification away (Android 14+, F6; reducer row 60 → `Notify(COMPACT)`).
+     * The service re-posts a compact one once, then leaves it and shows the home banner (08 §2.5 E13).
+     */
+    fun notificationDismissed() {}
 }
 
 /** Audio signals raised since the last call (the capture thread's tap must never block). */

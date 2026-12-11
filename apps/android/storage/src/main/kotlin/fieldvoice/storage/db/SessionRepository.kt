@@ -139,6 +139,32 @@ class SessionRepository(
     suspend fun endShift(id: String, status: ShiftStatus = ShiftStatus.ENDED, reason: String? = null): Boolean =
         db.shifts().end(id, status, nowUtcMs(), reason) == 1
 
+    suspend fun shift(id: String): ShiftEntity? = db.shifts().get(id)
+
+    /** The capture service is alive (08 §2.5 E7): written every 60 s during a shift. */
+    suspend fun heartbeat(id: String, utcMs: Long, monoNs: Long): Boolean = db.shifts().heartbeat(id, utcMs, monoNs) == 1
+
+    suspend fun activeShifts(): List<ShiftEntity> = db.shifts().active()
+
+    suspend fun shiftsEndedBefore(cutoffUtcMs: Long): List<ShiftEntity> = db.shifts().endedBefore(cutoffUtcMs)
+
+    // ---- retention (T2.9, 08 §3.5 RetentionWorker) ------------------------------------------------
+
+    /** TRASHED Sessions whose 24 h undo window is over. */
+    suspend fun purgeDue(): List<SessionEntity> = sessions.purgeDue(nowUtcMs())
+
+    suspend fun doneBefore(cutoffUtcMs: Long): List<SessionEntity> = sessions.doneBefore(cutoffUtcMs)
+
+    /** Deletes PURGED tombstones older than [cutoffUtcMs] with their file rows (chunk rows cascade). */
+    suspend fun deleteTombstones(cutoffUtcMs: Long): Int = db.withTransaction {
+        val ids = sessions.tombstonesBefore(cutoffUtcMs)
+        if (ids.isNotEmpty()) db.files().deleteFor(ids)
+        sessions.deleteTombstones(cutoffUtcMs)
+    }
+
+    /** Trail rows older than [cutoffUtcMs] (08 §3.5: shift end + 12 h). */
+    suspend fun deleteTrailBefore(cutoffUtcMs: Long) = db.trail().deleteOlderThan(cutoffUtcMs)
+
     // ---- upload bookkeeping (T2.6) ----------------------------------------------------------------
 
     suspend fun chunks(id: String): List<AudioChunkEntity> = chunks.all(id)

@@ -62,7 +62,7 @@ class CaptureStartPathsTest {
      * none starts capture. A new one fails this test until it is reviewed and listed (08 §8.3).
      */
     private val reviewedHandlers = mapOf(
-        // T2.7: only posts the "Start shift" notification (F12).
+        // T2.7: only posts the "Start shift" notification (F12); T2.9: or waits for startup recovery to post it.
         "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/SystemEventsReceiver.kt" to "boot",
         // T2.7: opens the visible trampoline with startActivityAndCollapse; Stop goes to the running service.
         "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/ShiftTileService.kt" to "tile",
@@ -72,6 +72,9 @@ class CaptureStartPathsTest {
         "ui-components/src/main/kotlin/fieldvoice/ui/widget/ShiftWidget.kt" to "widget",
         // T2.6: uploads one Session's package with the upload-only client; never touches capture.
         "sync/src/main/kotlin/fieldvoice/sync/upload/SessionSyncWorker.kt" to "worker",
+        // T2.9: SweepWorker runs recovery and posts "Tap to resume" (its tap opens the trampoline);
+        // RetentionWorker deletes files. Neither starts capture.
+        "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/work/MaintenanceWork.kt" to "maintenance",
     )
 
     private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|CoroutineWorker|ListenableWorker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")

@@ -34,7 +34,8 @@ sealed interface SealResult {
  *
  * 1. A `manifest.json` that parses and whose every file ref (events, trail, chunks) matches the bytes
  *    on disk → done.
- * 2. Audio: [audio] recovers and encodes leftover PCM parts and lists every chunk (step a).
+ * 2. Audio: [audio] recovers and encodes leftover PCM parts and lists every chunk (step a), given the
+ *    log's `chunk` events: a chunk whose part capture already released is just its FLAC + event (T2.9).
  * 3. Events (step b): a `chunk` event for each chunk the log doesn't mention yet (recovered parts);
  *    if the log has no `end`, one is appended with the closing reason ([EndReason.PROCESS_DEATH] by
  *    default), `end_frame` = end of the last chunk and `t_mono_ns` from that epoch's last
@@ -71,7 +72,7 @@ class Sealer(
             val loggedEnd = idx.end?.body as EventBody.End?
             if (loggedEnd?.reason == EndReason.CANCELLED) return SealResult.Cancelled
 
-            val chunks = audio.finalizeAudio(id, d.audio).sortedBy { it.seq }
+            val chunks = audio.finalizeAudio(id, d.audio, idx.chunkEvents).sortedBy { it.seq }
             if (chunks.isEmpty()) return SealResult.NoAudio
             if (chunks.map { it.seq } != (1..chunks.size).toList()) {
                 return SealResult.Unrecoverable("chunk seqs not 1..n: ${chunks.map { it.seq }}")

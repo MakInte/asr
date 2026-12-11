@@ -15,4 +15,19 @@
     <string name="fv_tile_on">On</string>
     <string name="fv_tile_recording">Recording</string>
     <string name="fv_tile_off">Off</string>
+    <string name="fv_alert_tap_to_resume_title">Listening stopped</string>
+    <string name="fv_alert_tap_to_resume_text">Tap to resume your shift</string>
+    <string name="fv_alert_recording_interrupted_saved">Recording interrupted — saved %1$s of audio</string>
+    <string name="fv_alert_recording_interrupted">Recording interrupted</string>
+    <string name="fv_alert_resume_listening">Tap to resume listening</string>
+    <string name="fv_alert_permission_lost_title">Microphone permission was removed</string>
+    <string name="fv_alert_permission_lost_text">Open the app to restore it</string>
+    <string name="fv_alert_paused_title">Listening paused</string>
+    <string name="fv_alert_mic_blocked">Microphone is blocked in system settings</string>
+    <string name="fv_alert_mic_in_use">Another app is using the microphone</string>
+    <string name="fv_alert_storage_full">Storage is almost full</string>
+    <string name="fv_alert_low_battery">Battery low, listening paused</string>
+    <string name="fv_alert_start_failed">The shift could not start</string>
+    <string name="fv_alert_save_failed">A recording could not be saved</string>
+    <string name="fv_alert_open_app">Open the app for details</string>
 </resources>

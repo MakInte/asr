@@ -171,6 +171,7 @@ class MainActivity : ComponentActivity() {
                 locationWarning = stringResource(R.string.location_warning),
                 sessionsTitle = stringResource(R.string.sessions_title),
                 noSessions = stringResource(R.string.no_sessions),
+                notificationHidden = stringResource(R.string.notification_hidden),
             ),
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
             // A blocked preflight reopens onboarding on the next refresh.

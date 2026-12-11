@@ -11,8 +11,9 @@ import fieldvoice.core.model.session.Trigger
  *
  * - [startShift]: `startForegroundService` from a visible [Activity] (F11, 08 §8.3): the app's screen
  *   or [StartShiftTrampolineActivity], which the tile, widget and "Start shift" notification open.
- * - [notificationAction]: immutable `PendingIntent`s for the ongoing notification's buttons; the
- *   system sends them on a notification interaction, which may start a microphone FGS (F11).
+ * - [notificationAction]: immutable `PendingIntent`s for the ongoing notification's buttons (the
+ *   system sends them on a notification interaction, which may start a microphone FGS, F11) and its
+ *   delete intent (F6), which only reaches a service that is already running.
  *
  * The service is not exported and has no intent filter, so no other app, FCM message, boot
  * broadcast or server push can reach it. `CaptureStartPathsTest` fails the build if any other main
@@ -24,6 +25,8 @@ internal object CaptureIntents {
     const val ACTION_RECORD = "fieldvoice.capture.action.RECORD"
     const val ACTION_STOP_RECORDING = "fieldvoice.capture.action.STOP_RECORDING"
     const val ACTION_STOP_SHIFT = "fieldvoice.capture.action.STOP_SHIFT"
+    /** The ongoing notification's `deleteIntent` (F6): the worker swiped it away. Never starts a shift. */
+    const val ACTION_NOTIFICATION_DISMISSED = "fieldvoice.capture.action.NOTIFICATION_DISMISSED"
     const val EXTRA_TRIGGER = "fieldvoice.capture.extra.TRIGGER"
     /** Set only by [startShift]: the reducer's `fromVisibleUi` (08 §2.4 row 1). */
     const val EXTRA_FROM_VISIBLE_UI = "fieldvoice.capture.extra.FROM_VISIBLE_UI"
@@ -31,8 +34,8 @@ internal object CaptureIntents {
     /** Entry points that reach Start shift through the trampoline (08 §8.3). */
     val TRAMPOLINE_SOURCES = setOf(Trigger.TILE, Trigger.WIDGET, Trigger.NOTIFICATION)
 
-    /** Notification buttons. */
-    val NOTIFICATION_ACTIONS = listOf(ACTION_RECORD, ACTION_STOP_RECORDING, ACTION_STOP_SHIFT)
+    /** Notification buttons, and the notification's delete intent. */
+    val NOTIFICATION_ACTIONS = listOf(ACTION_RECORD, ACTION_STOP_RECORDING, ACTION_STOP_SHIFT, ACTION_NOTIFICATION_DISMISSED)
 
     /** Start shift from a visible screen; [source] is the entry point that led there. */
     fun startShift(from: Activity, source: Trigger) {

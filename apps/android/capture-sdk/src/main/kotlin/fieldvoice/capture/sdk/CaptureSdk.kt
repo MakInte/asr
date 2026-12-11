@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.system.Os
 import android.system.OsConstants
@@ -14,7 +15,12 @@ import fieldvoice.capture.sdk.onboarding.OnboardingPlan
 import fieldvoice.capture.sdk.onboarding.OnboardingStep
 import fieldvoice.capture.sdk.onboarding.OnboardingStore
 import fieldvoice.capture.sdk.runtime.CaptureIdentity
+import fieldvoice.capture.sdk.runtime.ExitKind
+import fieldvoice.capture.sdk.runtime.RecoveryOutcome
 import fieldvoice.capture.sdk.runtime.SessionCatalog
+import fieldvoice.capture.sdk.runtime.SnapshotStore
+import fieldvoice.capture.sdk.runtime.StartupRecovery
+import fieldvoice.capture.sdk.work.MaintenanceWork
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureState
@@ -31,6 +37,9 @@ import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.ConsentRecord
 import fieldvoice.core.security.FileCipher
 import fieldvoice.security.AndroidSecurity
+import fieldvoice.security.KeyScope
+import fieldvoice.storage.Retention
+import fieldvoice.storage.RetentionReport
 import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.SessionFileStore
 import fieldvoice.storage.db.FieldVoiceDatabase
@@ -49,6 +58,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 
 /** What a vertical tells the SDK (08 §7, reduced to what T1.7 needs). */
 data class CaptureSdkConfig(
@@ -99,6 +110,11 @@ data class ShiftUiState(
     val sessionId: String? = null,
     /** `SystemClock.elapsedRealtime()` ms when recording started (for an elapsed timer). */
     val recordingSinceElapsedMs: Long? = null,
+    /**
+     * The worker swiped the shift notification away twice (F6): it is not re-posted, so the home screen
+     * shows a banner that the shift is still on (08 §2.5 E13).
+     */
+    val notificationHidden: Boolean = false,
 )
 
 /** A sealed Session on this device. */
@@ -147,6 +163,9 @@ object CaptureSdk {
         val config: CaptureSdkConfig,
         val onboarding: OnboardingStore,
         val uploads: Uploads,
+        val security: AndroidSecurity,
+        /** The recovery snapshot (08 §2.6, T2.9). */
+        val snapshots: SnapshotStore,
     )
 
     /**
@@ -179,6 +198,22 @@ object CaptureSdk {
 
     private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "fv-sdk-io").also { it.isDaemon = true } }
 
+    /**
+     * Held while recovery seals packages (startup, sweep). The capture service waits for it before its
+     * first shift, so recovery never seals a package a live shift is writing (08 §2.6).
+     */
+    private val recoveryGate = Semaphore(1)
+
+    private val _lastRecovery = MutableStateFlow<RecoveryOutcome?>(null)
+
+    /**
+     * The last startup or sweep recovery (08 §2.6). The app can show what the notification says when
+     * notifications are off ([RecoveryOutcome.alertPosted] false, E12).
+     */
+    val lastRecovery: StateFlow<RecoveryOutcome?> = _lastRecovery.asStateFlow()
+
+    @Volatile private var notificationHidden = false
+
     @Synchronized
     fun configure(app: Application, config: CaptureSdkConfig) {
         if (runtime != null) return
@@ -190,21 +225,111 @@ object CaptureSdk {
         val cipher: FileCipher = security.fileCipher
         val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
         val uploads = Uploads(app, store, security, config)
-        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs), config.mediaButtonTrigger, config, OnboardingStore(app), uploads)
+        val snapshots = PrefsSnapshotStore(app)
+        val rt = Runtime(
+            app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs),
+            config.mediaButtonTrigger, config, OnboardingStore(app), uploads, security, snapshots,
+        )
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }
+        // The snapshot of the process that died is read now, before any new shift can write its own.
+        val snapshot = runCatching { snapshots.load() }.getOrNull()
+        recoveryGate.acquireUninterruptibly()
         io.execute {
-            // Process death left Sessions without a manifest: seal them before anything else (08 §2.6).
-            val recovered = rt.catalog.recoverUnsealed(rt.trail) { id, t -> Log.w(TAG, "recover $id failed", t) }
-            recovered.forEach { (id, r) -> Log.i(TAG, "recovered $id: ${r.javaClass.simpleName}") }
-            // Room catches up with the packages, then everything pending gets WorkManager work (F4 fallback).
-            runCatching {
-                uploads.index.reconcile(recovered)
-                uploads.work.kickAll()
-            }.onFailure { Log.w(TAG, "upload startup", it) }
+            try {
+                val exit = runCatching { ExitReasons.lastExit(app, snapshots) }.getOrDefault(ExitKind.UNKNOWN)
+                val outcome = recovery(rt).run(snapshot, exit)
+                outcome.sealed.forEach { (id, r) -> Log.i(TAG, "recovered $id: ${r.javaClass.simpleName}") }
+                if (outcome.snapshot != null) Log.i(TAG, "recovery: exit=$exit state=${outcome.snapshot.state} plan=${outcome.plan} posted=${outcome.alertPosted}")
+                _lastRecovery.value = outcome
+            } catch (t: Exception) {
+                Log.w(TAG, "startup recovery", t)
+            } finally {
+                recoveryGate.release()
+            }
+            runCatching { MaintenanceWork.schedule(app) }.onFailure { Log.w(TAG, "maintenance work", it) }
             refreshSessions()
         }
+    }
+
+    /**
+     * 08 §2.6 `StartupRecovery` over this runtime: seal unsealed packages (JVM FLAC encoder), Room catches
+     * up, every pending Session gets WorkManager work (F4 fallback), then the snapshot's shift and alert.
+     */
+    private fun recovery(rt: Runtime) = StartupRecovery(
+        snapshots = rt.snapshots,
+        recoverPackages = { rt.catalog.recoverUnsealed(rt.trail) { id, t -> Log.w(TAG, "recover $id failed", t) } },
+        index = rt.uploads.index,
+        kickUploads = { rt.uploads.work.kickAll() },
+        alerts = { a, saved -> CaptureNotifications(rt.app).postRecoveryAlert(a, saved) },
+        bootCount = { PrefsSnapshotStore.bootCount(rt.app).takeIf { it >= 0 } ?: rt.clock.bootCount() },
+        monoNowNs = { rt.clock.mono().value },
+        micGranted = { rt.app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+        log = { m, t -> Log.w(TAG, m, t) },
+    )
+
+    /**
+     * Waits until startup recovery has finished (≤ [timeoutMs]); true if it has. The capture service calls
+     * it on its thread before the first shift; the boot receiver before it returns.
+     */
+    fun awaitRecovery(timeoutMs: Long): Boolean {
+        if (runtime == null) return true
+        if (!recoveryGate.tryAcquire(timeoutMs, TimeUnit.MILLISECONDS)) return false
+        recoveryGate.release()
+        return true
+    }
+
+    val isConfigured: Boolean get() = runtime != null
+
+    /**
+     * `SweepWorker` (08 §3.5, every 15 min): (c) a shift whose service is gone without its process (no
+     * service here, snapshot still active, heartbeat older than 3 min) gets the recovery a cold start would
+     * have run, alert included (E7); (a) pending Sessions are re-kicked. Never starts capture.
+     */
+    internal fun sweep(nowUtcMs: Long = System.currentTimeMillis()): RecoveryOutcome? {
+        val rt = runtime ?: return null
+        var outcome: RecoveryOutcome? = null
+        if (recoveryGate.tryAcquire(SWEEP_GATE_WAIT_S, TimeUnit.SECONDS)) {
+            try {
+                val snap = rt.snapshots.load()
+                if (service == null && snap != null && snap.active && nowUtcMs - snap.heartbeatUtcMs >= SWEEP_STALE_MS) {
+                    outcome = recovery(rt).run(snap, ExitKind.KILLED).also { _lastRecovery.value = it }
+                    Log.i(TAG, "sweep: shift ${snap.shiftId} had no service; plan=${outcome.plan} posted=${outcome.alertPosted}")
+                    refreshSessions()
+                }
+            } finally {
+                recoveryGate.release()
+            }
+        }
+        runCatching { rt.uploads.work.kickAll() }.onFailure { Log.w(TAG, "sweep kick", it) }
+        return outcome
+    }
+
+    /**
+     * `RetentionWorker` (08 §3.5, daily): PCM parts covered by a sealed manifest, trash past 24 h, DONE
+     * audio past 7 days, shift logs (with their location events) 12 h after the shift ended, old tombstones.
+     * Purged Sessions and shift logs are crypto-shredded (10 §4.1).
+     */
+    internal suspend fun runRetention(): RetentionReport? {
+        val rt = runtime ?: return null
+        val parts = rt.catalog.releaseSealedParts()
+        val report = Retention(
+            repo = rt.uploads.repo, store = rt.store,
+            shredSession = { rt.security.keys.deleteKey(KeyScope.session(it.value)) },
+            shredShift = { rt.security.keys.deleteKey(KeyScope.shift(it.value)) },
+            liveShift = { _shift.value.shiftId },
+            log = { m, t -> Log.w(TAG, m, t) },
+        ).run()
+        Log.i(TAG, "retention: parts=$parts $report")
+        if (report.trashPurged.isNotEmpty() || report.audioPurged.isNotEmpty()) refreshSessions()
+        return report
+    }
+
+    /** F6: the service stopped re-posting its notification after a second swipe. */
+    internal fun setNotificationHidden(hidden: Boolean) {
+        notificationHidden = hidden
+        _shift.value = _shift.value.copy(notificationHidden = hidden && _shift.value.phase != UiPhase.OFF)
     }
 
     internal fun runtime(): Runtime = checkNotNull(runtime) { "CaptureSdk.configure was not called" }
@@ -327,6 +452,7 @@ object CaptureSdk {
 
     internal fun detach(s: CaptureService) {
         if (service === s) service = null
+        notificationHidden = false
         if (_shift.value.phase != UiPhase.OFF) {
             _shift.value = ShiftUiState()
             onPhaseChanged(UiPhase.OFF)
@@ -343,14 +469,14 @@ object CaptureSdk {
             is CaptureState.Paused -> ShiftUiState(UiPhase.PAUSED, shift)
             is CaptureState.Starting, is CaptureState.Idle, is CaptureState.Finalizing, is CaptureState.Stopping ->
                 ShiftUiState(UiPhase.LISTENING, shift)
-        }
+        }.let { if (it.phase == UiPhase.OFF) it.also { notificationHidden = false } else it.copy(notificationHidden = notificationHidden) }
         if (_shift.value.phase != before) onPhaseChanged(_shift.value.phase)
     }
 
-    /** The tile redraws itself; the shift marker tells the boot receiver a shift was cut short (F12). */
+    /** The tile redraws itself. (The recovery snapshot replaced T2.7's shift marker: the controller writes it.) */
+    @Suppress("UNUSED_PARAMETER")
     private fun onPhaseChanged(phase: UiPhase) {
         val app = runtime?.app ?: return
-        ShiftMarker(app).set(phase != UiPhase.OFF)
         ShiftTileService.requestUpdate(app)
     }
 
@@ -384,6 +510,9 @@ object CaptureSdk {
     }
 
     const val SDK_VERSION = "0.1.0"
+    /** 08 §3.5 sweep (c): a heartbeat older than this with no service means the shift died. */
+    const val SWEEP_STALE_MS = 3 * 60_000L
+    private const val SWEEP_GATE_WAIT_S = 30L
     const val MISSING_CONSENT = "consent_notice"
     const val MISSING_NOTIFICATIONS_ENABLED = "notifications_enabled"
 }

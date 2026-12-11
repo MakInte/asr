@@ -20,6 +20,8 @@ dependencies {
     // Encryption at rest (T2.2): the Keystore/Tink FileCipher replaces PlaintextFileCipher.
     implementation(project(":security-impl"))
     implementation(libs.androidx.core.ktx)
+    // SweepWorker and RetentionWorker (T2.9, 08 §3.5).
+    implementation(libs.work.runtime)
 
     testImplementation(testFixtures(project(":core-audio")))
     testImplementation(testFixtures(project(":core-model")))
@@ -29,6 +31,7 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     // Capture → Room → uploader wiring (T2.6) against a MockWebServer.
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.work.testing)
 
     // CaptureService instrumented skeleton (compile-checked; runs only on a device/emulator).
     androidTestImplementation(libs.androidx.test.runner)

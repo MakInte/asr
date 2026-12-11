@@ -9,6 +9,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import fieldvoice.capture.sdk.runtime.RecoveryAlert
+import fieldvoice.capture.sdk.state.AlertKind
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureState
 
@@ -16,6 +18,7 @@ import fieldvoice.capture.sdk.state.CaptureState
  * The ongoing shift notification (08 §8.1 notes): channel `capture`, IMPORTANCE_LOW (earcons do the
  * sound), immutable action `PendingIntent`s into the service. Only the shift status is shown, never
  * content (10 §0 item 9). Live Update promotion while recording (F10) is still to come.
+ * Also the high-importance `alerts` channel: recovery (T2.9), in-shift alerts and the restart prompt.
  */
 internal class CaptureNotifications(private val context: Context) {
     private val nm = context.getSystemService(NotificationManager::class.java)
@@ -26,7 +29,11 @@ internal class CaptureNotifications(private val context: Context) {
         nm.createNotificationChannel(ch)
     }
 
-    fun build(model: CaptureModel, wallNowMs: Long, monoNowNs: Long): Notification {
+    /**
+     * [compact]: the re-post after the worker swiped the notification away (F6, 08 §2.5 E13): the status
+     * line and Stop shift only. Every version carries the delete intent that reports a swipe.
+     */
+    fun build(model: CaptureModel, wallNowMs: Long, monoNowNs: Long, compact: Boolean = false): Notification {
         val b = NotificationCompat.Builder(context, CHANNEL_CAPTURE)
             .setSmallIcon(R.drawable.fv_ic_capture)
             .setOngoing(true)
@@ -34,7 +41,18 @@ internal class CaptureNotifications(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setDeleteIntent(action(CaptureIntents.ACTION_NOTIFICATION_DISMISSED))
         openApp()?.let(b::setContentIntent)
+        if (compact) {
+            val title = when (model.state) {
+                is CaptureState.Recording, is CaptureState.Closing -> R.string.fv_notif_recording
+                is CaptureState.Paused -> R.string.fv_notif_paused
+                else -> R.string.fv_notif_shift_on
+            }
+            return b.setContentTitle(context.getString(title)).setShowWhen(false)
+                .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
+                .build()
+        }
         val recording = when (val s = model.state) {
             is CaptureState.Recording -> s
             is CaptureState.Closing -> s.rec
@@ -78,8 +96,7 @@ internal class CaptureNotifications(private val context: Context) {
      */
     fun postStartShiftPrompt(): Boolean {
         if (!canPost()) return false
-        val ch = NotificationChannel(CHANNEL_ALERTS, context.getString(R.string.fv_channel_alerts), NotificationManager.IMPORTANCE_HIGH)
-        nm.createNotificationChannel(ch)
+        ensureAlertsChannel()
         val tap = CaptureIntents.trampolinePendingIntent(context, fieldvoice.core.model.session.Trigger.NOTIFICATION)
         val n = NotificationCompat.Builder(context, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.fv_ic_capture)
@@ -93,6 +110,81 @@ internal class CaptureNotifications(private val context: Context) {
             .build()
         nm.notify(PROMPT_ID, n)
         return true
+    }
+
+    /**
+     * The recovery notification (08 §2.6 step 4). TAP_TO_RESUME and RECORDING_INTERRUPTED open the visible
+     * trampoline (a notification tap may start the microphone FGS, F11); PERMISSION_LOST opens the app;
+     * RESTART is [postStartShiftPrompt]. Returns false if notifications are off (E12: the app shows it).
+     */
+    fun postRecoveryAlert(alert: RecoveryAlert, savedAudioMs: Long?): Boolean {
+        if (alert == RecoveryAlert.RESTART) return postStartShiftPrompt()
+        if (!canPost()) return false
+        ensureAlertsChannel()
+        val resume = CaptureIntents.trampolinePendingIntent(context, fieldvoice.core.model.session.Trigger.NOTIFICATION)
+        val b = alertBuilder()
+        when (alert) {
+            RecoveryAlert.TAP_TO_RESUME -> b.setContentTitle(context.getString(R.string.fv_alert_tap_to_resume_title))
+                .setContentText(context.getString(R.string.fv_alert_tap_to_resume_text))
+                .setContentIntent(resume)
+                .addAction(0, context.getString(R.string.fv_action_start_shift), resume)
+            RecoveryAlert.RECORDING_INTERRUPTED -> b.setContentTitle(
+                savedAudioMs?.let { context.getString(R.string.fv_alert_recording_interrupted_saved, duration(it)) }
+                    ?: context.getString(R.string.fv_alert_recording_interrupted),
+            )
+                .setContentText(context.getString(R.string.fv_alert_resume_listening))
+                .setContentIntent(resume)
+                .addAction(0, context.getString(R.string.fv_action_start_shift), resume)
+            RecoveryAlert.PERMISSION_LOST -> b.setContentTitle(context.getString(R.string.fv_alert_permission_lost_title))
+                .setContentText(context.getString(R.string.fv_alert_permission_lost_text))
+                .also { n -> openApp()?.let(n::setContentIntent) }
+            RecoveryAlert.RESTART -> error("handled above")
+        }
+        nm.notify(ALERT_ID, b.build())
+        return true
+    }
+
+    /**
+     * An `Alert` effect while the shift runs (08 §2.1 `AlertKind`). The tap opens the app, where the shift
+     * is still running; [cancel] takes the alert down. Returns false if it could not be shown.
+     */
+    fun postShiftAlert(kind: AlertKind, cancel: Boolean): Boolean {
+        if (cancel) {
+            nm.cancel(ALERT_ID)
+            return true
+        }
+        if (!canPost()) return false
+        ensureAlertsChannel()
+        val title = when (kind) {
+            AlertKind.TAP_TO_RESUME -> R.string.fv_alert_paused_title
+            AlertKind.RECORDING_INTERRUPTED -> R.string.fv_alert_recording_interrupted
+            AlertKind.MIC_BLOCKED -> R.string.fv_alert_mic_blocked
+            AlertKind.MIC_IN_USE -> R.string.fv_alert_mic_in_use
+            AlertKind.PERMISSION_LOST -> R.string.fv_alert_permission_lost_title
+            AlertKind.STORAGE_FULL -> R.string.fv_alert_storage_full
+            AlertKind.LOW_BATTERY -> R.string.fv_alert_low_battery
+            AlertKind.START_FAILED -> R.string.fv_alert_start_failed
+            AlertKind.SAVE_FAILED -> R.string.fv_alert_save_failed
+        }
+        val b = alertBuilder().setContentTitle(context.getString(title)).setContentText(context.getString(R.string.fv_alert_open_app))
+        openApp()?.let(b::setContentIntent)
+        nm.notify(ALERT_ID, b.build())
+        return true
+    }
+
+    private fun alertBuilder() = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+        .setSmallIcon(R.drawable.fv_ic_capture)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .setAutoCancel(true)
+
+    private fun ensureAlertsChannel() {
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_ALERTS, context.getString(R.string.fv_channel_alerts), NotificationManager.IMPORTANCE_HIGH))
+    }
+
+    private fun duration(ms: Long): String {
+        val s = (ms + 500) / 1000
+        return "%d:%02d".format(s / 60, s % 60)
     }
 
     private fun canPost(): Boolean =
@@ -112,5 +204,7 @@ internal class CaptureNotifications(private val context: Context) {
         const val NOTIFICATION_ID = 0x0F17
         const val CHANNEL_ALERTS = "alerts"
         const val PROMPT_ID = 0x0F18
+        /** "Tap to resume", "Recording interrupted" and in-shift alerts (one at a time). */
+        const val ALERT_ID = 0x0F19
     }
 }

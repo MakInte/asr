@@ -4,12 +4,14 @@ package fieldvoice.capture.sdk.runtime
 
 import fieldvoice.capture.sdk.session.ChunkAudioFinalizer
 import fieldvoice.capture.sdk.session.LocationTrailSlices
+import fieldvoice.capture.sdk.session.PartRelease
 import fieldvoice.capture.sdk.state.CaptureEvent
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureReducer
 import fieldvoice.capture.sdk.state.CaptureState
 import fieldvoice.capture.sdk.state.Effect
 import fieldvoice.capture.sdk.state.KeywordSetName
+import fieldvoice.capture.sdk.state.NotifyKind
 import fieldvoice.capture.sdk.state.SensingMode
 import fieldvoice.context.sensors.trail.toLocationEvent
 import fieldvoice.core.audio.AudioCapture
@@ -73,8 +75,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * encoded chunk and every `KickUpload` effect kick [uploads], so chunks stream while recording.
  *
  * Not built yet, so dropped here: keyword sets (no wake word until M3), `ReopenSession` ("continue",
- * logged as an error), earbud routing (`RouteMic` answers `RouteFailed`; T1.8), `PersistSnapshot`
- * (T2.9). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
+ * logged as an error), earbud routing (`RouteMic` answers `RouteFailed`; T1.8). `PersistSnapshot` goes to
+ * [snapshots] (T2.9). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
  */
 class CaptureController(
     private val capture: AudioCapture,
@@ -96,6 +98,9 @@ class CaptureController(
     private val index: SessionIndex = SessionIndex.None,
     /** Upload kicks: the in-service uploader during a shift (F4). */
     private val uploads: UploadScheduler = UploadScheduler.None,
+    /** The recovery snapshot (08 §2.6): `PersistSnapshot` and the 60 s heartbeat (T2.9). */
+    private val snapshots: SnapshotStore = SnapshotStore.None,
+    private val heartbeatEveryNs: Long = 60 * MonoNanos.PER_SECOND,
 ) {
     private val backend by lazy(LazyThreadSafetyMode.NONE, flacBackend)
     private val sealer by lazy(LazyThreadSafetyMode.NONE) {
@@ -113,6 +118,7 @@ class CaptureController(
     private var shiftLog: JsonlEventLog? = null
     private var anchors: ClockAnchorPolicy? = null
     private var lastFlush = 0L
+    private var lastHeartbeat = 0L
     private var trailMode: LocationMode? = null
 
     private class OpenRecording(
@@ -142,7 +148,9 @@ class CaptureController(
                 val t = reducer.reduce(before, ev)
                 _model.value = t.model
                 notify = false
-                t.effects.forEach { run(it) }
+                // The recovery snapshot is written ahead of the transition's other effects, so a death while
+                // they run (closing, sealing) is recovered as the state being entered (08 §2.6).
+                t.effects.sortedBy { if (it is Effect.PersistSnapshot) 0 else 1 }.forEach { run(it) }
                 if (notify || t.model.state != before.state) host.publish(_model.value)
             }
         } finally {
@@ -166,6 +174,9 @@ class CaptureController(
 
     fun stopShift(source: Trigger) = dispatch(CaptureEvent.StopShift(clock.mono(), source))
 
+    /** The ongoing notification's `deleteIntent` (F6, row 60). */
+    fun notificationDismissed() = dispatch(CaptureEvent.NotificationDismissed(clock.mono()))
+
     /** A trail point accepted while the shift runs (`location` event). Any thread. */
     fun onTrailPoint(p: TrailPoint) {
         router?.emit(p.tMonoNs, p.boot, p.toLocationEvent())
@@ -183,6 +194,7 @@ class CaptureController(
                 r.flush(true)
                 lastFlush = now
             }
+            if (now - lastHeartbeat >= heartbeatEveryNs) heartbeat(now)
         }
         dispatch(CaptureEvent.Tick(clock.mono(), capture.ring.writePos()))
     }
@@ -210,11 +222,15 @@ class CaptureController(
                 is Effect.Log -> emit(e.body)
                 is Effect.ForceClockAnchor -> emitAnchor(e.reason)
                 is Effect.WakeLock -> host.wakeLock(e.hold, e.timeoutMs)
-                is Effect.Notify -> notify = true
+                is Effect.Notify -> {
+                    notify = true
+                    if (e.kind == NotifyKind.COMPACT) host.notificationDismissed()
+                }
                 is Effect.Earcon, is Effect.Speak, is Effect.Haptic, is Effect.Alert -> host.cue(e)
                 is Effect.RouteMic -> pending.addLast(CaptureEvent.RouteFailed(clock.mono(), "earbud_route_not_built"))
                 is Effect.KickUpload -> e.id?.let { uploads.kick(it.value, e.urgent) } ?: uploads.kickAll()
-                Effect.ClearRoute, is Effect.PersistSnapshot -> Unit
+                is Effect.PersistSnapshot -> persist(e.model)
+                Effect.ClearRoute -> Unit
             }
         } catch (t: Exception) {
             log("effect $e failed", t)
@@ -242,6 +258,27 @@ class CaptureController(
         anchors = ClockAnchorPolicy(clock, zoneId)
         emitAnchor(AnchorReason.STATE)
         lastFlush = clock.mono().value
+        lastHeartbeat = lastFlush
+        index.shiftOpened(
+            ShiftRecord(
+                e.shift, identity.tool.id, identity.userId, identity.device.deviceId,
+                clock.wallMillis(), lastFlush, clock.bootCount(), zoneId(),
+            ),
+        )
+    }
+
+    /** 08 §2.6: the snapshot follows every change of state class; Off clears it (nothing to recover). */
+    private fun persist(model: CaptureModel) {
+        if (model.state == CaptureState.Off) snapshots.clear()
+        else snapshots.save(RecoverySnapshot.of(model, clock.bootCount(), clock.wallMillis(), clock.mono().value))
+    }
+
+    /** The service is alive (08 §2.5 E7): the snapshot's and the shift row's heartbeat, every 60 s. */
+    private fun heartbeat(now: Long) {
+        lastHeartbeat = now
+        val utc = clock.wallMillis()
+        snapshots.heartbeat(utc, now)
+        _model.value.shift?.let { index.heartbeat(it.id, utc, now) }
     }
 
     private fun startAudio(reason: EpochReason) {
@@ -380,6 +417,8 @@ class CaptureController(
         }
         if (result !is SealResult.Sealed && result != SealResult.Cancelled) emit(EventBody.Error("seal_failed", "${id.value}: $result".take(500)))
         index.sessionSealed(id, result)
+        // Parts the seal itself encoded (the last ones) are covered by the manifest now.
+        if (result is SealResult.Sealed) runCatching { PartRelease.releaseSealed(store.dir(id).audio, result.manifest) }
         onSealed(id, result)
         if (finalize) {
             val ok = result is SealResult.Sealed
@@ -444,9 +483,16 @@ class CaptureController(
     private fun encode(r: OpenRecording, part: ClosedPart) {
         val chunk = r.encoder.encode(part)
         emit(chunk.toEvent())
-        // The PCM part stays: the sealer rebuilds the chunk list from the parts (ChunkAudioFinalizer), so it
-        // can only go once that reads Room or the FLACs instead (retention, T2.9).
         index.chunkEncoded(r.id, chunk)
+        // The `chunk` event is a state-class line, fsynced by the append above: from here the sealer rebuilds
+        // this chunk from the FLAC and the logged event (ChunkAudioFinalizer), so the part can go (T2.9).
+        if (router?.sessionLog != null) {
+            try {
+                r.encoder.release(part)
+            } catch (t: java.io.IOException) {
+                log("release part ${part.file.name}", t)
+            }
+        }
         uploads.kick(r.id.value, (_model.value.state as? CaptureState.Recording)?.urgentHint == true)
     }
 }

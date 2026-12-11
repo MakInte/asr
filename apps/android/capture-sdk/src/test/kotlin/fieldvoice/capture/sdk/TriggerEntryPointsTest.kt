@@ -8,6 +8,7 @@ import android.content.ComponentName
 import android.content.Intent
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import fieldvoice.capture.sdk.runtime.RecoverySnapshot
 import fieldvoice.capture.sdk.trigger.EntryPoint
 import fieldvoice.capture.sdk.trigger.TriggerCommand
 import fieldvoice.capture.sdk.trigger.TriggerPolicy
@@ -50,8 +51,12 @@ class TriggerEntryPointsTest {
 
     private fun markShift(bootCount: Int) {
         Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, bootCount)
-        ShiftMarker(app).set(true)
+        PrefsSnapshotStore(app).save(
+            RecoverySnapshot("idle", "01JF3Y0A1B2C3D4E5F6G7H8J9K", boot = bootCount, savedUtcMs = 1_800_000_000_000, savedMonoNs = 1_000_000_000),
+        )
     }
+
+    private fun snapshotBoot() = PrefsSnapshotStore(app).load()?.boot
 
     private fun assertNoServiceStarted() = assertNull(shadowOf(app).nextStartedService, "a background trigger started a service")
 
@@ -74,7 +79,7 @@ class TriggerEntryPointsTest {
         assertEquals(ComponentName(app, StartShiftTrampolineActivity::class.java), tap.savedIntent.component)
         assertEquals(Trigger.NOTIFICATION, CaptureIntents.trampolineSource(tap.savedIntent))
         assertEquals(n.contentIntent, n.actions.single().actionIntent)
-        assertNull(ShiftMarker(app).activeBoot(), "the marker is consumed")
+        assertEquals(6, snapshotBoot(), "recovery (not the receiver) resets the snapshot")
     }
 
     @Test fun `app update mid-shift posts the prompt for the same boot`() {
@@ -97,7 +102,7 @@ class TriggerEntryPointsTest {
         Settings.Global.putInt(app.contentResolver, Settings.Global.BOOT_COUNT, 7)
         SystemEventsReceiver().onReceive(app, Intent(Intent.ACTION_TIME_CHANGED))
         assertEquals(0, shadowOf(nm).allNotifications.size, "not a restart broadcast")
-        assertEquals(6, ShiftMarker(app).activeBoot(), "left for the real restart")
+        assertEquals(6, snapshotBoot(), "left for recovery")
         assertNoServiceStarted()
     }
 

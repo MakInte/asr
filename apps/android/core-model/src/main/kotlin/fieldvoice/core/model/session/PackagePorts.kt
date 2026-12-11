@@ -22,6 +22,15 @@ fun interface EventSink {
  */
 fun interface SessionAudioFinalizer {
     fun finalizeAudio(session: SessionId, audioDir: File): List<SessionManifest.ChunkEntry>
+
+    /**
+     * As above, given the `chunk` events already durable in the Session's log ([logged]). Capture
+     * releases a chunk's PCM part once its `chunk` event is fsynced (T2.9), so a chunk may exist only as
+     * `NNNN.flac` + its logged event; an implementation that releases parts must list those too (after
+     * checking the FLAC's sha256). The default ignores [logged].
+     */
+    fun finalizeAudio(session: SessionId, audioDir: File, logged: List<EventBody.Chunk>): List<SessionManifest.ChunkEntry> =
+        finalizeAudio(session, audioDir)
 }
 
 /**

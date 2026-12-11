@@ -145,6 +145,28 @@ class SessionFileStore(
 
     fun isSealed(id: SessionId): Boolean = readManifest(id) != null
 
+    /**
+     * Deletes the whole package of [id] (retention or trash purge, T2.9). The caller crypto-shreds the
+     * Session's data key as well. Idempotent; true if nothing of it is left.
+     */
+    fun purge(id: SessionId): Boolean {
+        val root = dir(id).root
+        if (root.exists()) root.deleteRecursively()
+        return !root.exists()
+    }
+
+    /** Shift logs on disk: id → file (`shifts/<ulid>.jsonl`). */
+    fun shiftLogs(): Map<ShiftId, File> = shiftsDir.listFiles().orEmpty()
+        .filter { it.isFile && it.name.endsWith(".jsonl") && Ulid.isValid(it.name.removeSuffix(".jsonl")) }
+        .associateBy { ShiftId(it.name.removeSuffix(".jsonl")) }
+
+    /** Deletes a shift log (it holds the shift's `location` events: the 12 h trail rule, 08 §3.5). */
+    fun deleteShiftLog(id: ShiftId): Boolean {
+        val f = File(shiftsDir, "${id.value}.jsonl")
+        File(shiftsDir, "${id.value}.jsonl.tmp").delete()
+        return !f.exists() || f.delete()
+    }
+
     companion object {
         /** `device_id` and `user_id` of a Session recorded before sign-in and registration (T1.7, T2.5). */
         const val UNENROLLED = "unenrolled"

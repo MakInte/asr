@@ -35,16 +35,38 @@ interface SessionIndex {
     /** The sealer finished: SEALED (manifest digest, every chunk), TRASHED (cancelled, no audio) or FAILED. */
     fun sessionSealed(id: SessionId, result: SealResult)
 
-    fun shiftClosed(shift: ShiftId)
+    /** The shift ended: ENDED, or INTERRUPTED when recovery found it cut short by a process death (T2.9). */
+    fun shiftClosed(shift: ShiftId, interrupted: Boolean = false)
+
+    /** The shift log is open: the ACTIVE shift row exists from the start, not only from its first Session (T2.9). */
+    fun shiftOpened(shift: ShiftRecord) {}
+
+    /** The 60 s service heartbeat (08 §2.5 E7). */
+    fun heartbeat(shift: ShiftId, utcMs: Long, monoNs: Long) {}
+
+    /** Startup (08 §2.6 step 2–3): rows catch up with packages sealed by recovery. */
+    fun reconcile(recovered: Map<SessionId, SealResult>) {}
 
     object None : SessionIndex {
         override fun sessionOpened(open: SessionOpen, dirPath: String) {}
         override fun chunkEncoded(id: SessionId, chunk: EncodedChunk) = false
         override fun sessionClosing(id: SessionId, reason: EndReason, endFrame: Long) {}
         override fun sessionSealed(id: SessionId, result: SealResult) {}
-        override fun shiftClosed(shift: ShiftId) {}
+        override fun shiftClosed(shift: ShiftId, interrupted: Boolean) {}
     }
 }
+
+/** The shift row's start-time fields. */
+data class ShiftRecord(
+    val id: ShiftId,
+    val toolId: String,
+    val userId: String,
+    val deviceId: String,
+    val startedUtcMs: Long,
+    val startedMonoNs: Long,
+    val boot: Int,
+    val tz: String,
+)
 
 /**
  * [SessionIndex] over [SessionRepository]. Blocking (the capture state thread and the SDK's io thread
@@ -75,8 +97,24 @@ class RoomSessionIndex(
 
     override fun sessionSealed(id: SessionId, result: SealResult) = guard("seal ${id.value}") { applySeal(id, result) }
 
-    override fun shiftClosed(shift: ShiftId) = guard("shift ${shift.value}") {
-        repo.endShift(shift.value)
+    override fun shiftClosed(shift: ShiftId, interrupted: Boolean) = guard("shift ${shift.value}") {
+        repo.endShift(shift.value, if (interrupted) ShiftStatus.INTERRUPTED else ShiftStatus.ENDED, if (interrupted) "process_death" else null)
+        Unit
+    }
+
+    override fun shiftOpened(shift: ShiftRecord) = guard("shift open ${shift.id.value}") {
+        repo.openShift(
+            ShiftEntity(
+                id = shift.id.value, toolId = shift.toolId, userId = shift.userId, deviceId = shift.deviceId,
+                startedUtcMs = shift.startedUtcMs, startedMonoNs = shift.startedMonoNs, bootCount = shift.boot, tz = shift.tz,
+                status = ShiftStatus.ACTIVE, lastHeartbeatUtcMs = shift.startedUtcMs, lastHeartbeatMonoNs = shift.startedMonoNs,
+            ),
+        )
+        Unit
+    }
+
+    override fun heartbeat(shift: ShiftId, utcMs: Long, monoNs: Long) = guard("heartbeat ${shift.value}") {
+        repo.heartbeat(shift.value, utcMs, monoNs)
         Unit
     }
 
@@ -85,7 +123,7 @@ class RoomSessionIndex(
      * updating catches up with its package (sealed on disk but still RECORDING/CLOSING in Room). Call after
      * the unsealed packages were recovered, with their [recovered] results.
      */
-    fun reconcile(recovered: Map<SessionId, SealResult>) = guard("reconcile") {
+    override fun reconcile(recovered: Map<SessionId, SealResult>) = guard("reconcile") {
         for (id in store.list()) {
             val open = store.readOpen(id) ?: continue
             val dir = store.dir(id).root.path

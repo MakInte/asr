@@ -197,7 +197,7 @@ class CaptureRoomUploadTest {
     }
 
     /** Accepts every upload (201) and finalizes with a receipt built from the manifest. */
-    private class AcceptingServer : Dispatcher(), AutoCloseable {
+    internal class AcceptingServer : Dispatcher(), AutoCloseable {
         val server = MockWebServer().also { it.dispatcher = this; it.start() }
         val chunks = CopyOnWriteArrayList<Int>()
         @Volatile var openedDevice: String? = null

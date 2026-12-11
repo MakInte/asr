@@ -57,13 +57,16 @@ class LogIndex internal constructor() {
     var sessionStart: SessionEvent? = null; private set
     var end: SessionEvent? = null; private set
     var urgentHint: Boolean = false; private set
-    private val chunks = sortedSetOf<Int>()
+    private val chunks = sortedMapOf<Int, EventBody.Chunk>()
     private val anchors = HashMap<Int, SessionEvent>()
     private val routeMap = sortedMapOf<Int, SessionManifest.Route>()
     private val gapEnds = HashMap<Triple<Int, Long, String>, Long?>()
     private val maxMono = HashMap<Int, Long>()
 
-    val chunkSeqs: Set<Int> get() = chunks.toSet()
+    val chunkSeqs: Set<Int> get() = chunks.keys.toSet()
+
+    /** The first `chunk` event logged per seq, ordered by seq. */
+    val chunkEvents: List<EventBody.Chunk> get() = chunks.values.toList()
     val routes: List<SessionManifest.Route> get() = routeMap.values.toList()
 
     /** Latest `audio_anchor` (by frame) seen for [epoch]. */
@@ -83,7 +86,7 @@ class LogIndex internal constructor() {
         when (val b = e.body) {
             is EventBody.SessionStart -> if (sessionStart == null) sessionStart = e
             is EventBody.End -> if (end == null) end = e
-            is EventBody.Chunk -> chunks += b.chunkSeq
+            is EventBody.Chunk -> chunks.putIfAbsent(b.chunkSeq, b)
             is EventBody.UrgentHint -> urgentHint = true
             is EventBody.AudioAnchor -> {
                 val old = anchors[b.epoch]?.body as EventBody.AudioAnchor?

@@ -126,6 +126,17 @@ interface SessionDao {
 
     @Query("SELECT * FROM session WHERE purgeAfterUtcMs IS NOT NULL AND purgeAfterUtcMs < :now")
     suspend fun purgeDue(now: Long): List<SessionEntity>
+
+    /** DONE Sessions recorded before [cutoff]: their local audio is past retention (08 §3.5 `RetentionWorker`). */
+    @Query("SELECT * FROM session WHERE status = 'DONE' AND createdUtcMs < :cutoff")
+    suspend fun doneBefore(cutoff: Long): List<SessionEntity>
+
+    /** PURGED tombstones older than [cutoff] (08 §3.1: kept 30 days). Chunk rows cascade. */
+    @Query("DELETE FROM session WHERE status = 'PURGED' AND statusChangedUtcMs < :cutoff")
+    suspend fun deleteTombstones(cutoff: Long): Int
+
+    @Query("SELECT id FROM session WHERE status = 'PURGED' AND statusChangedUtcMs < :cutoff")
+    suspend fun tombstonesBefore(cutoff: Long): List<String>
 }
 
 @Dao
@@ -162,6 +173,9 @@ interface SessionFileDao {
 
     @Query("UPDATE session_file SET status = 'UPLOADED', uploadedUtcMs = :now WHERE sessionId = :id AND name = :name")
     suspend fun markUploaded(id: String, name: String, now: Long): Int
+
+    @Query("DELETE FROM session_file WHERE sessionId IN (:ids)")
+    suspend fun deleteFor(ids: List<String>): Int
 }
 
 @Dao
@@ -232,6 +246,10 @@ interface ShiftDao {
 
     @Query("SELECT * FROM shift WHERE status = 'ACTIVE'")
     suspend fun active(): List<ShiftEntity>
+
+    /** Shifts that ended (or were interrupted) before [cutoff]. */
+    @Query("SELECT * FROM shift WHERE status != 'ACTIVE' AND endedUtcMs IS NOT NULL AND endedUtcMs < :cutoff")
+    suspend fun endedBefore(cutoff: Long): List<ShiftEntity>
 }
 
 @Dao
