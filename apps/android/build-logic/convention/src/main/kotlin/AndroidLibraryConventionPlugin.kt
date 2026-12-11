@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.LibraryExtension
+import com.android.build.api.variant.LibraryAndroidComponentsExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
@@ -27,6 +28,15 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
                 warningsAsErrors = false
             }
             testOptions.targetSdk = version("targetSdk").toInt()
+        }
+        extensions.configure<LibraryAndroidComponentsExtension> {
+            val debugAbis = debugExcludedAbis()
+            onVariants { variant ->
+                variant.deviceTests.values.forEach {
+                    it.packaging.jniLibs.excludes.addAll(debugAbis)
+                    it.packaging.jniLibs.excludes.addAll(UNUSED_NATIVE_LIBS)
+                }
+            }
         }
         configureKotlin()
         dependencies {

@@ -26,3 +26,25 @@ internal fun Project.configureKotlin() {
 }
 
 internal const val NAMESPACE_ROOT = "fieldvoice"
+
+/**
+ * Debug APKs (the app's debug build and every module's androidTest APK) carry only the ABIs a dev
+ * device or emulator can run: arm64-v8a (every phone, and emulators on ARM hosts), plus x86_64 on an
+ * x86_64 host. sherpa-onnx ships onnxruntime for four ABIs (~90 MB, uncompressed for 16 KB alignment),
+ * which made the debug app ~207 MB: PackageManager stages the APK and keeps a low-storage reserve, so it
+ * didn't install on an emulator with ~800 MB free. `-Pfieldvoice.debugAbis=arm64-v8a,x86_64` overrides.
+ * Release builds are not filtered here.
+ */
+internal fun Project.debugExcludedAbis(): List<String> {
+    val keep = (findProperty("fieldvoice.debugAbis") as String?)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }
+        ?: if (System.getProperty("os.arch") in setOf("aarch64", "arm64")) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64")
+    return (ALL_ABIS - keep.toSet()).map { "lib/$it/**" }
+}
+
+private val ALL_ABIS = setOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+
+/**
+ * sherpa-onnx's C and C++ API libraries: its Kotlin API loads only `libsherpa-onnx-jni.so`, which needs
+ * only `libonnxruntime.so` (readelf NEEDED). ~8 MB per ABI, in every variant.
+ */
+internal val UNUSED_NATIVE_LIBS = listOf("**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so")

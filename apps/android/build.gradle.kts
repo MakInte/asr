@@ -95,3 +95,16 @@ tasks.register("check") {
     dependsOn(gradle.includedBuild("build-logic").task(":convention:test"))
     dependsOn(subprojects.map { "${it.path}:check" })
 }
+
+// ---- Device tests one module at a time --------------------------------------------------------
+// With org.gradle.parallel, every module's connectedDebugAndroidTest would install and run on the
+// same device at once: APKs compete for /data and two modules' capture tests share one microphone.
+val deviceTestOrder = listOf(
+    ":core-audio", ":context-sensors", ":security-impl", ":storage", ":sync",
+    ":capture-sdk", ":ui-components", ":app-fieldcrew",
+)
+deviceTestOrder.forEachIndexed { i, path ->
+    project(path).tasks.matching { it.name == "connectedDebugAndroidTest" }.configureEach {
+        mustRunAfter(deviceTestOrder.take(i).map { "$it:connectedDebugAndroidTest" })
+    }
+}

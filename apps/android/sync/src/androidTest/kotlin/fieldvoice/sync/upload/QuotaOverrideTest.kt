@@ -43,13 +43,14 @@ class QuotaOverrideTest {
     @Before fun setUp() {
         assumeTrue("Android 16 behaviour", Build.VERSION.SDK_INT >= 36)
         server = MockWebServer().apply { start() }
-        shell("am compat enable OVERRIDE_QUOTA_ENFORCEMENT_TO_FGS_JOBS $pkg")
+        // --no-kill: by default `am compat` force-stops the package, which is this very instrumentation process.
+        shell("am compat enable --no-kill OVERRIDE_QUOTA_ENFORCEMENT_TO_FGS_JOBS $pkg")
         shell("am set-standby-bucket $pkg rare")
     }
 
     @After fun tearDown() {
         if (Build.VERSION.SDK_INT < 36) return
-        shell("am compat reset OVERRIDE_QUOTA_ENFORCEMENT_TO_FGS_JOBS $pkg")
+        shell("am compat reset --no-kill OVERRIDE_QUOTA_ENFORCEMENT_TO_FGS_JOBS $pkg")
         shell("am set-standby-bucket $pkg active")
         server.close()
     }

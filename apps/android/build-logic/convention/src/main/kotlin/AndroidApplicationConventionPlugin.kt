@@ -1,4 +1,5 @@
 import com.android.build.api.dsl.ApplicationExtension
+import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
@@ -28,10 +29,18 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
             packaging {
                 // 16 KB page alignment for native libs (08 §1.1 rule 5): keep .so uncompressed and aligned.
                 jniLibs.useLegacyPackaging = false
+                jniLibs.excludes += UNUSED_NATIVE_LIBS
             }
             lint {
                 abortOnError = true
                 warningsAsErrors = false
+            }
+        }
+        extensions.configure<ApplicationAndroidComponentsExtension> {
+            val debugAbis = debugExcludedAbis()
+            onVariants(selector().withBuildType("debug")) { variant ->
+                variant.packaging.jniLibs.excludes.addAll(debugAbis)
+                variant.deviceTests.values.forEach { it.packaging.jniLibs.excludes.addAll(debugAbis) }
             }
         }
         configureKotlin()

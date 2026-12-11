@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.view.KeyEvent
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,8 +37,8 @@ import java.util.regex.Pattern
  * checks the press reaches the T2.1 reducer (through `CaptureSdk.shift`), and that the background
  * paths (boot, media button) never start a shift on their own.
  *
- * **Compile-checked only**: no emulator or device was available when written. Needs an emulator with
- * a launcher that supports pinned widgets (Pixel Launcher) and API 33+ for `cmd statusbar click-tile`.
+ * Run on a Pixel 7a emulator (API 37). Needs a launcher that supports pinned widgets (Pixel Launcher)
+ * and API 33+ for `cmd statusbar click-tile`.
  */
 @RunWith(AndroidJUnit4::class)
 class TriggerEntryPointsUiTest {
@@ -54,6 +53,8 @@ class TriggerEntryPointsUiTest {
 
     @Before fun setUp() {
         device.wakeUp()
+        // T2.8's onboarding gate precedes the home screen and every Start shift path.
+        OnboardedDevice.complete(app)
         stopShiftIfRunning()
     }
 
@@ -128,7 +129,9 @@ class TriggerEntryPointsUiTest {
 
         click(By.text("Start shift"))
         waitPhase(UiPhase.LISTENING)
-        device.pressHome()
+        // The trampoline finishes itself. No Home press here: on a launcher already in front, Home
+        // jumps to the default page, and the pinned widget may sit on another one. (The widget's views
+        // report this app's package, so `Until.gone(By.pkg(pkg))` can't tell the trampoline left.)
         click(By.text("Record"))
         waitPhase(UiPhase.RECORDING)
         click(By.text("Stop recording"))
@@ -139,20 +142,17 @@ class TriggerEntryPointsUiTest {
 
     // ---- boot receiver (F12) ------------------------------------------------------------------------
 
-    @Test fun restartOnlyPostsStartShiftAndItsTapStartsTheShift() {
-        // What a shift leaves behind when the process dies: the marker with this boot's count.
-        val boot = Settings.Global.getInt(app.contentResolver, Settings.Global.BOOT_COUNT, -1)
-        app.getSharedPreferences("fieldvoice.shift", Context.MODE_PRIVATE).edit().putInt("active_boot", boot).commit()
-
+    /**
+     * The receiver itself never starts capture. Since T2.9 the "Shift interrupted by restart" prompt
+     * comes from startup recovery in the *new* process (the recovery snapshot, `ApplicationExitInfo`),
+     * which an in-process test can't produce: `tools/fault-matrix.sh`'s `update` row reinstalls the app
+     * mid-shift and its verify phase taps that prompt's Start shift.
+     */
+    @Test fun restartBroadcastNeverStartsCapture() {
         // An app update in the same boot; BOOT_COMPLETED itself can't be sent from a test.
         SystemEventsReceiver().onReceive(app, Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
         SystemClock.sleep(1_000)
         assertEquals("the receiver must not start capture", UiPhase.OFF, CaptureSdk.shift.value.phase)
-
-        device.openNotification()
-        assertNotNull(device.wait(Until.findObject(By.text("Shift interrupted by restart")), TIMEOUT_MS))
-        click(systemUi("Start shift"))
-        waitPhase(UiPhase.LISTENING)
     }
 
     // ---- media button (off by default) ---------------------------------------------------------------
@@ -182,9 +182,22 @@ class TriggerEntryPointsUiTest {
     private fun systemUi(text: String): BySelector = By.pkg("com.android.systemui").text(Pattern.compile("(?i)${Pattern.quote(text)}"))
 
     private fun click(selector: BySelector) {
-        val o: UiObject2? = device.wait(Until.findObject(selector), TIMEOUT_MS)
-        assertNotNull("not found: $selector", o)
-        o!!.click()
+        // Compose may recompose between find and click (StaleObjectException): find again.
+        repeat(3) { attempt ->
+            val o: UiObject2? = device.wait(Until.findObject(selector), TIMEOUT_MS)
+            if (o == null) {
+                // What was on screen instead, for the test log.
+                val dump = java.io.ByteArrayOutputStream().also { device.dumpWindowHierarchy(it) }.toString()
+                println("UI_DUMP not found: $selector\n$dump")
+            }
+            assertNotNull("not found: $selector", o)
+            try {
+                o!!.click()
+                return
+            } catch (e: androidx.test.uiautomator.StaleObjectException) {
+                if (attempt == 2) throw e
+            }
+        }
     }
 
     private fun waitPhase(phase: UiPhase, timeoutMs: Long = TIMEOUT_MS) {
