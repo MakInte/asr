@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API and Keycloak origin (T2.5): issuer <origin>/auth/realms/fieldvoice, API <origin>/api/v1/.
+         Set it to the dev stack's FV_PUBLIC_URL (deploy/README.md). -->
+    <string name="fv_public_url" translatable="false">https://fieldvoice.invalid</string>
+
+    <string name="auth_title">Sign in to FieldVoice</string>
+    <string name="auth_explainer">Sign in with your company account so this phone can send your recordings. Your browser opens; you come back here when it is done.</string>
+    <string name="auth_sign_in">Sign in</string>
+    <string name="auth_not_now">Not now</string>
+    <string name="auth_sign_in_again">Sign in again</string>
+    <string name="auth_sign_in_again_text">Uploads and results need you to sign in again. Your recordings are kept.</string>
+    <string name="auth_channel_name">Account</string>
+</resources>

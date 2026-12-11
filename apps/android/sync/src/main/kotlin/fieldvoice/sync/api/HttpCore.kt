@@ -13,9 +13,21 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
 
-/** Supplies the bearer token for one credential slot (12 R5). Returns null when the slot is empty. */
+/**
+ * Supplies the access token of one credential slot (12 R5). `AuthManager.tokenSource(slot)` is the real
+ * one (T2.5); tests pass a lambda.
+ */
 fun interface TokenSource {
+    /**
+     * The slot's current access token, refreshed if needed, or null when the slot is empty (the user must
+     * sign in again). Throws [IOException] when the token endpoint can't be reached now (retry later).
+     */
+    @Throws(IOException::class)
     fun bearer(): String?
+
+    /** [request] with [token] attached. Default `Authorization: Bearer`; DPoP (M5) overrides it. */
+    fun authorize(request: Request, token: String): Request =
+        request.newBuilder().header("Authorization", "Bearer $token").build()
 }
 
 /** Marks the client method that implements an OpenAPI `operationId` (checked by OpenApiCoverageTest). */
@@ -45,9 +57,9 @@ internal class HttpCore(private val base: HttpUrl, private val http: OkHttpClien
      * including an undecodable 2xx body, goes to [fail] as an [ApiFailure].
      */
     fun <R> exchange(build: Request.Builder.() -> Unit, fail: (ApiFailure) -> R, ok: (Response) -> R): R {
-        val token = tokens.bearer() ?: return fail(ApiFailure.NoCredential)
-        val request = Request.Builder().apply(build).header("Authorization", "Bearer $token").build()
         return try {
+            val token = tokens.bearer() ?: return fail(ApiFailure.NoCredential)
+            val request = tokens.authorize(Request.Builder().apply(build).build(), token)
             http.newCall(request).execute().use { r ->
                 if (!r.isSuccessful) return fail(failure(r))
                 try {
@@ -61,11 +73,13 @@ internal class HttpCore(private val base: HttpUrl, private val http: OkHttpClien
         }
     }
 
-    fun failure(r: Response): ApiFailure.Http {
+    fun failure(r: Response): ApiFailure {
         val body = runCatching { r.body.string() }.getOrNull()
         val problem = body?.takeIf { it.isNotBlank() }?.let {
             runCatching { FieldVoiceJson.decodeFromString(Problem.serializer(), it) }.getOrNull()
         }
+        // A 401 that reaches here already went through the slot's authenticator (one refresh and retry).
+        if (r.code == 401) return ApiFailure.AuthRequired(problem)
         return ApiFailure.Http(r.code, problem, r.header("Retry-After")?.trim()?.toLongOrNull())
     }
 

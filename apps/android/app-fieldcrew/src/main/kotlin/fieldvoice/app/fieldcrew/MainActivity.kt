@@ -10,6 +10,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dagger.hilt.android.AndroidEntryPoint
+import fieldvoice.app.fieldcrew.auth.SignInPrompt
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.StartResult
 import fieldvoice.capture.sdk.onboarding.Onboarding
@@ -73,7 +75,14 @@ class MainActivity : ComponentActivity() {
             // Ran to the end once: from now on only a required step reopens onboarding.
             if (step == null && !plan.inputs.finished) CaptureSdk.onboardingStore.finished = true
         }
-        if (step == null) Home(modifier) else Onboard(plan, step, modifier)
+        if (step == null) {
+            Column(modifier) {
+                SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
+                Home(Modifier.fillMaxSize())
+            }
+        } else {
+            Onboard(plan, step, modifier)
+        }
     }
 
     @Composable

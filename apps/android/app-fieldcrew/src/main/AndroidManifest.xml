@@ -37,5 +37,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Sign-in and "Sign in again" (T2.5). Opened by the app's screen and the notice's PendingIntent.
+             AppAuth's redirect activity is declared by :sync for fieldvoice://oauth2redirect only. -->
+        <activity
+            android:name=".auth.SignInActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
     </application>
 </manifest>

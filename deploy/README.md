@@ -18,6 +18,8 @@ curl -s -X POST "$FV_PUBLIC_URL/auth/realms/fieldvoice/protocol/openid-connect/t
   --data-urlencode "password=$FV_DEV_PASSWORD" -d 'scope=openid read organization'   # or: scope=upload organization
 ```
 
+The phone (T2.5) signs in with the public PKCE client `fieldvoice-android` (redirect `fieldvoice://oauth2redirect`) and holds two grants: `openid read organization` (online session: idle 7 d, max 30 d) and `upload organization offline_access` (offline session: idle 30 d, max 90 d). For an emulator against a local stack, set `FV_PUBLIC_URL=http://localhost:8088` and run `adb reverse tcp:8088 tcp:8088` (the debug build's default `fv_public_url`).
+
 `postgis/postgis` publishes amd64 images only; on Apple silicon `db` runs emulated (`platform: linux/amd64`).
 
 ## Environment (`deploy/.env`)

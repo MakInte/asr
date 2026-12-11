@@ -10,6 +10,9 @@
   "accessTokenLifespan": 600,
   "ssoSessionIdleTimeout": 604800,
   "ssoSessionMaxLifespan": 2592000,
+  "offlineSessionIdleTimeout": 2592000,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 7776000,
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
   "roles": {
@@ -96,7 +99,7 @@
     {
       "clientId": "fieldvoice-android",
       "name": "FieldVoice Android",
-      "description": "Phone app: public client, authorization code + PKCE S256 (AppAuth, T2.5)",
+      "description": "Phone app: public client, authorization code + PKCE S256 (AppAuth, T2.5). Two grants: read slot (openid read organization, online) and upload slot (upload organization offline_access, 90-day offline session)",
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": true,

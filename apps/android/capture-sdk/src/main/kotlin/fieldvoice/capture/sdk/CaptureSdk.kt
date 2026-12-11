@@ -49,9 +49,14 @@ data class CaptureSdkConfig(
      * `privacy.consent_notice_version`. Bump it whenever the notice text changes.
      */
     val consentNoticeVersion: String,
-    /** Placeholders until enrolment (T2.5). */
+    /** Placeholders while [enrolment] gives nothing (not signed in or not registered yet). */
     val userId: String = CaptureIdentity.UNENROLLED_USER,
     val deviceId: String = CaptureIdentity.UNENROLLED_DEVICE,
+    /**
+     * Enrolment (T2.5), read at each shift start: the signed-in user (Keycloak `sub`) and the server's id
+     * for this install. Every Session of that shift carries them in `open.json` and the manifest.
+     */
+    val enrolment: () -> EnrolledIdentity? = { null },
     /** Recording length cap for this tool (12 R2): 5 min by default; clamped to the compiled 15 min. */
     val maxRecordingMs: Long = CaptureParams.DEFAULT_MAX_DURATION_MS,
     /**
@@ -66,6 +71,9 @@ data class CaptureSdkConfig(
      */
     val notificationsRequired: Boolean = true,
 )
+
+/** Who a shift records for, once signed in and registered (T2.5). */
+data class EnrolledIdentity(val userId: String, val deviceId: String)
 
 enum class UiPhase { OFF, LISTENING, RECORDING, PAUSED }
 
@@ -310,7 +318,10 @@ object CaptureSdk {
      */
     internal fun identityForShift(): CaptureIdentity {
         val rt = runtime()
-        return rt.identity.copy(privacy = PrivacyDefaults.of(rt.onboarding.current()))
+        val base = rt.identity.copy(privacy = PrivacyDefaults.of(rt.onboarding.current()))
+        // A broken credential store must never block a shift: record as unenrolled and upload later.
+        val e = runCatching { rt.config.enrolment() }.getOrNull() ?: return base
+        return base.copy(userId = e.userId, device = base.device.copy(deviceId = e.deviceId))
     }
 
     const val SDK_VERSION = "0.1.0"

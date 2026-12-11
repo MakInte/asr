@@ -13,6 +13,7 @@ from fieldvoice_api.digest import jcs
 
 from .conftest import (SCHEMAS, URGENT_LIMIT, Caller, digest, events_ndjson, flac, manifest, mint, open_body,
                        registration, ulid)
+from .test_contract import spec_operations
 
 SPEC = yaml.safe_load((SCHEMAS / "openapi.yaml").read_text())
 
@@ -282,21 +283,56 @@ def test_result_says_not_ready_with_a_valid_review_bundle(worker):
 
 # ---- credentials (12 R5) ---------------------------------------------------------------------
 
-def test_upload_only_token_is_rejected_on_every_read_endpoint(worker):
+# The phone's two slots exactly as the dev realm issues them (plan 13 T2.5; checked against Keycloak 26.8.2):
+# the read slot asks for `openid read organization`, the upload slot for `upload organization offline_access`.
+# A refresh that asks the upload slot's refresh token for `read` silently drops it, leaving `organization`.
+UPLOAD_SLOT_SCOPES = ("upload", "offline_access upload organization")
+DOWNSCOPED_ONLY = "organization"
+
+# Every operation whose OpenAPI `security` does not list `upload` is a read endpoint. Derived from the spec,
+# so a new read operation is covered without editing this test.
+READ_ONLY_OPERATIONS = {op: (m, p) for op, (m, p, scopes) in spec_operations().items() if "upload" not in scopes}
+READ_BODIES = {
+    "registerDevice": lambda: registration(),
+    "putPushToken": lambda: {"fcm_token": "t"},
+    "confirmReport": lambda: {"action": "confirm", "channel": "voice"},
+    "reviseReport": lambda: {"ops": []},
+}
+
+
+def concrete(path: str, sid: str, device: str) -> str:
+    return (path.replace("{sid}", sid).replace("{id}", device).replace("{rid}", "rpt_1")
+            .replace("{seq}", "1").replace("{part}", "1").replace("{batch_id}", ulid()))
+
+
+def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
+    assert set(READ_ONLY_OPERATIONS) == {"getSession", "getSessionResult", "registerDevice", "putPushToken",
+                                         "confirmReport", "reviseReport"}
+    assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
+
+
+@pytest.mark.parametrize("scopes", UPLOAD_SLOT_SCOPES)
+def test_upload_only_token_is_rejected_on_every_read_endpoint(worker, scopes):
     device = worker.enrol()
     sid, _, _ = open_session(worker, device=device)
-    calls = [
-        ("GET", f"/api/v1/sessions/{sid}", None),
-        ("GET", f"/api/v1/sessions/{sid}/result", None),
-        ("POST", "/api/v1/devices", registration()),
-        ("PUT", f"/api/v1/devices/{device}/push-token", {"fcm_token": "t"}),
-        ("POST", "/api/v1/reports/rpt_1/confirmations", {"action": "confirm", "channel": "voice"}),
-        ("POST", "/api/v1/reports/rpt_1/revisions", {"ops": []}),
-    ]
-    for method, path, body in calls:
-        r = worker.client.request(method, path, headers=worker.upload, json=body)
-        assert (r.status_code, r.json()["code"]) == (403, "forbidden"), (method, path)
-        assert worker.client.request(method, path, headers=worker.read, json=body).status_code != 403, path
+    upload_only = {"Authorization": f"Bearer {mint(worker.sub, 'A', scopes)}"}
+    for op, (method, template) in READ_ONLY_OPERATIONS.items():
+        path, body = concrete(template, sid, device), READ_BODIES.get(op, lambda: None)()
+        r = worker.client.request(method, path, headers=upload_only, json=body)
+        assert (r.status_code, r.json()["code"]) == (403, "forbidden"), (op, scopes)
+        # The same call with the read slot gets past authorization: the 403 above is the scope, not the call.
+        assert worker.client.request(method, path, headers=worker.read, json=body).status_code not in (401, 403), op
+
+
+def test_a_token_without_read_or_upload_is_rejected_everywhere(worker):
+    device = worker.enrol()
+    sid, _, _ = open_session(worker, device=device)
+    downscoped = {"Authorization": f"Bearer {mint(worker.sub, 'A', DOWNSCOPED_ONLY)}"}
+    for op, (method, template, _) in spec_operations().items():
+        r = worker.client.request(method, concrete(template, sid, device), headers=downscoped)
+        assert r.status_code == 403, op
+        if method != "HEAD":
+            assert r.json()["code"] == "forbidden", op
 
 
 def test_upload_token_can_push_the_whole_package(worker):

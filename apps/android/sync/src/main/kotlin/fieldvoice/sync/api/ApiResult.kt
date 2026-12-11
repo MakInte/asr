@@ -26,6 +26,14 @@ sealed interface ApiFailure : ApiResult<Nothing>, UploadResult<Nothing>, HeadChu
         override val retryable: Boolean get() = false
     }
 
+    /**
+     * 401 after the slot's refresh and one retry (08 §3.5): the user must sign in again. Work stays queued;
+     * `AuthManager.state` is already `SignInRequired`, which posts the "Sign in again" notice.
+     */
+    data class AuthRequired(val problem: Problem?) : ApiFailure {
+        override val retryable: Boolean get() = false
+    }
+
     /** The token slot was empty: the user must sign in again (T2.5). No request was sent. */
     data object NoCredential : ApiFailure {
         override val retryable: Boolean get() = false

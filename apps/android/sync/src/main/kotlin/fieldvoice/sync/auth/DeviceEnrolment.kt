@@ -1,0 +1,99 @@
+package fieldvoice.sync.auth
+
+import fieldvoice.core.security.DeviceKey
+import fieldvoice.core.security.SecretStore
+import fieldvoice.sync.api.ApiFailure
+import fieldvoice.sync.api.ApiResult
+import fieldvoice.sync.api.DeviceRegistration
+import fieldvoice.sync.api.ReadClient
+import java.io.IOException
+import java.util.Base64
+import java.util.UUID
+
+/** What the phone says about itself at enrolment (`DeviceRegistration` minus the key). */
+data class DeviceInfo(val manufacturer: String, val model: String, val osSdk: Int, val appVersion: String)
+
+sealed interface EnrolResult {
+    data class Enrolled(val deviceId: String) : EnrolResult
+
+    /** Retry later (network, 5xx, token endpoint down). */
+    data class Retry(val reason: String) : EnrolResult
+
+    /** Needs a person: signed out, install owned by another user, revoked device. */
+    data class Refused(val code: String, val reason: String) : EnrolResult
+}
+
+/**
+ * Device registration (`POST /devices`, 09 §2.1) with the read slot. The install id is random, made once
+ * and kept in [store]; the server is idempotent on it, so re-running enrolment is safe. The device key's
+ * public key and attestation chain go with it, so the server can bind DPoP proofs to this device later
+ * (11 §3.4) without a new enrolment.
+ *
+ * Enrolment belongs to a user: [enrol] for another user than [enrolledSubject] is refused by the server
+ * (`device_not_owned`), and so is an install revoked by an admin.
+ */
+class DeviceEnrolment(
+    private val store: SecretStore,
+    private val read: ReadClient,
+    private val deviceKey: DeviceKey,
+    private val info: DeviceInfo,
+) {
+    /** Random per install; never derived from hardware ids. */
+    @Synchronized
+    fun installId(): String = store.get(INSTALL_ID) ?: UUID.randomUUID().toString().also { store.put(INSTALL_ID, it) }
+
+    /** The server's id for this install, or null before enrolment. */
+    fun deviceId(): String? = runCatching { store.get(DEVICE_ID) }.getOrNull()
+
+    /** Who the device was enrolled for (Keycloak `sub`). */
+    fun enrolledSubject(): String? = runCatching { store.get(DEVICE_SUBJECT) }.getOrNull()
+
+    /** Registers (or confirms) this install for [subject], the signed-in user. Blocking. */
+    @Synchronized
+    fun enrol(subject: String): EnrolResult {
+        val registration = try {
+            DeviceRegistration(
+                installId = installId(),
+                platform = "android",
+                manufacturer = info.manufacturer.take(200),
+                model = info.model.take(200),
+                osSdk = info.osSdk,
+                appVersion = info.appVersion.take(100),
+                publicKeySpki = B64.encodeToString(deviceKey.publicKeySpki()),
+                attestationChain = deviceKey.attestationChain().takeIf { it.isNotEmpty() }?.map(B64::encodeToString),
+            )
+        } catch (e: IOException) {
+            return EnrolResult.Retry("local store: ${e.message}")
+        }
+        return when (val r = read.registerDevice(registration, idempotencyKey = registration.installId)) {
+            is ApiResult.Ok -> try {
+                store.put(DEVICE_ID, r.value.deviceId)
+                store.put(DEVICE_SUBJECT, subject)
+                EnrolResult.Enrolled(r.value.deviceId)
+            } catch (e: IOException) {
+                EnrolResult.Retry("local store: ${e.message}")
+            }
+            is ApiFailure.Http -> when {
+                r.retryable -> EnrolResult.Retry("HTTP ${r.status}")
+                else -> EnrolResult.Refused(r.problem?.code ?: "http_${r.status}", r.problem?.detail ?: r.problem?.title ?: "HTTP ${r.status}")
+            }
+            is ApiFailure.Network -> EnrolResult.Retry(r.cause.message ?: "network")
+            is ApiFailure.AuthRequired -> EnrolResult.Refused("unauthenticated", "sign in again")
+            ApiFailure.NoCredential -> EnrolResult.Refused("unauthenticated", "not signed in")
+            is ApiFailure.BadResponse -> EnrolResult.Retry("unexpected answer: ${r.message}")
+        }
+    }
+
+    /** Forgets the server's device id (sign-out with purge). The install id stays: the server keys on it. */
+    fun forget() {
+        store.remove(DEVICE_ID)
+        store.remove(DEVICE_SUBJECT)
+    }
+
+    private companion object {
+        const val INSTALL_ID = "device.install_id"
+        const val DEVICE_ID = "device.id"
+        const val DEVICE_SUBJECT = "device.subject"
+        val B64: Base64.Encoder = Base64.getEncoder()
+    }
+}

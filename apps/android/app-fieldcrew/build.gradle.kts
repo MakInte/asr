@@ -17,6 +17,9 @@ android {
 dependencies {
     implementation(project(":capture-sdk"))
     implementation(project(":ui-components"))
+    // Sign-in, device registration and the API clients (T2.5); the secret store comes from security-impl.
+    implementation(project(":sync"))
+    implementation(project(":security-impl"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -105,6 +108,15 @@ abstract class CheckMergedManifest : DefaultTask() {
         elements("service").firstOrNull { attr(it, "name") == "fieldvoice.capture.sdk.ShiftTileService" }?.let { t ->
             if (attr(t, "permission") != "android.permission.BIND_QUICK_SETTINGS_TILE") errors += "ShiftTileService must require BIND_QUICK_SETTINGS_TILE"
         } ?: run { errors += "ShiftTileService is not declared" }
+        // AppAuth's redirect catcher (T2.5) is BROWSABLE by design; it must catch only the realm's redirect URI.
+        elements("activity").firstOrNull { attr(it, "name") == "net.openid.appauth.RedirectUriReceiverActivity" }?.let { r ->
+            val data = r.getElementsByTagName("data").let { l -> (0 until l.length).map { l.item(it) as org.w3c.dom.Element } }
+                .map { attr(it, "scheme") to attr(it, "host") }.toSet()
+            if (data != setOf("fieldvoice" to "oauth2redirect")) errors += "RedirectUriReceiverActivity must handle only fieldvoice://oauth2redirect, has $data"
+        }
+        elements("activity").firstOrNull { attr(it, "name") == "fieldvoice.app.fieldcrew.auth.SignInActivity" }?.let { a ->
+            if (attr(a, "exported") != "false" || hasIntentFilter(a)) errors += "SignInActivity must be exported=false with no intent-filter"
+        }
         elements("service").filter { "dataSync" in attr(it, "foregroundServiceType").orEmpty() }
             .forEach { errors += "service ${attr(it, "name")} declares a dataSync FGS type" }
 

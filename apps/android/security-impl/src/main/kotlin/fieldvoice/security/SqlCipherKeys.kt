@@ -46,16 +46,20 @@ class SqlCipherDatabaseKeyProvider(private val keys: KeyProvider) : DatabaseKeyP
 }
 
 /** What `CaptureSdk.configure` wires in (08 §10 `security-impl`). Keys live under `noBackupFilesDir`. */
-class AndroidSecurity private constructor(val keys: KeyProvider) {
+class AndroidSecurity private constructor(val keys: KeyProvider, wrapping: WrappingKey, root: File) {
     val fileCipher: FileCipher = StreamingFileCipher(keys)
     val database = SqlCipherDatabaseKeyProvider(keys)
+
+    /** Refresh tokens and enrolment ids (T2.5), each wrapped by the same K_wrap. */
+    val secrets = EncryptedSecretStore(File(root, "secrets"), wrapping)
 
     companion object {
         /** Cheap: nothing touches the Keystore until the first file is opened. */
         fun create(context: Context, user: String = KeystoreWrappingKey.DEFAULT_USER): AndroidSecurity {
             val app = context.applicationContext
             val root = File(app.noBackupFilesDir, "fieldvoice-keys")
-            return AndroidSecurity(TinkKeyProvider(root, KeystoreWrappingKey(app, user), user))
+            val wrapping = KeystoreWrappingKey(app, user)
+            return AndroidSecurity(TinkKeyProvider(root, wrapping, user), wrapping, root)
         }
     }
 }
