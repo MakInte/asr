@@ -1,0 +1,242 @@
+package fieldvoice.storage.db
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Upsert
+import fieldvoice.core.model.session.EndReason
+import fieldvoice.core.model.session.SessionStatus
+import kotlinx.coroutines.flow.Flow
+
+// DAOs (08 §3.3). Status changes go through SessionRepository.transition(), never a plain update.
+
+@Dao
+interface SessionDao {
+    /** Returns -1 if the row already exists (Session creation is idempotent). */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(s: SessionEntity): Long
+
+    /**
+     * The compare-and-set of 08 §3.1, with the patch applied in the same statement. Patch fields are
+     * set only when non-null. Entering TRASHED stamps `trashedUtcMs` and the 24 h purge time; leaving
+     * TRASHED clears both; entering PURGED clears the purge time. With [leaseOwner] the row must
+     * also be leased to that owner and the lease not expired (a stale uploader can't move it).
+     */
+    @Query(
+        """UPDATE session SET
+             status = :to,
+             statusChangedUtcMs = :now,
+             endFrame = COALESCE(:endFrame, endFrame),
+             durationMs = COALESCE(:durationMs, durationMs),
+             endReason = COALESCE(:endReason, endReason),
+             closingReason = COALESCE(:closingReason, closingReason),
+             manifestSha256 = COALESCE(:manifestSha256, manifestSha256),
+             committedUtcMs = COALESCE(:committedUtcMs, committedUtcMs),
+             reportId = COALESCE(:reportId, reportId),
+             lastError = COALESCE(:lastError, lastError),
+             trashedUtcMs = CASE WHEN :to = 'TRASHED' THEN :now
+                                 WHEN status = 'TRASHED' THEN NULL ELSE trashedUtcMs END,
+             purgeAfterUtcMs = CASE WHEN :to = 'TRASHED' THEN :trashPurgeAt
+                                    WHEN :to = 'PURGED' OR status = 'TRASHED' THEN NULL
+                                    ELSE COALESCE(:purgeAfterUtcMs, purgeAfterUtcMs) END
+           WHERE id = :id AND status IN (:from)
+             AND (:leaseOwner IS NULL OR (leaseOwner = :leaseOwner AND leaseUntilUtcMs >= :now))""",
+    )
+    suspend fun cas(
+        id: String,
+        from: List<SessionStatus>,
+        to: SessionStatus,
+        now: Long,
+        trashPurgeAt: Long,
+        leaseOwner: String?,
+        endFrame: Long?,
+        durationMs: Long?,
+        endReason: EndReason?,
+        closingReason: EndReason?,
+        manifestSha256: String?,
+        committedUtcMs: Long?,
+        reportId: String?,
+        lastError: String?,
+        purgeAfterUtcMs: Long?,
+    ): Int
+
+    @Query("SELECT * FROM session WHERE id = :id")
+    suspend fun get(id: String): SessionEntity?
+
+    @Query("SELECT * FROM session WHERE status IN ('RECORDING','CLOSING')")
+    suspend fun openSessions(): List<SessionEntity>
+
+    @Query(
+        """SELECT * FROM session WHERE status IN ('SEALED','UPLOADING','RECORDING')
+             AND (leaseUntilUtcMs IS NULL OR leaseUntilUtcMs < :now)
+           ORDER BY urgentHint DESC, createdUtcMs ASC""",
+    )
+    suspend fun uploadable(now: Long): List<SessionEntity>
+
+    /** Takes a free or expired lease, or extends one this owner already holds (08 §3.3). */
+    @Query(
+        """UPDATE session SET leaseOwner = :owner, leaseUntilUtcMs = :until
+           WHERE id = :id AND status IN ('SEALED','UPLOADING','RECORDING')
+             AND (leaseUntilUtcMs IS NULL OR leaseUntilUtcMs < :now OR leaseOwner = :owner)""",
+    )
+    suspend fun acquireLease(id: String, owner: String, now: Long, until: Long): Int
+
+    /** Extends a lease only while it is still held: a lapsed lease may already belong to someone else. */
+    @Query(
+        """UPDATE session SET leaseUntilUtcMs = :until
+           WHERE id = :id AND leaseOwner = :owner AND leaseUntilUtcMs >= :now""",
+    )
+    suspend fun renewLease(id: String, owner: String, now: Long, until: Long): Int
+
+    @Query("UPDATE session SET leaseOwner = NULL, leaseUntilUtcMs = NULL WHERE id = :id AND leaseOwner = :owner")
+    suspend fun releaseLease(id: String, owner: String): Int
+
+    @Query("UPDATE session SET serverAcked = 1 WHERE id = :id")
+    suspend fun markServerAcked(id: String): Int
+
+    @Query(
+        """UPDATE session SET attempts = attempts + 1, lastError = :error, nextAttemptUtcMs = :nextAttemptUtcMs
+           WHERE id = :id""",
+    )
+    suspend fun recordAttempt(id: String, error: String?, nextAttemptUtcMs: Long?): Int
+
+    /** Recomputes the chunk totals from `audio_chunk` (idempotent; called after a chunk is recorded). */
+    @Query(
+        """UPDATE session SET
+             chunkCount = (SELECT COUNT(*) FROM audio_chunk WHERE sessionId = :id AND status IN ('ENCODED','UPLOADED')),
+             bytesTotal = (SELECT COALESCE(SUM(bytes), 0) FROM audio_chunk WHERE sessionId = :id AND status IN ('ENCODED','UPLOADED'))
+           WHERE id = :id""",
+    )
+    suspend fun refreshChunkTotals(id: String): Int
+
+    @Query("SELECT * FROM session WHERE status = 'UPLOADED' AND reportId IS NULL")
+    suspend fun awaitingResult(): List<SessionEntity>
+
+    @Query("SELECT * FROM session WHERE status NOT IN ('PURGED') ORDER BY createdUtcMs DESC")
+    fun observeQueue(): Flow<List<SessionEntity>>
+
+    @Query("SELECT * FROM session WHERE purgeAfterUtcMs IS NOT NULL AND purgeAfterUtcMs < :now")
+    suspend fun purgeDue(now: Long): List<SessionEntity>
+}
+
+@Dao
+interface ChunkDao {
+    @Upsert
+    suspend fun upsert(c: AudioChunkEntity)
+
+    @Query("SELECT * FROM audio_chunk WHERE sessionId = :id AND seq = :seq")
+    suspend fun get(id: String, seq: Int): AudioChunkEntity?
+
+    @Query("SELECT * FROM audio_chunk WHERE sessionId = :id ORDER BY seq")
+    suspend fun all(id: String): List<AudioChunkEntity>
+
+    @Query("SELECT * FROM audio_chunk WHERE sessionId = :id AND status = 'ENCODED' ORDER BY seq")
+    suspend fun pendingUpload(id: String): List<AudioChunkEntity>
+
+    @Query("SELECT * FROM audio_chunk WHERE status = 'PART_CLOSED'")
+    suspend fun unencoded(): List<AudioChunkEntity>
+
+    @Query("UPDATE audio_chunk SET status = 'UPLOADED', uploadedUtcMs = :now WHERE sessionId = :id AND seq = :seq AND status = 'ENCODED'")
+    suspend fun markUploaded(id: String, seq: Int, now: Long): Int
+}
+
+@Dao
+interface SessionFileDao {
+    @Upsert
+    suspend fun upsert(f: SessionFileEntity)
+
+    @Query("SELECT * FROM session_file WHERE sessionId = :id ORDER BY name")
+    suspend fun all(id: String): List<SessionFileEntity>
+
+    @Query("UPDATE session_file SET status = 'UPLOADED', uploadedUtcMs = :now WHERE sessionId = :id AND name = :name")
+    suspend fun markUploaded(id: String, name: String, now: Long): Int
+}
+
+@Dao
+interface TrailDao {
+    @Insert
+    suspend fun insert(p: TrailPointEntity): Long
+
+    @Query("SELECT * FROM trail_point WHERE bootCount = :boot AND tMonoNs BETWEEN :from AND :to ORDER BY tMonoNs")
+    suspend fun slice(boot: Int, from: Long, to: Long): List<TrailPointEntity>
+
+    @Query("SELECT * FROM trail_point WHERE tier = 0 AND bootCount = :boot AND tMonoNs < :before ORDER BY tMonoNs")
+    suspend fun rawBefore(boot: Int, before: Long): List<TrailPointEntity>
+
+    @Query("DELETE FROM trail_point WHERE rowId IN (:ids)")
+    suspend fun delete(ids: List<Long>)
+
+    @Query("UPDATE trail_point SET tier = 1 WHERE rowId IN (:ids)")
+    suspend fun markThinned(ids: List<Long>)
+
+    @Query("DELETE FROM trail_point WHERE utcMs < :cutoff")
+    suspend fun deleteOlderThan(cutoff: Long)
+}
+
+@Dao
+interface ReportDao {
+    @Query("SELECT * FROM report WHERE reportId = :id")
+    suspend fun get(id: String): ReportEntity?
+
+    /** Use [fieldvoice.storage.db.SessionRepository.storeReport]: it refuses an older version. */
+    @Upsert
+    suspend fun upsert(r: ReportEntity)
+
+    @Query("SELECT * FROM report WHERE reviewState IN ('NONE','QUEUED_VOICE','DEFERRED') AND status = 'NEEDS_REVIEW'")
+    fun observeNeedingReview(): Flow<List<ReportEntity>>
+
+    @Query("SELECT * FROM report WHERE reportId = :id")
+    fun observe(id: String): Flow<ReportEntity?>
+
+    @Query("UPDATE report SET reviewState = :st, reviewAttempts = reviewAttempts + 1 WHERE reportId = :id")
+    suspend fun setReview(id: String, st: VoiceReviewState): Int
+}
+
+@Dao
+interface RevisionDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun enqueue(r: RevisionOutboxEntity): Long
+
+    @Query("SELECT * FROM revision_outbox WHERE status IN ('PENDING','SENDING') ORDER BY createdUtcMs")
+    suspend fun pending(): List<RevisionOutboxEntity>
+
+    @Query("UPDATE revision_outbox SET status = :st, attempts = attempts + 1, lastError = :err, resultVersion = :v WHERE id = :id")
+    suspend fun update(id: String, st: OutboxStatus, err: String?, v: Int?): Int
+}
+
+@Dao
+interface ShiftDao {
+    @Upsert
+    suspend fun upsert(s: ShiftEntity)
+
+    @Query("SELECT * FROM shift WHERE id = :id")
+    suspend fun get(id: String): ShiftEntity?
+
+    @Query("UPDATE shift SET lastHeartbeatUtcMs = :utc, lastHeartbeatMonoNs = :mono WHERE id = :id")
+    suspend fun heartbeat(id: String, utc: Long, mono: Long): Int
+
+    @Query("UPDATE shift SET status = :status, endedUtcMs = :utc, endReason = :reason WHERE id = :id AND status = 'ACTIVE'")
+    suspend fun end(id: String, status: ShiftStatus, utc: Long, reason: String?): Int
+
+    @Query("SELECT * FROM shift WHERE status = 'ACTIVE'")
+    suspend fun active(): List<ShiftEntity>
+}
+
+@Dao
+interface DraftTranscriptDao {
+    @Upsert
+    suspend fun upsert(d: DraftTranscriptEntity)
+
+    @Query("SELECT * FROM draft_transcript WHERE sessionId = :id")
+    suspend fun get(id: String): DraftTranscriptEntity?
+}
+
+@Dao
+interface PushTokenDao {
+    @Upsert
+    suspend fun upsert(t: PushTokenEntity)
+
+    @Query("SELECT * FROM push_token WHERE id = 1")
+    suspend fun get(): PushTokenEntity?
+}

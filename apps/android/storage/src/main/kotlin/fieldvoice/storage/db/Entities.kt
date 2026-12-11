@@ -1,0 +1,190 @@
+package fieldvoice.storage.db
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import fieldvoice.core.model.review.Severity
+import fieldvoice.core.model.session.EndReason
+import fieldvoice.core.model.session.SessionPurpose
+import fieldvoice.core.model.session.SessionStatus
+import fieldvoice.core.model.session.Trigger
+
+// Room tables (08 §3.2). Enums are stored by constant name: renaming one needs a migration.
+// Times: `*UtcMs` is wall clock for display and sorting; `*MonoNs` + `bootCount` are for alignment.
+// The database is a local index; the Session package on disk is the source of truth for audio (08 §3.4).
+
+enum class ShiftStatus { ACTIVE, ENDED, INTERRUPTED }
+enum class ChunkStatus { WRITING, PART_CLOSED, ENCODED, UPLOADED }
+enum class FileStatus { WRITTEN, UPLOADED }
+enum class ReportStatus { DRAFT, NEEDS_REVIEW, AUTO_PENDING, CONFIRMED, DISCARDED, ACKNOWLEDGED, DISPATCHED, RESOLVED }
+
+/** The phone's voice-review progress for a report (08 `ReviewState`; renamed: core-model's `ReviewState` is the server's). */
+enum class VoiceReviewState { NONE, QUEUED_VOICE, ANNOUNCED, ASKED, DEFERRED, DONE }
+enum class OutboxStatus { PENDING, SENDING, ACKED, CONFLICT, FAILED }
+
+@Entity(tableName = "shift")
+data class ShiftEntity(
+    @PrimaryKey val id: String,                       // ULID
+    val toolId: String,
+    val userId: String,
+    val deviceId: String,
+    val startedUtcMs: Long,
+    val startedMonoNs: Long,
+    val bootCount: Int,
+    val tz: String,
+    val status: ShiftStatus,
+    val endedUtcMs: Long? = null,
+    val endReason: String? = null,
+    val lastHeartbeatUtcMs: Long,
+    val lastHeartbeatMonoNs: Long,
+)
+
+@Entity(
+    tableName = "session",
+    indices = [Index("status"), Index("shiftId"), Index(value = ["urgentHint", "createdUtcMs"])],
+    foreignKeys = [ForeignKey(entity = ShiftEntity::class, parentColumns = ["id"], childColumns = ["shiftId"])],
+)
+data class SessionEntity(
+    @PrimaryKey val id: String,                       // ULID == server session id
+    val shiftId: String,
+    val toolId: String,
+    val purpose: SessionPurpose,
+    val parentReportId: String? = null,               // slot answers (08 §6.2)
+    val slot: String? = null,
+    val trigger: Trigger,
+    val status: SessionStatus,
+    val statusChangedUtcMs: Long,
+    val createdUtcMs: Long,
+    val createdMonoNs: Long,
+    val bootCount: Int,
+    val epochStart: Int,
+    val startFrame: Long,
+    val endFrame: Long? = null,
+    val durationMs: Long? = null,
+    val endReason: EndReason? = null,
+    val closingReason: EndReason? = null,
+    val urgentHint: Boolean,
+    val urgentServer: Boolean = false,
+    val micRoute: String,
+    val sampleRate: Int = 16_000,
+    val codec: String = "flac",
+    val dirPath: String,
+    val bytesTotal: Long = 0,
+    val chunkCount: Int = 0,
+    val manifestSha256: String? = null,
+    val serverAcked: Boolean = false,                 // PUT /sessions/{sid} accepted
+    val committedUtcMs: Long? = null,
+    val reportId: String? = null,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+    val nextAttemptUtcMs: Long? = null,
+    val leaseOwner: String? = null,                   // F4: in-service uploader vs WorkManager
+    val leaseUntilUtcMs: Long? = null,
+    val trashedUtcMs: Long? = null,
+    val purgeAfterUtcMs: Long? = null,
+)
+
+@Entity(
+    tableName = "audio_chunk",
+    primaryKeys = ["sessionId", "seq"],
+    indices = [Index("status")],
+    foreignKeys = [
+        ForeignKey(entity = SessionEntity::class, parentColumns = ["id"], childColumns = ["sessionId"], onDelete = ForeignKey.CASCADE),
+    ],
+)
+data class AudioChunkEntity(
+    val sessionId: String,
+    val seq: Int,
+    val epoch: Int,
+    val startFrame: Long,
+    val frames: Long,
+    val status: ChunkStatus,
+    val partPath: String? = null,
+    val flacPath: String? = null,
+    val bytes: Long? = null,
+    val sha256: String? = null,                       // over the plaintext FLAC
+    val uploadedUtcMs: Long? = null,
+    val attempts: Int = 0,
+)
+
+@Entity(tableName = "session_file", primaryKeys = ["sessionId", "name"])
+data class SessionFileEntity(
+    val sessionId: String,
+    val name: String,                                 // manifest.json | events.jsonl | trail.jsonl | draft.json
+    val sha256: String,
+    val bytes: Long,
+    val status: FileStatus,
+    val uploadedUtcMs: Long? = null,
+)
+
+@Entity(tableName = "trail_point", indices = [Index(value = ["bootCount", "tMonoNs"]), Index("shiftId")])
+data class TrailPointEntity(
+    @PrimaryKey(autoGenerate = true) val rowId: Long = 0,
+    val shiftId: String,
+    val tMonoNs: Long,
+    val bootCount: Int,
+    val utcMs: Long,
+    val lat: Double,
+    val lon: Double,
+    val accM: Float?,
+    val altM: Double?,
+    val vAccM: Float?,
+    val speedMps: Float?,
+    val bearingDeg: Float?,
+    val bearingAccDeg: Float?,
+    val provider: String,
+    val approximate: Boolean,
+    val mock: Boolean,
+    val cumDistM: Double,
+    val tier: Int,                                    // 0 RAW, 1 THINNED
+)
+
+@Entity(tableName = "report", indices = [Index(value = ["sessionId"], unique = true), Index("reviewState")])
+data class ReportEntity(
+    @PrimaryKey val reportId: String,
+    val sessionId: String,
+    val version: Int,
+    val reportType: String,
+    val status: ReportStatus,
+    val severity: Severity,
+    val urgent: Boolean,
+    val reviewPolicy: String,                         // serialized review policy
+    val payloadJson: String,                          // full report JSON (the DB is encrypted)
+    val fetchedUtcMs: Long,
+    val reviewState: VoiceReviewState = VoiceReviewState.NONE,
+    val reviewAttempts: Int = 0,
+    val reviewDeadlineUtcMs: Long? = null,
+)
+
+@Entity(tableName = "revision_outbox", indices = [Index(value = ["reportId", "createdUtcMs"])])
+data class RevisionOutboxEntity(
+    @PrimaryKey val id: String,                       // RevisionId (ULID) == Idempotency-Key
+    val reportId: String,
+    val baseVersion: Int,
+    val kind: String,                                 // confirm | discard | field | pin | words | slot_audio | escalate
+    val payloadJson: String,
+    val createdUtcMs: Long,
+    val status: OutboxStatus = OutboxStatus.PENDING,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+    val resultVersion: Int? = null,
+)
+
+@Entity(tableName = "draft_transcript")
+data class DraftTranscriptEntity(
+    @PrimaryKey val sessionId: String,
+    val engine: String,
+    val modelId: String,
+    val text: String,
+    val wordsJson: String,
+    val createdUtcMs: Long,
+)
+
+@Entity(tableName = "push_token")
+data class PushTokenEntity(
+    @PrimaryKey val id: Int = 1,
+    val token: String,
+    val registeredUtcMs: Long?,
+    val serverAck: Boolean,
+)

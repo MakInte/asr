@@ -22,6 +22,7 @@ sherpaOnnx = "v2.0.4"
 tink = "1.24.0"
 sqlcipher = "4.21.0"
 androidxSqlite = "2.7.0"
+room = "2.8.5"
 robolectric = "4.18.1"
 androidxTestCore = "1.7.0"
 
@@ -65,6 +66,10 @@ sherpa-onnx-native-linux-x64 = { module = "com.github.k2-fsa.sherpa-onnx:sherpa-
 tink-android = { module = "com.google.crypto.tink:tink-android", version.ref = "tink" }
 sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipher" }
 androidx-sqlite = { module = "androidx.sqlite:sqlite", version.ref = "androidxSqlite" }
+# Room storage (T2.3, 08 §3)
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+room-testing = { module = "androidx.room:room-testing", version.ref = "room" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -82,6 +87,7 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+room = { id = "androidx.room", version.ref = "room" }
 # convention plugins (build-logic)
 fieldvoice-jvm-library = { id = "fieldvoice.jvm.library" }
 fieldvoice-android-library = { id = "fieldvoice.android.library" }

@@ -150,6 +150,7 @@ Write the decisions back into this plan.
 **T2.3 Room storage.** deps: T2.2.
 - Does: entities and DAOs from 08 §3.2–3.3; the session lifecycle from 08 §3.1 with compare-and-set `transition()`; the migration test harness from v1.
 - Test: concurrent compare-and-set and lease tests (08 §9.3).
+- Decided in T2.3 (see 13-progress): `SessionStatus` and the legal-edge table `SessionLifecycle` live in core-model (`fieldvoice.core.model.session`, next to the future `SessionSummary` port); `transition()` refuses any `from → to` not in that table without touching the row. Edges beyond the 08 §3.1 diagram: CLOSING→RECORDING (continue), CLOSING→FAILED (unrecoverable seal), UPLOADING→SEALED (give back), REVIEWING→RESULT_READY (later), TRASHED→SEALED (restore), FAILED→SEALED/TRASHED/PURGED; RECORDING never goes to FAILED. `transition(..., leaseOwner)` also requires the caller's unexpired lease. storage takes a `SupportSQLiteOpenHelper.Factory` (SQLCipher's from security-impl, wired in capture-sdk), so storage doesn't depend on security-impl. DB at `noBackupFilesDir/fieldvoice.db`.
 
 **T2.4 Minimum server slice.** deps: T0.7.
 - Does:

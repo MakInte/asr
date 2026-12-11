@@ -1,0 +1,156 @@
+package fieldvoice.storage.db
+
+import androidx.room.withTransaction
+import fieldvoice.core.model.session.EndReason
+import fieldvoice.core.model.session.SessionLifecycle
+import fieldvoice.core.model.session.SessionStatus
+import kotlinx.coroutines.flow.Flow
+
+/** Fields set together with a status change (null = leave as is). */
+data class SessionPatch(
+    val endFrame: Long? = null,
+    val durationMs: Long? = null,
+    val endReason: EndReason? = null,
+    val closingReason: EndReason? = null,
+    val manifestSha256: String? = null,
+    val committedUtcMs: Long? = null,
+    val reportId: String? = null,
+    val lastError: String? = null,
+    val purgeAfterUtcMs: Long? = null,
+)
+
+/** A chunk whose FLAC is written and hashed (`EncodedChunk` in core-audio, which storage can't see). */
+data class RecordedChunk(
+    val seq: Int,
+    val epoch: Int,
+    val startFrame: Long,
+    val frames: Long,
+    val flacPath: String,
+    val bytes: Long,
+    val sha256: String,
+)
+
+/**
+ * Session rows and their lifecycle (08 §1.6, §3.1). Every status change is a compare-and-set
+ * ([transition]); an illegal `from → to` (not in [SessionLifecycle]) is reported to [onIllegal] and
+ * refused without touching the database. Leases ([acquireLease]) decide which of the two uploaders
+ * (in-service and WorkManager, F4) works on a Session.
+ *
+ * [nowUtcMs] is the wall clock: leases and purge times are wall-clock times as in 08 §3.3.
+ */
+class SessionRepository(
+    private val db: FieldVoiceDatabase,
+    private val nowUtcMs: () -> Long = System::currentTimeMillis,
+    private val onIllegal: (String) -> Unit = {},
+) {
+    private val sessions = db.sessions()
+    private val chunks = db.chunks()
+
+    /** Inserts a RECORDING row. Returns false if the Session already exists (idempotent restart). */
+    suspend fun createRecording(row: SessionEntity): Boolean {
+        require(row.status == SessionStatus.RECORDING) { "a new Session starts RECORDING, not ${row.status}" }
+        return sessions.insert(row) != -1L
+    }
+
+    suspend fun get(id: String): SessionEntity? = sessions.get(id)
+
+    /**
+     * Compare-and-set: moves [id] to [to] if its status is in [from], applying [patch] in the same
+     * statement. With [leaseOwner], the caller must also hold an unexpired lease. Returns whether the
+     * row changed. Never forces: a lost race just returns false.
+     */
+    suspend fun transition(
+        id: String,
+        from: Set<SessionStatus>,
+        to: SessionStatus,
+        patch: SessionPatch = SessionPatch(),
+        leaseOwner: String? = null,
+    ): Boolean {
+        val illegal = from.filterNot { SessionLifecycle.isLegal(it, to) }
+        if (from.isEmpty() || illegal.isNotEmpty()) {
+            onIllegal("illegal session transition $illegal -> $to for $id")
+            return false
+        }
+        val now = nowUtcMs()
+        return sessions.cas(
+            id = id, from = from.toList(), to = to, now = now, trashPurgeAt = now + TRASH_RETENTION_MS,
+            leaseOwner = leaseOwner, endFrame = patch.endFrame, durationMs = patch.durationMs,
+            endReason = patch.endReason, closingReason = patch.closingReason, manifestSha256 = patch.manifestSha256,
+            committedUtcMs = patch.committedUtcMs, reportId = patch.reportId, lastError = patch.lastError,
+            purgeAfterUtcMs = patch.purgeAfterUtcMs,
+        ) == 1
+    }
+
+    /** CLOSING → SEALED with the manifest digest. Idempotent: true if it is already sealed with that digest. */
+    suspend fun seal(id: String, manifestSha256: String, patch: SessionPatch = SessionPatch()): Boolean {
+        if (transition(id, setOf(SessionStatus.CLOSING), SessionStatus.SEALED, patch.copy(manifestSha256 = manifestSha256))) return true
+        val row = sessions.get(id) ?: return false
+        return row.manifestSha256 == manifestSha256 && row.status != SessionStatus.RECORDING && row.status != SessionStatus.CLOSING
+    }
+
+    /** Records an encoded chunk and refreshes the Session's totals, atomically. Idempotent per (id, seq). */
+    suspend fun recordChunk(id: String, c: RecordedChunk) = db.withTransaction {
+        val existing = chunks.get(id, c.seq)
+        if (existing?.status == ChunkStatus.UPLOADED) {
+            check(existing.sha256 == c.sha256) { "chunk $id/${c.seq} already uploaded with another digest" }
+        } else {
+            chunks.upsert(
+                AudioChunkEntity(
+                    sessionId = id, seq = c.seq, epoch = c.epoch, startFrame = c.startFrame, frames = c.frames,
+                    status = ChunkStatus.ENCODED, flacPath = c.flacPath, bytes = c.bytes, sha256 = c.sha256,
+                    attempts = existing?.attempts ?: 0,
+                ),
+            )
+        }
+        sessions.refreshChunkTotals(id)
+    }
+
+    /**
+     * Takes the upload lease for [ttlMs] (08 §3.5: 2 min, renewed per chunk). True if [owner] now holds
+     * it. Re-entrant for the same owner; only uploadable statuses (RECORDING, SEALED, UPLOADING) can be leased.
+     */
+    suspend fun acquireLease(id: String, owner: String, ttlMs: Long = LEASE_TTL_MS): Boolean {
+        val now = nowUtcMs()
+        return sessions.acquireLease(id, owner, now, now + ttlMs) == 1
+    }
+
+    /** Extends a lease [owner] still holds; false if it lapsed (stop working on the Session). */
+    suspend fun renewLease(id: String, owner: String, ttlMs: Long = LEASE_TTL_MS): Boolean {
+        val now = nowUtcMs()
+        return sessions.renewLease(id, owner, now, now + ttlMs) == 1
+    }
+
+    suspend fun releaseLease(id: String, owner: String): Boolean = sessions.releaseLease(id, owner) == 1
+
+    /** Sessions with a free or expired lease, urgent first, then oldest first. */
+    suspend fun uploadable(): List<SessionEntity> = sessions.uploadable(nowUtcMs())
+
+    suspend fun openSessions(): List<SessionEntity> = sessions.openSessions()
+
+    fun observeQueue(): Flow<List<SessionEntity>> = sessions.observeQueue()
+
+    /** Stores a fetched report unless a newer version is already stored (08 §3.3 ReportDao note). */
+    suspend fun storeReport(r: ReportEntity): Boolean = db.withTransaction {
+        val stored = db.reports().get(r.reportId)
+        if (stored != null && stored.version > r.version) {
+            false
+        } else {
+            db.reports().upsert(
+                if (stored != null) {
+                    r.copy(
+                        reviewState = stored.reviewState, reviewAttempts = stored.reviewAttempts,
+                        reviewDeadlineUtcMs = stored.reviewDeadlineUtcMs,
+                    )
+                } else {
+                    r
+                },
+            )
+            true
+        }
+    }
+
+    companion object {
+        const val LEASE_TTL_MS: Long = 2 * 60_000L
+        const val TRASH_RETENTION_MS: Long = 24 * 60 * 60_000L
+    }
+}

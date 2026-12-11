@@ -1,0 +1,221 @@
+package fieldvoice.storage.db
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import fieldvoice.core.model.review.Severity
+import fieldvoice.core.model.session.EndReason
+import fieldvoice.core.model.session.SessionStatus.CLOSING
+import fieldvoice.core.model.session.SessionStatus.PURGED
+import fieldvoice.core.model.session.SessionStatus.RECORDING
+import fieldvoice.core.model.session.SessionStatus.SEALED
+import fieldvoice.core.model.session.SessionStatus.TRASHED
+import fieldvoice.core.model.session.SessionStatus.UPLOADED
+import fieldvoice.core.model.session.SessionStatus.UPLOADING
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@RunWith(AndroidJUnit4::class)
+class SessionRepositoryTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    private lateinit var db: FieldVoiceDatabase
+    private lateinit var repo: SessionRepository
+    private val clock = TestWallClock()
+    private val illegal = mutableListOf<String>()
+    private val shift = DbTestSupport.shift()
+
+    @Before fun setUp() = runBlocking {
+        db = DbTestSupport.open(tmp.newFile("fv.db").also { it.delete() })
+        repo = SessionRepository(db, clock) { illegal += it }
+        db.shifts().upsert(shift)
+    }
+
+    @After fun tearDown() = db.close()
+
+    private suspend fun recording(urgent: Boolean = false, created: Long = clock()) =
+        DbTestSupport.session(shift.id, urgent = urgent, createdUtcMs = created).also { assertTrue(repo.createRecording(it)) }
+
+    private suspend fun sealed(): SessionEntity {
+        val s = recording()
+        assertTrue(repo.transition(s.id, setOf(RECORDING), CLOSING))
+        assertTrue(repo.seal(s.id, "a".repeat(64)))
+        return s
+    }
+
+    @Test fun `create is idempotent and must start RECORDING`(): Unit = runBlocking {
+        val s = recording()
+        assertFalse(repo.createRecording(s.copy(micRoute = "bt_sco")))
+        assertEquals("builtin", repo.get(s.id)!!.micRoute)
+        assertFailsWith<IllegalArgumentException> { repo.createRecording(DbTestSupport.session(shift.id, status = SEALED)) }
+    }
+
+    @Test fun `transition is a compare-and-set with the patch in the same statement`() = runBlocking {
+        val s = recording()
+        clock.advance(5_000)
+        val patch = SessionPatch(endFrame = 96_000, durationMs = 5_500, endReason = EndReason.BUTTON)
+        assertTrue(repo.transition(s.id, setOf(RECORDING), CLOSING, patch))
+        // Second caller with the same expectation loses: the row is no longer RECORDING.
+        assertFalse(repo.transition(s.id, setOf(RECORDING), CLOSING, SessionPatch(endFrame = 1)))
+        val row = repo.get(s.id)!!
+        assertEquals(CLOSING, row.status)
+        assertEquals(clock(), row.statusChangedUtcMs)
+        assertEquals(96_000, row.endFrame)
+        assertEquals(EndReason.BUTTON, row.endReason)
+        // Null patch fields leave values alone.
+        assertTrue(repo.seal(s.id, "b".repeat(64)))
+        assertEquals(96_000, repo.get(s.id)!!.endFrame)
+        assertTrue(illegal.isEmpty())
+    }
+
+    @Test fun `illegal transitions are refused without touching the row and reported`() = runBlocking {
+        val s = recording()
+        assertFalse(repo.transition(s.id, setOf(RECORDING), SEALED))
+        assertFalse(repo.transition(s.id, setOf(RECORDING, CLOSING), UPLOADED))
+        assertFalse(repo.transition(s.id, emptySet(), CLOSING))
+        assertEquals(3, illegal.size)
+        assertEquals(RECORDING, repo.get(s.id)!!.status)
+    }
+
+    @Test fun `unknown session never transitions`() = runBlocking {
+        assertFalse(repo.transition(DbTestSupport.ulid(), setOf(RECORDING), CLOSING))
+    }
+
+    @Test fun `seal is idempotent for the same digest`() = runBlocking {
+        val s = sealed()
+        assertTrue(repo.seal(s.id, "a".repeat(64)))
+        assertFalse(repo.seal(s.id, "c".repeat(64)))
+        assertEquals(SEALED, repo.get(s.id)!!.status)
+    }
+
+    @Test fun `trash stamps the purge time, restore clears it, purge clears it`() = runBlocking {
+        val s = sealed()
+        assertTrue(repo.transition(s.id, setOf(SEALED), TRASHED))
+        var row = repo.get(s.id)!!
+        assertEquals(clock(), row.trashedUtcMs)
+        assertEquals(clock() + SessionRepository.TRASH_RETENTION_MS, row.purgeAfterUtcMs)
+        assertTrue(db.sessions().purgeDue(clock() + SessionRepository.TRASH_RETENTION_MS + 1).any { it.id == s.id })
+
+        assertTrue(repo.transition(s.id, setOf(TRASHED), SEALED))
+        row = repo.get(s.id)!!
+        assertNull(row.trashedUtcMs)
+        assertNull(row.purgeAfterUtcMs)
+
+        assertTrue(repo.transition(s.id, setOf(SEALED), TRASHED))
+        assertTrue(repo.transition(s.id, setOf(TRASHED), PURGED))
+        assertNull(repo.get(s.id)!!.purgeAfterUtcMs)
+        assertFalse(repo.transition(s.id, setOf(PURGED), SEALED))
+    }
+
+    @Test fun `lease is exclusive, re-entrant, expires, and renews only while held`() = runBlocking {
+        val s = sealed()
+        assertTrue(repo.acquireLease(s.id, "service", ttlMs = 60_000))
+        assertFalse(repo.acquireLease(s.id, "worker", ttlMs = 60_000))
+        assertTrue(repo.acquireLease(s.id, "service", ttlMs = 60_000))           // re-entrant
+        assertFalse(repo.releaseLease(s.id, "worker"))                            // not the owner
+        assertTrue(repo.uploadable().none { it.id == s.id })
+
+        clock.advance(60_000)
+        assertFalse(repo.acquireLease(s.id, "worker"))                            // still held at the boundary
+        clock.advance(1)
+        assertTrue(repo.uploadable().any { it.id == s.id })
+        assertTrue(repo.acquireLease(s.id, "worker"))                             // expired → taken over
+        assertFalse(repo.renewLease(s.id, "service"))                             // the old owner can't extend it
+        assertTrue(repo.renewLease(s.id, "worker"))
+        assertTrue(repo.releaseLease(s.id, "worker"))
+        assertNull(repo.get(s.id)!!.leaseOwner)
+        assertTrue(repo.acquireLease(s.id, "service"))
+    }
+
+    @Test fun `a transition under lease needs the unexpired lease`() = runBlocking {
+        val s = sealed()
+        assertFalse(repo.transition(s.id, setOf(SEALED), UPLOADING, leaseOwner = "service"))   // no lease yet
+        assertTrue(repo.acquireLease(s.id, "service", ttlMs = 10_000))
+        assertFalse(repo.transition(s.id, setOf(SEALED), UPLOADING, leaseOwner = "worker"))
+        assertTrue(repo.transition(s.id, setOf(SEALED), UPLOADING, leaseOwner = "service"))
+        clock.advance(10_001)
+        assertTrue(repo.acquireLease(s.id, "worker"))
+        // The stale uploader finishes late: it must not move the row.
+        assertFalse(repo.transition(s.id, setOf(UPLOADING), UPLOADED, leaseOwner = "service"))
+        assertTrue(repo.transition(s.id, setOf(UPLOADING), UPLOADED, SessionPatch(committedUtcMs = clock()), leaseOwner = "worker"))
+        assertEquals(UPLOADED, repo.get(s.id)!!.status)
+        assertFalse(repo.acquireLease(s.id, "worker"))                            // UPLOADED is not leasable
+    }
+
+    @Test fun `uploadable lists urgent first, then oldest, and includes RECORDING`() = runBlocking {
+        val old = recording(created = 1_000)
+        val urgent = recording(urgent = true, created = 3_000)
+        val sealedRow = sealed()
+        val closing = recording(created = 500).also { repo.transition(it.id, setOf(RECORDING), CLOSING) }
+        val ids = repo.uploadable().map { it.id }
+        assertEquals(listOf(urgent.id, old.id, sealedRow.id), ids)
+        assertFalse(closing.id in ids)
+    }
+
+    @Test fun `recordChunk upserts and refreshes the totals`(): Unit = runBlocking {
+        val s = recording()
+        fun chunk(seq: Int, bytes: Long) = RecordedChunk(seq, 1, seq * 480_000L, 480_000, "audio/%04d.flac".format(seq), bytes, "%064d".format(seq))
+        repo.recordChunk(s.id, chunk(1, 100))
+        repo.recordChunk(s.id, chunk(2, 200))
+        repo.recordChunk(s.id, chunk(2, 200))                                       // retried after a crash
+        var row = repo.get(s.id)!!
+        assertEquals(2, row.chunkCount)
+        assertEquals(300, row.bytesTotal)
+        assertEquals(1, db.chunks().markUploaded(s.id, 1, clock()))
+        repo.recordChunk(s.id, chunk(1, 100))                                       // stays UPLOADED
+        assertEquals(ChunkStatus.UPLOADED, db.chunks().get(s.id, 1)!!.status)
+        assertEquals(listOf(2), db.chunks().pendingUpload(s.id).map { it.seq })
+        row = repo.get(s.id)!!
+        assertEquals(2, row.chunkCount)
+        assertFailsWith<IllegalStateException> { repo.recordChunk(s.id, chunk(1, 100).copy(sha256 = "f".repeat(64))) }
+    }
+
+    @Test fun `chunks are deleted with their session`() = runBlocking {
+        val s = recording()
+        repo.recordChunk(s.id, RecordedChunk(1, 1, 0, 480_000, "audio/0001.flac", 10, "0".repeat(64)))
+        db.openHelper.writableDatabase.execSQL("DELETE FROM session WHERE id = ?", arrayOf(s.id))
+        assertTrue(db.chunks().all(s.id).isEmpty())
+    }
+
+    @Test fun `a session needs its shift`() = runBlocking {
+        assertFailsWith<android.database.sqlite.SQLiteConstraintException> {
+            repo.createRecording(DbTestSupport.session(shiftId = DbTestSupport.ulid()))
+        }
+        Unit
+    }
+
+    @Test fun `storeReport keeps the newest version and the local review state`() = runBlocking {
+        val s = recording()
+        fun report(v: Int) = ReportEntity(
+            reportId = "rpt_1", sessionId = s.id, version = v, reportType = "generic.hazard@1.0.0",
+            status = ReportStatus.NEEDS_REVIEW, severity = Severity.HIGH, urgent = true, reviewPolicy = "explicit",
+            payloadJson = "{\"v\":$v}", fetchedUtcMs = clock(),
+        )
+        assertTrue(repo.storeReport(report(2)))
+        db.reports().setReview("rpt_1", VoiceReviewState.ANNOUNCED)
+        assertFalse(repo.storeReport(report(1)))
+        assertTrue(repo.storeReport(report(3)))
+        val r = db.reports().get("rpt_1")!!
+        assertEquals(3, r.version)
+        assertEquals(VoiceReviewState.ANNOUNCED, r.reviewState)
+        assertEquals(1, r.reviewAttempts)
+    }
+
+    @Test fun `queue hides purged rows, newest first`() = runBlocking {
+        val a = recording(created = 1_000)
+        val b = sealed()
+        assertTrue(repo.transition(b.id, setOf(SEALED), TRASHED))
+        assertTrue(repo.transition(b.id, setOf(TRASHED), PURGED))
+        val c = recording(created = 9_000)
+        assertEquals(listOf(c.id, a.id), repo.observeQueue().first().map { it.id })
+    }
+}
