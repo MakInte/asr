@@ -20,6 +20,29 @@
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
+    <!-- Onboarding's battery checklist (T2.8) checks which settings screens exist before opening one
+         (package visibility, 11+). Only these screens; no app list. -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.AUTO_REVOKE_PERMISSIONS" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <!-- Samsung's battery screen ("Never sleeping apps"). -->
+        <package android:name="com.samsung.android.lool" />
+    </queries>
+
     <application>
         <!-- THE capture service (T1.7). Not exported and no intent filter: no remote start (10 §0 item 2).
              Started only from a visible Activity or its own notification's buttons (F11). -->

@@ -13,6 +13,7 @@ import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.core.model.session.TrailSliceSource
+import fieldvoice.core.security.ConsentRecord
 
 sealed interface SealResult {
     /** [manifest] is on disk and verifies. [alreadySealed]: nothing was done this time. */
@@ -210,10 +211,19 @@ private class SessionTimeline(private val open: SessionOpen, private val idx: Lo
     }
 }
 
-/** Until T2.8's `ConsentRecorder` records the notice the worker saw. */
+/**
+ * The Session's `privacy` block. Its notice version comes from `ConsentRecorder` (T2.8); Start shift is
+ * blocked until the worker accepted the current notice, so "unrecorded" appears only in tests and in
+ * Sessions written before T2.8.
+ */
 object PrivacyDefaults {
     const val CONSENT_NOTICE_UNRECORDED = "unrecorded"
     const val RETENTION_STANDARD = "standard"
 
     fun placeholder() = SessionManifest.Privacy(consentNoticeVersion = CONSENT_NOTICE_UNRECORDED, retentionClass = RETENTION_STANDARD)
+
+    fun of(consent: ConsentRecord?) = SessionManifest.Privacy(
+        consentNoticeVersion = consent?.version ?: CONSENT_NOTICE_UNRECORDED,
+        retentionClass = RETENTION_STANDARD,
+    )
 }

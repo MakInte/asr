@@ -5,12 +5,14 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
-import androidx.core.app.NotificationManagerCompat
+import fieldvoice.capture.sdk.onboarding.Onboarding
+import fieldvoice.capture.sdk.onboarding.OnboardingPlan
+import fieldvoice.capture.sdk.onboarding.OnboardingStep
+import fieldvoice.capture.sdk.onboarding.OnboardingStore
 import fieldvoice.capture.sdk.runtime.CaptureIdentity
 import fieldvoice.capture.sdk.runtime.SessionCatalog
 import fieldvoice.capture.sdk.state.CaptureModel
@@ -26,6 +28,7 @@ import fieldvoice.core.audio.android.AndroidMonoClock
 import fieldvoice.core.model.MonoClock
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.core.security.ConsentRecord
 import fieldvoice.core.security.FileCipher
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.storage.PrivacyDefaults
@@ -40,6 +43,12 @@ import java.util.concurrent.Executors
 /** What a vertical tells the SDK (08 §7, reduced to what T1.7 needs). */
 data class CaptureSdkConfig(
     val tool: SessionManifest.Tool,
+    /**
+     * Version of the consent and location notice the app shows in onboarding (T2.8). Start shift stays
+     * blocked until the worker accepted this version; it is written into every Session's
+     * `privacy.consent_notice_version`. Bump it whenever the notice text changes.
+     */
+    val consentNoticeVersion: String,
     /** Placeholders until enrolment (T2.5). */
     val userId: String = CaptureIdentity.UNENROLLED_USER,
     val deviceId: String = CaptureIdentity.UNENROLLED_DEVICE,
@@ -51,6 +60,11 @@ data class CaptureSdkConfig(
      * is the route, only toggles recording in a running shift, logged as a `button` event.
      */
     val mediaButtonTrigger: Boolean = false,
+    /**
+     * F7: notifications are required before Start shift. Only an MDM fleet admin may turn this off
+     * (the notification is then visible in Task Manager only).
+     */
+    val notificationsRequired: Boolean = true,
 )
 
 enum class UiPhase { OFF, LISTENING, RECORDING, PAUSED }
@@ -75,8 +89,11 @@ data class SessionSummary(
     val endReason: String,
 )
 
-/** 08 §1.8 `Preflight`, T1.7 subset: [missing] blocks Start shift, [warnings] don't. */
-data class Preflight(val missing: List<String>, val warnings: List<String>) {
+/**
+ * 08 §1.8 `Preflight`: [missing] blocks Start shift, [warnings] don't. [blocking] are the onboarding
+ * steps behind [missing] (T2.8); the app reopens onboarding at the first.
+ */
+data class Preflight(val missing: List<String>, val warnings: List<String>, val blocking: List<OnboardingStep> = emptyList()) {
     val canStart: Boolean get() = missing.isEmpty()
 }
 
@@ -94,15 +111,6 @@ sealed interface StartResult {
 object CaptureSdk {
     const val TAG = "FieldVoice"
 
-    /** Blocks Start shift (F7: the notification is the control surface; 08 §8.2 order). */
-    val requiredPermissions: List<String> = buildList {
-        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-        add(Manifest.permission.RECORD_AUDIO)
-    }
-
-    /** Recommended: without location the service runs as `microphone` only and there is no trail. */
-    val optionalPermissions: List<String> = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-
     internal class Runtime(
         val app: Application,
         val clock: MonoClock,
@@ -113,6 +121,8 @@ object CaptureSdk {
         val catalog: SessionCatalog,
         val params: CaptureParams,
         val mediaButtonTrigger: Boolean,
+        val config: CaptureSdkConfig,
+        val onboarding: OnboardingStore,
     )
 
     @Volatile private var runtime: Runtime? = null
@@ -135,7 +145,7 @@ object CaptureSdk {
         // no_backup keeps files and keys out of every backup (10 §4.6).
         val cipher: FileCipher = AndroidSecurity.create(app).fileCipher
         val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
-        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs), config.mediaButtonTrigger)
+        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs), config.mediaButtonTrigger, config, OnboardingStore(app))
         runtime = rt
         io.execute {
             // Process death left Sessions without a manifest: seal them before anything else (08 §2.6).
@@ -147,12 +157,36 @@ object CaptureSdk {
 
     internal fun runtime(): Runtime = checkNotNull(runtime) { "CaptureSdk.configure was not called" }
 
-    fun preflight(ctx: Context): Preflight {
-        fun granted(p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
-        val missing = requiredPermissions.filterNot(::granted).toMutableList()
-        if (Build.VERSION.SDK_INT < 33 && !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) missing += "notifications_enabled"
-        val warnings = if (optionalPermissions.none(::granted)) listOf(Manifest.permission.ACCESS_FINE_LOCATION) else emptyList()
-        return Preflight(missing, warnings)
+    /** The onboarding state (T2.8): which 08 §8.2 step to show, and what blocks Start shift. */
+    fun onboarding(ctx: Context): OnboardingPlan {
+        val rt = runtime()
+        return Onboarding.plan(ctx, rt.onboarding, rt.config.consentNoticeVersion, rt.config.notificationsRequired)
+    }
+
+    /** Onboarding's bookkeeping: consent, skipped steps, battery confirmation. */
+    val onboardingStore: OnboardingStore get() = runtime().onboarding
+
+    /** The worker tapped "I agree" on the notice the app shows ([CaptureSdkConfig.consentNoticeVersion]). */
+    fun acceptConsentNotice(): ConsentRecord = runtime().let { it.onboarding.record(it.config.consentNoticeVersion) }
+
+    /**
+     * Start shift's gate, shared by the app button and the trampoline (tile, widget, notification):
+     * the consent notice, notifications (F7, unless the MDM override) and the microphone. Location is a
+     * warning only (no trail without it).
+     */
+    fun preflight(ctx: Context): Preflight = preflight(onboarding(ctx))
+
+    internal fun preflight(plan: OnboardingPlan): Preflight {
+        val missing = plan.blocking.flatMap { step ->
+            when (step) {
+                OnboardingStep.CONSENT -> listOf(MISSING_CONSENT)
+                OnboardingStep.NOTIFICATIONS ->
+                    if (plan.inputs.notificationsGranted) listOf(MISSING_NOTIFICATIONS_ENABLED) else listOf(Manifest.permission.POST_NOTIFICATIONS)
+                else -> Onboarding.permissions(step)
+            }
+        }
+        val warnings = if (plan.noLocation) listOf(Manifest.permission.ACCESS_FINE_LOCATION) else emptyList()
+        return Preflight(missing, warnings, plan.blocking)
     }
 
     /**
@@ -264,10 +298,22 @@ object CaptureSdk {
                 androidSdk = Build.VERSION.SDK_INT, pageSize = Os.sysconf(OsConstants._SC_PAGESIZE).toInt(),
             ),
             userId = config.userId,
+            // Replaced at each shift start by [identityForShift] with the accepted notice version.
             privacy = PrivacyDefaults.placeholder(),
             locale = Locale.getDefault().toLanguageTag(),
         )
     }
 
+    /**
+     * The identity a new shift's Sessions carry: the consent notice version is read now, so a shift
+     * started after the worker accepted a new notice records that version (T2.8).
+     */
+    internal fun identityForShift(): CaptureIdentity {
+        val rt = runtime()
+        return rt.identity.copy(privacy = PrivacyDefaults.of(rt.onboarding.current()))
+    }
+
     const val SDK_VERSION = "0.1.0"
+    const val MISSING_CONSENT = "consent_notice"
+    const val MISSING_NOTIFICATIONS_ENABLED = "notifications_enabled"
 }

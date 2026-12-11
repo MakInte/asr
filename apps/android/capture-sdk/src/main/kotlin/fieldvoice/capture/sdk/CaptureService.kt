@@ -66,7 +66,7 @@ class CaptureService : Service(), CaptureHost {
             cipher = rt.cipher,
             trail = trail,
             host = this,
-            identity = rt.identity,
+            identity = CaptureSdk.identityForShift(),
             flacBackend = {
                 val (backend, results) = FlacSelfTest.choose(listOf(MediaCodecFlacEncoder()))
                 results.forEach { Log.i(TAG, "flac self-test: ${it.toLogString()}") }

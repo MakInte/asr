@@ -13,4 +13,16 @@
     <string name="location_warning">Location is off: reports will have no position.</string>
     <string name="sessions_title">Recordings on this phone</string>
     <string name="no_sessions">None yet</string>
+    <!-- Consent and location notice (T2.8; draft until the legal review, 07 §7). Bump
+         consent_notice_version whenever any of this text changes: Start shift is blocked until the
+         worker accepts the new version, and every Session records the version it was made under. -->
+    <string name="consent_notice_version" translatable="false">us-pilot-2026-12-1</string>
+    <string name="consent_notice_title">Before your first shift</string>
+    <string name="consent_notice_p1">Field Crew records spoken field reports for your employer. It listens only during a shift that you start, and you can pause or stop it at any time from the notification, the Quick Settings tile or this app.</string>
+    <string name="consent_notice_p2">Audio: a recording starts only when you press Record (or, when it is turned on, say the wake word). A moment before the start (at most 2 seconds) is kept so your first word isn\'t cut off. Nothing else you or people near you say is stored or sent.</string>
+    <string name="consent_notice_p3">Location: while your shift is on, the app keeps a short trail of where the phone has been, and attaches the location to each report. It does not track you when your shift is off and never asks for background location.</string>
+    <string name="consent_notice_p4">Who sees it: your recordings, their transcripts, the report locations and times go to your employer\'s Field Crew server, where your supervisor and the people your company allows can see them.</string>
+    <string name="consent_notice_p5">Storage: recordings are encrypted on this phone, sent over an encrypted connection, and deleted from the phone after they are uploaded and confirmed (at most 7 days).</string>
+    <string name="consent_notice_p6">The microphone dot in the status bar and the shift notification are always shown while the app can hear you.</string>
+    <string name="consent_notice_agree">I agree</string>
 </resources>

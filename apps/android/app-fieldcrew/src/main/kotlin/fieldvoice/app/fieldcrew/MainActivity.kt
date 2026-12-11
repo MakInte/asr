@@ -1,5 +1,7 @@
 package fieldvoice.app.fieldcrew
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
 import android.widget.Toast
@@ -13,26 +15,39 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dagger.hilt.android.AndroidEntryPoint
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.StartResult
+import fieldvoice.capture.sdk.onboarding.Onboarding
+import fieldvoice.capture.sdk.onboarding.OnboardingPlan
+import fieldvoice.capture.sdk.onboarding.OnboardingStep
 import fieldvoice.ui.ShiftHome
 import fieldvoice.ui.ShiftHomeLabels
+import fieldvoice.ui.onboarding.ConsentNoticeText
+import fieldvoice.ui.onboarding.OnboardingAction
+import fieldvoice.ui.onboarding.OnboardingScreen
 
 /**
- * Hosts the T1.7 shift screen. Permissions: notifications + microphone are required before Start
- * shift (F7, 08 §8.2), location is asked for alongside and only warned about. Full onboarding is T2.8.
+ * Onboarding (T2.8) until the required steps are done, then the shift screen. Onboarding shows the
+ * consent and location notice, then the 08 §8.2 permission order; it reopens by itself whenever a
+ * required step is missing again (a revoked permission, a new notice version), which is also where
+ * the trampoline sends a tile/widget/notification start that preflight blocked.
  */
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    /** Bumped on resume and after a permission result: re-run the preflight. */
+    /** Bumped on resume and after each onboarding action: re-read the platform state. */
     private val refresh = mutableIntStateOf(0)
+
+    /** The step whose system prompt came back denied: offer App settings instead. */
+    private val denied = mutableStateOf<OnboardingStep?>(null)
 
     override fun onResume() {
         super.onResume()
@@ -45,8 +60,82 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MaterialTheme {
-                Scaffold { padding -> Home(Modifier.fillMaxSize().padding(padding)) }
+                Scaffold { padding -> Root(Modifier.fillMaxSize().padding(padding)) }
             }
+        }
+    }
+
+    @Composable
+    private fun Root(modifier: Modifier) {
+        val plan = remember(refresh.intValue) { CaptureSdk.onboarding(this) }
+        val step = plan.current
+        LaunchedEffect(step) {
+            // Ran to the end once: from now on only a required step reopens onboarding.
+            if (step == null && !plan.inputs.finished) CaptureSdk.onboardingStore.finished = true
+        }
+        if (step == null) Home(modifier) else Onboard(plan, step, modifier)
+    }
+
+    @Composable
+    private fun Onboard(plan: OnboardingPlan, step: OnboardingStep, modifier: Modifier) {
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val after = CaptureSdk.onboarding(this)
+            denied.value = step.takeIf { after.state(step) == plan.state(step) }
+            refresh.intValue++
+        }
+        val store = CaptureSdk.onboardingStore
+        OnboardingScreen(
+            plan = plan,
+            step = step,
+            notice = ConsentNoticeText(
+                title = stringResource(R.string.consent_notice_title),
+                paragraphs = NOTICE_PARAGRAPHS.map { stringResource(it) },
+                agree = stringResource(R.string.consent_notice_agree),
+            ),
+            battery = remember(refresh.intValue) { Onboarding.batteryItems(this) },
+            denied = denied.value == step,
+            onAction = { action ->
+                when (action) {
+                    OnboardingAction.AcceptNotice -> CaptureSdk.acceptConsentNotice()
+                    is OnboardingAction.Request -> {
+                        val perms = Onboarding.permissions(action.step)
+                        when {
+                            perms.isNotEmpty() -> ask.launch(perms.toTypedArray())
+                            action.step == OnboardingStep.NOTIFICATIONS -> open(Onboarding.notificationSettings(this))
+                            action.step == OnboardingStep.LIVE_UPDATES -> Onboarding.liveUpdateSettings(this)?.let(::open)
+                            action.step == OnboardingStep.QS_TILE -> Onboarding.requestAddTile(this) {
+                                store.tileOffered = true
+                                refresh.intValue++
+                            }
+                            else -> Unit
+                        }
+                    }
+                    is OnboardingAction.OpenSettings -> open(
+                        if (action.step == OnboardingStep.NOTIFICATIONS) Onboarding.notificationSettings(this) else Onboarding.appDetails(this),
+                    )
+                    is OnboardingAction.Skip -> store.skip(action.step)
+                    is OnboardingAction.OpenBatteryItem -> open(Onboarding.intentFor(this, action.item) ?: Onboarding.appDetails(this))
+                    OnboardingAction.ConfirmBatteryChecklist -> store.batteryConfirmed = true
+                }
+                refresh.intValue++
+            },
+            modifier = modifier,
+        )
+    }
+
+    private companion object {
+        /** The notice, in order; versioned by R.string.consent_notice_version. */
+        val NOTICE_PARAGRAPHS = listOf(
+            R.string.consent_notice_p1, R.string.consent_notice_p2, R.string.consent_notice_p3,
+            R.string.consent_notice_p4, R.string.consent_notice_p5, R.string.consent_notice_p6,
+        )
+    }
+
+    private fun open(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Onboarding.appDetails(this))
         }
     }
 
@@ -55,7 +144,6 @@ class MainActivity : ComponentActivity() {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
-        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { refresh.intValue++ }
         ShiftHome(
             state = shift,
             sessions = sessions,
@@ -76,11 +164,12 @@ class MainActivity : ComponentActivity() {
                 noSessions = stringResource(R.string.no_sessions),
             ),
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
-            onGrantPermissions = { ask.launch((CaptureSdk.requiredPermissions + CaptureSdk.optionalPermissions).toTypedArray()) },
+            // A blocked preflight reopens onboarding on the next refresh.
+            onGrantPermissions = { refresh.intValue++ },
             onStartShift = {
                 when (val r = CaptureSdk.startShift(this)) {
                     StartResult.Started -> Unit
-                    is StartResult.Blocked -> ask.launch((CaptureSdk.requiredPermissions + CaptureSdk.optionalPermissions).toTypedArray())
+                    is StartResult.Blocked -> refresh.intValue++
                     is StartResult.Failed -> Toast.makeText(this, r.error.message, Toast.LENGTH_LONG).show()
                 }
             },

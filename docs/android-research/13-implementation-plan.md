@@ -179,6 +179,7 @@ Write the decisions back into this plan.
 **T2.8 Onboarding and permissions.** deps: T2.7.
 - Does: the permission order from 08 §8.2, with notifications required before Start shift (F7); an OEM battery-exemption checklist (Pixel and Samsung); a consent and location notice screen that records its version (`ConsentRecorder`); manifest hardening (backups excluded, cleartext off, only the necessary components exported, 08 §10).
 - Done when: the merged-manifest lint passes and `FOREGROUND_SERVICE_DATA_SYNC` is absent (F13).
+- As built: the consent notice is step 0, before 08 §8.2's list (Play wants the disclosure before the prompts). `ConsentRecorder.record` is blocking, not `suspend`. The app owns the notice text and `CaptureSdkConfig.consentNoticeVersion`; a new version blocks Start shift again until accepted. Activity recognition, Bluetooth and Live Updates are modelled but not offered until a feature uses them. The kill-and-resume self-test waits for T2.9's resume alert.
 
 **T2.9 Process death and recovery.** deps: T2.6, T2.7.
 - Does: the 08 §2.6 behaviour for each state; the `ApplicationExitInfo` user-stop path (F8); the "Tap to resume" alert; a dismissed-notification re-post (F6); `SweepWorker` and `RetentionWorker` (7-day local audio, 12 h trail).

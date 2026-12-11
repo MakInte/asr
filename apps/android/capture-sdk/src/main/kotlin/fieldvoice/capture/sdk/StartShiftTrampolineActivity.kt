@@ -32,7 +32,10 @@ class StartShiftTrampolineActivity : Activity() {
         finish()
     }
 
-    /** Preflight failed: show the app, whose home screen asks for what's missing (08 §8.2). */
+    /**
+     * Preflight failed (consent not accepted, notifications off (F7), or no microphone): show the app,
+     * which opens onboarding at the first blocking step (T2.8, 08 §8.2).
+     */
     private fun openApp() {
         packageManager.getLaunchIntentForPackage(packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

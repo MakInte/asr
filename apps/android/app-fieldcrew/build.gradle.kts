@@ -42,6 +42,23 @@ abstract class CheckMergedManifest : DefaultTask() {
     @get:Input
     abstract val exportedAllowlist: SetProperty<String>
 
+    /** The variant's network_security_config.xml (debug has its own, src/debug/res/xml). */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val networkSecurityConfig: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val dataExtractionRules: RegularFileProperty
+
+    /** Hosts the debug build may reach over cleartext (loopback and the emulator's host alias). */
+    @get:Input
+    abstract val cleartextHosts: SetProperty<String>
+
+    /** The debug build type: AGP marks its merged manifest debuggable. */
+    @get:Input
+    abstract val debugBuild: Property<Boolean>
+
     @get:OutputFile
     abstract val report: RegularFileProperty
 
@@ -56,8 +73,11 @@ abstract class CheckMergedManifest : DefaultTask() {
         val errors = mutableListOf<String>()
 
         val perms = elements("uses-permission").mapNotNull { attr(it, "name") }.toSet()
-        listOf("android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.ACCESS_BACKGROUND_LOCATION")
-            .filter { it in perms }.forEach { errors += "forbidden permission $it is in the merged manifest" }
+        listOf(
+            "android.permission.FOREGROUND_SERVICE_DATA_SYNC", "android.permission.ACCESS_BACKGROUND_LOCATION",
+            "android.permission.READ_PHONE_STATE", "android.permission.SYSTEM_ALERT_WINDOW",
+            "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        ).filter { it in perms }.forEach { errors += "forbidden permission $it is in the merged manifest" }
         listOf(
             "android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS", "android.permission.FOREGROUND_SERVICE",
             "android.permission.FOREGROUND_SERVICE_MICROPHONE", "android.permission.FOREGROUND_SERVICE_LOCATION",
@@ -88,6 +108,25 @@ abstract class CheckMergedManifest : DefaultTask() {
         elements("service").filter { "dataSync" in attr(it, "foregroundServiceType").orEmpty() }
             .forEach { errors += "service ${attr(it, "name")} declares a dataSync FGS type" }
 
+        // Hardening (T2.8, 08 §10, 10 §4.6, §7.2): no backup or transfer, cleartext off, strict intent matching.
+        val application = elements("application").single()
+        mapOf("allowBackup" to "false", "fullBackupContent" to "false", "usesCleartextTraffic" to "false")
+            .filter { (k, v) -> attr(application, k) != v }
+            .forEach { (k, v) -> errors += "application android:$k must be \"$v\", is ${attr(application, k)}" }
+        if (attr(application, "dataExtractionRules") != "@xml/data_extraction_rules") errors += "application must set android:dataExtractionRules=\"@xml/data_extraction_rules\""
+        if (attr(application, "networkSecurityConfig") != "@xml/network_security_config") errors += "application must set android:networkSecurityConfig=\"@xml/network_security_config\""
+        if (!debugBuild.get() && attr(application, "debuggable") == "true") errors += "application must not be android:debuggable in the manifest"
+        if ("enforceIntentFilter" !in attr(application, "intentMatchingFlags").orEmpty()) errors += "application must set android:intentMatchingFlags=\"enforceIntentFilter\""
+        elements("activity").firstOrNull { attr(it, "name") == "fieldvoice.app.fieldcrew.MainActivity" }?.let { main ->
+            val actions = main.getElementsByTagName("action").let { l -> (0 until l.length).map { attr(l.item(it) as org.w3c.dom.Element, "name") } }.toSet()
+            if (actions != setOf("android.intent.action.MAIN")) errors += "MainActivity must handle only MAIN/LAUNCHER, has $actions"
+        }
+        // 10 §8.1: no content provider is exported, permission or not.
+        elements("provider").filter { attr(it, "exported") == "true" }.forEach { errors += "provider ${attr(it, "name")} is exported" }
+
+        errors += checkNetworkSecurityConfig(f.newDocumentBuilder().parse(networkSecurityConfig.get().asFile), cleartextHosts.get())
+        errors += checkDataExtractionRules(f.newDocumentBuilder().parse(dataExtractionRules.get().asFile))
+
         val allow = exportedAllowlist.get()
         for (tag in listOf("activity", "activity-alias", "service", "receiver", "provider")) {
             for (e in elements(tag)) {
@@ -103,6 +142,45 @@ abstract class CheckMergedManifest : DefaultTask() {
         out.writeText(if (errors.isEmpty()) "OK\n" else errors.joinToString("\n", postfix = "\n"))
         if (errors.isNotEmpty()) throw GradleException("Merged manifest policy violations:\n  " + errors.joinToString("\n  "))
     }
+
+    private fun children(e: org.w3c.dom.Element, tag: String) =
+        e.getElementsByTagName(tag).let { l -> (0 until l.length).map { l.item(it) as org.w3c.dom.Element } }
+
+    /** Cleartext off at the base, system CAs only, and cleartext domains limited to [hosts] (empty in release). */
+    private fun checkNetworkSecurityConfig(doc: org.w3c.dom.Document, hosts: Set<String>): List<String> {
+        val errors = mutableListOf<String>()
+        val root = doc.documentElement
+        val base = children(root, "base-config").singleOrNull()
+        if (base == null || base.getAttribute("cleartextTrafficPermitted") != "false") errors += "network config: base-config must set cleartextTrafficPermitted=\"false\""
+        children(root, "certificates").filter { it.getAttribute("src") == "user" }.forEach { _ -> errors += "network config: user certificates are trusted" }
+        for (dc in children(root, "domain-config")) {
+            if (dc.getAttribute("cleartextTrafficPermitted") != "true") continue
+            for (d in children(dc, "domain")) {
+                val host = d.textContent.trim()
+                if (host !in hosts) errors += "network config: cleartext allowed for $host"
+                if (d.getAttribute("includeSubdomains") == "true") errors += "network config: cleartext domain $host includes subdomains"
+            }
+            if (children(dc, "domain-config").isNotEmpty()) errors += "network config: nested domain-config under a cleartext one"
+        }
+        return errors
+    }
+
+    /** Every domain excluded from both cloud backup and device transfer. */
+    private fun checkDataExtractionRules(doc: org.w3c.dom.Document): List<String> {
+        val domains = setOf("root", "file", "database", "sharedpref", "external", "device_root", "device_file", "device_database", "device_sharedpref")
+        val errors = mutableListOf<String>()
+        for (section in listOf("cloud-backup", "device-transfer")) {
+            val s = children(doc.documentElement, section).singleOrNull()
+            if (s == null) {
+                errors += "data extraction rules: no <$section>"
+                continue
+            }
+            if (children(s, "include").isNotEmpty()) errors += "data extraction rules: <$section> includes something"
+            val excluded = children(s, "exclude").filter { it.getAttribute("path") == "." }.map { it.getAttribute("domain") }.toSet()
+            (domains - excluded).forEach { errors += "data extraction rules: <$section> doesn't exclude domain $it" }
+        }
+        return errors
+    }
 }
 
 androidComponents {
@@ -110,13 +188,21 @@ androidComponents {
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val task = tasks.register<CheckMergedManifest>("check${name}MergedManifest") {
             group = "verification"
-            description = "Checks the ${variant.name} merged manifest: no remote start, no dataSync (T1.7)."
+            description = "Checks the ${variant.name} merged manifest: no remote start, no dataSync (T1.7); backup, cleartext and export hardening (T2.8)."
             manifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
             // ui-tooling (debugImplementation) brings an exported PreviewActivity; tolerated in debug only.
             val debugOnly = if (variant.buildType == "debug") setOf("androidx.compose.ui.tooling.PreviewActivity") else emptySet()
             // SystemEventsReceiver: exported for the protected BOOT_COMPLETED / MY_PACKAGE_REPLACED broadcasts;
             // it only posts "Start shift" (F12). The QS tile is protected by BIND_QUICK_SETTINGS_TILE.
-            exportedAllowlist.set(setOf("fieldvoice.app.fieldcrew.MainActivity", "fieldvoice.capture.sdk.SystemEventsReceiver") + debugOnly)
+            // AppAuth's redirect activity (T2.5) is BROWSABLE by design (10 §8.1).
+            exportedAllowlist.set(
+                setOf("fieldvoice.app.fieldcrew.MainActivity", "fieldvoice.capture.sdk.SystemEventsReceiver", "net.openid.appauth.RedirectUriReceiverActivity") + debugOnly,
+            )
+            val debug = variant.buildType == "debug"
+            networkSecurityConfig.set(layout.projectDirectory.file(if (debug) "src/debug/res/xml/network_security_config.xml" else "src/main/res/xml/network_security_config.xml"))
+            dataExtractionRules.set(layout.projectDirectory.file("src/main/res/xml/data_extraction_rules.xml"))
+            debugBuild.set(debug)
+            cleartextHosts.set(if (debug) setOf("localhost", "127.0.0.1", "10.0.2.2") else emptySet())
             report.set(layout.buildDirectory.file("reports/manifest-policy/${variant.name}.txt"))
         }
         tasks.named("check") { dependsOn(task) }

@@ -32,7 +32,7 @@ class CaptureServiceTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
 
     @Test fun startShiftRecordAndStop() {
-        CaptureSdk.configure(app, CaptureSdkConfig(SessionManifest.Tool("test", "0", "utility.v1")))
+        CaptureSdk.configure(app, CaptureSdkConfig(SessionManifest.Tool("test", "0", "utility.v1"), consentNoticeVersion = "test-notice"))
         val before = CaptureSdk.sessions.value.size
         val start = Intent(app, CaptureService::class.java)
             .setAction(CaptureIntents.ACTION_START_SHIFT)

@@ -81,7 +81,7 @@ class TriggerPolicyTest {
 
     @Test fun `media button is off by default`() {
         assertFalse(TriggerContext(UiPhase.LISTENING).mediaButtonEnabled)
-        assertFalse(fieldvoice.capture.sdk.CaptureSdkConfig(fieldvoice.core.model.session.SessionManifest.Tool("t", "0", "x")).mediaButtonTrigger)
+        assertFalse(fieldvoice.capture.sdk.CaptureSdkConfig(fieldvoice.core.model.session.SessionManifest.Tool("t", "0", "x"), consentNoticeVersion = "n1").mediaButtonTrigger)
         for (c in TriggerCommand.entries) for (p in UiPhase.entries) {
             assertEquals(Ignore(TriggerPolicy.MEDIA_BUTTON_DISABLED), route(EntryPoint.MEDIA_BUTTON, c, media(p, enabled = false)), "$c $p")
         }
