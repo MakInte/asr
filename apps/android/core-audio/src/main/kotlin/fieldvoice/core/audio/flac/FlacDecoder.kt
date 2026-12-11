@@ -161,7 +161,10 @@ object FlacDecoder {
         var wasted = 0
         if (r.readInt(1) == 1) wasted = r.readUnary() + 1
         val bps = bpsIn - wasted
+        if (bps <= 0) throw FlacFormatException("too many wasted bits")
         val x = IntArray(n)
+        val predOrder = when (type) { in 8..12 -> type - 8; in 32..63 -> type - 31; else -> 0 }
+        if (predOrder > n) throw FlacFormatException("predictor order $predOrder > block size $n")
         when {
             type == 0 -> x.fill(r.readSigned(bps))
             type == 1 -> for (i in 0 until n) x[i] = r.readSigned(bps)

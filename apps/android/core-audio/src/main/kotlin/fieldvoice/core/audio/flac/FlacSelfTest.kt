@@ -65,7 +65,7 @@ object FlacSelfTest {
      * samples equal pcm[off, off+len) and whose STREAMINFO total and MD5 are right; else the reason.
      */
     fun verify(flac: ByteArray, pcm: ShortArray, off: Int, len: Int, sampleRate: Int = 16_000): String? {
-        val d = try { FlacDecoder.decode(flac) } catch (e: FlacFormatException) { return "decode: ${e.message}" }
+        val d = try { FlacDecoder.decode(flac) } catch (e: RuntimeException) { return "decode: ${e.javaClass.simpleName}: ${e.message}" }
         val i = d.info
         if (i.channels != 1 || i.bitsPerSample != 16 || i.sampleRate != sampleRate) return "format: $i"
         if (i.totalSamples != len.toLong()) return "total_samples ${i.totalSamples} != $len"
