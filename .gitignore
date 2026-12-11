@@ -57,3 +57,7 @@ output/
 
 # --- New code (apps, packages, services) ---
 .pytest_cache/
+
+# Small test fixtures and data files in the Android app are source, not recordings
+!apps/android/**/src/**/*.flac
+!apps/android/**/src/**/*.csv
