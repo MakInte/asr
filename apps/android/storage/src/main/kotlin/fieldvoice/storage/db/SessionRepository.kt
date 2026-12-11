@@ -129,6 +129,44 @@ class SessionRepository(
 
     fun observeQueue(): Flow<List<SessionEntity>> = sessions.observeQueue()
 
+    // ---- shifts (the session row's foreign key) -------------------------------------------------
+
+    /** Inserts the shift row if it doesn't exist yet. Returns true if inserted. */
+    suspend fun openShift(s: ShiftEntity): Boolean = db.withTransaction {
+        if (db.shifts().get(s.id) != null) false else { db.shifts().upsert(s); true }
+    }
+
+    suspend fun endShift(id: String, status: ShiftStatus = ShiftStatus.ENDED, reason: String? = null): Boolean =
+        db.shifts().end(id, status, nowUtcMs(), reason) == 1
+
+    // ---- upload bookkeeping (T2.6) ----------------------------------------------------------------
+
+    suspend fun chunks(id: String): List<AudioChunkEntity> = chunks.all(id)
+
+    /** ENCODED → UPLOADED once the server holds the chunk (201 or 200 duplicate). */
+    suspend fun markChunkUploaded(id: String, seq: Int): Boolean = chunks.markUploaded(id, seq, nowUtcMs()) == 1
+
+    /** `PUT /sessions/{sid}` was accepted: chunks may follow. */
+    suspend fun markServerAcked(id: String): Boolean = sessions.markServerAcked(id) == 1
+
+    /** A failed upload attempt: count it and keep the error and the next attempt time for support and UI. */
+    suspend fun recordAttempt(id: String, error: String?, nextAttemptUtcMs: Long? = null): Boolean =
+        sessions.recordAttempt(id, error?.take(500), nextAttemptUtcMs) == 1
+
+    suspend fun file(id: String, name: String): SessionFileEntity? = db.files().get(id, name)
+
+    /** Records that [name] (an events part or the trail batch) is stored on the server with [sha256]. */
+    suspend fun markFileUploaded(id: String, name: String, sha256: String, bytes: Long) {
+        val now = nowUtcMs()
+        db.files().upsert(SessionFileEntity(id, name, sha256, bytes, FileStatus.UPLOADED, now))
+    }
+
+    /** The sealed manifest was rewritten (adopted after enrolment): keep the row's digest in step. */
+    suspend fun setManifestSha256(id: String, sha256: String): Boolean = sessions.setManifestSha256(id, sha256) == 1
+
+    /** Sessions in [statuses], leased or not, urgent first (shift-end hand-off, sweep). */
+    suspend fun inStatus(statuses: Set<SessionStatus>): List<SessionEntity> = sessions.inStatus(statuses.toList())
+
     /** Stores a fetched report unless a newer version is already stored (08 §3.3 ReportDao note). */
     suspend fun storeReport(r: ReportEntity): Boolean = db.withTransaction {
         val stored = db.reports().get(r.reportId)

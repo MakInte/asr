@@ -171,6 +171,7 @@ Write the decisions back into this plan.
 **T2.6 Uploader.** deps: T2.3, T2.5.
 - Does: `SessionUploader.syncOnce` with a Room lease; the in-service uploader during a shift; `SessionSyncWorker` as the fallback; chunk upload while recording; the retry table; and the trail slice upload (08 §3.5, F4).
 - Test: WorkManager `work-testing` plus MockWebServer cases (08 §9.3); an Android 16 quota override test.
+- Decided in T2.6 (see 13-progress): `SessionUploader`, `InServiceUploader`, `WorkUploadScheduler` and `SessionSyncWorker` live in `sync` (`fieldvoice.sync.upload`); capture writes Room rows through the `SessionIndex` port (capture-sdk). Events go up only after the seal, as line-aligned parts (≤ 1 MiB) of the sealed `events.jsonl`; the Session's trail slice is one trail batch whose `batch_id` is the Session id. Sessions recorded before registration (`unenrolled`) wait for enrolment and are then adopted: `open.json` and the manifest are rewritten to the enrolled user and device before the first `PUT`. The retry table is `RetryTable` (a 404 after open re-opens once; a 2xx with an undecodable body retries in 15 min instead of FAILED). PCM parts are not released until the sealer stops depending on them (T2.9).
 
 **T2.7 Triggers.** deps: T2.1.
 - Does: the app button, notification actions, a Glance widget, the Quick Settings tile through a visible trampoline activity (F11), and a boot receiver that only posts "Start shift" (F12). The media-button trigger is **off by default** (12, open question 2).

@@ -1,0 +1,283 @@
+package fieldvoice.sync.upload
+
+import fieldvoice.core.model.SessionId
+import fieldvoice.core.model.session.FieldVoiceJson
+import fieldvoice.core.model.session.SessionOpen
+import fieldvoice.core.model.session.SessionStatus
+import fieldvoice.storage.SessionFileStore
+import fieldvoice.storage.db.ChunkStatus
+import fieldvoice.sync.auth.ApiClients
+import fieldvoice.sync.auth.AuthHarness
+import fieldvoice.sync.auth.TokenSlot
+import fieldvoice.sync.auth.UPLOAD_SCOPE
+import fieldvoice.sync.auth.json
+import fieldvoice.sync.auth.next
+import fieldvoice.sync.auth.tokenJson
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** `SessionUploader.syncOnce` against the T2.4 server's semantics (08 §9.3 upload cases, JVM). */
+@RunWith(RobolectricTestRunner::class)
+class SessionUploaderTest {
+    private val phone = Phone()
+    private val api = FakeApi()
+
+    @After fun tearDown() {
+        api.close()
+        phone.close()
+    }
+
+    private fun sync(u: SessionUploader, sid: String, owner: String = LeaseOwners.WORKER) = runBlocking { u.syncOnce(sid, owner) }
+
+    @Test fun `chunks stream while recording, then events, trail and finalize after the seal`() {
+        val sid = phone.record(chunks = 2)
+        val u = phone.uploader(api.client())
+
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(listOf("PUT /sessions/$sid", "PUT /sessions/$sid/chunks/1", "PUT /sessions/$sid/chunks/2"), api.log)
+        assertTrue(phone.row(sid).serverAcked)
+        assertEquals(SessionStatus.RECORDING, phone.row(sid).status)
+        assertEquals("0", api.requests[1].headers["X-Chunk-Offset-Ms"])
+        assertEquals("30000", api.requests[2].headers["X-Chunk-Offset-Ms"])
+        assertEquals("30000", api.requests[2].headers["X-Chunk-Duration-Ms"])
+
+        phone.addChunk(sid)
+        val m = phone.seal(sid)
+        api.log.clear()
+        assertEquals(SyncOutcome.Done, sync(u, sid))
+        assertEquals(
+            listOf(
+                "PUT /sessions/$sid/chunks/3", "PUT /sessions/$sid/events/1",
+                "PUT /devices/$DEVICE/trail/$sid", "POST /sessions/$sid/finalize",
+            ),
+            api.log,
+        )
+        val row = phone.row(sid)
+        assertEquals(SessionStatus.UPLOADED, row.status)
+        assertTrue(row.committedUtcMs != null)
+        assertNull(row.leaseOwner, "lease released")
+        assertTrue(runBlocking { phone.repo.chunks(sid) }.all { it.status == ChunkStatus.UPLOADED })
+        // The events part is the whole events.jsonl, byte for byte; the trail batch has the slice's points.
+        assertTrue(api.parts[sid]!![1]!!.contentEquals(phone.store.readPackageFile(SessionId(sid), "events.jsonl")))
+        assertEquals(m.files.trail!!.sha256, api.trail["$DEVICE/$sid"])
+        // Package files stay on the phone (unsigned receipt, plan 13 §1).
+        assertTrue(phone.store.dir(SessionId(sid)).manifest.exists())
+
+        // A repeat is a no-op.
+        api.log.clear()
+        assertEquals(SyncOutcome.Done, sync(u, sid))
+        assertEquals(emptyList(), api.log)
+    }
+
+    @Test fun `chunks recovered by the sealer but never indexed are reconciled from the manifest`() {
+        val sid = phone.record(chunks = 1)
+        phone.addChunk(sid, record = false) // process death before the Room row
+        phone.seal(sid)
+        assertEquals(SyncOutcome.Done, sync(phone.uploader(api.client()), sid))
+        assertEquals(setOf(1, 2), api.chunks[sid]!!.keys)
+    }
+
+    @Test fun `a disconnect after the server stored a chunk is retried idempotently`() {
+        val sid = phone.record(chunks = 3)
+        phone.seal(sid)
+        api.storeThenDisconnect("/chunks/2")
+        val u = phone.uploader(api.client())
+
+        val first = sync(u, sid)
+        assertIs<SyncOutcome.Retry>(first)
+        assertEquals(SessionStatus.UPLOADING, phone.row(sid).status)
+        assertEquals(1, phone.row(sid).attempts)
+        assertEquals(listOf(ChunkStatus.UPLOADED, ChunkStatus.ENCODED, ChunkStatus.ENCODED), runBlocking { phone.repo.chunks(sid) }.map { it.status })
+
+        assertEquals(SyncOutcome.Done, sync(u, sid))
+        // Chunk 2 was sent twice; the second answer was the duplicate, nothing was overwritten.
+        assertEquals(2, api.log.count { it.endsWith("/chunks/2") })
+        assertEquals(3, api.chunks[sid]!!.size)
+        assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
+    }
+
+    @Test fun `409 on a chunk is a bug alarm - FAILED, never overwritten`() {
+        val sid = phone.record(chunks = 2)
+        phone.seal(sid)
+        api.opens[sid] = DEVICE
+        api.chunks[sid] = java.util.concurrent.ConcurrentHashMap(mapOf(2 to "f".repeat(64)))
+
+        val out = sync(phone.uploader(api.client()), sid)
+
+        assertIs<SyncOutcome.Failed>(out)
+        val row = phone.row(sid)
+        assertEquals(SessionStatus.FAILED, row.status)
+        assertTrue(row.lastError!!.startsWith("bug: 409 chunk_digest_mismatch"), row.lastError)
+        assertEquals("f".repeat(64), api.chunks[sid]!![2])
+        assertTrue(api.log.none { "finalize" in it })
+    }
+
+    @Test fun `a permanent error while recording is recorded and fails the Session after the seal`() {
+        val sid = phone.record(chunks = 1)
+        api.failNext("/chunks/1", 422, "digest_mismatch")
+        val u = phone.uploader(api.client())
+
+        assertIs<SyncOutcome.Failed>(sync(u, sid))
+        assertEquals(SessionStatus.RECORDING, phone.row(sid).status, "capture owns an open Session")
+        assertTrue(phone.row(sid).lastError!!.contains("422"))
+    }
+
+    @Test fun `403 device not owned fails with a notice, not a bug alarm`() {
+        val sid = phone.record(chunks = 1, device = "11111111-2222-3333-4444-555555555555")
+        phone.seal(sid)
+        assertIs<SyncOutcome.Failed>(sync(phone.uploader(api.client()), sid))
+        assertEquals("403 device_not_owned on OPEN", phone.row(sid).lastError)
+    }
+
+    @Test fun `Retry-After is reported to the scheduler and recorded`() {
+        val sid = phone.record(chunks = 1)
+        phone.seal(sid)
+        api.failNext("/chunks/1", 503, "unavailable", retryAfter = 120)
+
+        val out = sync(phone.uploader(api.client()), sid)
+
+        assertEquals(120_000L, assertIs<SyncOutcome.Retry>(out).afterMs)
+        assertEquals(phone.clock() + 120_000, phone.row(sid).nextAttemptUtcMs)
+        assertEquals(SessionStatus.UPLOADING, phone.row(sid).status)
+    }
+
+    @Test fun `the other uploader's lease is respected`() {
+        val sid = phone.record(chunks = 1)
+        assertTrue(runBlocking { phone.repo.acquireLease(sid, LeaseOwners.WORKER) })
+
+        assertEquals(SyncOutcome.Leased, sync(phone.uploader(api.client()), sid, LeaseOwners.SERVICE))
+        assertEquals(emptyList(), api.log)
+
+        // Once the worker's lease lapses (it died), the service takes over.
+        phone.clock.advance(3 * 60_000)
+        assertEquals(SyncOutcome.MoreLater, sync(phone.uploader(api.client()), sid, LeaseOwners.SERVICE))
+    }
+
+    @Test fun `no upload client means wait for sign-in, nothing sent`() {
+        val sid = phone.record(chunks = 1)
+        assertIs<SyncOutcome.WaitForSignIn>(sync(phone.uploader(null), sid))
+        assertIs<SyncOutcome.WaitForSignIn>(sync(phone.uploader(api.client(token = { null })), sid))
+        assertEquals(emptyList(), api.log)
+        assertNull(phone.row(sid).leaseOwner)
+    }
+
+    @Test fun `a Session recorded before enrolment waits, then is adopted by the enrolled device`() {
+        val sid = phone.record(chunks = 1, device = SessionFileStore.UNENROLLED, user = SessionFileStore.UNENROLLED)
+        phone.seal(sid)
+        val before = phone.row(sid).manifestSha256
+
+        assertIs<SyncOutcome.WaitForSignIn>(sync(phone.uploader(api.client(), identity = null), sid))
+        assertEquals(emptyList(), api.log)
+
+        assertEquals(SyncOutcome.Done, sync(phone.uploader(api.client()), sid))
+        val open = FieldVoiceJson.decodeFromString(SessionOpen.serializer(), String(api.requests.first().body!!.toByteArray()))
+        assertEquals(DEVICE, open.device.deviceId)
+        assertEquals(USER, open.userId)
+        // The package on disk says what the server got, and the row's digest follows the rewritten manifest.
+        val m = phone.store.readManifest(SessionId(sid))!!
+        assertEquals(DEVICE, m.device.deviceId)
+        assertEquals(USER, m.userId)
+        assertEquals(phone.store.manifestSha256(SessionId(sid)), phone.row(sid).manifestSha256)
+        assertNotEquals(before, phone.row(sid).manifestSha256)
+        assertTrue(fieldvoice.storage.Sealer(phone.store, { _, _ -> emptyList() }, { _, _, _ -> emptyList() }).verify(SessionId(sid)))
+    }
+
+    @Test fun `finalize 202 sends exactly the missing parts again, once`() {
+        val sid = phone.record(chunks = 2)
+        phone.seal(sid)
+        val u = phone.uploader(api.client())
+        // The server "loses" chunk 1 after storing it (e.g. restored from an older backup).
+        api.fault({ it.url.encodedPath.endsWith("/finalize") }) { req ->
+            api.chunks[sid]!!.remove(1)
+            api.dispatch(req).also { api.log.removeAt(api.log.size - 1); api.requests.removeAt(api.requests.size - 1) }
+        }
+
+        assertEquals(SyncOutcome.Done, sync(u, sid))
+        assertEquals(2, api.log.count { it.endsWith("/chunks/1") })
+        assertEquals(2, api.log.count { it.endsWith("/finalize") })
+    }
+
+    @Test fun `404 after open re-opens the Session once`() {
+        val sid = phone.record(chunks = 1)
+        phone.seal(sid)
+        val u = phone.uploader(api.client())
+        assertEquals(SyncOutcome.Done, sync(u, sid))
+
+        // A second Session: its chunk went up while recording, then the server forgot it (dev database reset).
+        val sid2 = phone.record(chunks = 1)
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid2))
+        api.opens.remove(sid2)
+        api.chunks.remove(sid2)
+        phone.seal(sid2)
+        api.log.clear()
+
+        assertEquals(SyncOutcome.Done, sync(u, sid2))
+        // events → 404 → open again → events; finalize → 202 (chunk 1 missing) → chunk 1 → finalize 200.
+        assertEquals(
+            listOf(
+                "PUT /sessions/$sid2/events/1", "PUT /sessions/$sid2", "PUT /sessions/$sid2/events/1",
+                "PUT /devices/$DEVICE/trail/$sid2", "POST /sessions/$sid2/finalize", "PUT /sessions/$sid2/chunks/1",
+                "POST /sessions/$sid2/finalize",
+            ),
+            api.log,
+        )
+    }
+
+    @Test fun `events split into line-aligned parts whose concatenation is events_jsonl`() {
+        val sid = phone.record(chunks = 1)
+        phone.seal(sid)
+        val bytes = phone.store.readPackageFile(SessionId(sid), "events.jsonl")
+        val u = phone.uploader(api.client(), partBytes = 200)
+
+        assertEquals(SyncOutcome.Done, sync(u, sid))
+        val parts = api.parts[sid]!!.toSortedMap().values.toList()
+        assertTrue(parts.size >= 2, "parts: ${parts.size}")
+        assertTrue(parts.reduce { a, b -> a + b }.contentEquals(bytes))
+        parts.forEach { assertEquals('\n'.code.toByte(), it.last()) }
+    }
+
+    @Test fun `401 refreshes the upload slot once and retries, a second 401 waits for sign-in`() {
+        AuthHarness().use { h ->
+            val auth = h.manager()
+            h.signIn(auth)
+            val clients = ApiClients(h.config.copy(apiBaseUrl = api.base), h.http, auth)
+            val sid = phone.record(chunks = 1)
+            phone.seal(sid)
+            api.failNext("/sessions/$sid", 401, "unauthorized")
+            h.idp.enqueue(json(200, tokenJson("user-1", UPLOAD_SCOPE, "rt-up-1", n = 1)))
+            h.idp.enqueue(json(200, tokenJson("user-1", UPLOAD_SCOPE, "rt-up-2", n = 2)))
+
+            assertEquals(SyncOutcome.Done, phone.uploader(clients.upload).let { runBlocking { it.syncOnce(sid, LeaseOwners.WORKER) } })
+            assertEquals("refresh_token", h.idp.next().let { it.body!!.utf8().substringAfter("grant_type=").substringBefore('&') })
+            val tokens = api.requests.take(2).map { it.headers["Authorization"] }
+            assertNotEquals(tokens[0], tokens[1], "the retry carries the refreshed token")
+
+            val sid2 = phone.record(chunks = 1)
+            api.failNext("/sessions/$sid2", 401, "unauthorized")
+            api.failNext("/sessions/$sid2", 401, "unauthorized")
+            val out = runBlocking { phone.uploader(clients.upload).syncOnce(sid2, LeaseOwners.WORKER) }
+            assertIs<SyncOutcome.WaitForSignIn>(out)
+            assertEquals(SessionStatus.RECORDING, phone.row(sid2).status, "work stays queued")
+            assertIs<fieldvoice.sync.auth.AuthState.SignInRequired>(auth.state.value)
+            assertEquals(TokenSlot.UPLOAD, (auth.state.value as fieldvoice.sync.auth.AuthState.SignInRequired).slot)
+        }
+    }
+
+    @Test fun `splitLines keeps whole lines and never exceeds the limit unless one line does`() {
+        fun lines(vararg n: Int) = n.joinToString("") { "x".repeat(it - 1) + "\n" }.toByteArray()
+        assertEquals(listOf(10, 10), SessionUploader.splitLines(lines(5, 5, 5, 5), 10).map { it.size })
+        assertEquals(listOf(5, 30, 5), SessionUploader.splitLines(lines(5, 30, 5), 10).map { it.size })
+        assertEquals(listOf(9), SessionUploader.splitLines(lines(4, 5), 10).map { it.size })
+        assertEquals(emptyList(), SessionUploader.splitLines(ByteArray(0), 10))
+        val noTrailingNewline = "aaaa\nbbbbbbbb".toByteArray()
+        assertEquals(listOf(5, 8), SessionUploader.splitLines(noTrailingNewline, 10).map { it.size })
+    }
+}

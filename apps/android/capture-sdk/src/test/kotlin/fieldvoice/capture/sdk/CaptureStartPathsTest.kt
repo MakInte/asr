@@ -70,9 +70,11 @@ class CaptureStartPathsTest {
         "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/MediaButtonTrigger.kt" to "media",
         // T2.7: Start shift is an activity action to the trampoline; the rest go to the running service.
         "ui-components/src/main/kotlin/fieldvoice/ui/widget/ShiftWidget.kt" to "widget",
+        // T2.6: uploads one Session's package with the upload-only client; never touches capture.
+        "sync/src/main/kotlin/fieldvoice/sync/upload/SessionSyncWorker.kt" to "worker",
     )
 
-    private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")
+    private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|CoroutineWorker|ListenableWorker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")
 
     @Test fun `no unreviewed push, broadcast, tile, widget or media handler exists`() {
         val found = mainSources.filter { f -> handlerApis.containsMatchIn(f.readText()) }.map(::rel).toSet()

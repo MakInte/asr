@@ -95,6 +95,14 @@ interface SessionDao {
     @Query("UPDATE session SET serverAcked = 1 WHERE id = :id")
     suspend fun markServerAcked(id: String): Int
 
+    /** A Session adopted after enrolment (T2.6) has a rewritten manifest; only sealed rows carry one. */
+    @Query("UPDATE session SET manifestSha256 = :sha WHERE id = :id AND manifestSha256 IS NOT NULL")
+    suspend fun setManifestSha256(id: String, sha: String): Int
+
+    /** Every Session in [statuses], urgent first, then oldest (leased or not). */
+    @Query("SELECT * FROM session WHERE status IN (:statuses) ORDER BY urgentHint DESC, createdUtcMs ASC")
+    suspend fun inStatus(statuses: List<SessionStatus>): List<SessionEntity>
+
     @Query(
         """UPDATE session SET attempts = attempts + 1, lastError = :error, nextAttemptUtcMs = :nextAttemptUtcMs
            WHERE id = :id""",
@@ -148,6 +156,9 @@ interface SessionFileDao {
 
     @Query("SELECT * FROM session_file WHERE sessionId = :id ORDER BY name")
     suspend fun all(id: String): List<SessionFileEntity>
+
+    @Query("SELECT * FROM session_file WHERE sessionId = :id AND name = :name")
+    suspend fun get(id: String, name: String): SessionFileEntity?
 
     @Query("UPDATE session_file SET status = 'UPLOADED', uploadedUtcMs = :now WHERE sessionId = :id AND name = :name")
     suspend fun markUploaded(id: String, name: String, now: Long): Int

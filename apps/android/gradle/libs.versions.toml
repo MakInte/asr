@@ -26,6 +26,7 @@ room = "2.8.5"
 robolectric = "4.18.1"
 androidxTestCore = "1.7.0"
 appauth = "0.11.1"
+work = "2.12.0"
 
 compileSdk = "37"
 compileSdkMinor = "1"
@@ -75,6 +76,9 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 # OIDC sign-in in a Custom Tab (T2.5, 10 §6.1)
 appauth = { module = "net.openid:appauth", version.ref = "appauth" }
+# Uploads (T2.6, 08 §3.5): SessionSyncWorker is the fallback outside a shift
+work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
+work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 
 # build-logic only

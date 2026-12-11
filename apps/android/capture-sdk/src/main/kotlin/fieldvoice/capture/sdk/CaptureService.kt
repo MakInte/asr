@@ -23,6 +23,8 @@ import fieldvoice.core.audio.android.MediaCodecFlacEncoder
 import fieldvoice.core.audio.flac.FlacSelfTest
 import fieldvoice.core.model.UlidGenerator
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.sync.upload.InServiceUploader
+import fieldvoice.sync.upload.UploadScheduler
 import java.util.TimeZone
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -48,12 +50,28 @@ class CaptureService : Service(), CaptureHost {
     /** Only when `CaptureSdkConfig.mediaButtonTrigger` is on (off by default, 10 §3 T3). */
     private var mediaButton: MediaButtonTrigger? = null
     private var inForeground = false
+    /** Uploads during the shift (F4); created on the capture thread (it opens the encrypted database). */
+    private var inService: InServiceUploader? = null
+
+    /** Upload kicks from the controller and from [CaptureSdk.onCredentialsChanged]. */
+    internal val uploads: UploadScheduler = object : UploadScheduler {
+        override fun kick(id: String, urgent: Boolean) { inService?.kick(id, urgent) }
+        override fun kickAll() { inService?.kickAll() }
+        override fun onCredentialsChanged() { inService?.onCredentialsChanged() }
+    }
 
     override fun onCreate() {
         super.onCreate()
         val rt = CaptureSdk.runtime()
         notifications = CaptureNotifications(this).also { it.ensureChannel() }
         executor = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "fv-capture-state") }
+        // First task on the capture thread, so every later controller call sees it.
+        executor.execute {
+            guarded {
+                val up = rt.uploads
+                inService = InServiceUploader(up.uploader, up.repo, up.work, log = { Log.i(TAG, it) })
+            }
+        }
         val signals = SignalQueue()
         capture = AndroidAudioCapture(this, rt.clock, onSignal = signals::offer)
         val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p -> controller.onTrailPoint(p) }
@@ -78,6 +96,8 @@ class CaptureService : Service(), CaptureHost {
                 CaptureSdk.refreshSessions()
             },
             log = { msg, t -> Log.w(TAG, msg, t) },
+            index = rt.uploads.index,
+            uploads = uploads,
         )
         executor.scheduleWithFixedDelay({ guarded { controller.tick() } }, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
         CaptureSdk.attach(this)
@@ -115,6 +135,9 @@ class CaptureService : Service(), CaptureHost {
         executor.shutdown()
         if (!executor.awaitTermination(10, TimeUnit.SECONDS)) Log.w(TAG, "capture thread did not stop in time")
         wakeLock(false, 0)
+        // Whatever the shift didn't finish uploading continues as WorkManager work (08 §3.5).
+        inService?.let { CaptureSdk.handOff(it) }
+        inService = null
         CaptureSdk.detach(this)
         super.onDestroy()
     }

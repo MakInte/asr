@@ -84,6 +84,59 @@ class SessionFileStore(
             .split('\n').dropLast(1).map { FieldVoiceJson.decodeFromString(SessionEvent.serializer(), it) }
     }
 
+    /**
+     * The plaintext of a package file by its path relative to the Session directory (`audio/0001.flac`,
+     * `events.jsonl`, `trail.jsonl`, `manifest.json`, `open.json`): the uploader's read path (T2.6).
+     * Every file has the AAD `fv1|<sid>|<path>`, chunks included (core-audio's `ChunkFiles.aad`).
+     */
+    fun readPackageFile(id: SessionId, relativeName: String): ByteArray {
+        require(!relativeName.startsWith("/") && ".." !in relativeName.split('/')) { "not a package path: $relativeName" }
+        val d = dir(id)
+        return PackageIo.readPlain(cipher, java.io.File(d.root, relativeName), d.aad(relativeName))
+    }
+
+    /**
+     * Attributes a Session recorded before enrolment (T2.5: `device_id`/`user_id` = [UNENROLLED]) to the
+     * enrolled [userId] and [deviceId] (T2.6): rewrites `open.json` and, if sealed, `manifest.json`,
+     * atomically, changing only fields that still say [UNENROLLED]. The manifest's file refs don't cover
+     * these two files, so the package still verifies. Idempotent; returns true if a file changed.
+     */
+    fun adopt(id: SessionId, userId: String, deviceId: String): Boolean {
+        require(userId != UNENROLLED && deviceId != UNENROLLED) { "adopting needs a real identity" }
+        val d = dir(id)
+        var changed = false
+        readOpen(id)?.let { open ->
+            val adopted = open.copy(
+                userId = if (open.userId == UNENROLLED) userId else open.userId,
+                device = if (open.device.deviceId == UNENROLLED) open.device.copy(deviceId = deviceId) else open.device,
+            )
+            if (adopted != open) {
+                val bytes = (FieldVoiceJson.encodeToString(SessionOpen.serializer(), adopted) + "\n").toByteArray()
+                PackageIo.writeAtomically(cipher, d.open, d.aad(PackageFiles.OPEN), bytes)
+                changed = true
+            }
+        }
+        readManifest(id)?.let { m ->
+            val adopted = m.copy(
+                userId = if (m.userId == UNENROLLED) userId else m.userId,
+                device = if (m.device.deviceId == UNENROLLED) m.device.copy(deviceId = deviceId) else m.device,
+            )
+            if (adopted != m) {
+                val bytes = (FieldVoiceJson.encodeToString(SessionManifest.serializer(), adopted) + "\n").toByteArray()
+                PackageIo.writeAtomically(cipher, d.manifest, d.aad(PackageFiles.MANIFEST), bytes)
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /** sha256 (hex) of the manifest file's plaintext, or null if unsealed: the Room row's `manifestSha256`. */
+    fun manifestSha256(id: SessionId): String? {
+        val d = dir(id)
+        if (!d.manifest.exists()) return null
+        return PackageIo.sha256Hex(PackageIo.readPlain(cipher, d.manifest, d.aad(PackageFiles.MANIFEST)))
+    }
+
     /** Sessions on disk (with an `open.json`), oldest first. */
     fun list(): List<SessionId> = sessionsDir.listFiles().orEmpty()
         .filter { it.isDirectory && Ulid.isValid(it.name) && File(it, PackageFiles.OPEN).exists() }
@@ -91,4 +144,9 @@ class SessionFileStore(
         .sortedBy { it.value }
 
     fun isSealed(id: SessionId): Boolean = readManifest(id) != null
+
+    companion object {
+        /** `device_id` and `user_id` of a Session recorded before sign-in and registration (T1.7, T2.5). */
+        const val UNENROLLED = "unenrolled"
+    }
 }

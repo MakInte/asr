@@ -27,6 +27,8 @@ dependencies {
     // Trigger entry points (T2.7): receiver, trampoline and start intents under Robolectric.
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    // Capture → Room → uploader wiring (T2.6) against a MockWebServer.
+    testImplementation(libs.okhttp.mockwebserver)
 
     // CaptureService instrumented skeleton (compile-checked; runs only on a device/emulator).
     androidTestImplementation(libs.androidx.test.runner)

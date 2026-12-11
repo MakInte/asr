@@ -47,6 +47,7 @@ import fieldvoice.storage.JsonlEventLog
 import fieldvoice.storage.SealResult
 import fieldvoice.storage.Sealer
 import fieldvoice.storage.SessionFileStore
+import fieldvoice.sync.upload.UploadScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -67,9 +68,13 @@ import kotlinx.coroutines.flow.asStateFlow
  * when the recorder restarts in a new epoch); each one is revoked by [Effect.CloseSession].
  * Idle audio never leaves the ring (10 §0 item 1).
  *
+ * Room rows (T2.6): [index] gets the RECORDING row when `open.json` is written, each encoded chunk,
+ * CLOSING with the `end`, and the seal's outcome. Uploads: every
+ * encoded chunk and every `KickUpload` effect kick [uploads], so chunks stream while recording.
+ *
  * Not built yet, so dropped here: keyword sets (no wake word until M3), `ReopenSession` ("continue",
- * logged as an error), earbud routing (`RouteMic` answers `RouteFailed`; T1.8), `KickUpload` (T2.4),
- * `PersistSnapshot` (T2.3). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
+ * logged as an error), earbud routing (`RouteMic` answers `RouteFailed`; T1.8), `PersistSnapshot`
+ * (T2.9). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
  */
 class CaptureController(
     private val capture: AudioCapture,
@@ -87,6 +92,10 @@ class CaptureController(
     private val onSealed: (SessionId, SealResult) -> Unit = { _, _ -> },
     private val log: (String, Throwable?) -> Unit = { _, _ -> },
     private val flushEveryNs: Long = 2 * MonoNanos.PER_SECOND,
+    /** The Room rows of what this controller writes (T2.3 tables, wired in T2.6). */
+    private val index: SessionIndex = SessionIndex.None,
+    /** Upload kicks: the in-service uploader during a shift (F4). */
+    private val uploads: UploadScheduler = UploadScheduler.None,
 ) {
     private val backend by lazy(LazyThreadSafetyMode.NONE, flacBackend)
     private val sealer by lazy(LazyThreadSafetyMode.NONE) {
@@ -184,7 +193,7 @@ class CaptureController(
         try {
             when (e) {
                 is Effect.OpenShift -> openShift(e)
-                is Effect.CloseShift -> closeShift()
+                is Effect.CloseShift -> closeShift(e)
                 // The service entered the foreground in onStartCommand, before this thread ran (F11).
                 is Effect.StartForeground -> pending.addLast(CaptureEvent.ServiceStarted(clock.mono(), e.mic, e.location))
                 Effect.StopForeground -> Unit // stopService() leaves the foreground too
@@ -204,7 +213,8 @@ class CaptureController(
                 is Effect.Notify -> notify = true
                 is Effect.Earcon, is Effect.Speak, is Effect.Haptic, is Effect.Alert -> host.cue(e)
                 is Effect.RouteMic -> pending.addLast(CaptureEvent.RouteFailed(clock.mono(), "earbud_route_not_built"))
-                Effect.ClearRoute, is Effect.KickUpload, is Effect.PersistSnapshot -> Unit
+                is Effect.KickUpload -> e.id?.let { uploads.kick(it.value, e.urgent) } ?: uploads.kickAll()
+                Effect.ClearRoute, is Effect.PersistSnapshot -> Unit
             }
         } catch (t: Exception) {
             log("effect $e failed", t)
@@ -267,13 +277,14 @@ class CaptureController(
         trailMode = want
     }
 
-    private fun closeShift() {
+    private fun closeShift(e: Effect.CloseShift) {
         drainSignals()
         router?.flush(true)
         router = null
         anchors = null
         shiftLog?.close()
         shiftLog = null
+        index.shiftClosed(e.shift)
     }
 
     private fun openSession(e: Effect.OpenSession) {
@@ -287,6 +298,7 @@ class CaptureController(
             else capture.ring.writePos().value to 0
         val open = sessionOpen(e, current.index, startFrame, preRoll)
         val dir = store.create(open)
+        index.sessionOpened(open, dir.root.path)
         r.attachSession(store.openEventLog(e.id))?.let { stale ->
             log("a session log was still attached", null)
             stale.close()
@@ -326,6 +338,7 @@ class CaptureController(
                 routes = listOf(SessionManifest.Route(epoch, route.deviceType.name.lowercase(), route.eventName)),
             ),
             location = SessionOpen.LocationInfo(permission = trail.permission),
+            urgentHint = e.urgentHint.takeIf { it },
         )
     }
 
@@ -348,6 +361,7 @@ class CaptureController(
         logLost(fin)
         fin.closed.forEach { encode(r, it) }
         emit(EventBody.End(e.reason, endEpoch, endFrame, phrase = e.phrase))
+        index.sessionClosing(e.id, e.reason, endFrame)
         emitAnchor(AnchorReason.SESSION_CLOSE)
         r.capabilities.forEach { it.revoke() }
         rec = null
@@ -365,6 +379,7 @@ class CaptureController(
             SealResult.Unrecoverable(t.message ?: t.javaClass.simpleName)
         }
         if (result !is SealResult.Sealed && result != SealResult.Cancelled) emit(EventBody.Error("seal_failed", "${id.value}: $result".take(500)))
+        index.sessionSealed(id, result)
         onSealed(id, result)
         if (finalize) {
             val ok = result is SealResult.Sealed
@@ -427,6 +442,11 @@ class CaptureController(
     }
 
     private fun encode(r: OpenRecording, part: ClosedPart) {
-        emit(r.encoder.encode(part).toEvent())
+        val chunk = r.encoder.encode(part)
+        emit(chunk.toEvent())
+        // The PCM part stays: the sealer rebuilds the chunk list from the parts (ChunkAudioFinalizer), so it
+        // can only go once that reads Room or the FLACs instead (retention, T2.9).
+        index.chunkEncoded(r.id, chunk)
+        uploads.kick(r.id.value, (_model.value.state as? CaptureState.Recording)?.urgentHint == true)
     }
 }

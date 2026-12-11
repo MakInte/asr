@@ -33,6 +33,16 @@ import fieldvoice.core.security.FileCipher
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.SessionFileStore
+import fieldvoice.storage.db.FieldVoiceDatabase
+import fieldvoice.storage.db.SessionRepository
+import fieldvoice.capture.sdk.runtime.RoomSessionIndex
+import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.upload.InServiceUploader
+import fieldvoice.sync.upload.SessionUploader
+import fieldvoice.sync.upload.SyncWorkers
+import fieldvoice.sync.upload.UploadIdentity
+import fieldvoice.sync.upload.WorkUploadScheduler
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -70,6 +80,11 @@ data class CaptureSdkConfig(
      * (the notification is then visible in Task Manager only).
      */
     val notificationsRequired: Boolean = true,
+    /**
+     * The upload-only API client (T2.5 `ApiClients.upload`, 12 R5/R6), or null while uploads are not set
+     * up. It is the only credential the uploader sees; Sessions wait on the phone until it exists.
+     */
+    val uploadClient: () -> UploadClient? = { null },
 )
 
 /** Who a shift records for, once signed in and registered (T2.5). */
@@ -131,7 +146,27 @@ object CaptureSdk {
         val mediaButtonTrigger: Boolean,
         val config: CaptureSdkConfig,
         val onboarding: OnboardingStore,
+        val uploads: Uploads,
     )
+
+    /**
+     * Room and the uploaders (T2.6). Lazy: the SQLCipher key is unwrapped on first use, on a worker or
+     * the io/capture thread, never in `configure`.
+     */
+    internal class Uploads(app: Application, store: SessionFileStore, security: AndroidSecurity, config: CaptureSdkConfig) {
+        val repo: SessionRepository by lazy {
+            SessionRepository(FieldVoiceDatabase.open(app, security.database.supportFactory()), onIllegal = { Log.e(TAG, it) })
+        }
+        val index = RoomSessionIndex({ repo }, store) { m, t -> Log.w(TAG, m, t) }
+        val uploader: SessionUploader by lazy {
+            SessionUploader(
+                repo, store, config.uploadClient,
+                identity = { runCatching { config.enrolment() }.getOrNull()?.let { UploadIdentity(it.userId, it.deviceId) } },
+                log = { Log.i(TAG, it) },
+            )
+        }
+        val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo) }
+    }
 
     @Volatile private var runtime: Runtime? = null
     @Volatile private var service: CaptureService? = null
@@ -151,14 +186,23 @@ object CaptureSdk {
         // Encryption at rest (10 §4.1–4.2): one Tink StreamingAead key per Session/shift, wrapped by the
         // Keystore. Lazy: the Keystore is first touched on the io thread (recovery), not here.
         // no_backup keeps files and keys out of every backup (10 §4.6).
-        val cipher: FileCipher = AndroidSecurity.create(app).fileCipher
+        val security = AndroidSecurity.create(app)
+        val cipher: FileCipher = security.fileCipher
         val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
-        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs), config.mediaButtonTrigger, config, OnboardingStore(app))
+        val uploads = Uploads(app, store, security, config)
+        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs), config.mediaButtonTrigger, config, OnboardingStore(app), uploads)
         runtime = rt
+        // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
+        SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }
         io.execute {
             // Process death left Sessions without a manifest: seal them before anything else (08 §2.6).
-            rt.catalog.recoverUnsealed(rt.trail) { id, t -> Log.w(TAG, "recover $id failed", t) }
-                .forEach { (id, r) -> Log.i(TAG, "recovered $id: ${r.javaClass.simpleName}") }
+            val recovered = rt.catalog.recoverUnsealed(rt.trail) { id, t -> Log.w(TAG, "recover $id failed", t) }
+            recovered.forEach { (id, r) -> Log.i(TAG, "recovered $id: ${r.javaClass.simpleName}") }
+            // Room catches up with the packages, then everything pending gets WorkManager work (F4 fallback).
+            runCatching {
+                uploads.index.reconcile(recovered)
+                uploads.work.kickAll()
+            }.onFailure { Log.w(TAG, "upload startup", it) }
             refreshSessions()
         }
     }
@@ -252,6 +296,21 @@ object CaptureSdk {
 
     fun stopShift(source: Trigger = Trigger.APP_BUTTON) {
         service?.post { it.stopShift(source) }
+    }
+
+    /**
+     * Sign-in or registration finished (T2.5): Sessions held for a credential, or recorded before
+     * registration (`unenrolled`), can upload now.
+     */
+    fun onCredentialsChanged() {
+        val rt = runtime ?: return
+        val s = service
+        if (s != null) s.uploads.onCredentialsChanged() else io.execute { runCatching { rt.uploads.work.onCredentialsChanged() } }
+    }
+
+    /** Shift end or service death: the in-service uploader's work goes to WorkManager (off the main thread). */
+    internal fun handOff(uploader: InServiceUploader) {
+        io.execute { runCatching { runBlocking { uploader.close() } }.onFailure { Log.w(TAG, "upload hand-off", it) } }
     }
 
     /** Re-reads the sealed Sessions (off the caller's thread). */

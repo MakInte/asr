@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.lifecycleScope
+import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.sync.auth.AppAuthBrowser
 import fieldvoice.sync.auth.BrowserResult
 import fieldvoice.sync.auth.SignInFlow
@@ -73,6 +74,8 @@ class SignInActivity : ComponentActivity() {
                 }
                 is SignInFlow.Step.Done -> {
                     SignInNotifier.cancel(this@SignInActivity)
+                    // Held uploads (no credential, or recorded before registration) can go now (T2.6).
+                    CaptureSdk.onCredentialsChanged()
                     ui.value = SignInUi.Done
                     setResult(RESULT_OK)
                     finish()
