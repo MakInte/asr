@@ -13,4 +13,15 @@ dependencies {
     implementation(project(":context-sensors"))
     implementation(project(":storage"))
     implementation(project(":sync"))
+
+    testImplementation(testFixtures(project(":core-audio")))
+    testImplementation(testFixtures(project(":core-model")))
+    testImplementation(libs.json.schema.validator)
+}
+
+// The session package is held to the shared contract in /schemas (T1.6).
+val schemasDir = rootProject.layout.projectDirectory.dir("../../schemas")
+tasks.withType<Test>().configureEach {
+    inputs.dir(schemasDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("schemas")
+    systemProperty("fieldvoice.schemasDir", schemasDir.asFile.absolutePath)
 }
