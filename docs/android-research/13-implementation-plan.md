@@ -144,6 +144,7 @@ Write the decisions back into this plan.
 **T2.2 Encryption at rest.** deps: T1.6.
 - Does: `security-impl` with a `KeyProvider` (Keystore wrapping key → Tink keyset → a data key per Session), a `FileCipher` (StreamingAead, appendable, with torn-segment recovery), and a `DatabaseKeyProvider` (SQLCipher) (10 §4.1–4.2, 08 §10).
 - Test: an instrumented round-trip test, plus a truncated-file recovery test.
+- Decided in T2.2 (see 13-progress): the data key is per **scope** read from the AAD (`fv1|<sid>|…` → Session, `fv1|shift|<id>|…` → shift log), wrapped by the install keyset and stored as `noBackupFilesDir/fieldvoice-keys/keysets/<user>.dek/<scope>.pb`, not a Room `session_key` row (T2.3 may index it, but the key stays a file so deleting it shreds the Session). `KeyProvider` lives in `security-impl` (Tink types); core-model's `DatabaseKeyProvider` returns the raw key and `security-impl` builds the SQLCipher factory. Encrypted file = `FVE1` + records, each a whole Tink stream (AAD = file AAD ‖ record index), so `sync()` seals a record.
 
 **T2.3 Room storage.** deps: T2.2.
 - Does: entities and DAOs from 08 §3.2–3.3; the session lifecycle from 08 §3.1 with compare-and-set `transition()`; the migration test harness from v1.

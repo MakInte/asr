@@ -19,7 +19,7 @@ import fieldvoice.core.model.MonoClock
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.FileCipher
-import fieldvoice.core.security.PlaintextFileCipher
+import fieldvoice.security.AndroidSecurity
 import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.SessionFileStore
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -112,8 +112,10 @@ object CaptureSdk {
     fun configure(app: Application, config: CaptureSdkConfig) {
         if (runtime != null) return
         val clock = AndroidMonoClock(app)
-        // Encryption at rest is a no-op until T2.2; no_backup keeps the files out of every backup.
-        val cipher: FileCipher = PlaintextFileCipher
+        // Encryption at rest (10 §4.1–4.2): one Tink StreamingAead key per Session/shift, wrapped by the
+        // Keystore. Lazy: the Keystore is first touched on the io thread (recovery), not here.
+        // no_backup keeps files and keys out of every backup (10 §4.6).
+        val cipher: FileCipher = AndroidSecurity.create(app).fileCipher
         val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
         val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store))
         runtime = rt

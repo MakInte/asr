@@ -13,6 +13,8 @@ dependencies {
     implementation(project(":context-sensors"))
     implementation(project(":storage"))
     implementation(project(":sync"))
+    // Encryption at rest (T2.2): the Keystore/Tink FileCipher replaces PlaintextFileCipher.
+    implementation(project(":security-impl"))
     implementation(libs.androidx.core.ktx)
 
     testImplementation(testFixtures(project(":core-audio")))

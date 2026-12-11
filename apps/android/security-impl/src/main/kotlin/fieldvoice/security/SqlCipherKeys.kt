@@ -1,0 +1,61 @@
+package fieldvoice.security
+
+import android.content.Context
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import fieldvoice.core.security.DatabaseKeyProvider
+import fieldvoice.core.security.FileCipher
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.File
+
+/**
+ * SQLCipher key for the Room database (08 §10, 10 §4.1). The key is 32 random bytes wrapped by K_wrap;
+ * it is handed to SQLCipher as a raw key (`x'<64 hex>'`), so there is no PBKDF2 on every open.
+ */
+class SqlCipherDatabaseKeyProvider(private val keys: KeyProvider) : DatabaseKeyProvider {
+    override fun passphrase(): ByteArray = keys.dbPassphrase()
+
+    /** For `Room.databaseBuilder(...).openHelperFactory(...)` (T2.3). Loads the native library. */
+    fun supportFactory(): SupportSQLiteOpenHelper.Factory {
+        loadNative()
+        val key = passphrase()
+        val literal = rawKeyLiteral(key)
+        key.fill(0)
+        return SupportOpenHelperFactory(literal)
+    }
+
+    companion object {
+        @Volatile private var loaded = false
+
+        fun loadNative() {
+            if (loaded) return
+            synchronized(this) {
+                if (!loaded) {
+                    System.loadLibrary("sqlcipher")
+                    loaded = true
+                }
+            }
+        }
+
+        /** SQLCipher's raw-key syntax: the key bytes are used as is (no key derivation). */
+        fun rawKeyLiteral(key: ByteArray): ByteArray {
+            require(key.size == 32) { "database key must be 32 bytes" }
+            val hex = key.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+            return "x'$hex'".toByteArray(Charsets.US_ASCII)
+        }
+    }
+}
+
+/** What `CaptureSdk.configure` wires in (08 §10 `security-impl`). Keys live under `noBackupFilesDir`. */
+class AndroidSecurity private constructor(val keys: KeyProvider) {
+    val fileCipher: FileCipher = StreamingFileCipher(keys)
+    val database = SqlCipherDatabaseKeyProvider(keys)
+
+    companion object {
+        /** Cheap: nothing touches the Keystore until the first file is opened. */
+        fun create(context: Context, user: String = KeystoreWrappingKey.DEFAULT_USER): AndroidSecurity {
+            val app = context.applicationContext
+            val root = File(app.noBackupFilesDir, "fieldvoice-keys")
+            return AndroidSecurity(TinkKeyProvider(root, KeystoreWrappingKey(app, user), user))
+        }
+    }
+}

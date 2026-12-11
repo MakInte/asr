@@ -31,6 +31,7 @@ include(
     ":wakeword-sherpa",
     ":core-audio",
     ":context-sensors",
+    ":security-impl",
     ":storage",
     ":sync",
     ":capture-sdk",

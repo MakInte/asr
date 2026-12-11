@@ -25,6 +25,8 @@ val allowedDeps = mapOf(
     ":core-model" to emptySet<String>(),
     ":wakeword-api" to setOf(":core-model"),
     ":wakeword-sherpa" to setOf(":wakeword-api", ":core-model"),
+    // Keys and ciphers see only the hook interfaces; wiring happens in capture-sdk (08 §10).
+    ":security-impl" to setOf(":core-model"),
 )
 
 val moduleGraph = objects.mapProperty(String::class.java, String::class.java)

@@ -8,9 +8,9 @@ import java.io.RandomAccessFile
 
 /**
  * File encryption hook (08 §10). Every file that holds Session content (PCM parts, FLAC chunks, event
- * logs) is written and read through it. The real implementation (Tink StreamingAead, 64 KiB
- * segments, AAD = session id + file name) comes with `security-impl` in T2.2; until then
- * [PlaintextFileCipher] passes bytes through.
+ * logs) is written and read through it. The real implementation is `security-impl`'s
+ * `StreamingFileCipher` (Tink StreamingAead, one key per Session/shift chosen from the AAD, T2.2);
+ * [PlaintextFileCipher] passes bytes through and is for tests only.
  *
  * Contract every implementation must keep (the chunk writer's crash safety relies on it, 08 §2.6/§4.5):
  * - **Append with durable segments.** [openAppend] starts a stream; bytes written are durable once
@@ -47,7 +47,7 @@ interface AppendSink : Closeable {
 }
 
 /**
- * No-op cipher until T2.2: the file holds the plaintext. A "segment" is whatever reached the file;
+ * No-op cipher for tests (the app uses `security-impl` since T2.2): the file holds the plaintext. A "segment" is whatever reached the file;
  * a torn tail is any partial write, which the callers (e.g. PCM parts) trim to their own unit.
  */
 object PlaintextFileCipher : FileCipher {
