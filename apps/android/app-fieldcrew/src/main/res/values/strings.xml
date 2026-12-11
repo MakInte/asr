@@ -1,4 +1,15 @@
 <resources>
     <string name="app_name">Field Crew</string>
     <string name="shift_off">Shift not started</string>
+    <string name="shift_on">Shift on</string>
+    <string name="recording">Recording</string>
+    <string name="start_shift">Start shift</string>
+    <string name="stop_shift">Stop shift</string>
+    <string name="record">Record</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="grant_permissions">Allow notifications and microphone</string>
+    <string name="missing_permissions">Needed before a shift:</string>
+    <string name="location_warning">Location is off: reports will have no position.</string>
+    <string name="sessions_title">Recordings on this phone</string>
+    <string name="no_sessions">None yet</string>
 </resources>

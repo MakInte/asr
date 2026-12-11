@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Foreground service: base + one permission per declared type (Android 14+), 08 §8.1.
+         Never dataSync (F13): the app manifest strips FOREGROUND_SERVICE_DATA_SYNC. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- The FGS types' runtime permissions (also declared by core-audio / context-sensors). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Runtime on 33+; required before Start shift (F7). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Partial wake lock while Recording (08 §4.1). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-feature android:name="android.hardware.microphone" android:required="true" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
+    <application>
+        <!-- THE capture service (T1.7). Not exported and no intent filter: no remote start (10 §0 item 2).
+             Started only from a visible Activity or its own notification's buttons (F11). -->
+        <service
+            android:name="fieldvoice.capture.sdk.CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|location" />
+    </application>
+</manifest>

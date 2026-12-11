@@ -1,0 +1,128 @@
+package fieldvoice.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import fieldvoice.capture.sdk.Preflight
+import fieldvoice.capture.sdk.SessionSummary
+import fieldvoice.capture.sdk.ShiftUiState
+import fieldvoice.capture.sdk.UiPhase
+import kotlinx.coroutines.delay
+import java.text.DateFormat
+import java.util.Date
+
+/** Labels come from the app (strings.xml), so the SDK carries no UI copy. */
+data class ShiftHomeLabels(
+    val off: String, val listening: String, val recording: String,
+    val startShift: String, val stopShift: String, val record: String, val stopRecording: String,
+    val grantPermissions: String, val missingPrefix: String, val locationWarning: String,
+    val sessionsTitle: String, val noSessions: String,
+)
+
+/**
+ * T1.7 home screen (08 §1.9 `ShiftHome`, reduced): Start shift / Record / Stop recording / Stop shift
+ * and the sealed Sessions on the device. Touch targets ≥ 72 dp primary, 56 dp secondary (08 §1.10).
+ * [elapsedRealtimeMs] supplies `SystemClock.elapsedRealtime()` for the recording timer.
+ */
+@Composable
+fun ShiftHome(
+    state: ShiftUiState,
+    sessions: List<SessionSummary>,
+    preflight: Preflight,
+    labels: ShiftHomeLabels,
+    elapsedRealtimeMs: () -> Long,
+    onGrantPermissions: () -> Unit,
+    onStartShift: () -> Unit,
+    onRecord: () -> Unit,
+    onStopRecording: () -> Unit,
+    onStopShift: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        val title = when (state.phase) {
+            UiPhase.OFF -> labels.off
+            UiPhase.LISTENING -> labels.listening
+            UiPhase.RECORDING -> labels.recording + (state.recordingSinceElapsedMs?.let { " " + timer(it, elapsedRealtimeMs) } ?: "")
+        }
+        Text(title, style = MaterialTheme.typography.headlineMedium)
+        val primary = Modifier.fillMaxWidth().heightIn(min = 72.dp)
+        val secondary = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        when (state.phase) {
+            UiPhase.OFF -> {
+                if (!preflight.canStart) {
+                    Text(labels.missingPrefix + " " + preflight.missing.joinToString { it.substringAfterLast('.') })
+                    Button(onGrantPermissions, secondary) { Text(labels.grantPermissions) }
+                } else if (preflight.warnings.isNotEmpty()) {
+                    Text(labels.locationWarning, style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onStartShift, primary, enabled = preflight.canStart) { Text(labels.startShift) }
+            }
+            UiPhase.LISTENING -> {
+                Button(onRecord, primary) { Text(labels.record) }
+                OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
+            }
+            UiPhase.RECORDING -> {
+                Button(
+                    onStopRecording, primary,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text(labels.stopRecording) }
+                OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
+            }
+        }
+        Text(labels.sessionsTitle, style = MaterialTheme.typography.titleMedium)
+        if (sessions.isEmpty()) Text(labels.noSessions, style = MaterialTheme.typography.bodyMedium)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+            items(sessions, key = { it.id }) { SessionRow(it) }
+        }
+    }
+}
+
+@Composable
+private fun timer(sinceMs: Long, now: () -> Long): String {
+    var t by remember { mutableLongStateOf(now()) }
+    LaunchedEffect(sinceMs) {
+        while (true) {
+            t = now()
+            delay(500)
+        }
+    }
+    val s = ((t - sinceMs) / 1000).coerceAtLeast(0)
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
+@Composable
+private fun SessionRow(s: SessionSummary) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.createdUtcMs)), style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                val sec = s.durationMs / 1000
+                Text("%d:%02d".format(sec / 60, sec % 60))
+                Text("${s.chunks} chunk(s)")
+                Text(s.trigger)
+                Text(s.endReason)
+            }
+            Text(s.id, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

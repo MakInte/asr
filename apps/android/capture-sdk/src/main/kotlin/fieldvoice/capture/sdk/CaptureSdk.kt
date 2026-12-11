@@ -1,0 +1,209 @@
+package fieldvoice.capture.sdk
+
+import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.system.Os
+import android.system.OsConstants
+import android.util.Log
+import androidx.core.app.NotificationManagerCompat
+import fieldvoice.capture.sdk.runtime.CaptureIdentity
+import fieldvoice.capture.sdk.runtime.SessionCatalog
+import fieldvoice.capture.sdk.state.ShiftState
+import fieldvoice.context.sensors.trail.LocationTrail
+import fieldvoice.core.audio.android.AndroidMonoClock
+import fieldvoice.core.model.MonoClock
+import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.core.model.session.Trigger
+import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.PlaintextFileCipher
+import fieldvoice.storage.PrivacyDefaults
+import fieldvoice.storage.SessionFileStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.Executors
+
+/** What a vertical tells the SDK (08 §7, reduced to what T1.7 needs). */
+data class CaptureSdkConfig(
+    val tool: SessionManifest.Tool,
+    /** Placeholders until enrolment (T2.5). */
+    val userId: String = CaptureIdentity.UNENROLLED_USER,
+    val deviceId: String = CaptureIdentity.UNENROLLED_DEVICE,
+)
+
+enum class UiPhase { OFF, LISTENING, RECORDING }
+
+/** What the home screen shows (08 §1.9 `ShiftUiState`, T1.7 subset). */
+data class ShiftUiState(
+    val phase: UiPhase = UiPhase.OFF,
+    val shiftId: String? = null,
+    val sessionId: String? = null,
+    /** `SystemClock.elapsedRealtime()` ms when recording started (for an elapsed timer). */
+    val recordingSinceElapsedMs: Long? = null,
+)
+
+/** A sealed Session on this device. */
+data class SessionSummary(
+    val id: String,
+    val shiftId: String,
+    val createdUtcMs: Long,
+    val durationMs: Long,
+    val chunks: Int,
+    val trigger: String,
+    val endReason: String,
+)
+
+/** 08 §1.8 `Preflight`, T1.7 subset: [missing] blocks Start shift, [warnings] don't. */
+data class Preflight(val missing: List<String>, val warnings: List<String>) {
+    val canStart: Boolean get() = missing.isEmpty()
+}
+
+sealed interface StartResult {
+    data object Started : StartResult
+    data class Blocked(val preflight: Preflight) : StartResult
+    data class Failed(val error: Throwable) : StartResult
+}
+
+/**
+ * The capture SDK facade (08 §1.8). [configure] once from `Application.onCreate`; [startShift] only
+ * from a visible Activity (F11). Nothing exported, and nothing driven by FCM or the server, can start
+ * capture (10 §0 item 2): see [CaptureIntents].
+ */
+object CaptureSdk {
+    const val TAG = "FieldVoice"
+
+    /** Blocks Start shift (F7: the notification is the control surface; 08 §8.2 order). */
+    val requiredPermissions: List<String> = buildList {
+        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        add(Manifest.permission.RECORD_AUDIO)
+    }
+
+    /** Recommended: without location the service runs as `microphone` only and there is no trail. */
+    val optionalPermissions: List<String> = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+
+    internal class Runtime(
+        val app: Application,
+        val clock: MonoClock,
+        val store: SessionFileStore,
+        val cipher: FileCipher,
+        val trail: LocationTrail,
+        val identity: CaptureIdentity,
+        val catalog: SessionCatalog,
+    )
+
+    @Volatile private var runtime: Runtime? = null
+    @Volatile private var service: CaptureService? = null
+
+    private val _shift = MutableStateFlow(ShiftUiState())
+    val shift: StateFlow<ShiftUiState> = _shift.asStateFlow()
+
+    private val _sessions = MutableStateFlow<List<SessionSummary>>(emptyList())
+    val sessions: StateFlow<List<SessionSummary>> = _sessions.asStateFlow()
+
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "fv-sdk-io").also { it.isDaemon = true } }
+
+    @Synchronized
+    fun configure(app: Application, config: CaptureSdkConfig) {
+        if (runtime != null) return
+        val clock = AndroidMonoClock(app)
+        // Encryption at rest is a no-op until T2.2; no_backup keeps the files out of every backup.
+        val cipher: FileCipher = PlaintextFileCipher
+        val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
+        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store))
+        runtime = rt
+        io.execute {
+            // Process death left Sessions without a manifest: seal them before anything else (08 §2.6).
+            rt.catalog.recoverUnsealed(rt.trail) { id, t -> Log.w(TAG, "recover $id failed", t) }
+                .forEach { (id, r) -> Log.i(TAG, "recovered $id: ${r.javaClass.simpleName}") }
+            refreshSessions()
+        }
+    }
+
+    internal fun runtime(): Runtime = checkNotNull(runtime) { "CaptureSdk.configure was not called" }
+
+    fun preflight(ctx: Context): Preflight {
+        fun granted(p: String) = ctx.checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+        val missing = requiredPermissions.filterNot(::granted).toMutableList()
+        if (Build.VERSION.SDK_INT < 33 && !NotificationManagerCompat.from(ctx).areNotificationsEnabled()) missing += "notifications_enabled"
+        val warnings = if (optionalPermissions.none(::granted)) listOf(Manifest.permission.ACCESS_FINE_LOCATION) else emptyList()
+        return Preflight(missing, warnings)
+    }
+
+    /** Must be called from a visible Activity (F11). Starts `CaptureService` as FGS microphone|location. */
+    fun startShift(from: Activity): StartResult {
+        runtime()
+        val p = preflight(from)
+        if (!p.canStart) return StartResult.Blocked(p)
+        return try {
+            CaptureIntents.startShift(from, Trigger.APP_BUTTON)
+            StartResult.Started
+        } catch (t: RuntimeException) {
+            Log.e(TAG, "start shift failed", t)
+            StartResult.Failed(t)
+        }
+    }
+
+    /** App Record button; ignored unless a shift is running. */
+    fun recordNow(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.recordNow(source) }
+    }
+
+    fun stopRecording(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.stopRecording(source) }
+    }
+
+    fun stopShift(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.stopShift(source) }
+    }
+
+    /** Re-reads the sealed Sessions (off the caller's thread). */
+    fun refreshSessions() {
+        val rt = runtime ?: return
+        io.execute {
+            _sessions.value = runCatching { rt.catalog.sealed() }.onFailure { Log.w(TAG, "list sessions", it) }.getOrDefault(emptyList())
+        }
+    }
+
+    internal fun attach(s: CaptureService) {
+        service = s
+    }
+
+    internal fun detach(s: CaptureService) {
+        if (service === s) service = null
+        _shift.value = ShiftUiState()
+    }
+
+    internal fun publish(state: ShiftState) {
+        _shift.value = when (state) {
+            ShiftState.Off -> ShiftUiState()
+            is ShiftState.Idle -> ShiftUiState(UiPhase.LISTENING, state.shift.value)
+            is ShiftState.Recording -> ShiftUiState(
+                UiPhase.RECORDING, state.shift.value, state.session.value, state.startedAt.value / 1_000_000,
+            )
+        }
+    }
+
+    private fun identity(app: Application, config: CaptureSdkConfig): CaptureIdentity {
+        val pi = app.packageManager.getPackageInfo(app.packageName, 0)
+        val versionCode = pi.longVersionCode.toInt()
+        return CaptureIdentity(
+            tool = config.tool,
+            app = SessionManifest.App(app.packageName, pi.versionName ?: "0", versionCode, SDK_VERSION),
+            device = SessionManifest.Device(
+                deviceId = config.deviceId, manufacturer = Build.MANUFACTURER, model = Build.MODEL,
+                androidSdk = Build.VERSION.SDK_INT, pageSize = Os.sysconf(OsConstants._SC_PAGESIZE).toInt(),
+            ),
+            userId = config.userId,
+            privacy = PrivacyDefaults.placeholder(),
+            locale = Locale.getDefault().toLanguageTag(),
+        )
+    }
+
+    const val SDK_VERSION = "0.1.0"
+}

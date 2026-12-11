@@ -2,6 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Explicitly NOT used (08 §8.1): strip them if any library merges them. dataSync has a 6 h/24 h
+         cap on 15+ and must never be used (F13); no background location (10 §0 item 10).
+         Checked on the merged manifest by checkDebugMergedManifest / checkReleaseMergedManifest. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+
     <!-- 10 §0.9: no cloud backup and no device-to-device transfer. -->
     <application
         android:name=".FieldCrewApp"
@@ -15,7 +22,8 @@
         tools:targetApi="36">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

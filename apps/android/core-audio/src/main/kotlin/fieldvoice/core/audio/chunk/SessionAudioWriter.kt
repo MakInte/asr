@@ -24,7 +24,16 @@ class SessionAudioWriter(
 ) {
     enum class Stop { EPOCH_ENDED, REVOKED }
 
-    data class PumpResult(val closed: List<ClosedPart>, val framesWritten: Long, val lostFrames: Long, val stopped: Stop?)
+    /** Frames [fromFrame, fromFrame + frames) of [epoch] were overwritten before the writer read them (→ `gap` cause `overrun`). */
+    data class Lost(val epoch: Int, val fromFrame: Long, val frames: Long)
+
+    data class PumpResult(
+        val closed: List<ClosedPart>,
+        val framesWritten: Long,
+        val lostFrames: Long,
+        val stopped: Stop?,
+        val lost: List<Lost> = emptyList(),
+    )
 
     private val buf = ShortArray(readFrames)
     private var cursor: RingCursor = ring.openKeepCursor(session, "chunk-writer")
@@ -45,6 +54,7 @@ class SessionAudioWriter(
         val closed = ArrayList<ClosedPart>()
         var written = 0L
         var lost = 0L
+        var lostRanges: MutableList<Lost>? = null
         while (true) {
             val room = untilFrame - cursor.position.value
             if (room <= 0) break
@@ -57,6 +67,8 @@ class SessionAudioWriter(
                 n == 0 -> break
                 n == PcmRing.OVERRUN -> {
                     lost += cursor.lastLostFrames
+                    val ranges = lostRanges ?: ArrayList<Lost>().also { lostRanges = it }
+                    ranges += Lost(cursor.epoch.index, cursor.position.value - cursor.lastLostFrames, cursor.lastLostFrames)
                     writer.begin(cursor.epoch.index, cursor.position.value)?.let(closed::add)
                 }
                 else -> {
@@ -66,7 +78,7 @@ class SessionAudioWriter(
                 }
             }
         }
-        return PumpResult(closed, written, lost, stopped)
+        return PumpResult(closed, written, lost, stopped, lostRanges.orEmpty())
     }
 
     /** Session end: writes what is available below [endFrame] and closes the last (partial) part. */

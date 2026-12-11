@@ -13,10 +13,17 @@ dependencies {
     implementation(project(":context-sensors"))
     implementation(project(":storage"))
     implementation(project(":sync"))
+    implementation(libs.androidx.core.ktx)
 
     testImplementation(testFixtures(project(":core-audio")))
     testImplementation(testFixtures(project(":core-model")))
     testImplementation(libs.json.schema.validator)
+
+    // CaptureService instrumented skeleton (compile-checked; runs only on a device/emulator).
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.junit)
 }
 
 // The session package is held to the shared contract in /schemas (T1.6).
