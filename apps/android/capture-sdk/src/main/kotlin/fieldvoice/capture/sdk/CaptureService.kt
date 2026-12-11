@@ -45,6 +45,8 @@ class CaptureService : Service(), CaptureHost {
     private lateinit var capture: AndroidAudioCapture
     private lateinit var notifications: CaptureNotifications
     private var wakeLock: PowerManager.WakeLock? = null
+    /** Only when `CaptureSdkConfig.mediaButtonTrigger` is on (off by default, 10 §3 T3). */
+    private var mediaButton: MediaButtonTrigger? = null
     private var inForeground = false
 
     override fun onCreate() {
@@ -90,7 +92,11 @@ class CaptureService : Service(), CaptureHost {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                post { it.startShift(trigger) }
+                val visible = CaptureIntents.fromVisibleUi(intent)
+                post { it.startShift(trigger, visible) }
+                if (CaptureSdk.runtime().mediaButtonTrigger) {
+                    mediaButton = mediaButton ?: MediaButtonTrigger(this).also { it.start() }
+                }
             }
             CaptureIntents.ACTION_RECORD -> post { it.recordNow(trigger) }
             CaptureIntents.ACTION_STOP_RECORDING -> post { it.stopRecording(trigger) }
@@ -103,6 +109,8 @@ class CaptureService : Service(), CaptureHost {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        mediaButton?.stop()
+        mediaButton = null
         executor.submit { guarded { if (controller.model.value.state != CaptureState.Off) controller.stopShift(Trigger.SYSTEM) } }
         executor.shutdown()
         if (!executor.awaitTermination(10, TimeUnit.SECONDS)) Log.w(TAG, "capture thread did not stop in time")

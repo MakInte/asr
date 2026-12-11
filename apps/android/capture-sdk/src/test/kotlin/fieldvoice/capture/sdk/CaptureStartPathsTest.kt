@@ -20,7 +20,7 @@ class CaptureStartPathsTest {
     private val mainSources: List<File> = root.listFiles()!!.filter { it.isDirectory && it.name != "build-logic" }
         .flatMap { m -> File(m, "src/main").walkTopDown().filter { it.isFile && (it.extension == "kt" || it.extension == "java") }.toList() }
 
-    private val startApis = Regex("""\b(startForegroundService|startService|bindService|getForegroundService|PendingIntent\.getService)\s*\(""")
+    private val startApis = Regex("""\b(startForegroundService|startService|bindService|getForegroundService|PendingIntent\.getService|actionStartService)\s*\(""")
     private val intentsFile = "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/CaptureIntents.kt"
 
     private fun rel(f: File) = f.relativeTo(root).path
@@ -57,11 +57,50 @@ class CaptureStartPathsTest {
         if (extra.isNotEmpty()) fail("CaptureService referenced from $extra: route starts through CaptureIntents")
     }
 
-    @Test fun `no push or broadcast handler exists that could start capture`() {
-        val handlers = Regex("""(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker)\b""")
-        val found = mainSources.filter { f -> handlers.containsMatchIn(f.readText()) }.map(::rel)
-        // When one is added (T2.6 worker, T2.7 FCM, T3.x tile/widget), it must not start capture: it may
-        // only post a "Start shift" notification (08 §8.3). Review it, then list it here.
-        assertEquals(emptyList(), found)
+    /**
+     * Every background handler (push, broadcast, tile, widget, media session, worker). Each was reviewed:
+     * none starts capture. A new one fails this test until it is reviewed and listed (08 §8.3).
+     */
+    private val reviewedHandlers = mapOf(
+        // T2.7: only posts the "Start shift" notification (F12).
+        "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/SystemEventsReceiver.kt" to "boot",
+        // T2.7: opens the visible trampoline with startActivityAndCollapse; Stop goes to the running service.
+        "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/ShiftTileService.kt" to "tile",
+        // T2.7: off by default; toggles recording in a running shift only.
+        "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/MediaButtonTrigger.kt" to "media",
+        // T2.7: Start shift is an activity action to the trampoline; the rest go to the running service.
+        "ui-components/src/main/kotlin/fieldvoice/ui/widget/ShiftWidget.kt" to "widget",
+    )
+
+    private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")
+
+    @Test fun `no unreviewed push, broadcast, tile, widget or media handler exists`() {
+        val found = mainSources.filter { f -> handlerApis.containsMatchIn(f.readText()) }.map(::rel).toSet()
+        assertEquals(reviewedHandlers.keys, found)
+    }
+
+    @Test fun `background handlers never start a shift themselves`() {
+        // They may reach the trampoline (an activity the user sees) or CaptureSdk.handle (which never
+        // starts the service), but not the start APIs or the intent factory's start path.
+        val forbidden = Regex("""\b(CaptureSdk\.startShift|CaptureIntents\.startShift|ACTION_START_SHIFT|startForegroundService)\b""")
+        for (path in reviewedHandlers.keys) {
+            val text = File(root, path).readText()
+            assertTrue(!forbidden.containsMatchIn(text), "$path starts a shift: ${forbidden.find(text)?.value}")
+        }
+        // The boot receiver doesn't even open the trampoline: it only posts the notification.
+        val boot = File(root, reviewedHandlers.entries.single { it.value == "boot" }.key).readText()
+        assertTrue("postStartShiftPrompt" in boot)
+        assertTrue(Regex("""\bstartActivity""").find(boot) == null, "the boot receiver opens an activity")
+    }
+
+    @Test fun `only the trampoline and the app's own screen call startShift`() {
+        val callers = mainSources.filter { Regex("""CaptureSdk\.startShift\(""").containsMatchIn(it.readText()) }.map(::rel).toSet()
+        assertEquals(
+            setOf(
+                "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/StartShiftTrampolineActivity.kt",
+                "app-fieldcrew/src/main/kotlin/fieldvoice/app/fieldcrew/MainActivity.kt",
+            ),
+            callers,
+        )
     }
 }

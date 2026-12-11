@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Partial wake lock while Recording (08 §4.1). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Only to post "Start shift" after a restart; a mic FGS can't start from boot (F12, T2.7). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
@@ -25,5 +27,42 @@
             android:name="fieldvoice.capture.sdk.CaptureService"
             android:exported="false"
             android:foregroundServiceType="microphone|location" />
+
+        <!-- Visible, translucent step from the QS tile, widget and "Start shift" notification to the
+             service (F11, 08 §8.3). Not exported: only this app's PendingIntents open it. -->
+        <activity
+            android:name="fieldvoice.capture.sdk.StartShiftTrampolineActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Quick Settings tile: only the system (BIND_QUICK_SETTINGS_TILE) can bind it. It opens the
+             trampoline to start a shift; it never starts the service (F11). -->
+        <service
+            android:name="fieldvoice.capture.sdk.ShiftTileService"
+            android:exported="true"
+            android:icon="@drawable/fv_ic_capture"
+            android:label="@string/fv_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Reboot / app update mid-shift: only posts "Start shift" (F12, 08 E15). Exported for these
+             protected system broadcasts. -->
+        <receiver
+            android:name="fieldvoice.capture.sdk.SystemEventsReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

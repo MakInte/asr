@@ -22,6 +22,13 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+
+    // One UiAutomator test per trigger entry point (T2.7). Compile-checked; needs a device to run.
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.uiautomator)
+    androidTestImplementation(libs.junit)
 }
 
 // ---- Merged-manifest policy (T1.7; 08 §8.1, F11–F13, 10 §0 item 2) ------------------------------
@@ -65,6 +72,19 @@ abstract class CheckMergedManifest : DefaultTask() {
             val types = attr(service, "foregroundServiceType").orEmpty().split('|').toSet()
             if (types != setOf("microphone", "location")) errors += "CaptureService foregroundServiceType must be microphone|location, is $types"
         }
+        // Trigger entry points (T2.7, 08 §8.3): the trampoline is reachable only through this app's own
+        // PendingIntents; the boot receiver listens only to the protected restart broadcasts (F12).
+        val trampoline = elements("activity").firstOrNull { attr(it, "name") == "fieldvoice.capture.sdk.StartShiftTrampolineActivity" }
+        if (trampoline == null) errors += "StartShiftTrampolineActivity is not declared"
+        else if (attr(trampoline, "exported") != "false" || hasIntentFilter(trampoline)) errors += "StartShiftTrampolineActivity must be exported=false with no intent-filter"
+        elements("receiver").firstOrNull { attr(it, "name") == "fieldvoice.capture.sdk.SystemEventsReceiver" }?.let { r ->
+            val actions = r.getElementsByTagName("action").let { l -> (0 until l.length).map { attr(l.item(it) as org.w3c.dom.Element, "name") } }.toSet()
+            val ok = setOf("android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED")
+            if (actions != ok) errors += "SystemEventsReceiver must listen only to $ok, has $actions"
+        } ?: run { errors += "SystemEventsReceiver is not declared" }
+        elements("service").firstOrNull { attr(it, "name") == "fieldvoice.capture.sdk.ShiftTileService" }?.let { t ->
+            if (attr(t, "permission") != "android.permission.BIND_QUICK_SETTINGS_TILE") errors += "ShiftTileService must require BIND_QUICK_SETTINGS_TILE"
+        } ?: run { errors += "ShiftTileService is not declared" }
         elements("service").filter { "dataSync" in attr(it, "foregroundServiceType").orEmpty() }
             .forEach { errors += "service ${attr(it, "name")} declares a dataSync FGS type" }
 
@@ -94,7 +114,9 @@ androidComponents {
             manifest.set(variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
             // ui-tooling (debugImplementation) brings an exported PreviewActivity; tolerated in debug only.
             val debugOnly = if (variant.buildType == "debug") setOf("androidx.compose.ui.tooling.PreviewActivity") else emptySet()
-            exportedAllowlist.set(setOf("fieldvoice.app.fieldcrew.MainActivity") + debugOnly)
+            // SystemEventsReceiver: exported for the protected BOOT_COMPLETED / MY_PACKAGE_REPLACED broadcasts;
+            // it only posts "Start shift" (F12). The QS tile is protected by BIND_QUICK_SETTINGS_TILE.
+            exportedAllowlist.set(setOf("fieldvoice.app.fieldcrew.MainActivity", "fieldvoice.capture.sdk.SystemEventsReceiver") + debugOnly)
             report.set(layout.buildDirectory.file("reports/manifest-policy/${variant.name}.txt"))
         }
         tasks.named("check") { dependsOn(task) }

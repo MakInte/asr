@@ -68,11 +68,37 @@ internal class CaptureNotifications(private val context: Context) {
 
     /** Updates the posted notification (the FGS itself doesn't need the permission, F7). */
     fun update(n: Notification) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return
+        if (!canPost()) return
         nm.notify(NOTIFICATION_ID, n)
     }
+
+    /**
+     * "Shift interrupted by restart — tap to start" (08 E15, F12). The tap opens the visible trampoline,
+     * which starts the shift; nothing here starts capture. Returns false if notifications are off.
+     */
+    fun postStartShiftPrompt(): Boolean {
+        if (!canPost()) return false
+        val ch = NotificationChannel(CHANNEL_ALERTS, context.getString(R.string.fv_channel_alerts), NotificationManager.IMPORTANCE_HIGH)
+        nm.createNotificationChannel(ch)
+        val tap = CaptureIntents.trampolinePendingIntent(context, fieldvoice.core.model.session.Trigger.NOTIFICATION)
+        val n = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.fv_ic_capture)
+            .setContentTitle(context.getString(R.string.fv_prompt_restart_title))
+            .setContentText(context.getString(R.string.fv_prompt_restart_text))
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setAutoCancel(true)
+            .setContentIntent(tap)
+            .addAction(0, context.getString(R.string.fv_action_start_shift), tap)
+            .build()
+        nm.notify(PROMPT_ID, n)
+        return true
+    }
+
+    private fun canPost(): Boolean =
+        (Build.VERSION.SDK_INT < 33 ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
+            nm.areNotificationsEnabled()
 
     private fun action(a: String) = CaptureIntents.notificationAction(context, a)
 
@@ -84,5 +110,7 @@ internal class CaptureNotifications(private val context: Context) {
     companion object {
         const val CHANNEL_CAPTURE = "capture"
         const val NOTIFICATION_ID = 0x0F17
+        const val CHANNEL_ALERTS = "alerts"
+        const val PROMPT_ID = 0x0F18
     }
 }

@@ -2,6 +2,10 @@ plugins {
     alias(libs.plugins.fieldvoice.android.library)
 }
 
+android {
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
+
 dependencies {
     api(project(":core-model"))
     api(project(":wakeword-api"))
@@ -20,6 +24,9 @@ dependencies {
     testImplementation(testFixtures(project(":core-audio")))
     testImplementation(testFixtures(project(":core-model")))
     testImplementation(libs.json.schema.validator)
+    // Trigger entry points (T2.7): receiver, trampoline and start intents under Robolectric.
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
 
     // CaptureService instrumented skeleton (compile-checked; runs only on a device/emulator).
     androidTestImplementation(libs.androidx.test.runner)

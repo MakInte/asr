@@ -144,7 +144,9 @@ class CaptureController(
     // ---- entry points (all on the state thread) ------------------------------------------------
 
     /** The service is already in the foreground (F11): only a visible Activity or a notification starts it. */
-    fun startShift(source: Trigger) = dispatch(CaptureEvent.StartShift(clock.mono(), source, fromVisibleUi = source == Trigger.APP_BUTTON))
+    /** [fromVisibleUi]: started by a resumed Activity (app or trampoline), not a background path (F11). */
+    fun startShift(source: Trigger, fromVisibleUi: Boolean = source == Trigger.APP_BUTTON) =
+        dispatch(CaptureEvent.StartShift(clock.mono(), source, fromVisibleUi))
 
     fun recordNow(source: Trigger) {
         drainSignals()

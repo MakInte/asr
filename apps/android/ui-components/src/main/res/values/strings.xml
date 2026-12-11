@@ -1,0 +1,11 @@
+<resources>
+    <string name="fv_widget_description">Shift status with Start shift, Record and Stop buttons</string>
+    <string name="fv_widget_off">Shift off</string>
+    <string name="fv_widget_listening">Shift on</string>
+    <string name="fv_widget_recording">Recording</string>
+    <string name="fv_widget_paused">Listening paused</string>
+    <string name="fv_widget_start_shift">Start shift</string>
+    <string name="fv_widget_record">Record</string>
+    <string name="fv_widget_stop_recording">Stop recording</string>
+    <string name="fv_widget_stop_shift">Stop shift</string>
+</resources>

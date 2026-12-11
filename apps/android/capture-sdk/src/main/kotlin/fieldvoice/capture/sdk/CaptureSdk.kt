@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.system.Os
@@ -15,6 +16,11 @@ import fieldvoice.capture.sdk.runtime.SessionCatalog
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.trigger.EntryPoint
+import fieldvoice.capture.sdk.trigger.TriggerCommand
+import fieldvoice.capture.sdk.trigger.TriggerContext
+import fieldvoice.capture.sdk.trigger.TriggerPolicy
+import fieldvoice.capture.sdk.trigger.TriggerRoute
 import fieldvoice.context.sensors.trail.LocationTrail
 import fieldvoice.core.audio.android.AndroidMonoClock
 import fieldvoice.core.model.MonoClock
@@ -39,6 +45,12 @@ data class CaptureSdkConfig(
     val deviceId: String = CaptureIdentity.UNENROLLED_DEVICE,
     /** Recording length cap for this tool (12 R2): 5 min by default; clamped to the compiled 15 min. */
     val maxRecordingMs: Long = CaptureParams.DEFAULT_MAX_DURATION_MS,
+    /**
+     * Headset media-button trigger (10 §3 T3, `media_button_trigger_allowed`). **Off by default**
+     * (12 open question 2): any app can inject media keys. When on: double press, only while a headset
+     * is the route, only toggles recording in a running shift, logged as a `button` event.
+     */
+    val mediaButtonTrigger: Boolean = false,
 )
 
 enum class UiPhase { OFF, LISTENING, RECORDING, PAUSED }
@@ -100,6 +112,7 @@ object CaptureSdk {
         val identity: CaptureIdentity,
         val catalog: SessionCatalog,
         val params: CaptureParams,
+        val mediaButtonTrigger: Boolean,
     )
 
     @Volatile private var runtime: Runtime? = null
@@ -122,7 +135,7 @@ object CaptureSdk {
         // no_backup keeps files and keys out of every backup (10 §4.6).
         val cipher: FileCipher = AndroidSecurity.create(app).fileCipher
         val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
-        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs))
+        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs), config.mediaButtonTrigger)
         runtime = rt
         io.execute {
             // Process death left Sessions without a manifest: seal them before anything else (08 §2.6).
@@ -142,18 +155,48 @@ object CaptureSdk {
         return Preflight(missing, warnings)
     }
 
-    /** Must be called from a visible Activity (F11). Starts `CaptureService` as FGS microphone|location. */
-    fun startShift(from: Activity): StartResult {
+    /**
+     * Must be called from a visible Activity (F11). Starts `CaptureService` as FGS microphone|location.
+     * [source] is the entry point that led to the Activity: the app button, or the tile, widget or
+     * notification through [StartShiftTrampolineActivity].
+     */
+    fun startShift(from: Activity, source: Trigger = Trigger.APP_BUTTON): StartResult {
         runtime()
         val p = preflight(from)
         if (!p.canStart) return StartResult.Blocked(p)
         return try {
-            CaptureIntents.startShift(from, Trigger.APP_BUTTON)
+            CaptureIntents.startShift(from, source)
             StartResult.Started
         } catch (t: RuntimeException) {
             Log.e(TAG, "start shift failed", t)
             StartResult.Failed(t)
         }
+    }
+
+    /** Opens the visible trampoline that starts a shift; for a widget's or launcher's own PendingIntent. */
+    fun startShiftIntent(context: Context, source: Trigger): Intent = CaptureIntents.trampoline(context, source)
+
+    /**
+     * One entry point's press, routed by [TriggerPolicy] against the current shift. [TriggerRoute.Deliver]
+     * is carried out here (into the running service, so into the reducer); every other route is returned
+     * for the caller to carry out with its own platform API (open the trampoline, post the prompt).
+     * Never starts the service.
+     */
+    fun handle(entry: EntryPoint, command: TriggerCommand, headsetActive: Boolean = false): TriggerRoute {
+        val ctx = TriggerContext(shift.value.phase, mediaButtonEnabled = runtime?.mediaButtonTrigger == true, headsetActive = headsetActive)
+        val route = TriggerPolicy.route(entry, command, ctx)
+        if (route is TriggerRoute.Deliver) {
+            val s = service ?: return TriggerRoute.Ignore(TriggerPolicy.NO_SHIFT)
+            val t = entry.trigger
+            when (route.command) {
+                TriggerCommand.RECORD -> s.post { it.recordNow(t) }
+                TriggerCommand.STOP_RECORDING -> s.post { it.stopRecording(t) }
+                TriggerCommand.STOP_SHIFT -> s.post { it.stopShift(t) }
+                else -> error("TriggerPolicy resolves toggles and never delivers Start shift: $route")
+            }
+        }
+        Log.i(TAG, "trigger $entry $command -> $route")
+        return route
     }
 
     /** App Record button; ignored unless a shift is running. */
@@ -183,11 +226,15 @@ object CaptureSdk {
 
     internal fun detach(s: CaptureService) {
         if (service === s) service = null
-        _shift.value = ShiftUiState()
+        if (_shift.value.phase != UiPhase.OFF) {
+            _shift.value = ShiftUiState()
+            onPhaseChanged(UiPhase.OFF)
+        }
     }
 
     internal fun publish(model: CaptureModel) {
         val shift = model.shift?.id?.value
+        val before = _shift.value.phase
         _shift.value = when (val s = model.state) {
             CaptureState.Off -> ShiftUiState()
             is CaptureState.Recording -> ShiftUiState(UiPhase.RECORDING, shift, s.session.value, s.startedAt.value / 1_000_000)
@@ -196,6 +243,14 @@ object CaptureSdk {
             is CaptureState.Starting, is CaptureState.Idle, is CaptureState.Finalizing, is CaptureState.Stopping ->
                 ShiftUiState(UiPhase.LISTENING, shift)
         }
+        if (_shift.value.phase != before) onPhaseChanged(_shift.value.phase)
+    }
+
+    /** The tile redraws itself; the shift marker tells the boot receiver a shift was cut short (F12). */
+    private fun onPhaseChanged(phase: UiPhase) {
+        val app = runtime?.app ?: return
+        ShiftMarker(app).set(phase != UiPhase.OFF)
+        ShiftTileService.requestUpdate(app)
     }
 
     private fun identity(app: Application, config: CaptureSdkConfig): CaptureIdentity {

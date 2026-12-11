@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Home-screen widget (Glance, T2.7). Not exported: the system's widget host reaches it.
+             Start shift opens the SDK's trampoline; other buttons go to the running service (F11). -->
+        <receiver
+            android:name="fieldvoice.ui.widget.ShiftWidgetReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/fv_shift_widget_info" />
+        </receiver>
+    </application>
+</manifest>

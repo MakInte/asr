@@ -7,4 +7,12 @@
     <string name="fv_action_record">Record</string>
     <string name="fv_action_stop_recording">Stop recording</string>
     <string name="fv_action_stop_shift">Stop shift</string>
+    <string name="fv_channel_alerts">Shift alerts</string>
+    <string name="fv_prompt_restart_title">Shift interrupted by restart</string>
+    <string name="fv_prompt_restart_text">Tap to start your shift again</string>
+    <string name="fv_action_start_shift">Start shift</string>
+    <string name="fv_tile_label">Shift</string>
+    <string name="fv_tile_on">On</string>
+    <string name="fv_tile_recording">Recording</string>
+    <string name="fv_tile_off">Off</string>
 </resources>
