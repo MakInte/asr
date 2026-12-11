@@ -8,9 +8,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
-import android.util.Log
 import androidx.core.app.ServiceCompat
-import fieldvoice.capture.sdk.CaptureSdk.TAG
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
 import fieldvoice.capture.sdk.runtime.NotificationDismissals
@@ -72,10 +70,10 @@ class CaptureService : Service(), CaptureHost {
         // First task on the capture thread, so every later controller call sees it.
         executor.execute {
             // Startup recovery (08 §2.6) must not seal a package this shift is about to write: wait for it.
-            if (!CaptureSdk.awaitRecovery(RECOVERY_WAIT_MS)) Log.w(TAG, "startup recovery still running; starting anyway")
+            if (!CaptureSdk.awaitRecovery(RECOVERY_WAIT_MS)) rt.config.telemetry.event("startup_recovery_wait_timeout")
             guarded {
                 val up = rt.uploads
-                inService = InServiceUploader(up.uploader, up.repo, up.work, log = { Log.i(TAG, it) })
+                inService = InServiceUploader(up.uploader, up.repo, up.work, log = { rt.config.telemetry.event("uploader", mapOf("detail" to it)) })
             }
         }
         val signals = SignalQueue()
@@ -93,15 +91,15 @@ class CaptureService : Service(), CaptureHost {
             identity = CaptureSdk.identityForShift(),
             flacBackend = {
                 val (backend, results) = FlacSelfTest.choose(listOf(MediaCodecFlacEncoder()))
-                results.forEach { Log.i(TAG, "flac self-test: ${it.toLogString()}") }
+                results.forEach { rt.config.telemetry.event("flac_self_test", mapOf("result" to it.toLogString())) }
                 backend
             },
             zoneId = { TimeZone.getDefault().id },
             onSealed = { id, r ->
-                Log.i(TAG, "sealed $id: ${r.javaClass.simpleName}")
+                rt.config.telemetry.event("session_sealed", mapOf("result" to r.javaClass.simpleName))
                 CaptureSdk.refreshSessions()
             },
-            log = { msg, t -> Log.w(TAG, msg, t) },
+            log = { msg, t -> rt.config.telemetry.error("capture_controller", t, mapOf("detail" to msg)) },
             index = rt.uploads.index,
             uploads = uploads,
             snapshots = rt.snapshots,
@@ -141,7 +139,7 @@ class CaptureService : Service(), CaptureHost {
         mediaButton = null
         executor.submit { guarded { if (controller.model.value.state != CaptureState.Off) controller.stopShift(Trigger.SYSTEM) } }
         executor.shutdown()
-        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) Log.w(TAG, "capture thread did not stop in time")
+        if (!executor.awaitTermination(10, TimeUnit.SECONDS)) CaptureSdk.telemetry.event("capture_thread_stop_timeout")
         wakeLock(false, 0)
         // Whatever the shift didn't finish uploading continues as WorkManager work (08 §3.5).
         inService?.let { CaptureSdk.handOff(it) }
@@ -163,7 +161,7 @@ class CaptureService : Service(), CaptureHost {
         try {
             block()
         } catch (t: Exception) {
-            Log.e(TAG, "capture thread", t)
+            CaptureSdk.telemetry.error("capture_thread_failed", t)
         }
     }
 
@@ -182,7 +180,7 @@ class CaptureService : Service(), CaptureHost {
             true
         } catch (t: RuntimeException) {
             // SecurityException (no RECORD_AUDIO) or ForegroundServiceStartNotAllowedException (not visible).
-            Log.e(TAG, "startForeground failed", t)
+            CaptureSdk.telemetry.error("start_foreground_failed", t)
             false
         }
     }
@@ -204,7 +202,7 @@ class CaptureService : Service(), CaptureHost {
             }
             NotificationDismissals.Action.HIDE -> CaptureSdk.setNotificationHidden(true)
         }
-        Log.i(TAG, "notification dismissed (${dismissals.count})")
+        CaptureSdk.telemetry.event("notification_dismissed", mapOf("count" to dismissals.count))
     }
 
     override fun cue(effect: Effect) {

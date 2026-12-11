@@ -33,7 +33,15 @@ object SignInNotifier {
             .setContentText(context.getString(R.string.auth_sign_in_again_text))
             .setContentIntent(open)
             .setAutoCancel(true)
+            // Lock screen (10 §2.6, SEC-13, T2.10): generic public version only.
             .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                Notification.Builder(context, CHANNEL)
+                    .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                    .setContentTitle(context.getString(R.string.auth_public_title))
+                    .setContentText(context.getString(R.string.auth_public_text))
+                    .build(),
+            )
             .build()
         // Without POST_NOTIFICATIONS this is dropped; onboarding requires it before a shift (F7).
         runCatching { nm.notify(ID, n) }

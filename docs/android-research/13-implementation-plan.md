@@ -191,6 +191,7 @@ Write the decisions back into this plan.
 **T2.10 Logging hygiene and screen policy.** deps: T0.3.
 - Does: `Telemetry` and `Redactor` in place of `Log.*`; R8 stripping of `Log.v/d`; `FLAG_SECURE` on content screens; lock-screen notifications that show only the report type.
 - Test: a lint rule banning `android.util.Log` outside the `Telemetry` implementation.
+- Built (decisions that change 08 §10): `Telemetry` is `event(name, attrs)`, `error(name, t?, attrs)` and `debug(name, attrs)` (no free-text message; 08's `error(t, attrs)` gained a name). `Telemetry`, `Redactor`/`DefaultRedactor`, `TelemetryFormat`, `ScreenPolicy` and `LockScreenText` live in `core-model`; `LogcatTelemetry` in `security-impl` is the only file allowed to use `Log`. The "lint rule" is the root task `checkNoAndroidLog` (plugin `fieldvoice.log.policy` in build-logic, in `check`), which also requires the R8 `Log.v/d` rule in `app-fieldcrew/proguard-rules.pro`. The ongoing shift notification stays `VISIBILITY_PUBLIC` (fixed status text; a public version would drop its lock-screen Stop actions); every other notification is `VISIBILITY_PRIVATE` with a generic public version. Review notifications (M4) use `LockScreenText.reviewTitle(type, lockscreen_detail)`.
 
 **M2 exit test.** Script it: start a shift → press the button → speak → stop → turn on airplane mode → kill the process → reboot → turn off airplane mode. The Session then appears on the server with its chunks, events and trail, and the trail is aligned on one clock.
 

@@ -11,4 +11,7 @@
     <string name="auth_sign_in_again">Sign in again</string>
     <string name="auth_sign_in_again_text">Uploads and results need you to sign in again. Your recordings are kept.</string>
     <string name="auth_channel_name">Account</string>
+    <!-- Lock-screen version of the notice (T2.10): no account detail. -->
+    <string name="auth_public_title">FieldVoice</string>
+    <string name="auth_public_text">Unlock to see details</string>
 </resources>

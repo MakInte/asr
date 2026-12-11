@@ -1,7 +1,6 @@
 package fieldvoice.sync.upload
 
 import android.content.Context
-import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.ExistingWorkPolicy
@@ -41,7 +40,7 @@ class SessionSyncWorkerTest {
     private lateinit var scheduler: WorkUploadScheduler
 
     @Before fun setUp() {
-        val config = Configuration.Builder().setExecutor(executor).setMinimumLoggingLevel(Log.DEBUG).build()
+        val config = Configuration.Builder().setExecutor(executor).build()
         WorkManagerTestInitHelper.initializeTestWorkManager(context, config, WorkManagerTestInitHelper.ExecutorsMode.PRESERVE_EXECUTORS)
         wm = WorkManager.getInstance(context)
         scheduler = WorkUploadScheduler({ wm }, phone.repo)

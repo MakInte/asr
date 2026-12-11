@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.system.Os
 import android.system.OsConstants
-import android.util.Log
 import fieldvoice.capture.sdk.onboarding.Onboarding
 import fieldvoice.capture.sdk.onboarding.OnboardingPlan
 import fieldvoice.capture.sdk.onboarding.OnboardingStep
@@ -36,6 +35,8 @@ import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.ConsentRecord
 import fieldvoice.core.security.FileCipher
+import fieldvoice.core.telemetry.Telemetry
+import fieldvoice.security.LogcatTelemetry
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeyScope
 import fieldvoice.storage.Retention
@@ -96,6 +97,11 @@ data class CaptureSdkConfig(
      * up. It is the only credential the uploader sees; Sessions wait on the phone until it exists.
      */
     val uploadClient: () -> UploadClient? = { null },
+    /**
+     * Logging (08 §10, T2.10): every SDK log line goes here, redacted; nothing in the SDK calls
+     * `android.util.Log` itself.
+     */
+    val telemetry: Telemetry = LogcatTelemetry(),
 )
 
 /** Who a shift records for, once signed in and registered (T2.5). */
@@ -148,7 +154,9 @@ sealed interface StartResult {
  * capture (10 §0 item 2): see [CaptureIntents].
  */
 object CaptureSdk {
-    const val TAG = "FieldVoice"
+    /** Where the SDK logs (08 §10): the configured [CaptureSdkConfig.telemetry], logcat before [configure]. */
+    val telemetry: Telemetry get() = runtime?.config?.telemetry ?: fallbackTelemetry
+    private val fallbackTelemetry: Telemetry by lazy { LogcatTelemetry() }
 
     internal class Runtime(
         val app: Application,
@@ -174,14 +182,14 @@ object CaptureSdk {
      */
     internal class Uploads(app: Application, store: SessionFileStore, security: AndroidSecurity, config: CaptureSdkConfig) {
         val repo: SessionRepository by lazy {
-            SessionRepository(FieldVoiceDatabase.open(app, security.database.supportFactory()), onIllegal = { Log.e(TAG, it) })
+            SessionRepository(FieldVoiceDatabase.open(app, security.database.supportFactory()), onIllegal = { config.telemetry.event("session_transition_illegal", mapOf("detail" to it)) })
         }
-        val index = RoomSessionIndex({ repo }, store) { m, t -> Log.w(TAG, m, t) }
+        val index = RoomSessionIndex({ repo }, store) { m, t -> config.telemetry.error("session_index_failed", t, mapOf("detail" to m)) }
         val uploader: SessionUploader by lazy {
             SessionUploader(
                 repo, store, config.uploadClient,
                 identity = { runCatching { config.enrolment() }.getOrNull()?.let { UploadIdentity(it.userId, it.deviceId) } },
-                log = { Log.i(TAG, it) },
+                log = { config.telemetry.event("uploader", mapOf("detail" to it)) },
             )
         }
         val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo) }
@@ -240,15 +248,20 @@ object CaptureSdk {
             try {
                 val exit = runCatching { ExitReasons.lastExit(app, snapshots) }.getOrDefault(ExitKind.UNKNOWN)
                 val outcome = recovery(rt).run(snapshot, exit)
-                outcome.sealed.forEach { (id, r) -> Log.i(TAG, "recovered $id: ${r.javaClass.simpleName}") }
-                if (outcome.snapshot != null) Log.i(TAG, "recovery: exit=$exit state=${outcome.snapshot.state} plan=${outcome.plan} posted=${outcome.alertPosted}")
+                outcome.sealed.forEach { (_, r) -> config.telemetry.event("recovery_sealed", mapOf("result" to r.javaClass.simpleName)) }
+                if (outcome.snapshot != null) {
+                    config.telemetry.event(
+                        "startup_recovery",
+                        mapOf("exit" to exit, "state" to outcome.snapshot.state, "alert" to outcome.plan.alert, "shift_interrupted" to outcome.plan.shiftInterrupted, "posted" to outcome.alertPosted),
+                    )
+                }
                 _lastRecovery.value = outcome
             } catch (t: Exception) {
-                Log.w(TAG, "startup recovery", t)
+                config.telemetry.error("startup_recovery_failed", t)
             } finally {
                 recoveryGate.release()
             }
-            runCatching { MaintenanceWork.schedule(app) }.onFailure { Log.w(TAG, "maintenance work", it) }
+            runCatching { MaintenanceWork.schedule(app) }.onFailure { config.telemetry.error("maintenance_schedule_failed", it) }
             refreshSessions()
         }
     }
@@ -259,14 +272,14 @@ object CaptureSdk {
      */
     private fun recovery(rt: Runtime) = StartupRecovery(
         snapshots = rt.snapshots,
-        recoverPackages = { rt.catalog.recoverUnsealed(rt.trail) { id, t -> Log.w(TAG, "recover $id failed", t) } },
+        recoverPackages = { rt.catalog.recoverUnsealed(rt.trail) { _, t -> rt.config.telemetry.error("recover_package_failed", t) } },
         index = rt.uploads.index,
         kickUploads = { rt.uploads.work.kickAll() },
         alerts = { a, saved -> CaptureNotifications(rt.app).postRecoveryAlert(a, saved) },
         bootCount = { PrefsSnapshotStore.bootCount(rt.app).takeIf { it >= 0 } ?: rt.clock.bootCount() },
         monoNowNs = { rt.clock.mono().value },
         micGranted = { rt.app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
-        log = { m, t -> Log.w(TAG, m, t) },
+        log = { m, t -> rt.config.telemetry.error("recovery_step_failed", t, mapOf("detail" to m)) },
     )
 
     /**
@@ -295,14 +308,14 @@ object CaptureSdk {
                 val snap = rt.snapshots.load()
                 if (service == null && snap != null && snap.active && nowUtcMs - snap.heartbeatUtcMs >= SWEEP_STALE_MS) {
                     outcome = recovery(rt).run(snap, ExitKind.KILLED).also { _lastRecovery.value = it }
-                    Log.i(TAG, "sweep: shift ${snap.shiftId} had no service; plan=${outcome.plan} posted=${outcome.alertPosted}")
+                    rt.config.telemetry.event("sweep_recovery", mapOf("alert" to outcome.plan.alert, "shift_interrupted" to outcome.plan.shiftInterrupted, "posted" to outcome.alertPosted))
                     refreshSessions()
                 }
             } finally {
                 recoveryGate.release()
             }
         }
-        runCatching { rt.uploads.work.kickAll() }.onFailure { Log.w(TAG, "sweep kick", it) }
+        runCatching { rt.uploads.work.kickAll() }.onFailure { rt.config.telemetry.error("sweep_kick_failed", it) }
         return outcome
     }
 
@@ -319,9 +332,15 @@ object CaptureSdk {
             shredSession = { rt.security.keys.deleteKey(KeyScope.session(it.value)) },
             shredShift = { rt.security.keys.deleteKey(KeyScope.shift(it.value)) },
             liveShift = { _shift.value.shiftId },
-            log = { m, t -> Log.w(TAG, m, t) },
+            log = { m, t -> rt.config.telemetry.error("retention_step_failed", t, mapOf("detail" to m)) },
         ).run()
-        Log.i(TAG, "retention: parts=$parts $report")
+        rt.config.telemetry.event(
+            "retention",
+            mapOf(
+                "parts" to parts, "trash_purged" to report.trashPurged.size, "audio_purged" to report.audioPurged.size,
+                "shift_logs_deleted" to report.shiftLogsDeleted.size, "tombstones_deleted" to report.tombstonesDeleted,
+            ),
+        )
         if (report.trashPurged.isNotEmpty() || report.audioPurged.isNotEmpty()) refreshSessions()
         return report
     }
@@ -379,7 +398,7 @@ object CaptureSdk {
             CaptureIntents.startShift(from, source)
             StartResult.Started
         } catch (t: RuntimeException) {
-            Log.e(TAG, "start shift failed", t)
+            telemetry.error("start_shift_failed", t)
             StartResult.Failed(t)
         }
     }
@@ -406,7 +425,7 @@ object CaptureSdk {
                 else -> error("TriggerPolicy resolves toggles and never delivers Start shift: $route")
             }
         }
-        Log.i(TAG, "trigger $entry $command -> $route")
+        telemetry.event("trigger", mapOf("entry" to entry, "command" to command, "route" to route.javaClass.simpleName))
         return route
     }
 
@@ -435,14 +454,14 @@ object CaptureSdk {
 
     /** Shift end or service death: the in-service uploader's work goes to WorkManager (off the main thread). */
     internal fun handOff(uploader: InServiceUploader) {
-        io.execute { runCatching { runBlocking { uploader.close() } }.onFailure { Log.w(TAG, "upload hand-off", it) } }
+        io.execute { runCatching { runBlocking { uploader.close() } }.onFailure { telemetry.error("upload_handoff_failed", it) } }
     }
 
     /** Re-reads the sealed Sessions (off the caller's thread). */
     fun refreshSessions() {
         val rt = runtime ?: return
         io.execute {
-            _sessions.value = runCatching { rt.catalog.sealed() }.onFailure { Log.w(TAG, "list sessions", it) }.getOrDefault(emptyList())
+            _sessions.value = runCatching { rt.catalog.sealed() }.onFailure { rt.config.telemetry.error("list_sessions_failed", it) }.getOrDefault(emptyList())
         }
     }
 

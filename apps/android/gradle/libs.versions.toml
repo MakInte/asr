@@ -100,3 +100,4 @@ fieldvoice-jvm-library = { id = "fieldvoice.jvm.library" }
 fieldvoice-android-library = { id = "fieldvoice.android.library" }
 fieldvoice-android-application = { id = "fieldvoice.android.application" }
 fieldvoice-android-compose = { id = "fieldvoice.android.compose" }
+fieldvoice-log-policy = { id = "fieldvoice.log.policy" }

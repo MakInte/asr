@@ -19,7 +19,7 @@ import org.junit.runner.RunWith
 class MediaCodecFlacEncoderTest {
     @Test fun selfTestPasses() {
         val r = FlacSelfTest.run(MediaCodecFlacEncoder())
-        android.util.Log.i("FlacSelfTest", r.toLogString())
+        println("FlacSelfTest: " + r.toLogString())
         assertTrue(r.toLogString(), r.passed)
     }
 
@@ -31,12 +31,12 @@ class MediaCodecFlacEncoderTest {
         assertTrue(d.md5Matches)
         assertArrayEquals(pcm, d.pcm16())
         val jvm = JvmFlacEncoder().encode(pcm)
-        android.util.Log.i("FlacSelfTest", "30s chunk: mediacodec=${flac.size} jvm=${jvm.size} pcm=${pcm.size * 2}")
+        println("FlacSelfTest: 30s chunk: mediacodec=${flac.size} jvm=${jvm.size} pcm=${pcm.size * 2}")
     }
 
     @Test fun chooseLogsBothBackends() {
         val (chosen, results) = FlacSelfTest.choose(listOf(MediaCodecFlacEncoder()))
-        results.forEach { android.util.Log.i("FlacSelfTest", it.toLogString()) }
+        results.forEach { println("FlacSelfTest: " + it.toLogString()) }
         assertEquals("mediacodec", chosen.id)
     }
 }

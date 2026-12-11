@@ -3,8 +3,6 @@ package fieldvoice.capture.sdk
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
-import fieldvoice.capture.sdk.CaptureSdk.TAG
 import fieldvoice.capture.sdk.trigger.EntryPoint
 import fieldvoice.capture.sdk.trigger.TriggerCommand
 import fieldvoice.capture.sdk.trigger.TriggerContext
@@ -32,7 +30,7 @@ class SystemEventsReceiver : BroadcastReceiver() {
             Thread({
                 try {
                     val done = CaptureSdk.awaitRecovery(RECOVERY_WAIT_MS)
-                    Log.i(TAG, "${intent.action}: startup recovery finished=$done")
+                    CaptureSdk.telemetry.event("restart_recovery_wait", mapOf("action" to intent.action, "finished" to done))
                 } finally {
                     pending?.finish()
                 }
@@ -48,7 +46,7 @@ class SystemEventsReceiver : BroadcastReceiver() {
         val route = TriggerPolicy.route(EntryPoint.BOOT, TriggerCommand.START_SHIFT, TriggerContext(UiPhase.OFF))
         if (route != TriggerRoute.PostStartShiftPrompt) return
         val posted = CaptureNotifications(context).postStartShiftPrompt()
-        Log.i(TAG, "${intent.action}: shift was running, start-shift prompt posted=$posted")
+        CaptureSdk.telemetry.event("restart_prompt", mapOf("action" to intent.action, "posted" to posted))
     }
 
     internal companion object {

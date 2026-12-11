@@ -139,12 +139,22 @@ class SessionSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
             .setContentTitle("Uploading field reports")
             .setOngoing(true)
             .setSilent(true)
+            // Lock screen (10 §2.6, SEC-13, T2.10): private, with a generic public version.
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(
+                NotificationCompat.Builder(applicationContext, CHANNEL)
+                    .setSmallIcon(android.R.drawable.stat_sys_upload)
+                    .setContentTitle(PUBLIC_TITLE)
+                    .setSilent(true)
+                    .build(),
+            )
             .build()
         return ForegroundInfo(NOTIFICATION_ID, n)
     }
 
     private companion object {
         const val CHANNEL = "uploads"
+        const val PUBLIC_TITLE = "FieldVoice"
         const val NOTIFICATION_ID = 0x5157
     }
 }

@@ -19,6 +19,11 @@ import fieldvoice.capture.sdk.state.CaptureState
  * sound), immutable action `PendingIntent`s into the service. Only the shift status is shown, never
  * content (10 §0 item 9). Live Update promotion while recording (F10) is still to come.
  * Also the high-importance `alerts` channel: recovery (T2.9), in-shift alerts and the restart prompt.
+ *
+ * Lock screen (10 §2.6, SEC-13, T2.10): the ongoing shift notification is `VISIBILITY_PUBLIC`
+ * because its text is a fixed status ("Recording", "Listening paused") and its Stop actions must work
+ * from the lock screen (08 §8.2 rationale); a public version would drop the actions. Every alert is
+ * `VISIBILITY_PRIVATE` with a generic public version ([publicVersion]): title and "Unlock to see details".
  */
 internal class CaptureNotifications(private val context: Context) {
     private val nm = context.getSystemService(NotificationManager::class.java)
@@ -103,7 +108,7 @@ internal class CaptureNotifications(private val context: Context) {
             .setContentTitle(context.getString(R.string.fv_prompt_restart_title))
             .setContentText(context.getString(R.string.fv_prompt_restart_text))
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .lockScreenPrivate(CHANNEL_ALERTS)
             .setAutoCancel(true)
             .setContentIntent(tap)
             .addAction(0, context.getString(R.string.fv_action_start_shift), tap)
@@ -175,8 +180,21 @@ internal class CaptureNotifications(private val context: Context) {
     private fun alertBuilder() = NotificationCompat.Builder(context, CHANNEL_ALERTS)
         .setSmallIcon(R.drawable.fv_ic_capture)
         .setCategory(NotificationCompat.CATEGORY_REMINDER)
-        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .lockScreenPrivate(CHANNEL_ALERTS)
         .setAutoCancel(true)
+
+    /** Content after unlock only; the lock screen gets [publicVersion]. */
+    private fun NotificationCompat.Builder.lockScreenPrivate(channel: String) =
+        setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setPublicVersion(publicVersion(channel))
+
+    /** What a locked phone shows for an alert: the app name and "Unlock to see details", nothing else. */
+    internal fun publicVersion(channel: String): Notification = NotificationCompat.Builder(context, channel)
+        .setSmallIcon(R.drawable.fv_ic_capture)
+        .setContentTitle(context.getString(R.string.fv_notif_public_title))
+        .setContentText(context.getString(R.string.fv_notif_public_text))
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        .build()
 
     private fun ensureAlertsChannel() {
         nm.createNotificationChannel(NotificationChannel(CHANNEL_ALERTS, context.getString(R.string.fv_channel_alerts), NotificationManager.IMPORTANCE_HIGH))

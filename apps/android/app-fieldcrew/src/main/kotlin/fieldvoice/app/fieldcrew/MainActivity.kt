@@ -35,6 +35,7 @@ import fieldvoice.ui.ShiftHome
 import fieldvoice.ui.ShiftHomeLabels
 import fieldvoice.ui.onboarding.ConsentNoticeText
 import fieldvoice.ui.onboarding.OnboardingAction
+import fieldvoice.ui.security.SecureScreen
 import fieldvoice.ui.onboarding.OnboardingScreen
 
 /**
@@ -59,6 +60,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Content screen: no screenshots, recording or Recents thumbnail (SEC-12, T2.10).
+        SecureScreen.apply(this)
         enableEdgeToEdge()
         setContent {
             MaterialTheme {

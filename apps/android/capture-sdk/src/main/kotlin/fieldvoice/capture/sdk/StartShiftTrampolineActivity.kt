@@ -2,9 +2,7 @@ package fieldvoice.capture.sdk
 
 import android.app.Activity
 import android.content.Intent
-import android.util.Log
 import androidx.annotation.VisibleForTesting
-import fieldvoice.capture.sdk.CaptureSdk.TAG
 import fieldvoice.core.model.session.Trigger
 
 /**
@@ -27,7 +25,7 @@ class StartShiftTrampolineActivity : Activity() {
         when (val r = starter(this, source)) {
             StartResult.Started -> Unit
             is StartResult.Blocked -> openApp()
-            is StartResult.Failed -> Log.w(TAG, "start shift from $source failed", r.error)
+            is StartResult.Failed -> CaptureSdk.telemetry.error("start_shift_failed", r.error, mapOf("source" to source))
         }
         finish()
     }

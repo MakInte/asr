@@ -7,6 +7,8 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.room) apply false
+    // checkNoAndroidLog (T2.10, 08 §10): no android.util.Log outside the Telemetry implementation.
+    alias(libs.plugins.fieldvoice.log.policy)
 }
 
 // ---- Module dependency rules (08 §1.1) --------------------------------------------------------
@@ -88,5 +90,8 @@ val checkModuleGraph by tasks.registering {
 tasks.register("check") {
     group = "verification"
     dependsOn(checkModuleGraph)
+    dependsOn("checkNoAndroidLog")
+    // The log policy's own tests, including the planted violation (build-logic).
+    dependsOn(gradle.includedBuild("build-logic").task(":convention:test"))
     dependsOn(subprojects.map { "${it.path}:check" })
 }

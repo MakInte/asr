@@ -12,6 +12,7 @@ import fieldvoice.sync.auth.AppAuthBrowser
 import fieldvoice.sync.auth.BrowserResult
 import fieldvoice.sync.auth.SignInFlow
 import fieldvoice.sync.auth.TokenSlot
+import fieldvoice.ui.security.SecureScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -38,6 +39,8 @@ class SignInActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Account screen: no screenshots, recording or Recents thumbnail (SEC-12, T2.10).
+        SecureScreen.apply(this)
         val graph = AuthGraph.get(this)
         browser = AppAuthBrowser(this, graph.config)
         flow = graph.signInFlow()

@@ -30,4 +30,7 @@
     <string name="fv_alert_start_failed">The shift could not start</string>
     <string name="fv_alert_save_failed">A recording could not be saved</string>
     <string name="fv_alert_open_app">Open the app for details</string>
+    <!-- Lock-screen (public) version of every alert (10 §2.6, SEC-13, T2.10): generic text only. -->
+    <string name="fv_notif_public_title">FieldVoice</string>
+    <string name="fv_notif_public_text">Unlock to see details</string>
 </resources>
