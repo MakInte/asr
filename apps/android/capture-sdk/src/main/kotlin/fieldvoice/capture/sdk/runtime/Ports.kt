@@ -1,6 +1,7 @@
 package fieldvoice.capture.sdk.runtime
 
-import fieldvoice.capture.sdk.state.ShiftState
+import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.Effect
 import fieldvoice.context.sensors.trail.LocationTrail
 import fieldvoice.core.audio.AudioSignal
 import fieldvoice.core.model.session.LocationMode
@@ -22,10 +23,18 @@ interface TrailControl {
 
 /** What only the service can do. */
 interface CaptureHost {
-    /** Show [state]: notification and UI. */
-    fun publish(state: ShiftState)
-    fun wakeLock(on: Boolean)
+    /** Show [model]: notification and UI. Called when the state changes and on `Notify`. */
+    fun publish(model: CaptureModel)
+
+    /** Partial wake lock; [timeoutMs] bounds a hold (the recording cap + 60 s). */
+    fun wakeLock(on: Boolean, timeoutMs: Long)
     fun stopService()
+
+    /**
+     * Earcon, Speak, Haptic and Alert effects. Not built yet (earcons and alerts come with the review
+     * and hands-free milestones), so the default drops them.
+     */
+    fun cue(effect: Effect) {}
 }
 
 /** Audio signals raised since the last call (the capture thread's tap must never block). */

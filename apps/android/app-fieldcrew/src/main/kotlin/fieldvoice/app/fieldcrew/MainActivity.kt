@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
                 off = stringResource(R.string.shift_off),
                 listening = stringResource(R.string.shift_on),
                 recording = stringResource(R.string.recording),
+                paused = stringResource(R.string.paused),
                 startShift = stringResource(R.string.start_shift),
                 stopShift = stringResource(R.string.stop_shift),
                 record = stringResource(R.string.record),

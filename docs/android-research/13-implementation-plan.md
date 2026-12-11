@@ -140,6 +140,7 @@ Write the decisions back into this plan.
 - Does: the pure `(State, Event) → (State, Effects)` reducer with the Off / IdleListening / Recording / Finalizing / Paused states, 08 §2.1–2.4 kept as data in `transitions.csv`, and the timers from 08 §2.2. Cap recording at 15 min (compiled), 5 min by default (12 R2).
 - Test: table-driven tests and property-test invariants 1–7 (08 §9.1).
 - Then: replace T1.7's simple reducer.
+- Decided in T2.1: the reducer lives in `capture-sdk` (`fieldvoice.capture.sdk.state`), not core-model as 08 §2.1 says, because it needs `wakeword-api` and core-audio's `PreRoll` cap. It keeps all eight 08 states (Starting, Closing and Stopping are the transient ones). Button pre-roll is 0.5 s (T1.2), not 08's 1 s. Silence warn and stop (08 rows 25–26) only run when a VAD is configured (`CaptureParams.vad`, off until M3). `CloseSession` writes the `end` event. Invariant 5 (never confirm silence) belongs to the review dialog reducer (T4.x).
 
 **T2.2 Encryption at rest.** deps: T1.6.
 - Does: `security-impl` with a `KeyProvider` (Keystore wrapping key → Tink keyset → a data key per Session), a `FileCipher` (StreamingAead, appendable, with torn-segment recovery), and a `DatabaseKeyProvider` (SQLCipher) (10 §4.1–4.2, 08 §10).

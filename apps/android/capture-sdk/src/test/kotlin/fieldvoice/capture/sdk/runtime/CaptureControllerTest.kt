@@ -4,8 +4,11 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.networknt.schema.JsonSchema
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
-import fieldvoice.capture.sdk.state.ShiftState
-import fieldvoice.capture.sdk.state.SimpleCaptureReducer
+import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.CaptureParams
+import fieldvoice.capture.sdk.state.CaptureReducer
+import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.state.PauseReason
 import fieldvoice.context.sensors.trail.LocationFix
 import fieldvoice.context.sensors.trail.LocationTrail
 import fieldvoice.context.sensors.trail.TrailConfig.Companion.MINUTE
@@ -106,11 +109,11 @@ class CaptureControllerTest {
     }
 
     private class FakeHost : CaptureHost {
-        val published = mutableListOf<ShiftState>()
+        val published = mutableListOf<CaptureState>()
         val wakeLocks = mutableListOf<Boolean>()
         var stopped = 0
-        override fun publish(state: ShiftState) { published += state }
-        override fun wakeLock(on: Boolean) { wakeLocks += on }
+        override fun publish(model: CaptureModel) { published += model.state }
+        override fun wakeLock(on: Boolean, timeoutMs: Long) { wakeLocks += on }
         override fun stopService() { stopped++ }
     }
 
@@ -133,7 +136,9 @@ class CaptureControllerTest {
     private lateinit var cap: AudioCapture
     private lateinit var fixture: FixtureAudioCapture
 
-    private fun controller(capture: AudioCapture, fixtureForSignals: FixtureAudioCapture): CaptureController {
+    private fun controller(
+        capture: AudioCapture, fixtureForSignals: FixtureAudioCapture, params: CaptureParams = CaptureParams(),
+    ): CaptureController {
         cap = capture
         var drained = 0
         val signals = SignalSource {
@@ -144,17 +149,20 @@ class CaptureControllerTest {
         }
         return CaptureController(
             capture = capture, signals = signals, clock = clock,
-            reducer = SimpleCaptureReducer(UlidGenerator(clock, Random(1))),
+            reducer = CaptureReducer(params, UlidGenerator(clock, Random(1))),
             store = store, cipher = PlaintextFileCipher, trail = trail, host = host, identity = identity,
             flacBackend = { JvmFlacEncoder() }, zoneId = { "America/Chicago" },
             onSealed = { id, r -> sealed[id] = r },
         )
     }
 
-    private fun rig(audio: ShortArray, script: List<Injection> = emptyList()): CaptureController {
+    private fun rig(audio: ShortArray, script: List<Injection> = emptyList(), params: CaptureParams = CaptureParams()): CaptureController {
         fixture = FixtureAudioCapture(clock, audio, script)
-        return controller(fixture, fixture)
+        return controller(fixture, fixture, params)
     }
+
+    private val CaptureController.state get() = model.value.state
+    private val CaptureController.shiftId get() = model.value.shift?.id
 
     private var fixN = 0
 
@@ -178,6 +186,14 @@ class CaptureControllerTest {
         return f.readLines().map {
             assertValid("session-event", it)
             FieldVoiceJson.decodeFromString(SessionEvent.serializer(), it)
+        }.also(::assertOrdered)
+    }
+
+    /** 08 §9.1 invariant 6: `seq` strictly increasing, time never backwards. */
+    private fun assertOrdered(events: List<SessionEvent>) {
+        events.zipWithNext().forEach { (a, b) ->
+            assertTrue(b.seq > a.seq, "seq ${a.seq} -> ${b.seq}")
+            assertTrue(b.tMonoNs >= a.tMonoNs, "time went back: ${a.body.wireType}@${a.tMonoNs} -> ${b.body.wireType}@${b.tMonoNs}")
         }
     }
 
@@ -188,21 +204,22 @@ class CaptureControllerTest {
         val c = rig(audio)
 
         c.startShift(Trigger.APP_BUTTON)
-        assertIs<ShiftState.Idle>(c.state.value)
+        assertIs<CaptureState.Idle>(c.state)
         assertTrue(fixture.isRunning)
         assertEquals(listOf("start:IDLE"), trail.calls)
         c.play(3_000)
         assertTrue(store.list().isEmpty(), "idle audio never reaches disk")
 
+        val shiftId = c.shiftId
         c.recordNow(Trigger.APP_BUTTON)
-        val rec = assertIs<ShiftState.Recording>(c.state.value)
-        assertEquals(48_000L, rec.startFrame)
+        val rec = assertIs<CaptureState.Recording>(c.state)
+        assertEquals(48_000L, rec.startFrame.value)
         assertEquals(LocationMode.RECORDING, trail.current)
         c.play(65_000)
         c.stopRecording(Trigger.APP_BUTTON)
-        assertIs<ShiftState.Idle>(c.state.value)
+        assertIs<CaptureState.Idle>(c.state)
         assertEquals(LocationMode.IDLE, trail.current)
-        assertEquals(listOf(true, false), host.wakeLocks)
+        assertEquals(listOf(true, true, false), host.wakeLocks, "recording, sealing, released")
 
         val r = assertIs<SealResult.Sealed>(sealed[rec.session])
         val root = store.dir(rec.session).root
@@ -220,7 +237,7 @@ class CaptureControllerTest {
         assertTrue(m.location!!.trailPoints!! > 0, "trail slice attached")
         assertEquals("fine", m.location!!.permission)
 
-        val events = store.readEvents(rec.session)
+        val events = store.readEvents(rec.session).also(::assertOrdered)
         assertEquals("session_start", events.first { it.body !is EventBody.ClockAnchor }.body.wireType)
         assertEquals(listOf(ButtonAction.RECORD, ButtonAction.STOP), events.mapNotNull { (it.body as? EventBody.Button)?.action })
         assertEquals(listOf(1, 2, 3), events.mapNotNull { (it.body as? EventBody.Chunk)?.chunkSeq })
@@ -228,23 +245,24 @@ class CaptureControllerTest {
 
         // a second press records a second Session in the same shift
         c.recordNow(Trigger.NOTIFICATION)
-        val rec2 = assertIs<ShiftState.Recording>(c.state.value)
-        assertEquals(rec.shift, rec2.shift)
+        val rec2 = assertIs<CaptureState.Recording>(c.state)
+        assertEquals(shiftId, c.shiftId)
         c.play(5_000)
         c.stopRecording(Trigger.NOTIFICATION)
         val m2 = assertValidPackage(store.dir(rec2.session).root)
         assertEquals(Trigger.NOTIFICATION, m2.start.trigger)
 
         c.stopShift(Trigger.APP_BUTTON)
-        assertEquals(ShiftState.Off, c.state.value)
+        assertEquals(CaptureState.Off, c.state)
         assertFalse(fixture.isRunning)
         assertEquals(listOf("start:IDLE", "mode:RECORDING", "mode:IDLE", "mode:RECORDING", "mode:IDLE", "stop"), trail.calls)
         assertEquals(1, host.stopped)
-        assertEquals(ShiftState.Off, host.published.last())
+        assertEquals(CaptureState.Off, host.published.last())
         assertEquals(2, store.list().size)
 
         val states = shiftEvents().mapNotNull { (it.body as? EventBody.State)?.let { s -> s.from to s.to } }
-        assertEquals(listOf("off" to "idle", "idle" to "recording", "recording" to "idle", "idle" to "recording", "recording" to "idle", "idle" to "off"), states)
+        val session = listOf("idle" to "recording", "recording" to "finalizing", "finalizing" to "idle")
+        assertEquals(listOf("off" to "starting", "starting" to "idle") + session + session + listOf("idle" to "off"), states)
         assertEquals(
             listOf(rec.session, rec2.session).sortedBy { it.value },
             SessionCatalog(store).sealed().map { SessionId(it.id) }.sortedBy { it.value },
@@ -257,10 +275,10 @@ class CaptureControllerTest {
         c.startShift(Trigger.APP_BUTTON)
         c.play(2_000)
         c.recordNow(Trigger.NOTIFICATION)
-        val rec = c.state.value as ShiftState.Recording
+        val rec = c.state as CaptureState.Recording
         c.play(36_000)
         c.stopShift(Trigger.NOTIFICATION)
-        assertEquals(ShiftState.Off, c.state.value)
+        assertEquals(CaptureState.Off, c.state)
 
         val m = assertValidPackage(store.dir(rec.session).root)
         assertEquals(EndReason.SHIFT_STOP, m.end.reason)
@@ -283,7 +301,7 @@ class CaptureControllerTest {
         c.startShift(Trigger.APP_BUTTON)
         c.play(1_000)
         c.recordNow(Trigger.APP_BUTTON)
-        val rec = c.state.value as ShiftState.Recording
+        val rec = c.state as CaptureState.Recording
         c.play(34_000) // one 30 s chunk closed, the second part still open: the process dies here
         val catalog = SessionCatalog(SessionFileStore(tmp.root, PlaintextFileCipher))
         assertTrue(catalog.sealed().isEmpty())
@@ -304,7 +322,7 @@ class CaptureControllerTest {
         }
         val c = controller(failing, fx)
         c.startShift(Trigger.APP_BUTTON)
-        assertEquals(ShiftState.Off, c.state.value)
+        assertEquals(CaptureState.Off, c.state)
         assertEquals(1, host.stopped)
         assertEquals("stop", trail.calls.last())
         val ev = shiftEvents()
@@ -316,7 +334,7 @@ class CaptureControllerTest {
     @Test fun `record before the shift starts does nothing but stop the stray service`() {
         val c = rig(TestAudio.sine(16_000, hz = 300.0))
         c.recordNow(Trigger.NOTIFICATION)
-        assertEquals(ShiftState.Off, c.state.value)
+        assertEquals(CaptureState.Off, c.state)
         assertEquals(1, host.stopped)
         assertFalse(fixture.isRunning)
         assertTrue(store.list().isEmpty())
@@ -328,7 +346,46 @@ class CaptureControllerTest {
         c.play(125_000)
         c.stopShift(Trigger.APP_BUTTON)
         val anchors = shiftEvents().mapNotNull { e -> (e.body as? EventBody.ClockAnchor)?.let { e.tMonoNs to it.reason.name } }
-        assertEquals(listOf("STATE", "PERIODIC", "PERIODIC"), anchors.map { it.second })
-        assertEquals(60 * MonoNanos.PER_SECOND, anchors[1].first - anchors[0].first)
+        // shift log opened, then armed (row 4 ForceClockAnchor), then every 60 s
+        assertEquals(listOf("STATE", "STATE", "PERIODIC", "PERIODIC"), anchors.map { it.second })
+        assertEquals(60 * MonoNanos.PER_SECOND, anchors[2].first - anchors[1].first)
+    }
+
+    @Test fun `the length cap seals the session on a tick and the shift keeps listening`() {
+        val c = rig(TestAudio.sine(16_000 * 40, hz = 300.0), params = CaptureParams(maxDurationMs = 20_000))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(1_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val rec = c.state as CaptureState.Recording
+        c.play(19_800)
+        assertIs<CaptureState.Recording>(c.state)
+        c.play(400)
+        assertIs<CaptureState.Idle>(c.state)
+        val m = assertValidPackage(store.dir(rec.session).root)
+        assertEquals(EndReason.MAX_DURATION, m.end.reason)
+        val keptMs = m.audio.chunks.sumOf { it.frames } * 1_000 / 16_000
+        assertTrue(keptMs in 20_500L..20_750L, "20 s + 500 ms pre-roll, cut within a tick: $keptMs ms")
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `another app silencing the mic for 5 s seals the report and pauses until it lets go`() {
+        val c = rig(
+            TestAudio.sine(16_000 * 40, hz = 300.0),
+            script = listOf(Injection.ClientSilenced(fromMs = 10_000, toMs = 25_000)),
+        )
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(2_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val rec = c.state as CaptureState.Recording
+        c.play(14_000) // silenced at 10 s; mic lost after 5 s of it
+        val paused = assertIs<CaptureState.Paused>(c.state)
+        assertEquals(PauseReason.MicInUseByOtherApp, paused.reason)
+        assertEquals(EndReason.MIC_LOST, assertValidPackage(store.dir(rec.session).root).end.reason)
+        c.play(10_000) // the other app lets go at 25 s
+        assertIs<CaptureState.Idle>(c.state)
+        c.stopShift(Trigger.APP_BUTTON)
+        val states = shiftEvents().mapNotNull { (it.body as? EventBody.State)?.to }
+        // seal-then-pause is one transition: recording → paused (the seal still runs)
+        assertEquals(listOf("starting", "idle", "recording", "paused", "idle", "off"), states)
     }
 }

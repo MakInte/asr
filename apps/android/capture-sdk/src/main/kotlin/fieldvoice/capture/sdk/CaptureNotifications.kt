@@ -9,12 +9,13 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import fieldvoice.capture.sdk.state.ShiftState
+import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.CaptureState
 
 /**
  * The ongoing shift notification (08 §8.1 notes): channel `capture`, IMPORTANCE_LOW (earcons do the
  * sound), immutable action `PendingIntent`s into the service. Only the shift status is shown, never
- * content (10 §0 item 9). Live Update promotion while recording (F10) comes with T2.1.
+ * content (10 §0 item 9). Live Update promotion while recording (F10) is still to come.
  */
 internal class CaptureNotifications(private val context: Context) {
     private val nm = context.getSystemService(NotificationManager::class.java)
@@ -25,7 +26,7 @@ internal class CaptureNotifications(private val context: Context) {
         nm.createNotificationChannel(ch)
     }
 
-    fun build(state: ShiftState, wallNowMs: Long, monoNowNs: Long): Notification {
+    fun build(model: CaptureModel, wallNowMs: Long, monoNowNs: Long): Notification {
         val b = NotificationCompat.Builder(context, CHANNEL_CAPTURE)
             .setSmallIcon(R.drawable.fv_ic_capture)
             .setOngoing(true)
@@ -34,13 +35,24 @@ internal class CaptureNotifications(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         openApp()?.let(b::setContentIntent)
-        when (state) {
-            is ShiftState.Recording -> {
+        val recording = when (val s = model.state) {
+            is CaptureState.Recording -> s
+            is CaptureState.Closing -> s.rec
+            else -> null
+        }
+        when {
+            recording != null -> {
                 b.setContentTitle(context.getString(R.string.fv_notif_recording))
                     .setUsesChronometer(true)
                     .setShowWhen(true)
-                    .setWhen(wallNowMs - (monoNowNs - state.startedAt.value) / 1_000_000)
+                    .setWhen(wallNowMs - (monoNowNs - recording.startedAt.value) / 1_000_000)
                     .addAction(0, context.getString(R.string.fv_action_stop_recording), action(CaptureIntents.ACTION_STOP_RECORDING))
+                    .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
+            }
+            model.state is CaptureState.Paused -> {
+                b.setContentTitle(context.getString(R.string.fv_notif_paused))
+                    .setShowWhen(false)
+                    .addAction(0, context.getString(R.string.fv_action_record), action(CaptureIntents.ACTION_RECORD))
                     .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
             }
             else -> {

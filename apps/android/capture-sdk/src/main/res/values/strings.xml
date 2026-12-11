@@ -3,6 +3,7 @@
     <string name="fv_notif_shift_on">Shift on</string>
     <string name="fv_notif_shift_on_text">Tap Record to capture a report</string>
     <string name="fv_notif_recording">Recording</string>
+    <string name="fv_notif_paused">Listening paused</string>
     <string name="fv_action_record">Record</string>
     <string name="fv_action_stop_recording">Stop recording</string>
     <string name="fv_action_stop_shift">Stop shift</string>

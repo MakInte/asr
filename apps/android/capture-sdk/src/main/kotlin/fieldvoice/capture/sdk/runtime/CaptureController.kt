@@ -5,9 +5,12 @@ package fieldvoice.capture.sdk.runtime
 import fieldvoice.capture.sdk.session.ChunkAudioFinalizer
 import fieldvoice.capture.sdk.session.LocationTrailSlices
 import fieldvoice.capture.sdk.state.CaptureEvent
+import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.CaptureReducer
+import fieldvoice.capture.sdk.state.CaptureState
 import fieldvoice.capture.sdk.state.Effect
-import fieldvoice.capture.sdk.state.ShiftState
-import fieldvoice.capture.sdk.state.SimpleCaptureReducer
+import fieldvoice.capture.sdk.state.KeywordSetName
+import fieldvoice.capture.sdk.state.SensingMode
 import fieldvoice.context.sensors.trail.toLocationEvent
 import fieldvoice.core.audio.AudioCapture
 import fieldvoice.core.audio.AudioEvents
@@ -31,6 +34,7 @@ import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.EpochReason
 import fieldvoice.core.model.session.EventBody
 import fieldvoice.core.model.session.GapCause
+import fieldvoice.core.model.session.LocationMode
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionPurpose
@@ -48,24 +52,30 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * The capture state machine plus its effect runner (08 §1.8 `CaptureController` + `EffectRunner`),
- * T1.7 edition: [SimpleCaptureReducer] decides, this class does.
+ * The capture state machine's effect runner (08 §1.8 `CaptureController` + `EffectRunner`):
+ * [CaptureReducer] decides, this class does, and feeds back what happened (`ServiceStarted`,
+ * `AudioStarted`/`AudioFailed`, `FinalizeDone`, mic health) as events.
  *
  * **One thread.** Every method must be called from the same thread (the service's `fv-capture-state`
  * executor, T5 in 08 §4.1); JVM tests call it directly. [tick] is the 250 ms heartbeat: it drains
- * audio signals into the event logs, moves kept audio from the ring into PCM parts, encodes closed
- * parts, and writes periodic clock anchors. Encoding and sealing also run here for now (T2.1/T2.3
- * move them to the encoder thread T4).
+ * audio signals into the event logs and the reducer, moves kept audio from the ring into PCM parts,
+ * encodes closed parts, writes periodic clock anchors and dispatches `Tick` (every timeout). Encoding
+ * and sealing still run here, so `Seal` completes synchronously and its `FinalizeDone` is queued at
+ * once (08 §4.1's encoder thread T4 comes with T2.3/T2.4).
  *
- * The only place a [RecordingSession] is minted: on the reducer's [Effect.OpenSession] (and for the
- * same Session when the recorder restarts in a new epoch); each one is revoked when the Session closes.
+ * The only place a [RecordingSession] is minted: on [Effect.OpenSession] (and for the same Session
+ * when the recorder restarts in a new epoch); each one is revoked by [Effect.CloseSession].
  * Idle audio never leaves the ring (10 §0 item 1).
+ *
+ * Not built yet, so dropped here: keyword sets (no wake word until M3), `ReopenSession` ("continue",
+ * logged as an error), earbud routing (`RouteMic` answers `RouteFailed`; T1.8), `KickUpload` (T2.4),
+ * `PersistSnapshot` (T2.3). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
  */
 class CaptureController(
     private val capture: AudioCapture,
     private val signals: SignalSource,
     private val clock: MonoClock,
-    private val reducer: SimpleCaptureReducer,
+    private val reducer: CaptureReducer,
     private val store: SessionFileStore,
     private val cipher: FileCipher,
     private val trail: TrailControl,
@@ -83,13 +93,18 @@ class CaptureController(
         Sealer(store, ChunkAudioFinalizer(cipher, backend), LocationTrailSlices(trail.trail))
     }
 
-    private val _state = MutableStateFlow<ShiftState>(ShiftState.Off)
-    val state: StateFlow<ShiftState> = _state.asStateFlow()
+    private val _model = MutableStateFlow(CaptureModel())
+    val model: StateFlow<CaptureModel> = _model.asStateFlow()
+
+    /** The keyword set the reducer asked for (no engine runs it until M3). */
+    var keywordSet: KeywordSetName = KeywordSetName.NONE
+        private set
 
     @Volatile private var router: EventRouter? = null
     private var shiftLog: JsonlEventLog? = null
     private var anchors: ClockAnchorPolicy? = null
     private var lastFlush = 0L
+    private var trailMode: LocationMode? = null
 
     private class OpenRecording(
         val id: SessionId,
@@ -99,8 +114,12 @@ class CaptureController(
     )
     private var rec: OpenRecording? = null
 
+    /** Closed Sessions waiting for `Seal`/`Trash`: their detached event logs. */
+    private val closed = HashMap<SessionId, EventLogWriter?>()
+
     private val pending = ArrayDeque<CaptureEvent>()
     private var dispatching = false
+    private var notify = false
 
     /** Feeds [e] to the reducer and runs its effects; events raised by effects are handled after. */
     fun dispatch(e: CaptureEvent) {
@@ -110,25 +129,29 @@ class CaptureController(
         try {
             while (pending.isNotEmpty()) {
                 val ev = pending.removeFirst()
-                val t = reducer.reduce(_state.value, ev)
-                _state.value = t.state
+                val before = _model.value
+                val t = reducer.reduce(before, ev)
+                _model.value = t.model
+                notify = false
                 t.effects.forEach { run(it) }
+                if (notify || t.model.state != before.state) host.publish(_model.value)
             }
         } finally {
             dispatching = false
         }
     }
 
-    // ---- convenience entry points (all on the state thread) ------------------------------------
+    // ---- entry points (all on the state thread) ------------------------------------------------
 
-    fun startShift(source: Trigger) = dispatch(CaptureEvent.StartShift(clock.mono(), source))
+    /** The service is already in the foreground (F11): only a visible Activity or a notification starts it. */
+    fun startShift(source: Trigger) = dispatch(CaptureEvent.StartShift(clock.mono(), source, fromVisibleUi = source == Trigger.APP_BUTTON))
 
     fun recordNow(source: Trigger) {
-        val epoch = capture.epoch.value
-        dispatch(CaptureEvent.RecordNow(clock.mono(), source, epoch?.index, capture.ring.writePos().value))
+        drainSignals()
+        dispatch(CaptureEvent.RecordNow(clock.mono(), source, capture.ring.writePos()))
     }
 
-    fun stopRecording(source: Trigger) = dispatch(CaptureEvent.StopRecording(clock.mono(), source))
+    fun stopRecording(source: Trigger) = dispatch(CaptureEvent.StopRecording(clock.mono(), source, capture.ring.writePos()))
 
     fun stopShift(source: Trigger) = dispatch(CaptureEvent.StopShift(clock.mono(), source))
 
@@ -140,15 +163,17 @@ class CaptureController(
     /** The 250 ms heartbeat. */
     fun tick() {
         drainSignals()
-        if (_state.value == ShiftState.Off) return
+        if (_model.value.state == CaptureState.Off) return
         pumpRecording()
-        val r = router ?: return
-        anchors?.poll(0)?.let { r.emit(it.tMonoNs, it.boot, it.body, it.tUtcMs) }
-        val now = clock.mono().value
-        if (now - lastFlush >= flushEveryNs) {
-            r.flush(true)
-            lastFlush = now
+        router?.let { r ->
+            anchors?.poll(0)?.let { r.emit(it.tMonoNs, it.boot, it.body, it.tUtcMs) }
+            val now = clock.mono().value
+            if (now - lastFlush >= flushEveryNs) {
+                r.flush(true)
+                lastFlush = now
+            }
         }
+        dispatch(CaptureEvent.Tick(clock.mono(), capture.ring.writePos()))
     }
 
     // ---- effects -------------------------------------------------------------------------------
@@ -157,25 +182,34 @@ class CaptureController(
         try {
             when (e) {
                 is Effect.OpenShift -> openShift(e)
-                Effect.StartAudio -> startAudio()
-                is Effect.StartTrail -> trail.start(e.mode)
-                is Effect.SetTrailMode -> trail.setMode(e.mode)
+                is Effect.CloseShift -> closeShift()
+                // The service entered the foreground in onStartCommand, before this thread ran (F11).
+                is Effect.StartForeground -> pending.addLast(CaptureEvent.ServiceStarted(clock.mono(), e.mic, e.location))
+                Effect.StopForeground -> Unit // stopService() leaves the foreground too
+                Effect.StopSelf -> host.stopService()
+                is Effect.StartAudio -> startAudio(e.reason)
+                Effect.StopAudio -> stopAudio()
+                is Effect.KeywordSet -> keywordSet = e.set
+                is Effect.Sensing -> sensing(e.mode)
                 is Effect.OpenSession -> openSession(e)
                 is Effect.CloseSession -> closeSession(e)
-                Effect.StopTrail -> trail.stop()
-                Effect.StopAudio -> stopAudio()
-                is Effect.CloseShift -> closeShift()
+                is Effect.ReopenSession -> emit(EventBody.Error("reopen_unsupported", "continue lands with the wake word (M3)"))
+                is Effect.Seal -> seal(e.id, e.reason, finalize = true)
+                is Effect.Trash -> seal(e.id, EndReason.CANCELLED, finalize = false)
                 is Effect.Log -> emit(e.body)
-                is Effect.WakeLock -> host.wakeLock(e.on)
-                is Effect.Notify -> host.publish(e.state)
-                Effect.StopService -> host.stopService()
+                is Effect.ForceClockAnchor -> emitAnchor(e.reason)
+                is Effect.WakeLock -> host.wakeLock(e.hold, e.timeoutMs)
+                is Effect.Notify -> notify = true
+                is Effect.Earcon, is Effect.Speak, is Effect.Haptic, is Effect.Alert -> host.cue(e)
+                is Effect.RouteMic -> pending.addLast(CaptureEvent.RouteFailed(clock.mono(), "earbud_route_not_built"))
+                Effect.ClearRoute, is Effect.KickUpload, is Effect.PersistSnapshot -> Unit
             }
         } catch (t: Exception) {
             log("effect $e failed", t)
             runCatching { emit(EventBody.Error("effect_failed", "${e.javaClass.simpleName}: ${t.message}".take(500))) }
             if (e is Effect.OpenSession) {
                 abandonSession()
-                pending.addLast(CaptureEvent.SessionFailed(clock.mono(), e.session, t.message ?: t.javaClass.simpleName))
+                pending.addLast(CaptureEvent.SessionOpenFailed(clock.mono(), e.id, t.message ?: t.javaClass.simpleName))
             }
         }
     }
@@ -198,13 +232,14 @@ class CaptureController(
         lastFlush = clock.mono().value
     }
 
-    private fun startAudio() {
+    private fun startAudio(reason: EpochReason) {
+        if (capture.isRunning) return
         try {
-            capture.start(captureConfig, EpochReason.SHIFT_START)
+            capture.start(captureConfig, reason)
         } catch (t: AudioStartException) {
             log("audio start failed", t)
             drainSignals()
-            pending.addLast(CaptureEvent.AudioStartFailed(clock.mono(), t.message ?: "audio_start_failed"))
+            pending.addLast(CaptureEvent.AudioFailed(clock.mono(), -1, t.message ?: "audio_start_failed"))
         }
         drainSignals()
     }
@@ -212,6 +247,22 @@ class CaptureController(
     private fun stopAudio() {
         if (capture.isRunning) capture.stop()
         drainSignals()
+    }
+
+    private fun sensing(mode: SensingMode) {
+        val want = when (mode) {
+            SensingMode.OFF -> null
+            SensingMode.IDLE, SensingMode.PAUSED -> LocationMode.IDLE
+            SensingMode.RECORDING -> LocationMode.RECORDING
+        }
+        val now = trailMode
+        when {
+            want == now -> Unit
+            want == null -> trail.stop()
+            now == null -> trail.start(want)
+            else -> trail.setMode(want)
+        }
+        trailMode = want
     }
 
     private fun closeShift() {
@@ -226,24 +277,25 @@ class CaptureController(
     private fun openSession(e: Effect.OpenSession) {
         drainSignals()
         val r = checkNotNull(router) { "no shift log" }
-        // The epoch the button saw; if the recorder restarted in between, start at the new epoch's head.
+        // The epoch the trigger saw; if the recorder restarted in between (or is starting now), start
+        // at the current epoch's head with no pre-roll.
         val current = checkNotNull(capture.epoch.value) { "audio is not running" }
-        val (epoch, startFrame, preRoll) =
-            if (current.index == e.epoch) Triple(current, e.startFrame, e.preRollMs)
-            else Triple(current, capture.ring.writePos().value, 0)
-        val open = sessionOpen(e, epoch.index, startFrame, preRoll)
+        val (startFrame, preRoll) =
+            if (current.index == e.epoch) e.startFrame.value to e.preRollMs
+            else capture.ring.writePos().value to 0
+        val open = sessionOpen(e, current.index, startFrame, preRoll)
         val dir = store.create(open)
-        r.attachSession(store.openEventLog(e.session))?.let { stale ->
+        r.attachSession(store.openEventLog(e.id))?.let { stale ->
             log("a session log was still attached", null)
             stale.close()
         }
         emitAnchor(AnchorReason.SESSION_OPEN)
-        emit(EventBody.SessionStart(e.session.value, e.shift.value, e.trigger, epoch.index, startFrame, preRoll, SessionPurpose.REPORT))
-        val cap = RecordingSession.open(e.session, epoch, FramePos(startFrame), preRoll)
-        val writer = SessionAudioWriter(capture.ring, cap, PcmChunkWriter(e.session, dir.audio, cipher))
-        val encoder = ChunkEncoder(e.session, dir.audio, cipher, backend)
+        emit(EventBody.SessionStart(e.id.value, e.shift.value, e.trigger, current.index, startFrame, preRoll, SessionPurpose.REPORT))
+        val cap = RecordingSession.open(e.id, current, FramePos(startFrame), preRoll)
+        val writer = SessionAudioWriter(capture.ring, cap, PcmChunkWriter(e.id, dir.audio, cipher))
+        val encoder = ChunkEncoder(e.id, dir.audio, cipher, backend)
         encoder.onBackendFailure = { seq, id, why -> emit(EventBody.Error("flac_backend_failed", "seq=$seq $id: $why".take(500))) }
-        rec = OpenRecording(e.session, writer, encoder, mutableListOf(cap))
+        rec = OpenRecording(e.id, writer, encoder, mutableListOf(cap))
         capture.requestAnchor()
     }
 
@@ -251,7 +303,7 @@ class CaptureController(
         val route = capture.currentRoute()
         return SessionOpen(
             schemaVersion = SessionManifest.SCHEMA_VERSION,
-            sessionId = e.session.value,
+            sessionId = e.id.value,
             shiftId = e.shift.value,
             purpose = SessionPurpose.REPORT,
             tool = identity.tool,
@@ -275,38 +327,47 @@ class CaptureController(
         )
     }
 
+    /** Stops keeping audio at [Effect.CloseSession.endFrame] (or the ring head), logs `end`, revokes. */
     private fun closeSession(e: Effect.CloseSession) {
         val r = rec
-        if (r == null || r.id != e.session) {
+        if (r == null || r.id != e.id) {
             // Open failed earlier: seal whatever exists (normally nothing).
-            router?.detachSession()?.let { seal(e.session, it, e.reason) }
+            closed[e.id] = router?.detachSession()
             return
         }
-        pumpRecording()
+        val hint = e.endFrame?.value
         val epochNow = capture.epoch.value
+        if (hint == null || epochNow?.index != r.writer.cursorEpoch || !capture.isRunning) pumpRecording()
         val endEpoch = r.writer.cursorEpoch
-        val endFrame = if (epochNow?.index == endEpoch && capture.isRunning) capture.ring.writePos().value else r.writer.position
+        val live = epochNow?.index == endEpoch && capture.isRunning
+        val head = if (live) capture.ring.writePos().value else r.writer.position
+        val endFrame = if (live && hint != null) hint.coerceIn(r.writer.position, head) else head
         val fin = r.writer.finish(endFrame)
         logLost(fin)
         fin.closed.forEach { encode(r, it) }
-        emit(EventBody.End(e.reason, endEpoch, endFrame))
+        emit(EventBody.End(e.reason, endEpoch, endFrame, phrase = e.phrase))
         emitAnchor(AnchorReason.SESSION_CLOSE)
         r.capabilities.forEach { it.revoke() }
         rec = null
         if (capture.isRunning) capture.requestAnchor()
-        val logFile = router?.detachSession()
-        seal(e.session, logFile, e.reason)
+        closed[e.id] = router?.detachSession()
     }
 
-    private fun seal(id: SessionId, logFile: EventLogWriter?, reason: EndReason) {
+    /** [finalize]: report `FinalizeDone` (Seal); a Trash expects none. */
+    private fun seal(id: SessionId, reason: EndReason, finalize: Boolean) {
+        val logFile = closed.remove(id)
         val result = try {
             sealer.seal(id, logFile, reason)
         } catch (t: Exception) {
             log("seal $id failed", t)
             SealResult.Unrecoverable(t.message ?: t.javaClass.simpleName)
         }
-        if (result !is SealResult.Sealed) emit(EventBody.Error("seal_failed", "${id.value}: $result".take(500)))
+        if (result !is SealResult.Sealed && result != SealResult.Cancelled) emit(EventBody.Error("seal_failed", "${id.value}: $result".take(500)))
         onSealed(id, result)
+        if (finalize) {
+            val ok = result is SealResult.Sealed
+            pending.addLast(CaptureEvent.FinalizeDone(clock.mono(), id, ok, if (ok) null else result.toString()))
+        }
     }
 
     private fun abandonSession() {
@@ -322,9 +383,21 @@ class CaptureController(
         val r = router
         for (s in sigs) {
             r?.let { AudioEvents.bodies(s).forEach { b -> it.emit(s.at.value, clock.bootCount(), b) } }
-            if (s is AudioSignal.CaptureFailed && _state.value != ShiftState.Off) {
-                pending.addLast(CaptureEvent.MicLost(s.at, "code=${s.code} ${s.detail}"))
-            }
+            if (_model.value.state == CaptureState.Off) continue
+            // Reducer events use the state thread's clock so their times never go backwards.
+            val now = clock.mono()
+            when (s) {
+                is AudioSignal.EpochStarted -> CaptureEvent.AudioStarted(now, s.epoch)
+                is AudioSignal.ClientSilenced -> CaptureEvent.ClientSilenced(now, s.silenced)
+                is AudioSignal.ZeroRun -> CaptureEvent.ZeroRun(
+                    now, if (s.ended) s.frames * 1_000 / captureConfig.sampleRate else captureConfig.zeroRunMs.toLong(), s.ended,
+                )
+                is AudioSignal.RouteChanged -> CaptureEvent.RouteChanged(now, s.from.wire, s.to.wire)
+                is AudioSignal.CaptureFailed -> CaptureEvent.AudioFailed(now, s.code, s.detail)
+                // A read error: core-audio reopens the recorder itself (T1.3) and the gap is logged above,
+                // so rows 18/19/41 (AudioReadError) are for an AudioCapture that doesn't.
+                is AudioSignal.ReadError, is AudioSignal.Anchor, is AudioSignal.Overrun -> null
+            }?.let { pending.addLast(it) }
         }
         if (!dispatching && pending.isNotEmpty()) dispatch(pending.removeFirst())
     }

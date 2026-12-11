@@ -33,7 +33,7 @@ import java.util.Date
 
 /** Labels come from the app (strings.xml), so the SDK carries no UI copy. */
 data class ShiftHomeLabels(
-    val off: String, val listening: String, val recording: String,
+    val off: String, val listening: String, val recording: String, val paused: String,
     val startShift: String, val stopShift: String, val record: String, val stopRecording: String,
     val grantPermissions: String, val missingPrefix: String, val locationWarning: String,
     val sessionsTitle: String, val noSessions: String,
@@ -62,6 +62,7 @@ fun ShiftHome(
         val title = when (state.phase) {
             UiPhase.OFF -> labels.off
             UiPhase.LISTENING -> labels.listening
+            UiPhase.PAUSED -> labels.paused
             UiPhase.RECORDING -> labels.recording + (state.recordingSinceElapsedMs?.let { " " + timer(it, elapsedRealtimeMs) } ?: "")
         }
         Text(title, style = MaterialTheme.typography.headlineMedium)
@@ -77,7 +78,8 @@ fun ShiftHome(
                 }
                 Button(onStartShift, primary, enabled = preflight.canStart) { Text(labels.startShift) }
             }
-            UiPhase.LISTENING -> {
+            // A press overrides most pauses (08 §2.4 row 58); the SDK says no for a call or a blocked mic.
+            UiPhase.LISTENING, UiPhase.PAUSED -> {
                 Button(onRecord, primary) { Text(labels.record) }
                 OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
             }

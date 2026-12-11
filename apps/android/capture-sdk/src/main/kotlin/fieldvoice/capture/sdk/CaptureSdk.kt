@@ -12,7 +12,9 @@ import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import fieldvoice.capture.sdk.runtime.CaptureIdentity
 import fieldvoice.capture.sdk.runtime.SessionCatalog
-import fieldvoice.capture.sdk.state.ShiftState
+import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.CaptureParams
+import fieldvoice.capture.sdk.state.CaptureState
 import fieldvoice.context.sensors.trail.LocationTrail
 import fieldvoice.core.audio.android.AndroidMonoClock
 import fieldvoice.core.model.MonoClock
@@ -35,9 +37,11 @@ data class CaptureSdkConfig(
     /** Placeholders until enrolment (T2.5). */
     val userId: String = CaptureIdentity.UNENROLLED_USER,
     val deviceId: String = CaptureIdentity.UNENROLLED_DEVICE,
+    /** Recording length cap for this tool (12 R2): 5 min by default; clamped to the compiled 15 min. */
+    val maxRecordingMs: Long = CaptureParams.DEFAULT_MAX_DURATION_MS,
 )
 
-enum class UiPhase { OFF, LISTENING, RECORDING }
+enum class UiPhase { OFF, LISTENING, RECORDING, PAUSED }
 
 /** What the home screen shows (08 §1.9 `ShiftUiState`, T1.7 subset). */
 data class ShiftUiState(
@@ -95,6 +99,7 @@ object CaptureSdk {
         val trail: LocationTrail,
         val identity: CaptureIdentity,
         val catalog: SessionCatalog,
+        val params: CaptureParams,
     )
 
     @Volatile private var runtime: Runtime? = null
@@ -117,7 +122,7 @@ object CaptureSdk {
         // no_backup keeps files and keys out of every backup (10 §4.6).
         val cipher: FileCipher = AndroidSecurity.create(app).fileCipher
         val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
-        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store))
+        val rt = Runtime(app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs))
         runtime = rt
         io.execute {
             // Process death left Sessions without a manifest: seal them before anything else (08 §2.6).
@@ -181,13 +186,15 @@ object CaptureSdk {
         _shift.value = ShiftUiState()
     }
 
-    internal fun publish(state: ShiftState) {
-        _shift.value = when (state) {
-            ShiftState.Off -> ShiftUiState()
-            is ShiftState.Idle -> ShiftUiState(UiPhase.LISTENING, state.shift.value)
-            is ShiftState.Recording -> ShiftUiState(
-                UiPhase.RECORDING, state.shift.value, state.session.value, state.startedAt.value / 1_000_000,
-            )
+    internal fun publish(model: CaptureModel) {
+        val shift = model.shift?.id?.value
+        _shift.value = when (val s = model.state) {
+            CaptureState.Off -> ShiftUiState()
+            is CaptureState.Recording -> ShiftUiState(UiPhase.RECORDING, shift, s.session.value, s.startedAt.value / 1_000_000)
+            is CaptureState.Closing -> ShiftUiState(UiPhase.RECORDING, shift, s.rec.session.value, s.rec.startedAt.value / 1_000_000)
+            is CaptureState.Paused -> ShiftUiState(UiPhase.PAUSED, shift)
+            is CaptureState.Starting, is CaptureState.Idle, is CaptureState.Finalizing, is CaptureState.Stopping ->
+                ShiftUiState(UiPhase.LISTENING, shift)
         }
     }
 

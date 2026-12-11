@@ -14,8 +14,10 @@ import fieldvoice.capture.sdk.CaptureSdk.TAG
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
 import fieldvoice.capture.sdk.runtime.SignalQueue
-import fieldvoice.capture.sdk.state.ShiftState
-import fieldvoice.capture.sdk.state.SimpleCaptureReducer
+import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.CaptureParams
+import fieldvoice.capture.sdk.state.CaptureReducer
+import fieldvoice.capture.sdk.state.CaptureState
 import fieldvoice.core.audio.android.AndroidAudioCapture
 import fieldvoice.core.audio.android.MediaCodecFlacEncoder
 import fieldvoice.core.audio.flac.FlacSelfTest
@@ -57,7 +59,7 @@ class CaptureService : Service(), CaptureHost {
             capture = capture,
             signals = signals,
             clock = rt.clock,
-            reducer = SimpleCaptureReducer(UlidGenerator(rt.clock)),
+            reducer = CaptureReducer(rt.params, UlidGenerator(rt.clock)),
             store = rt.store,
             cipher = rt.cipher,
             trail = trail,
@@ -93,7 +95,7 @@ class CaptureService : Service(), CaptureHost {
             CaptureIntents.ACTION_RECORD -> post { it.recordNow(trigger) }
             CaptureIntents.ACTION_STOP_RECORDING -> post { it.stopRecording(trigger) }
             CaptureIntents.ACTION_STOP_SHIFT -> post { it.stopShift(trigger) }
-            else -> post { if (it.state.value == ShiftState.Off) stopService() }
+            else -> post { if (it.model.value.state == CaptureState.Off) stopService() }
         }
         return START_NOT_STICKY
     }
@@ -101,10 +103,10 @@ class CaptureService : Service(), CaptureHost {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
-        executor.submit { guarded { if (controller.state.value != ShiftState.Off) controller.stopShift(Trigger.SYSTEM) } }
+        executor.submit { guarded { if (controller.model.value.state != CaptureState.Off) controller.stopShift(Trigger.SYSTEM) } }
         executor.shutdown()
         if (!executor.awaitTermination(10, TimeUnit.SECONDS)) Log.w(TAG, "capture thread did not stop in time")
-        wakeLock(false)
+        wakeLock(false, 0)
         CaptureSdk.detach(this)
         super.onDestroy()
     }
@@ -129,7 +131,7 @@ class CaptureService : Service(), CaptureHost {
     // ServiceCompat drops the API 30 type bits on API 29 (minSdk), where only the manifest type counts.
     @SuppressLint("InlinedApi")
     private fun enterForeground(): Boolean {
-        val n = notifications.build(controller.state.value, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtimeNanos())
+        val n = notifications.build(controller.model.value, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtimeNanos())
         // Passing `location` without a location permission throws on 14+ (08 §8.1 notes): then mic only.
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
@@ -148,20 +150,21 @@ class CaptureService : Service(), CaptureHost {
 
     // ---- CaptureHost (called on the capture thread) --------------------------------------------
 
-    override fun publish(state: ShiftState) {
-        CaptureSdk.publish(state)
-        if (state == ShiftState.Off || !inForeground) return
-        notifications.update(notifications.build(state, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtimeNanos()))
+    override fun publish(model: CaptureModel) {
+        CaptureSdk.publish(model)
+        if (model.state == CaptureState.Off || !inForeground) return
+        notifications.update(notifications.build(model, System.currentTimeMillis(), android.os.SystemClock.elapsedRealtimeNanos()))
     }
 
-    override fun wakeLock(on: Boolean) {
+    override fun wakeLock(on: Boolean, timeoutMs: Long) {
         synchronized(this) {
             if (on) {
                 val wl = wakeLock ?: getSystemService(PowerManager::class.java)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "fieldvoice:recording").also { wakeLock = it }
                 wl.setReferenceCounted(false)
-                // 08 §4.1: Recording/Finalizing hold a partial wake lock, timeout = max duration + 60 s.
-                wl.acquire(WAKE_LOCK_TIMEOUT_MS)
+                // 08 §4.1: Recording/Finalizing hold a partial wake lock; the reducer sets the timeout
+                // (recording: the length cap + 60 s), bounded here by the compiled cap.
+                wl.acquire(timeoutMs.takeIf { it > 0 }?.coerceAtMost(WAKE_LOCK_TIMEOUT_MS) ?: WAKE_LOCK_TIMEOUT_MS)
             } else {
                 wakeLock?.takeIf { it.isHeld }?.release()
             }
@@ -176,7 +179,7 @@ class CaptureService : Service(), CaptureHost {
 
     private companion object {
         const val TICK_MS = 250L
-        /** 15 min compiled recording cap (12 R2) + 60 s. */
-        const val WAKE_LOCK_TIMEOUT_MS = 16 * 60 * 1000L
+        /** The compiled recording cap (12 R2) + 60 s. */
+        const val WAKE_LOCK_TIMEOUT_MS = CaptureParams.MAX_DURATION_CAP_MS + CaptureParams.WAKE_LOCK_SLACK_MS
     }
 }
