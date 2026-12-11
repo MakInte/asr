@@ -10,7 +10,7 @@ plugins {
 
 // ---- Module dependency rules (08 §1.1) --------------------------------------------------------
 // Collected at configuration time so the check is configuration-cache safe.
-val pureJvmModules = setOf(":core-model", ":wakeword-api")
+val pureJvmModules = setOf(":core-model", ":wakeword-api", ":wakeword-sherpa")
 val forbiddenDirect = mapOf(
     ":ui-components" to setOf(":storage", ":sync"),
 )
@@ -24,6 +24,7 @@ val recordingAuthorityModules = setOf("core-audio", "capture-sdk")
 val allowedDeps = mapOf(
     ":core-model" to emptySet<String>(),
     ":wakeword-api" to setOf(":core-model"),
+    ":wakeword-sherpa" to setOf(":wakeword-api", ":core-model"),
 )
 
 val moduleGraph = objects.mapProperty(String::class.java, String::class.java)

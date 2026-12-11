@@ -12,6 +12,13 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // sherpa-onnx is not on Maven Central. JitPack serves the official GitHub release assets
+        // byte for byte (sha256 checked against github.com/k2-fsa/sherpa-onnx/releases, T1.9);
+        // verification-metadata.xml pins them. Only this group may come from JitPack.
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") { name = "JitPack" } }
+            filter { includeGroup("com.github.k2-fsa.sherpa-onnx") }
+        }
     }
 }
 
@@ -21,6 +28,7 @@ rootProject.name = "fieldvoice-android"
 include(
     ":core-model",
     ":wakeword-api",
+    ":wakeword-sherpa",
     ":core-audio",
     ":context-sensors",
     ":storage",

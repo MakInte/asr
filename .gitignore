@@ -38,6 +38,9 @@ sdkconfig.old
 
 # --- Models, environments, caches ---
 models/
+# Android on-device models (apps/android/tools/fetch-models.sh) and synthesized KWS replay audio
+apps/android/models/
+evals/wakeword/audio/
 .venv/
 __pycache__/
 *.pyc

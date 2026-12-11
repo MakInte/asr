@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Downloads the on-device models into apps/android/models/ (gitignored; never commit models).
+# Every download is pinned by URL and sha256. Usage: tools/fetch-models.sh   (from apps/android)
+#
+# | Model | Archive | Licence | Files we use (size) |
+# |---|---|---|---|
+# | sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01 (English KWS, BPE-500, trained on GigaSpeech XL) | 17 626 723 B | Apache-2.0 (model card front matter; k2-fsa/sherpa-onnx is Apache-2.0) | encoder int8 4 807 159 B, decoder fp32 1 063 189 B, joiner int8 163 380 B, tokens.txt 5 006 B, bpe.model 244 837 B (build-time tokens only) |
+#
+# Source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models (checksum.txt there lists the
+# same sha256). The "-mobile" variant is not used: its int8 encoder fails in onnxruntime with
+# sherpa-onnx 2.0.4 (Reshape error), see docs/android-research/13-progress.md T1.9.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+dest=models/kws
+mkdir -p "$dest"
+
+fetch() { # url sha256 out
+  local url="$1" sha="$2" out="$3"
+  if [ -f "$out" ] && echo "$sha  $out" | shasum -a 256 -c --status; then return 0; fi
+  curl -fL --retry 3 -o "$out.part" "$url"
+  echo "$sha  $out.part" | shasum -a 256 -c --status || { echo "sha256 mismatch for $url" >&2; rm -f "$out.part"; exit 1; }
+  mv "$out.part" "$out"
+}
+
+kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+fetch "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$kws.tar.bz2" \
+  f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a "$dest/$kws.tar.bz2"
+rm -rf "${dest:?}/$kws"
+tar -xjf "$dest/$kws.tar.bz2" -C "$dest" \
+  "$kws/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" \
+  "$kws/decoder-epoch-12-avg-2-chunk-16-left-64.onnx" \
+  "$kws/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx" \
+  "$kws/tokens.txt" "$kws/bpe.model" "$kws/README.md"
+# sherpa adds the default keywords file to every stream; each keyword set brings its own.
+: > "$dest/$kws/keywords-empty.txt"
+rm "$dest/$kws.tar.bz2"
+echo "KWS model ready in $dest/$kws"

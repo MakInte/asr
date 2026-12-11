@@ -1,0 +1,29 @@
+plugins {
+    alias(libs.plugins.fieldvoice.jvm.library)
+}
+
+// Engine module: may depend only on wakeword-api/core-model (checkModuleGraph). The sherpa
+// binding itself is not a main dependency: the Android AAR and the JVM jar define the same class
+// names with different APIs, so each side implements KwsBackend (Android: capture-sdk).
+dependencies {
+    api(project(":wakeword-api"))
+    testImplementation(testFixtures(project(":core-model")))
+    testImplementation(libs.sherpa.onnx.jvm)
+    testRuntimeOnly(libs.sherpa.onnx.native.osx.aarch64)
+    testRuntimeOnly(libs.sherpa.onnx.native.linux.x64)
+}
+
+// Host replay (08 §9.2): the same model files as the APK, fetched by tools/fetch-models.sh;
+// audio from tools/make-kws-fixtures.sh. The replay test skips (with the reason) if either is missing.
+val repoRoot = rootProject.layout.projectDirectory.dir("../..")
+val kwsModelDir = rootProject.layout.projectDirectory.dir("models/kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01")
+val kwsAudioDir = repoRoot.dir("evals/wakeword/audio")
+tasks.withType<Test>().configureEach {
+    systemProperty("fieldvoice.kws.modelDir", kwsModelDir.asFile.absolutePath)
+    systemProperty("fieldvoice.kws.audioDir", kwsAudioDir.asFile.absolutePath)
+    systemProperty("fieldvoice.kws.report", repoRoot.file("evals/wakeword/report.json").asFile.absolutePath)
+    // Re-run when the model or the audio changes (the directories may be absent).
+    inputs.files(fileTree(kwsModelDir)).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("kwsModel")
+    inputs.files(fileTree(kwsAudioDir)).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("kwsAudio")
+    outputs.file(repoRoot.file("evals/wakeword/report.json")).withPropertyName("kwsReport").optional()
+}
