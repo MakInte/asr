@@ -259,7 +259,13 @@ paths:
       summary: Fetch the review bundle for the session
       description: |
         While the pipeline runs, `session.state` is not `processed` and `session.poll_after_s`
-        says when to ask again.
+        says when to ask again. An urgent session's placeholder report (09 §4.7) is listed from the
+        moment the session opens.
+
+        Development only (plan 13 P7, off in production): with the server's stub mode on, the first
+        fetch stores a canned fixture from `schemas/fixtures/review-bundle/` as the result, named by
+        the `X-Stub-Fixture` request header or picked round robin, and echoes the name in the
+        `X-Stub-Fixture` response header. Later fetches return the stored reports at their current versions.
       responses:
         '200':
           description: Review bundle
@@ -377,6 +383,13 @@ paths:
         - oidc: [read]
       tags: [reports]
       summary: Confirm, cancel or dispute the location of a report
+      description: |
+        Author only (403 otherwise). `confirm` → `confirmed` (with `channel: auto`, `auto_accepted`, only for
+        an auto-accept-eligible implicit report); `cancel` → `withdrawn` (an urgent report stays urgent and
+        visible to supervisors); `location_wrong` → `pending_review`; `location_ok` keeps the state. Each
+        change bumps `version`. A stale `If-Match` is 412 `version_conflict` with `current_version` and the
+        current `report` in the problem body. 409 `invalid_transition`: the report was withdrawn, or it is
+        an answer (never confirmed). A replay under the same `Idempotency-Key` returns the current report.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdemKey'
@@ -394,6 +407,7 @@ paths:
             application/json:
               schema:
                 $ref: './review-bundle.schema.json#/$defs/report'
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
@@ -411,7 +425,11 @@ paths:
         - oidc: [read]
       tags: [reports]
       summary: Edit a report's fields, words, pin, type or severity
-      description: Lowering severity needs a supervisor (403). The server may re-run from `extract`.
+      description: |
+        Author or supervisor. Lowering severity needs a supervisor (403); raising is allowed for anyone.
+        All ops apply or none (422 with `/ops/<i>` pointers). The server may re-run from `extract`.
+        A stale `If-Match` is 412 `version_conflict` as for confirmations; 409 `invalid_transition` when a
+        field worker revises a withdrawn report.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdemKey'
@@ -428,9 +446,11 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/RevisionAccepted' }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
         '412': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
         '428': { $ref: '#/components/responses/Problem' }

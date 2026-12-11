@@ -1,0 +1,28 @@
+{
+  "session": { "id": "01JF4A6F7G8H9J0K1M2N3P4Q5R", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_screen", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 900, "end_ms": 8300, "text": "meter at the uh the back of the the seal's broken and the glass is",
+      "words": [
+        { "w": "meter", "t_ms": 900, "end_ms": 1300, "conf": 0.71 }, { "w": "seal's", "t_ms": 4200, "end_ms": 4700, "conf": 0.38 },
+        { "w": "broken", "t_ms": 4700, "end_ms": 5200, "conf": 0.44 }, { "w": "glass", "t_ms": 6400, "end_ms": 6900, "conf": 0.29 }
+      ] }]
+  },
+  "reports": [{
+    "id": "rpt_screen", "version": 1, "type": "utility.meter_issue@1.0.0", "severity": "low", "urgent": false,
+    "review_state": "pending_review", "auto_accept_eligible": false, "title": "Meter seal broken (unclear audio)",
+    "fields": { "issue": "seal_broken", "meter_id": null, "notes": "glass damage possible" },
+    "slots": [
+      { "key": "issue", "label": "Issue", "display": "Meter seal broken", "confidence": 0.42,
+        "evidence": { "text": "seal's broken", "start_ms": 4200, "end_ms": 5200 }, "editable": true },
+      { "key": "notes", "label": "Notes", "display": "Glass damage possible", "confidence": 0.3,
+        "evidence": { "text": "the glass is", "start_ms": 6100, "end_ms": 6900 }, "editable": true }
+    ],
+    "location": { "verdict": "pin", "point": { "type": "Point", "coordinates": [-82.98412, 39.95517] }, "radius68_m": 8, "radius95_m": 18,
+      "explanation": "Your position when you spoke." },
+    "confidence": { "asr_mean": 0.48, "low_conf_word_share": 0.41, "geo": 0.85, "overall": 0.4 },
+    "review_policy": { "kind": "screen_only" },
+    "spoken_summary": "I didn't catch all of that. Check the meter report on screen."
+  }],
+  "answer": null
+}

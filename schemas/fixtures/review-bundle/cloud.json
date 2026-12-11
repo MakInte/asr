@@ -1,0 +1,31 @@
+{
+  "session": { "id": "01JF4A2B3C4D5E6F7G8H9J0K1M", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_cloud", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 700, "end_ms": 6100,
+      "text": "I can hear a transformer humming really loud somewhere over there, can't tell which one" }]
+  },
+  "reports": [{
+    "id": "rpt_cloud", "version": 1, "type": "utility.equipment_noise@1.0.0", "severity": "medium", "urgent": false,
+    "review_state": "pending_review", "auto_accept_eligible": false, "title": "Loud transformer hum",
+    "fields": { "equipment": "transformer", "symptom": "loud_hum", "asset_id": null },
+    "slots": [
+      { "key": "equipment", "label": "Equipment", "display": "Transformer, loud hum", "confidence": 0.86,
+        "evidence": { "text": "transformer humming really loud", "start_ms": 1500, "end_ms": 3300 }, "editable": true },
+      { "key": "location", "label": "Location", "display": "Somewhere near you, not pinned down", "confidence": 0.35,
+        "evidence": { "text": "somewhere over there", "start_ms": 3300, "end_ms": 4400 }, "editable": true }
+    ],
+    "location": {
+      "verdict": "cloud",
+      "point": { "type": "Point", "coordinates": [-82.99872, 39.96118] },
+      "radius68_m": 150, "radius95_m": 350,
+      "region68": { "type": "Polygon", "coordinates": [[[-82.99872,39.962527],[-82.997841,39.962347],[-82.997198,39.961854],[-82.996962,39.96118],[-82.997198,39.960506],[-82.997841,39.960013],[-82.99872,39.959833],[-82.999599,39.960013],[-83.000242,39.960506],[-83.000478,39.96118],[-83.000242,39.961854],[-82.999599,39.962347],[-82.99872,39.962527]]] },
+      "region95": { "type": "Polygon", "coordinates": [[[-82.99872,39.964324],[-82.996669,39.963903],[-82.995168,39.962752],[-82.994618,39.96118],[-82.995168,39.959608],[-82.996669,39.958457],[-82.99872,39.958036],[-83.000771,39.958457],[-83.002272,39.959608],[-83.002822,39.96118],[-83.002272,39.962752],[-83.000771,39.963903],[-82.99872,39.964324]]] },
+      "explanation": "No landmark or distance in what you said, so this is the area around where you were standing (within about 1,150 ft)."
+    },
+    "confidence": { "asr_mean": 0.91, "low_conf_word_share": 0.05, "geo": 0.3, "overall": 0.62 },
+    "review_policy": { "kind": "explicit", "offer_escalation": false },
+    "spoken_summary": "Loud transformer hum, somewhere near you, location unclear, medium severity. Confirm, or set the location on screen?"
+  }],
+  "answer": null
+}

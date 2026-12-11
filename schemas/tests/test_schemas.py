@@ -132,3 +132,43 @@ def test_session_open_without_device_fails():
     o = json.loads((SESSIONS[0] / "open.json").read_text())
     del o["device"]
     assert not validator("session-open").is_valid(o)
+
+
+# ---- review fixtures cover every case the phone reviews (plan 13 T4.1) ------------------------
+
+REVIEW_FIXTURES = {p.stem: json.loads(p.read_text()) for p in sorted((FIXTURES / "review-bundle").glob("*.json"))}
+REPORTS = [(name, r) for name, b in REVIEW_FIXTURES.items() for r in b["reports"]]
+
+
+def test_review_fixtures_cover_every_verdict_and_policy():
+    verdicts = {r["location"]["verdict"] for _, r in REPORTS if "location" in r}
+    assert verdicts == {"pin", "cloud", "candidates", "corridor", "unresolved"}
+    assert {r["review_policy"]["kind"] for _, r in REPORTS} == {"implicit", "explicit", "ask_slot", "screen_only", "answer"}
+    assert any(r["urgent"] and r["review_state"] == "machine_draft" for _, r in REPORTS)  # urgent, unconfirmed
+    assert any(r.get("auto_accept_eligible") and r["review_policy"]["kind"] == "implicit" for _, r in REPORTS)
+    answers = [b["answer"] for b in REVIEW_FIXTURES.values() if b["session"]["outcome"] == "answer"]
+    assert any(a["covered"] and a["citations"] for a in answers)
+    assert any(a["refused"] and not a["covered"] and a["answer"] is None for a in answers)
+
+
+def _points(loc):
+    if "point" in loc:
+        yield loc["point"]["coordinates"]
+    for c in loc.get("candidates", []):
+        yield c["coordinates"]
+    if "corridor" in loc:
+        yield from loc["corridor"]["coordinates"]
+    for region in ("region68", "region95"):
+        if region in loc:
+            for ring in loc[region]["coordinates"]:
+                assert ring[0] == ring[-1], "polygon rings must be closed"
+                yield from ring
+
+
+@pytest.mark.parametrize(("name", "report"), REPORTS, ids=[f"{n}:{r['id']}" for n, r in REPORTS])
+def test_review_fixture_geometry_is_lon_lat_in_the_us(name, report):
+    for lon, lat in _points(report.get("location", {})):
+        assert -125 <= lon <= -66 and 24 <= lat <= 50, (name, lon, lat)  # US pilot (ADR-0001), [lon, lat]
+    loc = report.get("location", {})
+    if "region68" in loc and "radius68_m" in loc and "radius95_m" in loc:
+        assert loc["radius68_m"] < loc["radius95_m"]

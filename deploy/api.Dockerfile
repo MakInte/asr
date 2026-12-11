@@ -7,6 +7,7 @@ COPY packages/fieldvoice-core /src/packages/fieldvoice-core
 COPY services/api/pyproject.toml services/api/uv.lock /src/services/api/
 RUN uv sync --locked --no-dev --no-install-project
 COPY services/api /src/services/api
+COPY schemas/fixtures/review-bundle /src/schemas/fixtures/review-bundle
 RUN uv sync --locked --no-dev --no-editable && useradd --system --uid 10001 fv
 USER fv
 EXPOSE 8000

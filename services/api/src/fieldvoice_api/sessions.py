@@ -19,7 +19,9 @@ from .db import Database, Principal
 from .deps import db, require, store
 from .digest import jcs, parse_repr_digest, repr_digest
 from .problems import ApiError, not_found
+from .report_store import create_placeholder, create_stub_result, session_reports, stub_result
 from .store import ObjectStore
+from .stub import HEADER as STUB_HEADER
 
 router = APIRouter(tags=["sessions"])
 
@@ -206,6 +208,8 @@ async def put_session(sid: Sid, request: Request, p: Principal = Depends(require
                  opened.created_utc_ms, psycopg.types.json.Jsonb(body), bool(opened.urgent_hint),
                  bool(opened.urgent_hint), throttled))).fetchone()
             if row is not None:
+                if opened.urgent_hint:
+                    await create_placeholder(conn, row, opened, throttled=throttled)
                 return JSONResponse(session_view(row, {}, set()), status_code=201)
             # Lost an insert race, or the id belongs to someone this caller can't see.
             existing = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
@@ -479,12 +483,29 @@ REVIEW_STATES = {"receiving", "queued", "processing", "processed", "failed"}
 @router.get("/sessions/{sid}/result", operation_id="getSessionResult")
 async def get_result(sid: Sid, request: Request, p: Principal = Depends(require(READ)),
                      database: Database = Depends(db)):
-    """No pipeline yet: a review bundle that says "not ready, ask again" (the stub report is T4.1)."""
+    """The review bundle. No pipeline yet: in stub mode (plan 13 P7) the first fetch stores a canned
+    fixture as the result, chosen by `X-Stub-Fixture` or round robin, and later fetches return the stored
+    reports at their current versions. Otherwise "not ready, ask again", with any urgent placeholder."""
+    catalog = request.app.state.fixtures
+    headers = {}
     async with database.as_principal(p, request.state.request_id) as conn:
         row = await load_session(conn, p, sid, own=False)
+        result = await stub_result(conn, sid)
+        if result is None and catalog is not None:
+            name = catalog.pick(request.headers.get(STUB_HEADER))
+            bundle = catalog.bundle(name)
+            await create_stub_result(conn, row, name, bundle)
+            result = await stub_result(conn, sid)
+        reports = await session_reports(conn, sid)
+    if result is not None:
+        if result["source"].startswith("stub:"):
+            headers[STUB_HEADER] = result["source"].removeprefix("stub:")
+        session = {"id": sid, "state": "processed", "stage": None, "outcome": result["outcome"]}
+        body = {"session": session, "transcript": result["transcript"], "reports": reports, "answer": result["answer"]}
+        return JSONResponse(body, headers=headers)
     state = row["state"] if row["state"] in REVIEW_STATES else "failed"
     return {
         "session": {"id": row["id"], "state": state, "stage": row["stage"], "outcome": row["outcome"],
                     "poll_after_s": POLL_AFTER_S},
-        "transcript": None, "reports": [], "answer": None,
+        "transcript": None, "reports": reports, "answer": None,
     }

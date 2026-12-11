@@ -35,7 +35,7 @@ def tx(conn, org=None, user=None, roles=("supervisor",)):
 
 
 @pytest.fixture(scope="module")
-def seeded(client, pg):
+def seeded(client, stub_client, pg):
     """At least one row in every tenant table for both orgs, written through the API."""
     out = {}
     for org in ("A", "B"):
@@ -49,6 +49,14 @@ def seeded(client, pg):
         r = client.put(f"/api/v1/devices/{device}/trail/{ulid()}", content=body,
                        headers={**c.upload, "Repr-Digest": digest(body), "Content-Type": "application/x-ndjson"})
         assert r.status_code == 201, r.text
+        # report, report_revision, session_result: a stub result on an urgent session, then a confirmation
+        s = Caller(stub_client, org=org)
+        sid, _, _ = open_session(s, urgent=True)
+        rpt = stub_client.get(f"/api/v1/sessions/{sid}/result", headers={**s.read, "X-Stub-Fixture": "hazard-pin"})
+        rpt = rpt.json()["reports"][0]
+        r = stub_client.post(f"/api/v1/reports/{rpt['id']}/confirmations", headers={**s.read, "If-Match": f'"{rpt["version"]}"'},
+                             json={"action": "confirm", "channel": "voice"})
+        assert r.status_code == 200, r.text
         out[org] = uuid.UUID(pg["orgs"][org])
     return out
 
@@ -62,7 +70,8 @@ def app_conn(pg):
 def test_every_tenant_table_has_forced_rls(superuser):
     tables = superuser.execute(TENANT_TABLES_SQL).fetchall()
     assert {t for t, *_ in tables} >= {"app_user", "device", "session", "audio_chunk", "session_events_part",
-                                       "context_event", "device_trail", "trail_batch"}
+                                       "context_event", "device_trail", "trail_batch", "report", "report_revision",
+                                       "session_result"}
     for name, rls, force in tables:
         assert rls and force, name
         n = superuser.execute("SELECT count(*) FROM pg_policies WHERE schemaname = 'app' AND tablename = %s "

@@ -1,0 +1,22 @@
+{
+  "session": { "id": "01JF4A8H9J0K1M2N3P4Q5R6S7T", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_implicit", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 400, "end_ms": 3900, "text": "streetlight out at Oak and Third, the one on the northeast corner" }]
+  },
+  "reports": [{
+    "id": "rpt_implicit", "version": 1, "type": "utility.streetlight_out@1.0.0", "severity": "low", "urgent": false,
+    "review_state": "pending_review", "auto_accept_eligible": true, "title": "Streetlight out",
+    "fields": { "intersection": "Oak St & 3rd St", "corner": "NE", "asset_id": "SL-20817" },
+    "slots": [
+      { "key": "asset_id", "label": "Light", "display": "SL-20817, NE corner of Oak and 3rd", "confidence": 0.96,
+        "evidence": { "text": "Oak and Third, the one on the northeast corner", "start_ms": 1400, "end_ms": 3900 }, "editable": true }
+    ],
+    "location": { "verdict": "pin", "point": { "type": "Point", "coordinates": [-82.99316, 39.96547] }, "radius68_m": 2, "radius95_m": 4,
+      "explanation": "Snapped to streetlight SL-20817." },
+    "confidence": { "asr_mean": 0.97, "low_conf_word_share": 0.0, "geo": 0.97, "overall": 0.96 },
+    "review_policy": { "kind": "implicit", "undo_seconds": 5 },
+    "spoken_summary": "Streetlight out, Oak and Third, northeast corner. Saved."
+  }],
+  "answer": null
+}

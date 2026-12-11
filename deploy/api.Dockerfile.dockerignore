@@ -2,6 +2,7 @@
 *
 !packages/fieldvoice-core
 !services/api
+!schemas/fixtures/review-bundle
 **/.venv
 **/__pycache__
 **/.pytest_cache

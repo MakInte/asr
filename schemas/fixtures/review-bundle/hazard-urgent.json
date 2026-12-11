@@ -1,0 +1,24 @@
+{
+  "session": { "id": "01JF4A5E6F7G8H9J0K1M2N3P4Q", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_urgent", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 400, "end_ms": 4800, "text": "urgent, wire down across Elm Street and it's arcing, right in front of me" }]
+  },
+  "reports": [{
+    "id": "rpt_urgent", "version": 1, "type": "utility.hazard@1.0.0", "severity": "critical", "urgent": true,
+    "review_state": "machine_draft", "auto_accept_eligible": false, "title": "Wire down and arcing",
+    "fields": { "hazard": "wire_down", "energized_unknown": false, "arcing": true, "street": "Elm Street" },
+    "slots": [
+      { "key": "hazard", "label": "Hazard", "display": "Wire down, arcing", "confidence": 0.95,
+        "evidence": { "text": "wire down across Elm Street and it's arcing", "start_ms": 1100, "end_ms": 3600 }, "editable": true },
+      { "key": "location", "label": "Location", "display": "Elm Street, in front of you", "confidence": 0.9,
+        "evidence": { "text": "right in front of me", "start_ms": 3700, "end_ms": 4800 }, "editable": true }
+    ],
+    "location": { "verdict": "pin", "point": { "type": "Point", "coordinates": [-83.01734, 39.98861] }, "radius68_m": 5, "radius95_m": 11,
+      "explanation": "Your position when you spoke (GPS within 16 ft)." },
+    "confidence": { "asr_mean": 0.95, "low_conf_word_share": 0.02, "geo": 0.92, "overall": 0.92 },
+    "review_policy": { "kind": "explicit", "offer_escalation": true },
+    "spoken_summary": "Urgent: wire down and arcing across Elm Street, in front of you, critical. Confirm?"
+  }],
+  "answer": null
+}

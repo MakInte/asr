@@ -20,6 +20,9 @@ x-api: &api
     FV_S3_BUCKET: fv-audio
     FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
     FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
+    # Stub report endpoint (plan 13 P7): canned review bundles until the pipeline exists. Dev only.
+    FV_STUB_REPORTS: ${FV_STUB_REPORTS:-true}
+    FV_STUB_FIXTURES_DIR: /src/schemas/fixtures/review-bundle
   restart: unless-stopped
 
 services:

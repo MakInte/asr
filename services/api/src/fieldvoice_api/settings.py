@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     max_ndjson_bytes: int = 5 * 1024 * 1024       # 11 §4.2
     urgent_hints_per_device_per_hour: int = 10    # 12 R7, 11 §4.6
 
+    # Stub report endpoint (plan 13 P7, T4.1): GET /result serves canned review-bundle fixtures. Development
+    # only; off unless set (Compose turns it on). `X-Stub-Fixture: <name>` picks one, else round robin.
+    stub_reports: bool = False
+    stub_fixtures_dir: str | None = None          # default: schemas/fixtures/review-bundle found upwards
+
     @property
     def jwks_url(self) -> str:
         return self.oidc_jwks_url or self.oidc_issuer.rstrip("/") + "/protocol/openid-connect/certs"

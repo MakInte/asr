@@ -1,0 +1,30 @@
+{
+  "session": { "id": "01JF4A4D5E6F7G8H9J0K1M2N3P", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_candidates", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 500, "end_ms": 5200, "text": "fence is cut at the substation by the lake, gate's wide open" }]
+  },
+  "reports": [{
+    "id": "rpt_candidates", "version": 1, "type": "utility.site_security@1.0.0", "severity": "high", "urgent": false,
+    "review_state": "pending_review", "auto_accept_eligible": false, "title": "Substation fence cut, gate open",
+    "fields": { "issue": ["fence_cut", "gate_open"], "site_kind": "substation", "site_id": null },
+    "slots": [
+      { "key": "issue", "label": "Issue", "display": "Fence cut, gate open", "confidence": 0.92,
+        "evidence": { "text": "fence is cut", "start_ms": 500, "end_ms": 1400 }, "editable": true },
+      { "key": "site", "label": "Site", "display": "Substation by the lake (2 matches)", "confidence": 0.55,
+        "evidence": { "text": "the substation by the lake", "start_ms": 1500, "end_ms": 3600 }, "editable": true }
+    ],
+    "location": {
+      "verdict": "candidates",
+      "candidates": [
+        { "type": "Point", "coordinates": [-83.06215, 40.10342] },
+        { "type": "Point", "coordinates": [-83.02478, 40.11906] }
+      ],
+      "explanation": "Two substations near you are by a lake: A, Griggs Reservoir substation (70%), and B, Antrim Lake substation (30%). Pick one."
+    },
+    "confidence": { "asr_mean": 0.94, "low_conf_word_share": 0.02, "geo": 0.5, "overall": 0.7 },
+    "review_policy": { "kind": "explicit", "offer_escalation": true },
+    "spoken_summary": "Fence cut and gate open at a substation by the lake, high severity. Two substations match: Griggs Reservoir or Antrim Lake. Which one?"
+  }],
+  "answer": null
+}

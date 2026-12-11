@@ -224,6 +224,14 @@ def client(pg, store):
         yield c
 
 
+@pytest.fixture(scope="session")
+def stub_client(pg, store):
+    """The same database with the stub report endpoint on (plan 13 T4.1)."""
+    app = create_app(make_settings(pg, stub_reports=True), store=store, keys=StaticKeySource(jwks()))
+    with TestClient(app) as c:
+        yield c
+
+
 @pytest.fixture
 def worker(client):
     return Caller(client)
