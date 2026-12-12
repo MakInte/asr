@@ -205,6 +205,7 @@ Write the decisions back into this plan.
 **T3.2 Wake → Recording with pre-roll.** deps: T3.1, T2.1.
 - Does: on wake, copy at most the pre-roll from the ring into the Session; run a latency test (08 §4.7).
 - Test: fixture replay "clean wake + report", with the start time within ±150 ms.
+- Done (see 13-progress): the listener runs on the capture state thread at the 250 ms heartbeat, not on its own thread (08 §4.1 T2); a keyword's start is the VAD's speech start less a 120 ms guard (`GateConfig.startGuardMs`) when that is inside the engine's window; models are not in the APK and reach debug builds via `tools/push-models.sh` (how they ship to the pilot is an M5 item); with models present `CaptureParams.vad` turns on, so button recordings also get the silence knock and stop.
 
 **T3.3 Layered stop.** deps: T3.2.
 - Does: stop on whichever comes first: the end phrase plus 0.7 s of silence; the 8 s silence knock then the 20 s auto-stop; the length cap; or a button. "Continue" within 3 s re-opens recording.
