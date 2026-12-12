@@ -33,4 +33,29 @@
     <!-- Lock-screen (public) version of every alert (10 §2.6, SEC-13, T2.10): generic text only. -->
     <string name="fv_notif_public_title">FieldVoice</string>
     <string name="fv_notif_public_text">Unlock to see details</string>
+    <!-- Spoken feedback (04 §1.2 verbose mode, T3.4), US English. Keys are the reducer's Speak keys.
+         Never say a keyword here ("stop recording", "continue"…): the mic hears the speaker. -->
+    <string name="fv_say_listening_on">Listening on.</string>
+    <string name="fv_say_listening_off">Listening off.</string>
+    <string name="fv_say_listening_resumed">Listening resumed.</string>
+    <string name="fv_say_still_recording">Still recording.</string>
+    <string name="fv_say_stopped_after_pause">Stopped after a long pause. Saved.</string>
+    <string name="fv_say_saved">Saved.</string>
+    <string name="fv_say_queued_offline">Saved. Will send when online.</string>
+    <string name="fv_say_save_failed">Recording not saved. Open the app for details.</string>
+    <string name="fv_say_mic_lost_saved">Mic lost. Recording saved up to %1$s.</string>
+    <string name="fv_say_discarded_undo">Discarded. You can restore it in the app for a day.</string>
+    <string name="fv_say_route_failed_phone_mic">Earbud mic not available. Recording on the phone.</string>
+    <string name="fv_say_mic_in_use">Another app is using the microphone. Listening paused.</string>
+    <string name="fv_say_mic_blocked">The microphone is blocked. Listening paused.</string>
+    <string name="fv_say_storage_full">Storage is full. Listening paused.</string>
+    <string name="fv_say_battery_low_paused">Battery low. Listening paused.</string>
+    <plurals name="fv_say_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <plurals name="fv_say_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
 </resources>

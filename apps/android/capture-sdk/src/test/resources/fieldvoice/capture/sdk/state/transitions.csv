@@ -80,7 +80,7 @@ row,from,env,event,to,effects,note
 45,closing,-,RecordNow(app_button),Recording(S2 active),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0); Log(button:record); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),
 46,closing,-,Discard(app_button),Idle,Log(cancel:button); Trash(S1); WakeLock(off); KeywordSet(idle); Sensing(idle); Earcon(DISCARDED); Speak(discarded_undo); Notify(LISTENING),
 47,finalizing,-,FinalizeDone(S0 ok)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(SAVED); Speak(saved verbose); KickUpload(S0); Notify(LISTENING),
-47,finalizing,offline,FinalizeDone(S0 ok)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(QUEUED_OFFLINE); Speak(saved verbose); KickUpload(S0); Notify(LISTENING),
+47,finalizing,offline,FinalizeDone(S0 ok)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(QUEUED_OFFLINE); Speak(queued_offline verbose); KickUpload(S0); Notify(LISTENING),
 48,finalizing,-,FinalizeDone(S0 err)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(ERROR); Haptic(THREE); Speak(save_failed); Alert(SAVE_FAILED); Notify(LISTENING),the sweeper retries the seal (T2.3)
 49,finalizing,-,RecordNow(app_button)@+500,Recording(S2 active),WakeLock(on 360000); OpenSession(S2 app_button frame=168000 preroll=500 epoch=0); Log(button:record); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),a button is never blocked by the refractory
 49,finalizing,-,KW(START)@+1000,Finalizing(S0 button),Log(wake:refractory),

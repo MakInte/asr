@@ -416,7 +416,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         else if (e.ok) listOf(
             Effect.WakeLock(false),
             Effect.Earcon(if (m.env.online) EarconKind.SAVED else EarconKind.QUEUED_OFFLINE),
-            Effect.Speak("saved", verboseOnly = true),
+            Effect.Speak(if (m.env.online) "saved" else "queued_offline", verboseOnly = true),
             Effect.KickUpload(e.session, urgent = false),
         )
         else listOf(
