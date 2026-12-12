@@ -75,8 +75,10 @@ class WakeOnDeviceTest {
 
     /** First sample above ±300, as the host replay measures onsets (the clips are clean TTS). */
     private fun onset(c: ShortArray) = c.indexOfFirst { abs(it.toInt()) > 300 }.coerceAtLeast(0)
+    private fun offset(c: ShortArray) = c.indexOfLast { abs(it.toInt()) > 300 }.let { if (it < 0) c.size else it + 1 }
 
-    private class Result(val voice: String, val startErrMs: Long?, val keptOnset: Boolean?, val end: EndReason?)
+    /** [wakeLatencyMs]: phrase end → Recording, in audio time: KWS decode + the 250 ms heartbeat (08 §4.7 rows 3–4). */
+    private class Result(val voice: String, val startErrMs: Long?, val keptOnset: Boolean?, val end: EndReason?, val wakeLatencyMs: Long? = null)
 
     @Test fun cleanWakeAndReportStartsWithin150msOfTheOnset() {
         assumeTrue("models not in the test APK: run apps/android/tools/fetch-models.sh, then rebuild", assets.list("models/kws").orEmpty().isNotEmpty())
@@ -91,7 +93,7 @@ class WakeOnDeviceTest {
             val end = readWav(File(clips, "end.stop_recording__$voice.wav"))
             run(voice, models, wake, report, end)
         }
-        val summary = results.joinToString("; ") { "${it.voice}: start ${it.startErrMs} ms, onset kept ${it.keptOnset}, end ${it.end}" }
+        val summary = results.joinToString("; ") { "${it.voice}: start ${it.startErrMs} ms, wake latency ${it.wakeLatencyMs} ms, onset kept ${it.keptOnset}, end ${it.end}" }
         println("$TAG: $summary")
 
         val woke = results.filter { it.startErrMs != null }
@@ -107,6 +109,7 @@ class WakeOnDeviceTest {
         val gap = { ms: Int -> ShortArray(ms * 16) }
         val parts = listOf(gap(2_000), wake, gap(500), report, gap(500), end, gap(6_000))
         val wakeOnset = 2_000L * 16 + onset(wake)
+        val wakeEnd = 2_000L * 16 + offset(wake)
         val rnd = java.util.Random(32)
         val audio = parts.flatMap { it.asList() }.let { pcm ->
             ShortArray(pcm.size) { (pcm[it] + rnd.nextGaussian() * 30).roundToInt().coerceIn(-32_768, 32_767).toShort() }
@@ -139,10 +142,15 @@ class WakeOnDeviceTest {
         try {
             c.startShift(Trigger.APP_BUTTON)
             var recording: CaptureState.Recording? = null
-            repeat(audio.size / 3_200) {
-                fixture.runFor(200)
+            var recordingAtFrame = 0L
+            // 250 ms of audio per heartbeat, as the service ticks.
+            repeat(audio.size / 4_000) { i ->
+                fixture.runFor(250)
                 c.tick()
-                if (recording == null) recording = c.model.value.state as? CaptureState.Recording
+                if (recording == null) {
+                    recording = c.model.value.state as? CaptureState.Recording
+                    recordingAtFrame = (i + 1) * 4_000L
+                }
             }
             val rec = recording ?: return Result(voice, null, null, null)
             val m = (sealed[rec.session] as? SealResult.Sealed)?.manifest
@@ -152,6 +160,7 @@ class WakeOnDeviceTest {
                 startErrMs = (rec.startFrame.value - wakeOnset) / 16,
                 keptOnset = (m?.audio?.chunks?.first()?.startFrame ?: keepFrom) <= wakeOnset,
                 end = m?.end?.reason,
+                wakeLatencyMs = (recordingAtFrame - wakeEnd) / 16,
             )
         } finally {
             c.close()
