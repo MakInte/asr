@@ -14,6 +14,20 @@ class KeywordsTest {
         assertEquals(setOf(KeywordRole.CONTINUE, KeywordRole.START, KeywordRole.CANCEL), roles["closing"])
         assertTrue(roles.getValue("review").containsAll(setOf(KeywordRole.CONFIRM, KeywordRole.CHANGE, KeywordRole.REPEAT)))
         assertTrue(PilotKeywordSets.keywords.all { it.locale == "en-US" }, "ADR-0001: English only")
+        // T3.1: the ticket's roles each have a phrase; CHANGE covers the location slot.
+        val all = PilotKeywordSets.keywords
+        listOf(KeywordRole.START, KeywordRole.END, KeywordRole.CONFIRM, KeywordRole.CANCEL, KeywordRole.CONTINUE, KeywordRole.URGENT_HINT)
+            .forEach { r -> assertTrue(all.any { it.role == r }, "no $r phrase") }
+        assertTrue(all.any { it.role == KeywordRole.CHANGE && it.slot == "location" })
+    }
+
+    @Test fun `phrases live during idle and recording have two words or more`() {
+        // T1.9's single words ("urgent", "later") fired on ordinary speech in the host replay. The closing (3 s)
+        // and review (prompted dialog) sets are live only briefly, so "continue" and "confirm" stay.
+        listOf(PilotKeywordSets.IDLE, PilotKeywordSets.RECORDING).flatMap { it.keywords }.forEach { k ->
+            assertTrue(k.phrase.trim().split(' ').size >= 2, "${k.id}: '${k.phrase}' is a single word")
+        }
+        assertTrue(PilotKeywordSets.CANCEL.threshold > PilotKeywordSets.START.threshold, "CANCEL discards: stricter (08 §4.4)")
     }
 
     @Test fun `bad configs are rejected`() {

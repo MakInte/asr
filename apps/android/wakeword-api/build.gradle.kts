@@ -1,5 +1,7 @@
 plugins {
     alias(libs.plugins.fieldvoice.jvm.library)
+    // ListenTuning is JSON config (T3.1); the runtime library comes with core-model.
+    alias(libs.plugins.kotlin.serialization)
 }
 
 dependencies {

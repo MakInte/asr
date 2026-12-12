@@ -5,8 +5,10 @@
 # | Model | Archive | Licence | Files we use (size) |
 # |---|---|---|---|
 # | sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01 (English KWS, BPE-500, trained on GigaSpeech XL) | 17 626 723 B | Apache-2.0 (model card front matter; k2-fsa/sherpa-onnx is Apache-2.0) | encoder int8 4 807 159 B, decoder fp32 1 063 189 B, joiner int8 163 380 B, tokens.txt 5 006 B, bpe.model 244 837 B (build-time tokens only) |
+# | Silero VAD v4 (`silero_vad.onnx`, 512-sample windows at 16 kHz; T3.1) | 643 854 B | MIT (snakers4/silero-vad) | the file itself |
 #
-# Source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models (checksum.txt there lists the
+# Source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models and .../tag/asr-models (silero_vad.onnx;
+# v4 on purpose: sherpa's v5 file needs 512 + 64 context samples per compute() call) (checksum.txt there lists the
 # same sha256). The "-mobile" variant is not used: its int8 encoder fails in onnxruntime with
 # sherpa-onnx 2.0.4 (Reshape error), see docs/android-research/13-progress.md T1.9.
 set -euo pipefail
@@ -35,3 +37,8 @@ tar -xjf "$dest/$kws.tar.bz2" -C "$dest" \
 : > "$dest/$kws/keywords-empty.txt"
 rm "$dest/$kws.tar.bz2"
 echo "KWS model ready in $dest/$kws"
+
+mkdir -p models/vad
+fetch "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx" \
+  9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6 models/vad/silero_vad.onnx
+echo "VAD model ready in models/vad"

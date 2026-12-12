@@ -37,7 +37,7 @@ class DetectionLoggerTest {
     @Test fun `each detection is one schema-valid wake line with only ids, times, frames and score`() {
         logger.log(hit(score = 0.5f))
         clock.advanceSeconds(10)
-        logger.log(hit(PilotKeywordSets.END_REPORT))
+        logger.log(hit(PilotKeywordSets.STOP_RECORDING))
 
         val schemaFile = File(System.getProperty("fieldvoice.schemasDir"), "session-event.schema.json")
         val schema = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012).getSchema(schemaFile.readText())
@@ -54,7 +54,7 @@ class DetectionLoggerTest {
         assertEquals(1, first.seq)
         assertEquals(clock.bootCount(), first.boot)
         val wake = first.body as EventBody.Wake
-        assertEquals("start.hey_fieldnote", wake.keywordId)
+        assertEquals("start.okay_field_voice", wake.keywordId)
         assertEquals(0.5, wake.score)
         assertEquals("sherpa-kws", wake.engine)
         assertEquals("kws-test", wake.modelId)
@@ -70,7 +70,7 @@ class DetectionLoggerTest {
         val other = logger.log(hit(PilotKeywordSets.CONTINUE))
         clock.advanceSeconds(3)
         val later = logger.log(hit())
-        val blocked = logger.log(hit(PilotKeywordSets.URGENT), blocked = true)
+        val blocked = logger.log(hit(PilotKeywordSets.URGENT_REPORT), blocked = true)
 
         assertEquals("refractory", ignored(repeat))
         assertNull(ignored(other), "refractory is per keyword")
@@ -94,7 +94,7 @@ class DetectionLoggerTest {
         clock.advanceMillis(300)
         logger.log(hit()) // refractory: not a new accept
         clock.advanceSeconds(1_200)
-        logger.log(hit(PilotKeywordSets.URGENT))
+        logger.log(hit(PilotKeywordSets.URGENT_REPORT))
         // A 6 min zero-run gap (open + closed line, as T1.3 writes it), then 30 more minutes.
         add(EventBody.Gap(0, 1_000, GapCause.ZERO))
         add(EventBody.Gap(0, 1_000, GapCause.ZERO, 1_000 + 360 * 16_000L))
@@ -104,7 +104,7 @@ class DetectionLoggerTest {
 
         val rates = FalseAcceptRates.compute(events)
         assertEquals((3_600.3 - 360) / 3_600, rates.listenedHours, 1e-9) // epoch span minus the gap
-        assertEquals(listOf("start.hey_fieldnote", "urgent.urgent"), rates.byKeyword.map { it.keywordId })
+        assertEquals(listOf("start.okay_field_voice", "urgent.urgent_report"), rates.byKeyword.map { it.keywordId })
         rates.byKeyword.forEach { assertEquals(1, it.falseAccepts); assertEquals(1 / rates.listenedHours, it.perHour, 1e-9) }
 
         // A bare logger file with the listening time supplied by the caller.

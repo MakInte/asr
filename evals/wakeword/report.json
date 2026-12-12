@@ -1,7 +1,8 @@
 {
-    "ticket": "T1.9",
+    "ticket": "T3.1",
     "engine": "sherpa-kws",
     "model_id": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/int8",
+    "vad": "silero-vad silero_vad.onnx/v4 via sherpa-onnx Vad.compute",
     "sherpa_onnx": "v2.0.4 (sherpa-onnx-jvm + native-lib, same release as the Android AAR)",
     "host": "Mac OS X aarch64",
     "config": {
@@ -9,451 +10,1583 @@
         "max_active_paths": 4,
         "num_trailing_blanks": 1,
         "feed_block_frames": 640,
-        "start_margin_frames": 16000
+        "start_margin_frames": 16000,
+        "gate_hangover_ms": 1000,
+        "gate_backfill_ms": 300,
+        "vad_threshold": 0.5,
+        "vad_min_speech_ms": 250,
+        "vad_min_silence_ms": 300
     },
     "audio": {
         "source": "macOS `say` TTS via apps/android/tools/make-kws-fixtures.sh; synthetic, NOT the 03 §2.2 field set",
         "voices": 12,
-        "keyword_clips": 132,
-        "speech_clips": 120,
+        "keyword_clips": 276,
+        "speech_clips": 180,
+        "keyword_gaps": "seeded uniform 0.6–4.0 s of floor between clips (random phase against sherpa's own reset)",
         "background": "gaussian floor sigma 30 LSB under all audio; noise runs: white noise sigma 1000 LSB"
     },
     "notes": [
+        "before/after on the same audio and harness; T1.9's own run (fixed 1.5 s gaps, fewer speech clips) is in report-t1.9.json.",
+        "sherpa-onnx KWS resets its decoder after ~1.5 s of trailing silence; with a fixed 1.5 s gap every clip started on that reset, which is most of T1.9's misses. The VAD gate (hangover 1 s, backfill 300 ms) gives every utterance a fresh stream instead.",
         "end_latency_ms = endFrame - end of speech in the clip (energy threshold); start_error_ms = startFrame - start of speech (negative = early).",
+        "spotter_duty = frames fed to the keyword spotter / frames of audio (the gate's CPU saving; 1.0 = ungated).",
         "score is absent: sherpa-onnx KWS exposes no confidence.",
         "False accepts per hour from a few minutes of TTS and white noise are not field rates; M1 uses shift logs."
     ],
-    "positives": [
+    "profiles": [
         {
-            "keyword_id": "start.hey_fieldnote",
-            "phrase": "hey field note",
-            "set": "idle",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 2,
-            "miss_rate": 0.833,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 233,
-                "p50": 366,
-                "p95": 366,
-                "max": 366
+            "name": "before",
+            "description": "T1.9 phrases and thresholds, every frame to the spotter (T1.9 feeding)",
+            "gated": false,
+            "summary": {
+                "utterances": 132,
+                "detected": 52,
+                "recall": 0.394,
+                "cross_fires_on_keyword_clips": 0,
+                "false_accepts_on_speech_all_sets": 62,
+                "speech_seconds_per_set": 1428.653,
+                "spotter_duty_speech": 1.0,
+                "spotter_duty_noise": 1.0
             },
-            "start_error_ms": {
-                "min": -618,
-                "p50": -529,
-                "p95": -529,
-                "max": -529
-            }
-        },
-        {
-            "keyword_id": "end.end_report",
-            "phrase": "end report",
-            "set": "recording",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 4,
-            "miss_rate": 0.667,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 44,
-                "p50": 271,
-                "p95": 316,
-                "max": 316
-            },
-            "start_error_ms": {
-                "min": -611,
-                "p50": -416,
-                "p95": -354,
-                "max": -354
-            }
-        },
-        {
-            "keyword_id": "end.over_and_out",
-            "phrase": "over and out",
-            "set": "recording",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 4,
-            "miss_rate": 0.667,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 172,
-                "p50": 245,
-                "p95": 277,
-                "max": 277
-            },
-            "start_error_ms": {
-                "min": -543,
-                "p50": -311,
-                "p95": -299,
-                "max": -299
-            }
-        },
-        {
-            "keyword_id": "cancel.cancel_report",
-            "phrase": "cancel report",
-            "set": "recording",
-            "threshold": 0.3499999940395355,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 2,
-            "miss_rate": 0.833,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 229,
-                "p50": 411,
-                "p95": 411,
-                "max": 411
-            },
-            "start_error_ms": {
-                "min": -288,
-                "p50": -186,
-                "p95": -186,
-                "max": -186
-            }
-        },
-        {
-            "keyword_id": "urgent.urgent",
-            "phrase": "urgent",
-            "set": "recording",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 8,
-            "miss_rate": 0.333,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 146,
-                "p50": 325,
-                "p95": 565,
-                "max": 565
-            },
-            "start_error_ms": {
-                "min": -486,
-                "p50": -374,
-                "p95": -191,
-                "max": -191
-            }
-        },
-        {
-            "keyword_id": "continue.continue",
-            "phrase": "continue",
-            "set": "closing",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 6,
-            "miss_rate": 0.5,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 256,
-                "p50": 375,
-                "p95": 485,
-                "max": 485
-            },
-            "start_error_ms": {
-                "min": -639,
-                "p50": -370,
-                "p95": -315,
-                "max": -315
-            }
-        },
-        {
-            "keyword_id": "confirm.confirm",
-            "phrase": "confirm",
-            "set": "review",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 7,
-            "miss_rate": 0.417,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 249,
-                "p50": 465,
-                "p95": 508,
-                "max": 508
-            },
-            "start_error_ms": {
-                "min": -612,
-                "p50": -246,
-                "p95": -89,
-                "max": -89
-            }
-        },
-        {
-            "keyword_id": "change.location",
-            "phrase": "change location",
-            "set": "review",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 5,
-            "miss_rate": 0.583,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 85,
-                "p50": 133,
-                "p95": 214,
-                "max": 214
-            },
-            "start_error_ms": {
-                "min": -341,
-                "p50": -312,
-                "p95": -173,
-                "max": -173
-            }
-        },
-        {
-            "keyword_id": "repeat.repeat",
-            "phrase": "repeat",
-            "set": "review",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 4,
-            "miss_rate": 0.667,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 226,
-                "p50": 417,
-                "p95": 453,
-                "max": 453
-            },
-            "start_error_ms": {
-                "min": -546,
-                "p50": -329,
-                "p95": -230,
-                "max": -230
-            }
-        },
-        {
-            "keyword_id": "later.later",
-            "phrase": "later",
-            "set": "review",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 4,
-            "miss_rate": 0.667,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 149,
-                "p50": 256,
-                "p95": 359,
-                "max": 359
-            },
-            "start_error_ms": {
-                "min": -523,
-                "p50": -385,
-                "p95": -311,
-                "max": -311
-            }
-        },
-        {
-            "keyword_id": "details.details",
-            "phrase": "details",
-            "set": "review",
-            "threshold": 0.25,
-            "boost": 1.5,
-            "utterances": 12,
-            "detected": 4,
-            "miss_rate": 0.667,
-            "other_detections": 0,
-            "end_latency_ms": {
-                "min": 204,
-                "p50": 331,
-                "p95": 385,
-                "max": 385
-            },
-            "start_error_ms": {
-                "min": -591,
-                "p50": -553,
-                "p95": -406,
-                "max": -406
-            }
-        }
-    ],
-    "false_accepts": [
-        {
-            "set": "idle",
-            "audio": "speech",
-            "seconds": 818.054,
-            "by_keyword": {
-                "start.hey_fieldnote": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
+            "positives": [
+                {
+                    "keyword_id": "start.hey_fieldnote",
+                    "phrase": "hey field note",
+                    "set": "idle",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 4,
+                    "miss_rate": 0.667,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 290,
+                        "p50": 374,
+                        "p95": 455,
+                        "max": 455
+                    },
+                    "start_error_ms": {
+                        "min": -686,
+                        "p50": -362,
+                        "p95": -357,
+                        "max": -357
+                    }
+                },
+                {
+                    "keyword_id": "end.end_report",
+                    "phrase": "end report",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 3,
+                    "miss_rate": 0.75,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 187,
+                        "p50": 239,
+                        "p95": 435,
+                        "max": 435
+                    },
+                    "start_error_ms": {
+                        "min": -558,
+                        "p50": -337,
+                        "p95": -298,
+                        "max": -298
+                    }
+                },
+                {
+                    "keyword_id": "end.over_and_out",
+                    "phrase": "over and out",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 2,
+                    "miss_rate": 0.833,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 217,
+                        "p50": 394,
+                        "p95": 394,
+                        "max": 394
+                    },
+                    "start_error_ms": {
+                        "min": -479,
+                        "p50": -277,
+                        "p95": -277,
+                        "max": -277
+                    }
+                },
+                {
+                    "keyword_id": "cancel.cancel_report",
+                    "phrase": "cancel report",
+                    "set": "recording",
+                    "threshold": 0.35,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 2,
+                    "miss_rate": 0.833,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 100,
+                        "p50": 264,
+                        "p95": 264,
+                        "max": 264
+                    },
+                    "start_error_ms": {
+                        "min": -375,
+                        "p50": -332,
+                        "p95": -332,
+                        "max": -332
+                    }
+                },
+                {
+                    "keyword_id": "urgent.urgent",
+                    "phrase": "urgent",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 189,
+                        "p50": 352,
+                        "p95": 420,
+                        "max": 420
+                    },
+                    "start_error_ms": {
+                        "min": -649,
+                        "p50": -358,
+                        "p95": -187,
+                        "max": -187
+                    }
+                },
+                {
+                    "keyword_id": "continue.continue",
+                    "phrase": "continue",
+                    "set": "closing",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 191,
+                        "p50": 422,
+                        "p95": 694,
+                        "max": 694
+                    },
+                    "start_error_ms": {
+                        "min": -695,
+                        "p50": -298,
+                        "p95": -220,
+                        "max": -220
+                    }
+                },
+                {
+                    "keyword_id": "confirm.confirm",
+                    "phrase": "confirm",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 174,
+                        "p50": 501,
+                        "p95": 558,
+                        "max": 558
+                    },
+                    "start_error_ms": {
+                        "min": -511,
+                        "p50": -382,
+                        "p95": -163,
+                        "max": -163
+                    }
+                },
+                {
+                    "keyword_id": "change.location",
+                    "phrase": "change location",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": -54,
+                        "p50": 185,
+                        "p95": 349,
+                        "max": 349
+                    },
+                    "start_error_ms": {
+                        "min": -484,
+                        "p50": -273,
+                        "p95": -181,
+                        "max": -181
+                    }
+                },
+                {
+                    "keyword_id": "repeat.repeat",
+                    "phrase": "repeat",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 243,
+                        "p50": 432,
+                        "p95": 488,
+                        "max": 488
+                    },
+                    "start_error_ms": {
+                        "min": -587,
+                        "p50": -290,
+                        "p95": -248,
+                        "max": -248
+                    }
+                },
+                {
+                    "keyword_id": "later.later",
+                    "phrase": "later",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 4,
+                    "miss_rate": 0.667,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 74,
+                        "p50": 237,
+                        "p95": 387,
+                        "max": 387
+                    },
+                    "start_error_ms": {
+                        "min": -549,
+                        "p50": -412,
+                        "p95": -284,
+                        "max": -284
+                    }
+                },
+                {
+                    "keyword_id": "details.details",
+                    "phrase": "details",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 4,
+                    "miss_rate": 0.667,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 383,
+                        "p50": 554,
+                        "p95": 559,
+                        "max": 559
+                    },
+                    "start_error_ms": {
+                        "min": -377,
+                        "p50": -351,
+                        "p95": -223,
+                        "max": -223
+                    }
                 }
-            },
-            "wake_lines_logged": 0
+            ],
+            "false_accepts": [
+                {
+                    "set": "idle",
+                    "audio": "speech",
+                    "seconds": 1442.889,
+                    "by_keyword": {
+                        "start.hey_fieldnote": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "idle",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "start.hey_fieldnote": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "recording",
+                    "audio": "speech",
+                    "seconds": 1433.946,
+                    "by_keyword": {
+                        "end.end_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "end.over_and_out": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.urgent": {
+                            "false_accepts": 4,
+                            "per_hour": 10.042
+                        }
+                    },
+                    "wake_lines_logged": 4,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "recording",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "end.end_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "end.over_and_out": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.urgent": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "closing",
+                    "audio": "speech",
+                    "seconds": 1435.563,
+                    "by_keyword": {
+                        "continue.continue": {
+                            "false_accepts": 7,
+                            "per_hour": 17.554
+                        },
+                        "start.hey_fieldnote": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 7,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "closing",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "continue.continue": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "start.hey_fieldnote": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "review",
+                    "audio": "speech",
+                    "seconds": 1428.653,
+                    "by_keyword": {
+                        "confirm.confirm": {
+                            "false_accepts": 9,
+                            "per_hour": 22.679
+                        },
+                        "change.location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "repeat.repeat": {
+                            "false_accepts": 9,
+                            "per_hour": 22.679
+                        },
+                        "later.later": {
+                            "false_accepts": 24,
+                            "per_hour": 60.477
+                        },
+                        "details.details": {
+                            "false_accepts": 9,
+                            "per_hour": 22.679
+                        }
+                    },
+                    "wake_lines_logged": 51,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "review",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "confirm.confirm": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "change.location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "repeat.repeat": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "later.later": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "details.details": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                }
+            ]
         },
         {
-            "set": "idle",
-            "audio": "noise",
-            "seconds": 305.5,
-            "by_keyword": {
-                "start.hey_fieldnote": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                }
+            "name": "phrases_only",
+            "description": "T3.1 phrases and thresholds, every frame to the spotter",
+            "gated": false,
+            "summary": {
+                "utterances": 168,
+                "detected": 100,
+                "recall": 0.595,
+                "cross_fires_on_keyword_clips": 0,
+                "false_accepts_on_speech_all_sets": 14,
+                "speech_seconds_per_set": 1428.653,
+                "spotter_duty_speech": 1.0,
+                "spotter_duty_noise": 1.0
             },
-            "wake_lines_logged": 0
+            "positives": [
+                {
+                    "keyword_id": "start.okay_field_voice",
+                    "phrase": "okay field voice",
+                    "set": "idle",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 272,
+                        "p50": 367,
+                        "p95": 535,
+                        "max": 535
+                    },
+                    "start_error_ms": {
+                        "min": -490,
+                        "p50": -411,
+                        "p95": -264,
+                        "max": -264
+                    }
+                },
+                {
+                    "keyword_id": "end.stop_recording",
+                    "phrase": "stop recording",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 159,
+                        "p50": 313,
+                        "p95": 387,
+                        "max": 387
+                    },
+                    "start_error_ms": {
+                        "min": -441,
+                        "p50": -312,
+                        "p95": -169,
+                        "max": -169
+                    }
+                },
+                {
+                    "keyword_id": "end.finish_report",
+                    "phrase": "finish report",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 68,
+                        "p50": 134,
+                        "p95": 307,
+                        "max": 307
+                    },
+                    "start_error_ms": {
+                        "min": -681,
+                        "p50": -345,
+                        "p95": -224,
+                        "max": -224
+                    }
+                },
+                {
+                    "keyword_id": "cancel.cancel_recording",
+                    "phrase": "cancel recording",
+                    "set": "recording",
+                    "threshold": 0.35,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 5,
+                    "miss_rate": 0.583,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 265,
+                        "p50": 447,
+                        "p95": 521,
+                        "max": 521
+                    },
+                    "start_error_ms": {
+                        "min": -383,
+                        "p50": -217,
+                        "p95": -205,
+                        "max": -205
+                    }
+                },
+                {
+                    "keyword_id": "urgent.this_is_urgent",
+                    "phrase": "this is urgent",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 233,
+                        "p50": 387,
+                        "p95": 519,
+                        "max": 519
+                    },
+                    "start_error_ms": {
+                        "min": -645,
+                        "p50": -410,
+                        "p95": -284,
+                        "max": -284
+                    }
+                },
+                {
+                    "keyword_id": "urgent.urgent_report",
+                    "phrase": "urgent report",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 23,
+                        "p50": 221,
+                        "p95": 366,
+                        "max": 366
+                    },
+                    "start_error_ms": {
+                        "min": -653,
+                        "p50": -356,
+                        "p95": -292,
+                        "max": -292
+                    }
+                },
+                {
+                    "keyword_id": "continue.continue",
+                    "phrase": "continue",
+                    "set": "closing",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 191,
+                        "p50": 422,
+                        "p95": 694,
+                        "max": 694
+                    },
+                    "start_error_ms": {
+                        "min": -695,
+                        "p50": -298,
+                        "p95": -220,
+                        "max": -220
+                    }
+                },
+                {
+                    "keyword_id": "confirm.yes_confirm",
+                    "phrase": "yes confirm",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 168,
+                        "p50": 364,
+                        "p95": 559,
+                        "max": 559
+                    },
+                    "start_error_ms": {
+                        "min": -617,
+                        "p50": -453,
+                        "p95": -259,
+                        "max": -259
+                    }
+                },
+                {
+                    "keyword_id": "confirm.thats_correct",
+                    "phrase": "that's correct",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 255,
+                        "p50": 385,
+                        "p95": 536,
+                        "max": 536
+                    },
+                    "start_error_ms": {
+                        "min": -796,
+                        "p50": -487,
+                        "p95": -213,
+                        "max": -213
+                    }
+                },
+                {
+                    "keyword_id": "change.location",
+                    "phrase": "change location",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 4,
+                    "miss_rate": 0.667,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 117,
+                        "p50": 213,
+                        "p95": 267,
+                        "max": 267
+                    },
+                    "start_error_ms": {
+                        "min": -414,
+                        "p50": -201,
+                        "p95": -95,
+                        "max": -95
+                    }
+                },
+                {
+                    "keyword_id": "change.wrong_location",
+                    "phrase": "wrong location",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": -124,
+                        "p50": 106,
+                        "p95": 266,
+                        "max": 266
+                    },
+                    "start_error_ms": {
+                        "min": -444,
+                        "p50": -410,
+                        "p95": -148,
+                        "max": -148
+                    }
+                },
+                {
+                    "keyword_id": "repeat.repeat_that",
+                    "phrase": "repeat that",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 241,
+                        "p50": 365,
+                        "p95": 441,
+                        "max": 441
+                    },
+                    "start_error_ms": {
+                        "min": -367,
+                        "p50": -272,
+                        "p95": -242,
+                        "max": -242
+                    }
+                },
+                {
+                    "keyword_id": "later.ask_me_later",
+                    "phrase": "ask me later",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 173,
+                        "p50": 236,
+                        "p95": 391,
+                        "max": 391
+                    },
+                    "start_error_ms": {
+                        "min": -755,
+                        "p50": -517,
+                        "p95": -367,
+                        "max": -367
+                    }
+                },
+                {
+                    "keyword_id": "details.more_details",
+                    "phrase": "more details",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 326,
+                        "p50": 365,
+                        "p95": 472,
+                        "max": 472
+                    },
+                    "start_error_ms": {
+                        "min": -517,
+                        "p50": -428,
+                        "p95": -172,
+                        "max": -172
+                    }
+                }
+            ],
+            "false_accepts": [
+                {
+                    "set": "idle",
+                    "audio": "speech",
+                    "seconds": 1442.889,
+                    "by_keyword": {
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "idle",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "recording",
+                    "audio": "speech",
+                    "seconds": 1433.946,
+                    "by_keyword": {
+                        "end.stop_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "end.finish_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.this_is_urgent": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.urgent_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "recording",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "end.stop_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "end.finish_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.this_is_urgent": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.urgent_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "closing",
+                    "audio": "speech",
+                    "seconds": 1435.563,
+                    "by_keyword": {
+                        "continue.continue": {
+                            "false_accepts": 7,
+                            "per_hour": 17.554
+                        },
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 7,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "closing",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "continue.continue": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "review",
+                    "audio": "speech",
+                    "seconds": 1428.653,
+                    "by_keyword": {
+                        "confirm.yes_confirm": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "confirm.thats_correct": {
+                            "false_accepts": 2,
+                            "per_hour": 5.04
+                        },
+                        "change.location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "change.wrong_location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "repeat.repeat_that": {
+                            "false_accepts": 5,
+                            "per_hour": 12.599
+                        },
+                        "later.ask_me_later": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "details.more_details": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 7,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "review",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "confirm.yes_confirm": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "confirm.thats_correct": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "change.location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "change.wrong_location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "repeat.repeat_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "later.ask_me_later": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "details.more_details": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                }
+            ]
         },
         {
-            "set": "recording",
-            "audio": "speech",
-            "seconds": 818.054,
-            "by_keyword": {
-                "end.end_report": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "end.over_and_out": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "cancel.cancel_report": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "urgent.urgent": {
-                    "false_accepts": 3,
-                    "per_hour": 13.202
-                }
+            "name": "after",
+            "description": "T3.1 phrases and thresholds behind the Silero VAD gate (GatedSpotter defaults): what the app runs",
+            "gated": true,
+            "summary": {
+                "utterances": 168,
+                "detected": 122,
+                "recall": 0.726,
+                "cross_fires_on_keyword_clips": 0,
+                "false_accepts_on_speech_all_sets": 15,
+                "speech_seconds_per_set": 1428.653,
+                "spotter_duty_speech": 0.93,
+                "spotter_duty_noise": 0.0
             },
-            "wake_lines_logged": 3
-        },
-        {
-            "set": "recording",
-            "audio": "noise",
-            "seconds": 305.5,
-            "by_keyword": {
-                "end.end_report": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
+            "positives": [
+                {
+                    "keyword_id": "start.okay_field_voice",
+                    "phrase": "okay field voice",
+                    "set": "idle",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 286,
+                        "p50": 479,
+                        "p95": 567,
+                        "max": 567
+                    },
+                    "start_error_ms": {
+                        "min": -250,
+                        "p50": -110,
+                        "p95": -72,
+                        "max": -72
+                    }
                 },
-                "end.over_and_out": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
+                {
+                    "keyword_id": "end.stop_recording",
+                    "phrase": "stop recording",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 235,
+                        "p50": 337,
+                        "p95": 507,
+                        "max": 507
+                    },
+                    "start_error_ms": {
+                        "min": -293,
+                        "p50": -163,
+                        "p95": -135,
+                        "max": -135
+                    }
                 },
-                "cancel.cancel_report": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
+                {
+                    "keyword_id": "end.finish_report",
+                    "phrase": "finish report",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 57,
+                        "p50": 214,
+                        "p95": 352,
+                        "max": 352
+                    },
+                    "start_error_ms": {
+                        "min": -285,
+                        "p50": -221,
+                        "p95": -118,
+                        "max": -118
+                    }
                 },
-                "urgent.urgent": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
+                {
+                    "keyword_id": "cancel.cancel_recording",
+                    "phrase": "cancel recording",
+                    "set": "recording",
+                    "threshold": 0.35,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 3,
+                    "miss_rate": 0.75,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 254,
+                        "p50": 281,
+                        "p95": 522,
+                        "max": 522
+                    },
+                    "start_error_ms": {
+                        "min": -283,
+                        "p50": -225,
+                        "p95": -210,
+                        "max": -210
+                    }
+                },
+                {
+                    "keyword_id": "urgent.this_is_urgent",
+                    "phrase": "this is urgent",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 114,
+                        "p50": 353,
+                        "p95": 439,
+                        "max": 439
+                    },
+                    "start_error_ms": {
+                        "min": -325,
+                        "p50": -310,
+                        "p95": -290,
+                        "max": -290
+                    }
+                },
+                {
+                    "keyword_id": "urgent.urgent_report",
+                    "phrase": "urgent report",
+                    "set": "recording",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 134,
+                        "p50": 221,
+                        "p95": 374,
+                        "max": 374
+                    },
+                    "start_error_ms": {
+                        "min": -320,
+                        "p50": -289,
+                        "p95": -186,
+                        "max": -186
+                    }
+                },
+                {
+                    "keyword_id": "continue.continue",
+                    "phrase": "continue",
+                    "set": "closing",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 211,
+                        "p50": 315,
+                        "p95": 609,
+                        "max": 609
+                    },
+                    "start_error_ms": {
+                        "min": -307,
+                        "p50": -254,
+                        "p95": -14,
+                        "max": -14
+                    }
+                },
+                {
+                    "keyword_id": "confirm.yes_confirm",
+                    "phrase": "yes confirm",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 284,
+                        "p50": 417,
+                        "p95": 633,
+                        "max": 633
+                    },
+                    "start_error_ms": {
+                        "min": -327,
+                        "p50": -309,
+                        "p95": -173,
+                        "max": -173
+                    }
+                },
+                {
+                    "keyword_id": "confirm.thats_correct",
+                    "phrase": "that's correct",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 12,
+                    "miss_rate": 0.0,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 254,
+                        "p50": 481,
+                        "p95": 571,
+                        "max": 576
+                    },
+                    "start_error_ms": {
+                        "min": -365,
+                        "p50": -259,
+                        "p95": -173,
+                        "max": -4
+                    }
+                },
+                {
+                    "keyword_id": "change.location",
+                    "phrase": "change location",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": -13,
+                        "p50": 77,
+                        "p95": 241,
+                        "max": 241
+                    },
+                    "start_error_ms": {
+                        "min": -288,
+                        "p50": -229,
+                        "p95": -175,
+                        "max": -175
+                    }
+                },
+                {
+                    "keyword_id": "change.wrong_location",
+                    "phrase": "wrong location",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 10,
+                        "p50": 196,
+                        "p95": 288,
+                        "max": 288
+                    },
+                    "start_error_ms": {
+                        "min": -320,
+                        "p50": -250,
+                        "p95": -144,
+                        "max": -144
+                    }
+                },
+                {
+                    "keyword_id": "repeat.repeat_that",
+                    "phrase": "repeat that",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 125,
+                        "p50": 241,
+                        "p95": 453,
+                        "max": 453
+                    },
+                    "start_error_ms": {
+                        "min": -310,
+                        "p50": -294,
+                        "p95": -20,
+                        "max": -20
+                    }
+                },
+                {
+                    "keyword_id": "later.ask_me_later",
+                    "phrase": "ask me later",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 147,
+                        "p50": 297,
+                        "p95": 428,
+                        "max": 428
+                    },
+                    "start_error_ms": {
+                        "min": -319,
+                        "p50": -295,
+                        "p95": -35,
+                        "max": -35
+                    }
+                },
+                {
+                    "keyword_id": "details.more_details",
+                    "phrase": "more details",
+                    "set": "review",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 232,
+                        "p50": 365,
+                        "p95": 524,
+                        "max": 524
+                    },
+                    "start_error_ms": {
+                        "min": -488,
+                        "p50": -298,
+                        "p95": -94,
+                        "max": -94
+                    }
                 }
-            },
-            "wake_lines_logged": 0
-        },
-        {
-            "set": "closing",
-            "audio": "speech",
-            "seconds": 818.054,
-            "by_keyword": {
-                "continue.continue": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
+            ],
+            "false_accepts": [
+                {
+                    "set": "idle",
+                    "audio": "speech",
+                    "seconds": 1442.889,
+                    "by_keyword": {
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 0.929
                 },
-                "start.hey_fieldnote": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
+                {
+                    "set": "idle",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 0.0
                 },
-                "cancel.cancel_report": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
+                {
+                    "set": "recording",
+                    "audio": "speech",
+                    "seconds": 1433.946,
+                    "by_keyword": {
+                        "end.stop_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "end.finish_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.this_is_urgent": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.urgent_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 0.928
+                },
+                {
+                    "set": "recording",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "end.stop_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "end.finish_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.this_is_urgent": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "urgent.urgent_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 0.0
+                },
+                {
+                    "set": "closing",
+                    "audio": "speech",
+                    "seconds": 1435.563,
+                    "by_keyword": {
+                        "continue.continue": {
+                            "false_accepts": 9,
+                            "per_hour": 22.57
+                        },
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 9,
+                    "spotter_duty": 0.929
+                },
+                {
+                    "set": "closing",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "continue.continue": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 0.0
+                },
+                {
+                    "set": "review",
+                    "audio": "speech",
+                    "seconds": 1428.653,
+                    "by_keyword": {
+                        "confirm.yes_confirm": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "confirm.thats_correct": {
+                            "false_accepts": 3,
+                            "per_hour": 7.56
+                        },
+                        "change.location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "change.wrong_location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "repeat.repeat_that": {
+                            "false_accepts": 3,
+                            "per_hour": 7.56
+                        },
+                        "later.ask_me_later": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "details.more_details": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 6,
+                    "spotter_duty": 0.934
+                },
+                {
+                    "set": "review",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "confirm.yes_confirm": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "confirm.thats_correct": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "change.location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "change.wrong_location": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "cancel.cancel_recording": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "repeat.repeat_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "later.ask_me_later": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "details.more_details": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 0.0
                 }
-            },
-            "wake_lines_logged": 0
-        },
-        {
-            "set": "closing",
-            "audio": "noise",
-            "seconds": 305.5,
-            "by_keyword": {
-                "continue.continue": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "start.hey_fieldnote": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "cancel.cancel_report": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                }
-            },
-            "wake_lines_logged": 0
-        },
-        {
-            "set": "review",
-            "audio": "speech",
-            "seconds": 818.054,
-            "by_keyword": {
-                "confirm.confirm": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "change.location": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "cancel.cancel_report": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "repeat.repeat": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "later.later": {
-                    "false_accepts": 3,
-                    "per_hour": 13.202
-                },
-                "details.details": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                }
-            },
-            "wake_lines_logged": 3
-        },
-        {
-            "set": "review",
-            "audio": "noise",
-            "seconds": 305.5,
-            "by_keyword": {
-                "confirm.confirm": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "change.location": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "cancel.cancel_report": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "repeat.repeat": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "later.later": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                },
-                "details.details": {
-                    "false_accepts": 0,
-                    "per_hour": 0.0
-                }
-            },
-            "wake_lines_logged": 0
+            ]
         }
     ]
 }

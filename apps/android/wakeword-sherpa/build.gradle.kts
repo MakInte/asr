@@ -14,16 +14,19 @@ dependencies {
 }
 
 // Host replay (08 §9.2): the same model files as the APK, fetched by tools/fetch-models.sh;
-// audio from tools/make-kws-fixtures.sh. The replay test skips (with the reason) if either is missing.
+// audio from tools/make-kws-fixtures.sh; Silero VAD (T3.1) from the same fetch script. The replay test skips (with the reason) if either is missing.
 val repoRoot = rootProject.layout.projectDirectory.dir("../..")
 val kwsModelDir = rootProject.layout.projectDirectory.dir("models/kws/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01")
 val kwsAudioDir = repoRoot.dir("evals/wakeword/audio")
+val vadModel = rootProject.layout.projectDirectory.file("models/vad/silero_vad.onnx")
 tasks.withType<Test>().configureEach {
     systemProperty("fieldvoice.kws.modelDir", kwsModelDir.asFile.absolutePath)
     systemProperty("fieldvoice.kws.audioDir", kwsAudioDir.asFile.absolutePath)
+    systemProperty("fieldvoice.vad.model", vadModel.asFile.absolutePath)
     systemProperty("fieldvoice.kws.report", repoRoot.file("evals/wakeword/report.json").asFile.absolutePath)
     // Re-run when the model or the audio changes (the directories may be absent).
     inputs.files(fileTree(kwsModelDir)).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("kwsModel")
     inputs.files(fileTree(kwsAudioDir)).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("kwsAudio")
+    inputs.files(files(vadModel).filter { it.isFile }).withPathSensitivity(PathSensitivity.NONE).withPropertyName("vadModel")
     outputs.file(repoRoot.file("evals/wakeword/report.json")).withPropertyName("kwsReport").optional()
 }

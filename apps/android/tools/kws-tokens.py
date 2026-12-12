@@ -1,4 +1,4 @@
-"""Regenerates GigaspeechKwsTokens.kt: BPE pieces for every pilot keyword phrase (T1.9).
+"""Regenerates GigaspeechKwsTokens.kt: BPE pieces for every pilot keyword phrase (T1.9, phrases from T3.1).
 
 sherpa-onnx KWS needs keywords as model tokens; it has no tokenizer at runtime, so we encode
 the phrases once at build time with the model's own bpe.model.
@@ -14,8 +14,9 @@ import sys
 import sentencepiece as spm
 
 PHRASES = [
-    "hey field note", "end report", "over and out", "cancel report", "urgent", "continue",
-    "confirm", "change location", "repeat", "later", "details",
+    "okay field voice", "stop recording", "finish report", "cancel recording", "this is urgent",
+    "urgent report", "continue", "yes confirm", "that's correct", "change location", "wrong location",
+    "repeat that", "ask me later", "more details",
 ]
 
 sp = spm.SentencePieceProcessor(model_file=sys.argv[1])

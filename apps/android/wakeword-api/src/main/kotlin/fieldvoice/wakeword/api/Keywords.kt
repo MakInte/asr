@@ -42,30 +42,42 @@ data class KeywordSet(val name: String, val keywords: List<Keyword>) {
 }
 
 /**
- * The US-English pilot sets (ADR-0001, 08 §4.4). Phrases follow 03 §2: a two-word-plus,
- * unusual wake phrase; end phrases nobody says mid-sentence by accident. Thresholds are
- * starting points; M1 tunes them from shift logs.
+ * The US-English pilot sets (ADR-0001, 08 §4.4). Phrases follow 03 §2: two words or more,
+ * nothing a worker says mid-sentence by accident. Chosen in T3.1 from the host replay on
+ * synthetic voices with a noise floor, behind the VAD gate (evals/wakeword/report.json): single
+ * words ("urgent", "later", "confirm", "details") fired on ordinary speech containing them, and
+ * "hey field note", "end report", "over and out", "cancel report" were found for 1–5 of 12 voices. The wake phrase is **provisional** until M1's field noise gives
+ * false accepts per hour (13 §6). Thresholds and boosts are config ([ListenTuning]).
  */
 object PilotKeywordSets {
-    val START = Keyword("start.hey_fieldnote", KeywordRole.START, "hey field note")
-    val END_REPORT = Keyword("end.end_report", KeywordRole.END, "end report")
-    val OVER_AND_OUT = Keyword("end.over_and_out", KeywordRole.END, "over and out")
-    val CANCEL = Keyword("cancel.cancel_report", KeywordRole.CANCEL, "cancel report", threshold = 0.35f)
-    val URGENT = Keyword("urgent.urgent", KeywordRole.URGENT_HINT, "urgent")
+    val START = Keyword("start.okay_field_voice", KeywordRole.START, "okay field voice")
+    val STOP_RECORDING = Keyword("end.stop_recording", KeywordRole.END, "stop recording")
+    val FINISH_REPORT = Keyword("end.finish_report", KeywordRole.END, "finish report")
+    /** CANCEL discards (24 h trash), so its threshold is higher (08 §4.4). */
+    val CANCEL = Keyword("cancel.cancel_recording", KeywordRole.CANCEL, "cancel recording", threshold = 0.35f)
+    val THIS_IS_URGENT = Keyword("urgent.this_is_urgent", KeywordRole.URGENT_HINT, "this is urgent")
+    val URGENT_REPORT = Keyword("urgent.urgent_report", KeywordRole.URGENT_HINT, "urgent report")
+    /** One word, but only live in the 3 s continue window (08 §2.2). */
     val CONTINUE = Keyword("continue.continue", KeywordRole.CONTINUE, "continue")
-    val CONFIRM = Keyword("confirm.confirm", KeywordRole.CONFIRM, "confirm")
+    /** Not bare "confirm": "can you confirm the address" to a colleague would confirm the report. */
+    val CONFIRM = Keyword("confirm.yes_confirm", KeywordRole.CONFIRM, "yes confirm")
+    val THATS_CORRECT = Keyword("confirm.thats_correct", KeywordRole.CONFIRM, "that's correct")
     val CHANGE_LOCATION = Keyword("change.location", KeywordRole.CHANGE, "change location", slot = "location")
-    val REPEAT = Keyword("repeat.repeat", KeywordRole.REPEAT, "repeat")
-    val LATER = Keyword("later.later", KeywordRole.LATER, "later")
-    val DETAILS = Keyword("details.details", KeywordRole.DETAILS, "details")
+    val WRONG_LOCATION = Keyword("change.wrong_location", KeywordRole.CHANGE, "wrong location", slot = "location")
+    val REPEAT = Keyword("repeat.repeat_that", KeywordRole.REPEAT, "repeat that")
+    val LATER = Keyword("later.ask_me_later", KeywordRole.LATER, "ask me later")
+    val DETAILS = Keyword("details.more_details", KeywordRole.DETAILS, "more details")
 
     val IDLE = KeywordSet("idle", listOf(START))
-    val RECORDING = KeywordSet("recording", listOf(END_REPORT, OVER_AND_OUT, CANCEL, URGENT))
+    val RECORDING = KeywordSet("recording", listOf(STOP_RECORDING, FINISH_REPORT, CANCEL, THIS_IS_URGENT, URGENT_REPORT))
     val CLOSING = KeywordSet("closing", listOf(CONTINUE, START, CANCEL))
-    val REVIEW = KeywordSet("review", listOf(CONFIRM, CHANGE_LOCATION, CANCEL, REPEAT, LATER, DETAILS))
+    val REVIEW = KeywordSet("review", listOf(CONFIRM, THATS_CORRECT, CHANGE_LOCATION, WRONG_LOCATION, CANCEL, REPEAT, LATER, DETAILS))
 
     val ALL: List<KeywordSet> = listOf(IDLE, RECORDING, CLOSING, REVIEW)
 
     /** Every distinct keyword across [ALL]. */
     val keywords: List<Keyword> get() = ALL.flatMap { it.keywords }.distinctBy { it.id }
+
+    /** [ALL] with [tuning]'s overrides. */
+    fun tuned(tuning: ListenTuning): List<KeywordSet> = tuning.apply(ALL)
 }

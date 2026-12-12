@@ -5,16 +5,19 @@ package fieldvoice.wakeword.sherpa
 /** BPE pieces of each pilot phrase for the GigaSpeech KWS model, keyed by lower-case phrase. */
 object GigaspeechKwsTokens {
     val TABLE: Map<String, String> = mapOf(
-        "hey field note" to "▁HE Y ▁FI EL D ▁NOT E",
-        "end report" to "▁EN D ▁RE PORT",
-        "over and out" to "▁OVER ▁AND ▁OUT",
-        "cancel report" to "▁CAN CE L ▁RE PORT",
-        "urgent" to "▁ UR G ENT",
+        "okay field voice" to "▁OKAY ▁FI EL D ▁ VO IC E",
+        "stop recording" to "▁ST O P ▁RE C OR D ING",
+        "finish report" to "▁F IN ISH ▁RE PORT",
+        "cancel recording" to "▁CAN CE L ▁RE C OR D ING",
+        "this is urgent" to "▁THIS ▁IS ▁ UR G ENT",
+        "urgent report" to "▁ UR G ENT ▁RE PORT",
         "continue" to "▁CON T IN U E",
-        "confirm" to "▁CON F IR M",
+        "yes confirm" to "▁YES ▁CON F IR M",
+        "that's correct" to "▁THAT ' S ▁C OR RE C T",
         "change location" to "▁CHANGE ▁LO C ATION",
-        "repeat" to "▁RE PE AT",
-        "later" to "▁LA TER",
-        "details" to "▁DE TA IL S",
+        "wrong location" to "▁W RO NG ▁LO C ATION",
+        "repeat that" to "▁RE PE AT ▁THAT",
+        "ask me later" to "▁AS K ▁ME ▁LA TER",
+        "more details" to "▁MORE ▁DE TA IL S",
     )
 }

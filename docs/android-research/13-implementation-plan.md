@@ -200,6 +200,7 @@ Write the decisions back into this plan.
 
 **T3.1 Keyword sets and engine.** deps: T1.9, M1 data review.
 - Does: start, end, confirm, cancel, continue, urgent and change-location phrases in English (08 §4.4); the `WakeWordEngine` with sherpa-onnx (or the Porcupine adapter, if M1 chose it); Silero VAD; tuning from the M1 thresholds.
+- Done (T3.1, provisional until M1): en-US phrases picked from the host replay (evals/wakeword/report.json), not field data: `okay field voice`; `stop recording`, `finish report`; `cancel recording` (#0.35); `this is urgent`, `urgent report`; `continue`; `yes confirm`, `that's correct`; `change location`, `wrong location`; `repeat that`; `ask me later`; `more details`. KWS is **VAD-gated** (08 §4.3) with `GatedSpotter` (hangover 1 s < sherpa's ~1.5 s self-reset, backfill 300 ms), Silero v4 via `Vad.compute()`. Thresholds, VAD and gate are config (`ListenTuning` JSON). M1 still re-picks from false accepts per hour on field noise.
 
 **T3.2 Wake → Recording with pre-roll.** deps: T3.1, T2.1.
 - Does: on wake, copy at most the pre-roll from the ring into the Session; run a latency test (08 §4.7).
@@ -285,4 +286,4 @@ These are broken into tickets after M4 and the M1 data review.
 - **No hardware yet.** M1's purpose is measurement, so its exit depends on getting a Pixel, a Samsung and earbuds. Every [HW] ticket is coded and emulator-tested ahead of that, but M1 can't finish without them.
 - **sherpa-onnx JVM bindings on the host** are [K] in 08 §9.2. If they don't work on macOS arm64, fixture replay is on-device only, and CI needs an emulator job.
 - **DPoP is unverified** with Keycloak and AppAuth. This is deferred to M5, but the two-slot credential design in T2.5 has to stay compatible with it.
-- **English wake-phrase choice** is still open. It's picked in T3.1 from false accepts per hour on M1's field noise, not by taste.
+- **English wake-phrase choice** is provisional: T3.1 picked `okay field voice` from synthetic-voice recall (no field data yet); M1 re-picks from false accepts per hour on field noise, not by taste.

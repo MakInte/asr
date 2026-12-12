@@ -39,10 +39,10 @@ class SherpaKwsEngineTest {
     @Test fun `keyword lines carry tokens, boost, threshold and the id as label`() {
         engine.prepare(listOf(PilotKeywordSets.IDLE, PilotKeywordSets.RECORDING))
         assertEquals(2, backend.streams.size)
-        assertEquals("▁HE Y ▁FI EL D ▁NOT E :1.500 #0.250 @start.hey_fieldnote", backend.streams[0].keywords)
+        assertEquals("▁OKAY ▁FI EL D ▁ VO IC E :1.500 #0.250 @start.okay_field_voice", backend.streams[0].keywords)
         val rec = backend.streams[1].keywords.split("/")
-        assertEquals(4, rec.size)
-        assertEquals("▁CAN CE L ▁RE PORT :1.500 #0.350 @cancel.cancel_report", rec[2])
+        assertEquals(5, rec.size)
+        assertEquals("▁CAN CE L ▁RE C OR D ING :1.500 #0.350 @cancel.cancel_recording", rec[2])
     }
 
     @Test fun `every pilot keyword has tokens, and a phrase without tokens is refused`() {
@@ -58,13 +58,13 @@ class SherpaKwsEngineTest {
         engine.activate("idle", FramePos(100_000), epoch = 3)
         val idle = backend.streams[0]
         val resetsBefore = idle.resets
-        idle.fire = 6_400L to KwsHit("start.hey_fieldnote", floatArrayOf(1.0f, 1.5f, 1.7f))
+        idle.fire = 6_400L to KwsHit("start.okay_field_voice", floatArrayOf(1.0f, 1.5f, 1.7f))
 
         var at = 100_000L
         val hits = (0 until 10).flatMap { engine.accept(block, 0, 640, FramePos(at)).also { at += 640 } }
         assertEquals(1, hits.size)
         val d = hits.single()
-        assertEquals("start.hey_fieldnote", d.keyword.id)
+        assertEquals("start.okay_field_voice", d.keyword.id)
         assertEquals(3, d.epoch)
         assertEquals("sherpa-kws", d.engineId)
         assertEquals("model-x", d.modelId)
@@ -78,7 +78,7 @@ class SherpaKwsEngineTest {
     @Test fun `start is end minus token span minus margin when the origin is far back`() {
         engine.prepare(listOf(PilotKeywordSets.IDLE))
         engine.activate("idle", FramePos(0), 0)
-        backend.streams[0].fire = 64_000L to KwsHit("start.hey_fieldnote", floatArrayOf(2.0f, 2.5f))
+        backend.streams[0].fire = 64_000L to KwsHit("start.okay_field_voice", floatArrayOf(2.0f, 2.5f))
         var at = 0L
         val d = (0 until 100).flatMap { engine.accept(block, 0, 640, FramePos(at)).also { at += 640 } }.single()
         assertEquals(FramePos(64_000), d.endFrame)
@@ -105,7 +105,7 @@ class SherpaKwsEngineTest {
         assertEquals("recording", engine.activeSet)
         engine.activate("review", FramePos(0), 0)
         assertEquals(created, backend.streams.size)
-        backend.streams[3].fire = 0L to KwsHit("start.hey_fieldnote", floatArrayOf())
+        backend.streams[3].fire = 0L to KwsHit("start.okay_field_voice", floatArrayOf())
         assertTrue(engine.accept(block, 0, 640, FramePos(0)).isEmpty())
         assertFailsWith<IllegalArgumentException> { engine.activate("nope", FramePos(0), 0) }
     }
@@ -115,7 +115,7 @@ class SherpaKwsEngineTest {
         engine.activate("review", FramePos(0), 1)
         engine.setThresholdBoost(0.10f)
         assertTrue(backend.streams[0].closed)
-        assertTrue(backend.streams[1].keywords.contains("#0.350 @confirm.confirm"))
+        assertTrue(backend.streams[1].keywords.contains("#0.350 @confirm.yes_confirm"))
         assertEquals("review", engine.activeSet)
         engine.close()
         assertTrue(backend.closed && backend.streams.all { it.closed })

@@ -360,7 +360,9 @@ data class CaptureParams(
     val recordViaEarbud: Boolean = false,
     /**
      * A VAD feeds VadSpeechStart/End. Without one, "quiet" can't be measured, so the silence warn and
-     * stop (rows 25–26) are off; the length cap still applies.
+     * stop (rows 25–26) are off; the length cap still applies. T3.1's `GatedSpotter` over `SileroVad`
+     * produces those events (`ListenEvent.toCaptureEvent`); the runner turns this on when it runs the
+     * KWS thread (T3.2).
      */
     val vad: Boolean = false,
 ) {

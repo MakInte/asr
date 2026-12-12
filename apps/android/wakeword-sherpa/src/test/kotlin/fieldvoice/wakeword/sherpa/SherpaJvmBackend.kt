@@ -50,3 +50,20 @@ class SherpaJvmBackend(files: SherpaModelFiles, config: SherpaKwsConfig = Sherpa
 
     override fun close() = spotter.release()
 }
+
+/** Host [VadBackend] on sherpa-onnx's Java `Vad` (Silero v4 file). Tests only. */
+class SherpaJvmVadBackend(model: java.io.File) : VadBackend {
+    private val vad = com.k2fsa.sherpa.onnx.Vad(
+        com.k2fsa.sherpa.onnx.VadModelConfig.builder()
+            .setSileroVadModelConfig(
+                com.k2fsa.sherpa.onnx.SileroVadModelConfig.builder()
+                    .setModel(model.path).setWindowSize(SileroVad.WINDOW_FRAMES).build(),
+            )
+            .setSampleRate(KWS_SAMPLE_RATE).setNumThreads(1).setProvider("cpu").setDebug(false)
+            .build(),
+    )
+
+    override fun probability(window: FloatArray): Float = vad.compute(window)
+    override fun reset() = vad.reset()
+    override fun close() = vad.release()
+}

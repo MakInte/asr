@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Synthesizes host-replay audio for the KWS eval (T1.9) with macOS `say` into
+# Synthesizes host-replay audio for the KWS eval (T1.9, T3.1) with macOS `say` into
 # evals/wakeword/audio/ (gitignored; *.wav is ignored repo-wide too). macOS only.
 #   pos/<keyword_id>__<voice>.wav   one keyword phrase
 #   neg/<n>__<voice>.wav            field-report speech that contains no keyword phrase
@@ -15,12 +15,19 @@ voices=("Samantha" "Fred" "Albert" "Kathy" "Ralph" "Junior"
         "Shelley (English (US))" "Sandy (English (US))" "Rocko (English (US))")
 # keyword_id|phrase — keep in sync with PilotKeywordSets (the replay test checks every id exists).
 keywords=(
-  "start.hey_fieldnote|hey field note" "end.end_report|end report" "end.over_and_out|over and out"
-  "cancel.cancel_report|cancel report" "urgent.urgent|urgent" "continue.continue|continue"
-  "confirm.confirm|confirm" "change.location|change location" "repeat.repeat|repeat"
+  "start.okay_field_voice|okay field voice" "end.stop_recording|stop recording" "end.finish_report|finish report"
+  "cancel.cancel_recording|cancel recording" "urgent.this_is_urgent|this is urgent" "urgent.urgent_report|urgent report"
+  "continue.continue|continue" "confirm.yes_confirm|yes confirm" "confirm.thats_correct|that's correct"
+  "change.location|change location" "change.wrong_location|wrong location" "repeat.repeat_that|repeat that"
+  "later.ask_me_later|ask me later" "details.more_details|more details"
+  # T1.9's phrases: the replay re-measures them as the "before" profile (HostReplayTest.T19_SETS).
+  "start.hey_fieldnote|hey field note" "end.end_report|end report" "end.over_and_out|over and out" "confirm.confirm|confirm"
+  "cancel.cancel_report|cancel report" "urgent.urgent|urgent" "repeat.repeat|repeat"
   "later.later|later" "details.details|details"
 )
-# Near-misses on purpose (field notes, the report, over and above, ...) but never a keyword phrase.
+# Near-misses on purpose (field notes, the report, over and above, ...). None holds an idle or recording
+# phrase; the T3.1 lines hold single words of the short-lived closing/review sets ("continue", "that is
+# correct") and T1.9's single words, so their false accepts are measured, not hidden.
 negatives=(
   "Crew six on site at the substation on Maple Road. Transformer two has oil on the pad and a cracked bushing."
   "The field notes from Tuesday say the pole was leaning about five degrees toward the road."
@@ -32,6 +39,12 @@ negatives=(
   "Customer says the lights flicker in the evening. Checked the service drop, connector is corroded."
   "Weather is clear, wind about ten miles per hour, ground is dry, no hazards around the work zone."
   "Ending the job here, loading the truck, heading back to the yard on Route nine."
+  # T3.1: ordinary speech that contains the single words the T1.9 set used, and parts of the new phrases.
+  "We need a bucket truck here urgently, the crossarm is split. I will call it in later this afternoon."
+  "Can you confirm the address? The location in the ticket is wrong, it is the next pole down."
+  "Continue down the road about a mile, the details are in the work order, repeat the test after lunch."
+  "The recording meter on the transformer stopped at noon. We will check it again later."
+  "That is correct, the report says two poles, but I count three. More crews are coming tomorrow."
 )
 fmt=(--file-format=WAVE --data-format=LEI16@16000)
 for v in "${voices[@]}"; do
