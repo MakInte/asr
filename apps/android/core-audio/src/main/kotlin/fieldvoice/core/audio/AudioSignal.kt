@@ -48,10 +48,21 @@ sealed interface AudioSignal {
         val frames: Long get() = (endFrame ?: startFrame) - startFrame
     }
 
+    /**
+     * The routed input changed. [newEpoch]: the input we were on went away (an earbud or headset
+     * dropped, 08 §2.5 E3), so the recorder restarts and this epoch ends shortly after [frame].
+     */
     data class RouteChanged(
         override val at: MonoNanos, override val epoch: Int, val from: MicRoute, val to: MicRoute,
-        val reason: RouteReason, val latencyMs: Int? = null,
+        val reason: RouteReason, val latencyMs: Int? = null, val newEpoch: Boolean = false, val frame: Long = 0,
     ) : AudioSignal
+
+    /**
+     * A phone or VoIP call started or ended (audio mode IN_CALL / IN_COMMUNICATION / CALL_SCREENING,
+     * 08 §2.5 E1). The call owns the mic, so our audio is silence meanwhile. [epoch] is -1 when the
+     * recorder is stopped.
+     */
+    data class CallState(override val at: MonoNanos, override val epoch: Int, val inCall: Boolean, val frame: Long) : AudioSignal
 
     /** `AudioRecord.read` returned [code] < 0 at [frame]. The epoch ends here. */
     data class ReadError(override val at: MonoNanos, override val epoch: Int, val frame: Long, val code: Int) : AudioSignal
@@ -93,7 +104,11 @@ object AudioEvents {
             EventBody.MicState(!signal.ended, MicCause.ZERO_RUN),
             EventBody.Gap(signal.epoch, signal.startFrame, GapCause.ZERO, endFrame = if (signal.ended) signal.endFrame else null),
         )
-        is AudioSignal.RouteChanged -> listOf(EventBody.RouteChange(signal.from.wire, signal.to.wire, signal.reason, signal.latencyMs))
+        is AudioSignal.RouteChanged -> listOfNotNull(
+            EventBody.RouteChange(signal.from.wire, signal.to.wire, signal.reason, signal.latencyMs),
+            if (signal.newEpoch) EventBody.Gap(signal.epoch, signal.frame, GapCause.ROUTE) else null,
+        )
+        is AudioSignal.CallState -> listOf(EventBody.MicState(signal.inCall, MicCause.CALL))
         is AudioSignal.ReadError -> listOf(EventBody.Gap(signal.epoch, signal.frame, GapCause.READ_ERROR))
         is AudioSignal.Overrun -> listOf(
             EventBody.Gap(signal.epoch, signal.fromFrame, GapCause.OVERRUN, endFrame = signal.fromFrame + signal.lostFrames),

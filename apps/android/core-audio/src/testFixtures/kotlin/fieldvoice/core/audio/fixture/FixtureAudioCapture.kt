@@ -24,9 +24,13 @@ sealed interface Injection {
     /** The platform silences us (zeros + `isClientSilenced` true) in [fromMs, toMs). */
     data class ClientSilenced(val fromMs: Int, val toMs: Int) : Injection
 
-    /** A phone or VoIP call owns the mic in [fromMs, toMs): zero runs don't count. */
+    /**
+     * A phone or VoIP call owns the mic in [fromMs, toMs): the mode change is reported at both ends,
+     * and the call's audio is silence (exact zeros, which don't count as a zero run).
+     */
     data class Call(val fromMs: Int, val toMs: Int) : Injection
 
+    /** The input moves to [to]; moving off an external mic starts a new epoch (`CaptureEngine.isRouteLoss`). */
     data class RouteChanged(val atMs: Int, val to: MicRoute, val reason: RouteReason = RouteReason.ROUTING_CALLBACK) : Injection
 
     /** `read()` fails with [code]; [lostMs] of audio are dropped; the recorder reopens as a new epoch. */
@@ -88,6 +92,7 @@ class FixtureAudioCapture(
         when (it) {
             is Injection.ZeroRun -> frames(it.fromMs) until frames(it.toMs)
             is Injection.ClientSilenced -> frames(it.fromMs) until frames(it.toMs)
+            is Injection.Call -> frames(it.fromMs) until frames(it.toMs)
             else -> null
         }
     }
@@ -98,6 +103,7 @@ class FixtureAudioCapture(
     private data class Route(override val frame: Int, val to: MicRoute, val reason: RouteReason) : Action
     private data class Fail(override val frame: Int, val code: Int, val lost: Int) : Action
     private data class ForceAnchor(override val frame: Int) : Action
+    private data class CallMode(override val frame: Int, val on: Boolean) : Action
 
     private val actions: List<Action> = script.flatMap {
         when (it) {
@@ -105,6 +111,7 @@ class FixtureAudioCapture(
             is Injection.RouteChanged -> listOf(Route(frames(it.atMs), it.to, it.reason))
             is Injection.ReadError -> listOf(Fail(frames(it.atMs), it.code, frames(it.lostMs)))
             is Injection.Anchor -> listOf(ForceAnchor(frames(it.atMs)))
+            is Injection.Call -> listOf(CallMode(frames(it.fromMs), true), CallMode(frames(it.toMs), false))
             else -> emptyList()
         }
     }.sortedBy { it.frame }
@@ -199,8 +206,13 @@ class FixtureAudioCapture(
             is Silence -> engine.onClientSilenced(a.on)
             is Route -> {
                 route = a.to
-                engine.onRoute(a.to, a.reason)
+                // As AndroidAudioCapture: losing the external mic reopens the recorder in a new epoch.
+                if (engine.onRoute(a.to, a.reason)) {
+                    engine.endEpoch()
+                    engine.beginEpoch(cfg, EpochReason.ROUTE, cfg.source, route)
+                }
             }
+            is CallMode -> engine.onCallState(a.on)
             is Fail -> {
                 engine.onReadError(a.code)
                 engine.endEpoch()

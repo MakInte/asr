@@ -19,8 +19,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * Android recorder and the JVM fixture both drive one of these, so everything here is JVM-tested.
  *
  * Threads: [beginEpoch], [endEpoch], [onFrames], [anchorDue], [onTimestamp] and [onReadError] belong
- * to the capture (writer) thread. [onClientSilenced], [onRoute] and [requestAnchor] may be called
- * from callback threads.
+ * to the capture (writer) thread. [onClientSilenced], [onRoute], [onCallState] and [requestAnchor] may
+ * be called from callback threads.
  */
 class CaptureEngine(
     val ring: PcmRing,
@@ -56,6 +56,12 @@ class CaptureEngine(
     // ---- route -----------------------------------------------------------------------------------
     @Volatile var route: MicRoute = MicRoute.Unknown(0)
         private set
+
+    // ---- call (callback threads) -------------------------------------------------------------------
+    private val callLock = Any()
+    @Volatile private var reportedCall = false
+    /** The last call state reported; kept across epochs, since a call can start while the recorder is off. */
+    val inCall: Boolean get() = reportedCall
 
     /** Frames read in the current epoch == the ring's write position. */
     val readFrames: Long get() = ring.writePos().value
@@ -104,7 +110,7 @@ class CaptureEngine(
         if (n <= 0) return
         val start = ring.writePos().value
         ring.write(buf, off, n)
-        zero.process(buf, off, n, start, suppressed = callActive || isClientSilenced)
+        zero.process(buf, off, n, start, suppressed = callActive || reportedCall || isClientSilenced)
     }
 
     fun requestAnchor() { anchorForced = true }
@@ -147,12 +153,27 @@ class CaptureEngine(
         }
     }
 
-    /** The routed input is now [to]; reported only if it differs. */
-    fun onRoute(to: MicRoute, reason: RouteReason, latencyMs: Int? = null) {
+    /**
+     * The routed input is now [to]; reported only if it differs. Returns true if the recorder must
+     * restart in a new epoch (reason `route`): the input it was on went away ([isRouteLoss]).
+     */
+    fun onRoute(to: MicRoute, reason: RouteReason, latencyMs: Int? = null): Boolean {
         val from = route
-        if (from == to) return
+        if (from == to) return false
         route = to
-        if (epochIndex >= 0) emit(AudioSignal.RouteChanged(clock.mono(), epochIndex, from, to, reason, latencyMs))
+        if (epochIndex < 0) return false
+        val restart = isRouteLoss(from, reason)
+        emit(AudioSignal.RouteChanged(clock.mono(), epochIndex, from, to, reason, latencyMs, restart, readFrames))
+        return restart
+    }
+
+    /** A phone or VoIP call started or ended (08 §2.5 E1); only changes are reported. Any thread. */
+    fun onCallState(active: Boolean) {
+        synchronized(callLock) {
+            if (active == reportedCall) return
+            reportedCall = active
+        }
+        emit(AudioSignal.CallState(clock.mono(), epochIndex, active, if (epochIndex >= 0) readFrames else 0))
     }
 
     fun emit(signal: AudioSignal) {
@@ -170,5 +191,14 @@ class CaptureEngine(
 
     companion object {
         const val SIGNAL_BUFFER = 1024
+
+        /**
+         * 08 §2.5 E3: the input moved off an external mic (earbud, headset, USB) that we didn't move
+         * off ourselves. The old recorder's timing no longer holds, so the Session goes on in a new
+         * epoch with its own anchors (E3c). A move back to the built-in mic that we asked for (the
+         * phone-mic repin, E3b) keeps the epoch.
+         */
+        fun isRouteLoss(from: MicRoute, reason: RouteReason): Boolean =
+            from.isExternal && reason != RouteReason.REPINNED_BUILTIN && reason != RouteReason.REQUESTED
     }
 }

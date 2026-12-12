@@ -27,6 +27,9 @@ sealed interface MicRoute {
     /** Value for `audio_epoch.device_name`, or null if it could identify a person. */
     val eventName: String? get() = null
 
+    /** A mic other than the phone's own: it can go away mid-Session. */
+    val isExternal: Boolean get() = this is Wired || this is Usb || this is BluetoothSco || this is BleHeadset
+
     data object BuiltIn : MicRoute { override val deviceType get() = DeviceType.BUILTIN }
     data class Wired(val name: String) : MicRoute {
         override val deviceType get() = DeviceType.WIRED

@@ -108,9 +108,9 @@ class AndroidAudioCapture(
         callbackThread = ht
         callbackHandler = handler
         audioManager.registerAudioDeviceCallback(deviceCallback, handler)
-        callActive = isCallMode(audioManager.mode)
+        setCall(isCallMode(audioManager.mode))
         if (Build.VERSION.SDK_INT >= 31) {
-            val l = AudioManager.OnModeChangedListener { mode -> callActive = isCallMode(mode) }
+            val l = AudioManager.OnModeChangedListener { mode -> setCall(isCallMode(mode)) }
             audioManager.addOnModeChangedListener(Executor { handler.post(it) }, l)
             modeListener = l
         }
@@ -190,7 +190,7 @@ class AndroidAudioCapture(
                         if (rec.getTimestamp(ts, AudioTimestamp.TIMEBASE_BOOTTIME) == AudioRecord.SUCCESS) {
                             engine.onTimestamp(ts.framePosition, ts.nanoTime)
                         }
-                        if (Build.VERSION.SDK_INT < 31) callActive = isCallMode(audioManager.mode)
+                        if (Build.VERSION.SDK_INT < 31) setCall(isCallMode(audioManager.mode))
                     }
                 }
                 if (errorCode != 0) engine.onReadError(errorCode)
@@ -269,13 +269,20 @@ class AndroidAudioCapture(
 
     // ---- callbacks (fv-audio-callbacks) -----------------------------------------------------------
 
+    /** 08 §2.5 E1: call mode, reported to the engine (and the reducer) on change. */
+    private fun setCall(active: Boolean) {
+        callActive = active
+        engine.onCallState(active)
+    }
+
     private val routingListener = AudioRouting.OnRoutingChangedListener { router -> onRouted(router.routedDevice, RouteReason.ROUTING_CALLBACK) }
 
     private fun onRouted(device: AudioDeviceInfo?, reason: RouteReason) {
         val to = device.toMicRoute()
         val why = if (repinPending && to == MicRoute.BuiltIn) RouteReason.REPINNED_BUILTIN else reason
         if (to == MicRoute.BuiltIn) repinPending = false
-        engine.onRoute(to, why)
+        // E3a/c: the earbud or headset we were recording from went away: new epoch.
+        if (engine.onRoute(to, why)) restart(EpochReason.ROUTE)
         // 08 §2.5 E3b: in phone-mic mode a headset connecting must not move the input. Re-assert.
         if (cfg.preferred == MicRoute.BuiltIn && to != MicRoute.BuiltIn) {
             val builtin = audioManager.findInput(MicRoute.BuiltIn) ?: return

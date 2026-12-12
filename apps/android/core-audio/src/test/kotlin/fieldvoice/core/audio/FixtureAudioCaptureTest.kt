@@ -262,6 +262,57 @@ class FixtureAudioCaptureTest {
         assertFalse(r.flatMap(AudioEvents::bodies).toString().contains("Bob"), "no BT names or addresses in events")
     }
 
+    @Test fun `losing the earbud mic starts a new epoch with a route gap`() {
+        val cap = FixtureAudioCapture(
+            clock, TestAudio.sine(4_000),
+            script = listOf(Injection.RouteChanged(1_000, MicRoute.BuiltIn, RouteReason.DEVICE_REMOVED)),
+            route = MicRoute.BluetoothSco(null, "buds"),
+        )
+        cap.start()
+        cap.runToEnd()
+        val r = cap.log<AudioSignal.RouteChanged>().single()
+        assertTrue(r.newEpoch)
+        assertEquals(16_000L, r.frame)
+        assertEquals(
+            listOf(EventBody.RouteChange("bt_sco", "builtin", RouteReason.DEVICE_REMOVED), EventBody.Gap(0, 16_000, GapCause.ROUTE)),
+            AudioEvents.bodies(r),
+        )
+        val epochs = cap.log<AudioSignal.EpochStarted>()
+        assertEquals(listOf(EpochReason.SHIFT_START, EpochReason.ROUTE), epochs.map { it.reason })
+        assertEquals(MicRoute.BuiltIn, epochs[1].route)
+        assertEquals(1, cap.epoch.value?.index)
+    }
+
+    @Test fun `the phone-mic repin and moves onto a headset keep the epoch`() {
+        assertFalse(CaptureEngine.isRouteLoss(MicRoute.BluetoothSco(null, "b"), RouteReason.REPINNED_BUILTIN))
+        assertFalse(CaptureEngine.isRouteLoss(MicRoute.BuiltIn, RouteReason.DEVICE_ADDED))
+        assertFalse(CaptureEngine.isRouteLoss(MicRoute.BleHeadset(null, "b"), RouteReason.REQUESTED))
+        assertTrue(CaptureEngine.isRouteLoss(MicRoute.Wired("h"), RouteReason.ROUTING_CALLBACK))
+        assertTrue(CaptureEngine.isRouteLoss(MicRoute.BleHeadset(null, "b"), RouteReason.DEVICE_REMOVED))
+    }
+
+    @Test fun `a call is reported at both ends, as mic_state call`() {
+        val cap = FixtureAudioCapture(clock, TestAudio.sine(6_000), script = listOf(Injection.Call(1_000, 4_000)))
+        cap.start()
+        cap.runToEnd()
+        val c = cap.log<AudioSignal.CallState>()
+        assertEquals(listOf(true, false), c.map { it.inCall })
+        assertEquals(listOf(16_000L, 64_000L), c.map { it.frame })
+        assertEquals(listOf(EventBody.MicState(true, MicCause.CALL)), AudioEvents.bodies(c[0]))
+        assertFalse(cap.signalLog.any { it is AudioSignal.ZeroRun }, "the call's silence is not a blocked mic")
+    }
+
+    @Test fun `call state is reported on change only, even with the recorder off`() {
+        val seen = mutableListOf<AudioSignal>()
+        val e2 = CaptureEngine(PcmRing(fieldvoice.core.model.AudioEpoch(0, clock.mono(), 0)), clock, onSignal = { seen += it })
+        e2.onCallState(false)
+        e2.onCallState(true)
+        e2.onCallState(true)
+        e2.onCallState(false)
+        assertEquals(listOf(true, false), seen.filterIsInstance<AudioSignal.CallState>().map { it.inCall })
+        assertEquals(-1, seen.first().epoch)
+    }
+
     // ---- replay through the ring ---------------------------------------------------------------
 
     @Test fun `stepped replay is continuous through a small ring`() {
