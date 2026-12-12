@@ -8,6 +8,10 @@ import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureReducer
 import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.state.AlertKind
+import fieldvoice.capture.sdk.state.CutReport
+import fieldvoice.capture.sdk.state.EarconKind
+import fieldvoice.capture.sdk.state.Effect
 import fieldvoice.capture.sdk.state.PauseReason
 import fieldvoice.context.sensors.trail.LocationFix
 import fieldvoice.context.sensors.trail.LocationTrail
@@ -15,6 +19,10 @@ import fieldvoice.context.sensors.trail.TrailConfig.Companion.MINUTE
 import fieldvoice.core.audio.AudioCapture
 import fieldvoice.core.audio.AudioStartException
 import fieldvoice.core.audio.CaptureConfig
+import fieldvoice.core.audio.MicRoute
+import fieldvoice.core.model.session.MicCause
+import fieldvoice.core.model.session.GapCause
+import fieldvoice.core.model.session.RouteReason
 import fieldvoice.core.audio.fixture.FixtureAudioCapture
 import fieldvoice.core.audio.fixture.Injection
 import fieldvoice.core.audio.fixture.TestAudio
@@ -112,7 +120,10 @@ class CaptureControllerTest {
         val published = mutableListOf<CaptureState>()
         val wakeLocks = mutableListOf<Boolean>()
         var stopped = 0
+        /** Earcons, speech, haptics and alerts, in order. */
+        val cues = mutableListOf<Effect>()
         override fun publish(model: CaptureModel) { published += model.state }
+        override fun cue(effect: Effect) { cues += effect }
         override fun wakeLock(on: Boolean, timeoutMs: Long) { wakeLocks += on }
         override fun stopService() { stopped++ }
     }
@@ -156,8 +167,11 @@ class CaptureControllerTest {
         )
     }
 
-    private fun rig(audio: ShortArray, script: List<Injection> = emptyList(), params: CaptureParams = CaptureParams()): CaptureController {
-        fixture = FixtureAudioCapture(clock, audio, script)
+    private fun rig(
+        audio: ShortArray, script: List<Injection> = emptyList(), params: CaptureParams = CaptureParams(),
+        route: MicRoute = MicRoute.BuiltIn,
+    ): CaptureController {
+        fixture = FixtureAudioCapture(clock, audio, script, route = route)
         return controller(fixture, fixture, params)
     }
 
@@ -180,6 +194,16 @@ class CaptureControllerTest {
             tick()
         }
     }
+
+    /** [ms] of wall time with the recorder stopped (a user pause): the clock runs, ticks fire, no audio. */
+    private fun CaptureController.wait(ms: Int) {
+        repeat(ms / 250) {
+            clock.advanceMillis(250)
+            tick()
+        }
+    }
+
+    private fun spoken() = host.cues.filterIsInstance<Effect.Speak>().map { it.key }
 
     private fun shiftEvents(): List<SessionEvent> {
         val f = store.shiftsDir.listFiles()!!.single()
@@ -387,5 +411,120 @@ class CaptureControllerTest {
         val states = shiftEvents().mapNotNull { (it.body as? EventBody.State)?.to }
         // seal-then-pause is one transition: recording → paused (the seal still runs)
         assertEquals(listOf("starting", "idle", "recording", "paused", "idle", "off"), states)
+    }
+
+    // ---- interruptions (T3.5): 08 §9.2's call, mic-blocked and BT-drop fixture cases -----------------
+
+    @Test fun `a call seals the report, says nothing during it, and tells the outcome when it ends`() {
+        val c = rig(TestAudio.sine(40_000, hz = 300.0), script = listOf(Injection.Call(fromMs = 8_000, toMs = 20_000)))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(2_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val rec = c.state as CaptureState.Recording
+        c.play(7_000) // the call starts at 8 s
+        val paused = assertIs<CaptureState.Paused>(c.state)
+        assertEquals(PauseReason.PhoneCall, paused.reason)
+        assertEquals(CutReport(rec.session, saved = true), paused.cut)
+        val m = assertValidPackage(store.dir(rec.session).root)
+        assertEquals(EndReason.PHONE_CALL, m.end.reason)
+        assertTrue(m.end.frame in (8_000L * 16)..(8_250L * 16), "cut at the call's start: ${m.end.frame}")
+        val atCall = host.cues.size
+        assertTrue(fixture.isRunning, "the recorder stays open through the call (E1)")
+        c.play(10_000) // in the call: its audio is silence, which is not a blocked mic
+        assertIs<CaptureState.Paused>(c.state)
+        assertEquals(PauseReason.PhoneCall, (c.state as CaptureState.Paused).reason)
+        assertEquals(emptyList(), host.cues.drop(atCall).filter { it is Effect.Earcon || it is Effect.Speak }, "nothing audible in a call")
+        c.play(2_000) // the call ends at 20 s
+        val idle = assertIs<CaptureState.Idle>(c.state)
+        assertTrue(idle.refractoryUntil != null, "1 s before the wake word re-arms (E1)")
+        assertEquals(listOf("call_report_saved"), host.cues.drop(atCall).filterIsInstance<Effect.Speak>().map { it.key })
+        assertTrue(Effect.Earcon(EarconKind.RESUMED) in host.cues.drop(atCall))
+        c.recordNow(Trigger.APP_BUTTON)
+        assertIs<CaptureState.Recording>(c.state, "records again after the call")
+        c.stopShift(Trigger.APP_BUTTON)
+        val events = shiftEvents()
+        assertEquals(listOf(true, false), events.mapNotNull { (it.body as? EventBody.MicState)?.takeIf { s -> s.cause == MicCause.CALL }?.silenced })
+        assertFalse(events.any { (it.body as? EventBody.MicState)?.cause == MicCause.ZERO_RUN }, "the call's silence is no zero run")
+        assertEquals(
+            listOf("starting", "idle", "recording", "paused", "idle", "recording", "stopping", "off"),
+            events.mapNotNull { (it.body as? EventBody.State)?.to },
+        )
+    }
+
+    @Test fun `a blocked mic pauses with an alert and resumes when audio comes back`() {
+        val c = rig(TestAudio.sine(40_000, hz = 300.0), script = listOf(Injection.ZeroRun(fromMs = 5_000, toMs = 15_000)))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(9_000) // zeros from 5 s; reported after 3 s of them
+        val paused = assertIs<CaptureState.Paused>(c.state)
+        assertEquals(PauseReason.MicBlocked, paused.reason)
+        assertTrue(Effect.Alert(AlertKind.MIC_BLOCKED) in host.cues)
+        assertTrue("mic_blocked" in spoken())
+        c.recordNow(Trigger.APP_BUTTON)
+        assertIs<CaptureState.Paused>(c.state, "no recording over a blocked mic (row 58)")
+        c.play(7_000) // audio is back at 15 s
+        assertIs<CaptureState.Idle>(c.state)
+        assertTrue(Effect.Alert(AlertKind.MIC_BLOCKED, cancel = true) in host.cues)
+        assertEquals("listening_resumed", spoken().last())
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `a mic blocked while recording seals what was said and pauses`() {
+        val c = rig(TestAudio.sine(40_000, hz = 300.0), script = listOf(Injection.ZeroRun(fromMs = 6_000, toMs = 20_000)))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(2_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val rec = c.state as CaptureState.Recording
+        c.play(10_000) // zeros from 6 s; mic lost after 5 s of them
+        assertEquals(PauseReason.MicBlocked, assertIs<CaptureState.Paused>(c.state).reason)
+        assertEquals(EndReason.MIC_LOST, assertValidPackage(store.dir(rec.session).root).end.reason)
+        assertTrue("mic_lost_saved" in spoken() && "mic_blocked" in spoken())
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `losing the earbud mic mid-report goes on in a new epoch on the phone`() {
+        val c = rig(
+            TestAudio.sine(30_000, hz = 300.0),
+            script = listOf(Injection.RouteChanged(8_000, MicRoute.BuiltIn, RouteReason.DEVICE_REMOVED)),
+            route = MicRoute.BluetoothSco(null, "buds"),
+        )
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(2_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val rec = c.state as CaptureState.Recording
+        c.play(10_000) // the earbud drops at 8 s
+        assertIs<CaptureState.Recording>(c.state, "the report is not cut")
+        assertEquals(1, c.model.value.shift?.epoch)
+        assertTrue("earbud_lost" in spoken())
+        c.stopRecording(Trigger.APP_BUTTON)
+        val m = assertValidPackage(store.dir(rec.session).root)
+        assertEquals(EndReason.BUTTON, m.end.reason)
+        assertEquals(1, m.end.epoch)
+        assertEquals(setOf(0, 1), m.audio.chunks.map { it.epoch }.toSet(), "chunks from both epochs")
+        val events = store.readEvents(rec.session)
+        assertTrue(events.any { (it.body as? EventBody.AudioEpochStart)?.let { e -> e.epoch == 1 && e.reason == EpochReason.ROUTE } == true })
+        assertTrue(events.any { (it.body as? EventBody.Gap)?.let { g -> g.epoch == 0 && g.cause == GapCause.ROUTE } == true })
+        assertTrue(events.any { (it.body as? EventBody.RouteChange)?.let { r -> r.from == "bt_sco" && r.to == "builtin" } == true })
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `a timed user pause stops the recorder, says how long, and resumes by itself`() {
+        val c = rig(TestAudio.sine(30_000, hz = 300.0))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(2_000)
+        c.pause(60_000)
+        assertEquals(PauseReason.User(assertIs<CaptureState.Paused>(c.state).resumeAt), (c.state as CaptureState.Paused).reason)
+        assertFalse(fixture.isRunning, "the recorder stops: the privacy indicator goes off")
+        assertEquals(Effect.Speak("paused_for", mapOf("min" to "1"), verboseOnly = true), host.cues.filterIsInstance<Effect.Speak>().last())
+        c.wait(59_750)
+        assertIs<CaptureState.Paused>(c.state)
+        c.wait(500)
+        assertIs<CaptureState.Idle>(c.state)
+        assertTrue(fixture.isRunning)
+        assertEquals(1, c.model.value.shift?.epoch, "a new epoch after the pause")
+        assertEquals("listening_resumed", spoken().last())
+        c.pause(null)
+        c.resume(Trigger.NOTIFICATION)
+        assertIs<CaptureState.Idle>(c.state)
+        c.stopShift(Trigger.APP_BUTTON)
     }
 }
