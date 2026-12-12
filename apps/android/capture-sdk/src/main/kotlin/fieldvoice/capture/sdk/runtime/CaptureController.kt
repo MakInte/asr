@@ -83,9 +83,12 @@ import kotlinx.coroutines.flow.asStateFlow
  * decodes in a few ms (T3.1 measured RTF 0.009 on the emulator). Without a listener (no models on the
  * device) only buttons record.
  *
- * Not built yet, so dropped here: `ReopenSession` ("continue",
- * logged as an error), earbud routing (`RouteMic` answers `RouteFailed`; T1.8). `PersistSnapshot` goes to
- * [snapshots] (T2.9). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
+ * "Continue" (T3.3): a closed Session's writer and log stay parked until its `Seal` or `Trash`;
+ * `ReopenSession` re-attaches the log and keeps audio again from the frame the reducer names (the
+ * old end, so the audio has no hole), with a new capability. Chunk numbering carries on.
+ *
+ * Not built yet, so dropped here: earbud routing (`RouteMic` answers `RouteFailed`; T1.8).
+ * `PersistSnapshot` goes to [snapshots] (T2.9). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
  */
 class CaptureController(
     private val capture: AudioCapture,
@@ -144,6 +147,9 @@ class CaptureController(
 
     /** Closed Sessions waiting for `Seal`/`Trash`: their detached event logs. */
     private val closed = HashMap<SessionId, EventLogWriter?>()
+
+    /** Closed Sessions' writers, kept for a "continue" until `Seal`/`Trash` (their capabilities are revoked). */
+    private val parked = HashMap<SessionId, OpenRecording>()
 
     private val pending = ArrayDeque<CaptureEvent>()
     private var dispatching = false
@@ -230,7 +236,7 @@ class CaptureController(
                 is Effect.Sensing -> sensing(e.mode)
                 is Effect.OpenSession -> openSession(e)
                 is Effect.CloseSession -> closeSession(e)
-                is Effect.ReopenSession -> emit(EventBody.Error("reopen_unsupported", "continue lands with the wake word (M3)"))
+                is Effect.ReopenSession -> reopenSession(e)
                 is Effect.Seal -> seal(e.id, e.reason, finalize = true)
                 is Effect.Trash -> seal(e.id, EndReason.CANCELLED, finalize = false)
                 is Effect.Log -> emit(e.body)
@@ -397,8 +403,9 @@ class CaptureController(
     private fun closeSession(e: Effect.CloseSession) {
         val r = rec
         if (r == null || r.id != e.id) {
-            // Open failed earlier: seal whatever exists (normally nothing).
-            closed[e.id] = router?.detachSession()
+            // Open (or a reopen) failed earlier: seal whatever exists. A failed reopen left the log parked here.
+            val detached = router?.detachSession()
+            if (detached != null || e.id !in closed) closed[e.id] = detached
             return
         }
         val hint = e.endFrame?.value
@@ -416,12 +423,43 @@ class CaptureController(
         emitAnchor(AnchorReason.SESSION_CLOSE)
         r.capabilities.forEach { it.revoke() }
         rec = null
+        parked[e.id] = r
         if (capture.isRunning) capture.requestAnchor()
         closed[e.id] = router?.detachSession()
     }
 
+    /**
+     * "Continue": keeps the Session's audio again from [Effect.ReopenSession.atFrame] (clamped to the
+     * ring head; the new epoch's head if the recorder restarted since the close) and re-attaches its log.
+     */
+    private fun reopenSession(e: Effect.ReopenSession) {
+        drainSignals()
+        val r = parked.remove(e.id)
+        val log = closed.remove(e.id)
+        val router = router
+        val current = capture.epoch.value
+        if (r == null || router == null || current == null || !capture.isRunning) {
+            log?.let { closed[e.id] = it }
+            r?.let { parked[e.id] = it }
+            emit(EventBody.Error("reopen_failed", "${e.id.value}: ${if (r == null) "not parked" else "audio is not running"}"))
+            pending.addLast(CaptureEvent.SessionOpenFailed(clock.mono(), e.id, "reopen_failed"))
+            return
+        }
+        log?.let { router.attachSession(it)?.let { stale -> log("a session log was still attached", null); stale.close() } }
+        val head = capture.ring.writePos().value
+        val from = if (current.index == r.writer.cursorEpoch) e.atFrame.value.coerceIn(0, head) else head
+        val cap = RecordingSession.open(e.id, current, FramePos(from), preRollMs = 0)
+        r.capabilities += cap
+        r.writer.continueWith(cap)?.let { encode(r, it) }
+        rec = r
+        index.sessionReopened(e.id)
+        emitAnchor(AnchorReason.SESSION_OPEN)
+        capture.requestAnchor()
+    }
+
     /** [finalize]: report `FinalizeDone` (Seal); a Trash expects none. */
     private fun seal(id: SessionId, reason: EndReason, finalize: Boolean) {
+        parked.remove(id)
         val logFile = closed.remove(id)
         val result = try {
             sealer.seal(id, logFile, reason)

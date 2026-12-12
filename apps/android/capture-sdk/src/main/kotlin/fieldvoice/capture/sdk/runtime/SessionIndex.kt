@@ -32,6 +32,9 @@ interface SessionIndex {
     /** `end` is logged: RECORDING → CLOSING with the closing reason and end frame. */
     fun sessionClosing(id: SessionId, reason: EndReason, endFrame: Long)
 
+    /** "continue" inside the window reopened the Session: CLOSING → RECORDING (08 §2.1). */
+    fun sessionReopened(id: SessionId) {}
+
     /** The sealer finished: SEALED (manifest digest, every chunk), TRASHED (cancelled, no audio) or FAILED. */
     fun sessionSealed(id: SessionId, result: SealResult)
 
@@ -92,6 +95,12 @@ class RoomSessionIndex(
 
     override fun sessionClosing(id: SessionId, reason: EndReason, endFrame: Long) = guard("close ${id.value}") {
         repo.transition(id.value, setOf(SessionStatus.RECORDING), SessionStatus.CLOSING, SessionPatch(closingReason = reason, endFrame = endFrame))
+        Unit
+    }
+
+    override fun sessionReopened(id: SessionId) = guard("reopen ${id.value}") {
+        // closingReason and endFrame stay until the next close overwrites them; a RECORDING row's are ignored.
+        repo.transition(id.value, setOf(SessionStatus.CLOSING), SessionStatus.RECORDING)
         Unit
     }
 
