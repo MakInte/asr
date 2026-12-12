@@ -4,6 +4,10 @@ plugins {
 
 android {
     testOptions.unitTests.isIncludeAndroidResources = true
+    // Fixture replay suite (T3.7, 08 §9.2): one case parser, composer, runner and checker for the JVM test
+    // (host sherpa-onnx natives) and the device test (the AAR).
+    sourceSets.getByName("test").kotlin.directories.add("src/replay/kotlin")
+    sourceSets.getByName("androidTest").kotlin.directories.add("src/replay/kotlin")
 }
 
 dependencies {
@@ -32,6 +36,9 @@ dependencies {
     // Capture → Room → uploader wiring (T2.6) against a MockWebServer.
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.work.testing)
+    // The fixture replay suite (T3.7) runs the real engines on the JVM: sherpa-onnx's Java API and host natives.
+    testImplementation(testFixtures(project(":wakeword-sherpa")))
+    testImplementation(libs.snakeyaml)
 
     // CaptureService instrumented skeleton (compile-checked; runs only on a device/emulator).
     androidTestImplementation(libs.androidx.test.runner)
@@ -41,6 +48,13 @@ dependencies {
     // T3.2's WakeOnDeviceTest drives the controller from fixture audio on the device.
     androidTestImplementation(testFixtures(project(":core-audio")))
     androidTestImplementation(testFixtures(project(":core-model")))
+    androidTestImplementation(libs.snakeyaml)
+}
+
+// The AAR and sherpa-onnx-jvm define the same class names with different APIs: JVM unit tests get only
+// the jvm jar (SherpaAndroidBackend is never loaded there).
+configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
+    exclude(group = "com.github.k2-fsa.sherpa-onnx", module = "sherpa-onnx")
 }
 
 // The session package is held to the shared contract in /schemas (T1.6).
@@ -49,6 +63,35 @@ tasks.withType<Test>().configureEach {
     inputs.dir(schemasDir).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("schemas")
     systemProperty("fieldvoice.schemasDir", schemasDir.asFile.absolutePath)
 }
+
+// Fixture replay (T3.7): cases in evals/android-replay, clips from tools/make-kws-fixtures.sh, models from
+// tools/fetch-models.sh. Without clips or models the suite skips with the reason, unless
+// -Pfieldvoice.replay.required=true (CI's replay job), where a skip is a failure.
+val repoRoot = rootProject.layout.projectDirectory.dir("../..")
+val replayCases = repoRoot.dir("evals/android-replay")
+val replayClips = repoRoot.dir("evals/wakeword/audio")
+val modelsDir = rootProject.layout.projectDirectory.dir("models")
+tasks.withType<Test>().configureEach {
+    systemProperty("fieldvoice.replay.cases", replayCases.asFile.absolutePath)
+    systemProperty("fieldvoice.replay.clips", replayClips.asFile.absolutePath)
+    systemProperty("fieldvoice.replay.models", modelsDir.asFile.absolutePath)
+    systemProperty("fieldvoice.replay.report", replayCases.file("report.json").asFile.absolutePath)
+    systemProperty("fieldvoice.replay.required", providers.gradleProperty("fieldvoice.replay.required").orElse("false").get())
+    inputs.files(fileTree(replayCases) { include("**/*.yaml", "**/audio.wav") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayCases")
+    inputs.files(fileTree(replayClips)).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayClips")
+    inputs.files(fileTree(modelsDir) { include("kws/**/*.onnx", "kws/**/tokens.txt", "vad/*.onnx") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayModels")
+    outputs.file(replayCases.file("report.json")).withPropertyName("replayReport").optional()
+}
+
+// The clips each replay case composes from (`say:` keyword ids, `talk:` lines) × its voices, read from the
+// case scripts at configuration time so the test APK carries only what the cases use.
+val replayClipFiles: List<String> = replayCases.asFile.listFiles().orEmpty().mapNotNull { File(it, "script.yaml").takeIf(File::isFile) }.flatMap { f ->
+    val text = f.readText()
+    val voices = Regex("""(?m)^voices:\s*\[(.*)]""").find(text)?.groupValues?.get(1)?.split(',')?.map { it.trim() }.orEmpty()
+    val says = Regex("""(?m)^\s*-?\s*say:\s*(\S+)""").findAll(text).map { "pos/${it.groupValues[1]}" }.toList()
+    val talks = Regex("""(?m)^\s*-?\s*talk:\s*(\d+)""").findAll(text).map { "neg/%02d".format(it.groupValues[1].toInt()) }.toList()
+    (says + talks).flatMap { c -> voices.map { v -> "${c}__$v.wav" } }
+}.distinct().sorted()
 
 // On-device engine test (T3.1, SherpaOnDeviceTest): the gitignored models (tools/fetch-models.sh) and a
 // few replay clips (tools/make-kws-fixtures.sh) go into the **test** APK's assets only, never the AAR.
@@ -68,6 +111,16 @@ val syncKwsTestAssets = tasks.register<Sync>("syncKwsTestAssets") {
         for (id in listOf("start.okay_field_voice", "end.stop_recording", "continue.continue", "later.ask_me_later"))
             for (voice in listOf("samantha", "eddy", "reed")) include("${id}__$voice.wav")
         into("clips")
+    }
+    // The fixture replay cases (T3.7) and only the clips they name, for only their voices.
+    from(replayCases) {
+        include("*/script.yaml", "*/expect.yaml", "*/audio.wav")
+        into("replay/cases")
+    }
+    from(replayClips) {
+        replayClipFiles.forEach { include(it) }
+        if (replayClipFiles.isEmpty()) exclude("**")
+        into("replay/clips")
     }
     into(kwsTestAssets)
 }
