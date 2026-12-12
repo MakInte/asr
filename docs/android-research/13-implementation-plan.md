@@ -210,6 +210,7 @@ Write the decisions back into this plan.
 **T3.3 Layered stop.** deps: T3.2.
 - Does: stop on whichever comes first: the end phrase plus 0.7 s of silence; the 8 s silence knock then the 20 s auto-stop; the length cap; or a button. "Continue" within 3 s re-opens recording.
 - Test: fixture cases for "end phrase mid-sentence must not stop", "missed end word" and "continue".
+- Done (see 13-progress): "end phrase plus 0.7 s of silence" also needs the speech to end with the phrase: a VAD speech end more than 700 ms past the phrase's end (`CaptureParams.endRunOnMs`) rejects it. "Continue within 3 s" is judged by where the phrase started, and the seal waits 1.5 s past the window (`continueGraceMs`) for the spotter to report it; the reopened Session keeps the audio from its old end, so it has no hole (the server trims the end phrase and "continue" from the logged spans).
 
 **T3.4 Earcons and feedback.** deps: T3.2.
 - Does: the earcon set from 04 §1.2; audio focus only while the FGS runs (F5); a Live Update notification only while Recording (F10); no earcons during a call.
