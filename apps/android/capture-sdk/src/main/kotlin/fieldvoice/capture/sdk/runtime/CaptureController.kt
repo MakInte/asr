@@ -2,6 +2,8 @@
 
 package fieldvoice.capture.sdk.runtime
 
+import fieldvoice.capture.sdk.kws.KeywordListener
+import fieldvoice.capture.sdk.kws.toCaptureEvent
 import fieldvoice.capture.sdk.session.ChunkAudioFinalizer
 import fieldvoice.capture.sdk.session.LocationTrailSlices
 import fieldvoice.capture.sdk.session.PartRelease
@@ -74,7 +76,14 @@ import kotlinx.coroutines.flow.asStateFlow
  * CLOSING with the `end`, and the seal's outcome. Uploads: every
  * encoded chunk and every `KickUpload` effect kick [uploads], so chunks stream while recording.
  *
- * Not built yet, so dropped here: keyword sets (no wake word until M3), `ReopenSession` ("continue",
+ * Listening (T3.2): with a [listener], every heartbeat first pumps the ring's new audio through the
+ * VAD-gated keyword spotter for the reducer's current keyword set, and dispatches what it heard
+ * (keywords, speech start/end) before the keep cursor moves, so a wake opens its Session while the
+ * pre-roll is still in the ring. The spotter runs on this thread, not 08 §4.1's T2: one 250 ms block
+ * decodes in a few ms (T3.1 measured RTF 0.009 on the emulator). Without a listener (no models on the
+ * device) only buttons record.
+ *
+ * Not built yet, so dropped here: `ReopenSession` ("continue",
  * logged as an error), earbud routing (`RouteMic` answers `RouteFailed`; T1.8). `PersistSnapshot` goes to
  * [snapshots] (T2.9). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
  */
@@ -101,7 +110,11 @@ class CaptureController(
     /** The recovery snapshot (08 §2.6): `PersistSnapshot` and the 60 s heartbeat (T2.9). */
     private val snapshots: SnapshotStore = SnapshotStore.None,
     private val heartbeatEveryNs: Long = 60 * MonoNanos.PER_SECOND,
+    /** The wake word and VAD (T3.2); null = buttons only. */
+    listener: KeywordListener? = null,
 ) {
+    private var listener: KeywordListener? = listener
+
     private val backend by lazy(LazyThreadSafetyMode.NONE, flacBackend)
     private val sealer by lazy(LazyThreadSafetyMode.NONE) {
         Sealer(store, ChunkAudioFinalizer(cipher, backend), LocationTrailSlices(trail.trail))
@@ -110,7 +123,7 @@ class CaptureController(
     private val _model = MutableStateFlow(CaptureModel())
     val model: StateFlow<CaptureModel> = _model.asStateFlow()
 
-    /** The keyword set the reducer asked for (no engine runs it until M3). */
+    /** The keyword set the reducer asked for; [tick] listens with it. */
     var keywordSet: KeywordSetName = KeywordSetName.NONE
         private set
 
@@ -186,6 +199,7 @@ class CaptureController(
     fun tick() {
         drainSignals()
         if (_model.value.state == CaptureState.Off) return
+        listen()
         pumpRecording()
         router?.let { r ->
             anchors?.poll(0)?.let { r.emit(it.tMonoNs, it.boot, it.body, it.tUtcMs) }
@@ -456,6 +470,35 @@ class CaptureController(
             }?.let { pending.addLast(it) }
         }
         if (!dispatching && pending.isNotEmpty()) dispatch(pending.removeFirst())
+    }
+
+    /**
+     * Runs the listener over the ring's new audio and dispatches what it heard. Times are the state
+     * clock's now (≤ 250 ms late; frames in the events are exact). A listener that throws is turned off
+     * for the rest of the process, with one `error` event: buttons still record.
+     */
+    private fun listen() {
+        val l = listener ?: return
+        val heard = try {
+            l.pump(capture.ring, keywordSet)
+        } catch (t: Exception) {
+            log("listener failed; wake word off", t)
+            emit(EventBody.Error("kws_failed", (t.message ?: t.javaClass.name).take(500)))
+            listener = null
+            runCatching { l.close() }
+            return
+        }
+        if (heard.isEmpty()) return
+        val now = clock.mono()
+        val head = capture.ring.writePos()
+        heard.forEach { pending.addLast(it.toCaptureEvent(now, head)) }
+        if (!dispatching) dispatch(pending.removeFirst())
+    }
+
+    /** Releases the listener's engines (the service's onDestroy). */
+    fun close() {
+        listener?.close()
+        listener = null
     }
 
     private fun pumpRecording() {
