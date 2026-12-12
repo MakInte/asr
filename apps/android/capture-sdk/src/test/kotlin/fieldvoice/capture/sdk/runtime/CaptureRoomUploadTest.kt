@@ -133,6 +133,25 @@ class CaptureRoomUploadTest {
     private fun row(sid: SessionId) = runBlocking { repo.get(sid.value)!! }
     private fun chunks(sid: SessionId) = runBlocking { repo.chunks(sid.value) }
 
+    @Test fun `a continue moves the row from CLOSING back to RECORDING, and the next close seals it`() {
+        val c = controller(TestAudio.sine(48_000, hz = 440.0))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(400)
+        c.recordNow(Trigger.APP_BUTTON)
+        val rec = assertIs<CaptureState.Recording>(c.model.value.state)
+        c.play(1_000)
+        val index = RoomSessionIndex({ repo }, store)
+        index.sessionClosing(rec.session, EndReason.END_PHRASE, 20_000)
+        assertEquals(SessionStatus.CLOSING, row(rec.session).status)
+        index.sessionReopened(rec.session) // repo's onIllegal throws on an illegal move
+        assertEquals(SessionStatus.RECORDING, row(rec.session).status)
+
+        c.stopRecording(Trigger.APP_BUTTON)
+        val sealed = row(rec.session)
+        assertEquals(SessionStatus.SEALED, sealed.status)
+        assertEquals(EndReason.BUTTON, sealed.closingReason, "the next close overwrites the old reason")
+    }
+
     @Test fun `a button Session is indexed while recording and sealed in Room, kicking uploads`() {
         val c = controller(TestAudio.sine(80_000, hz = 440.0))
         c.startShift(Trigger.APP_BUTTON)
