@@ -21,8 +21,11 @@ sealed interface Injection {
     /** The mic delivers exact zeros in [fromMs, toMs): the real zero-run detector sees them. */
     data class ZeroRun(val fromMs: Int, val toMs: Int) : Injection
 
-    /** The platform silences us (zeros + `isClientSilenced` true) in [fromMs, toMs). */
-    data class ClientSilenced(val fromMs: Int, val toMs: Int) : Injection
+    /**
+     * The platform silences us (zeros + `isClientSilenced` true) in [fromMs, toMs): another app took
+     * the mic, or ([otherApp] false) the system mic toggle.
+     */
+    data class ClientSilenced(val fromMs: Int, val toMs: Int, val otherApp: Boolean = true) : Injection
 
     /**
      * A phone or VoIP call owns the mic in [fromMs, toMs): the mode change is reported at both ends,
@@ -99,7 +102,7 @@ class FixtureAudioCapture(
     private val callWindows = script.filterIsInstance<Injection.Call>().map { frames(it.fromMs) until frames(it.toMs) }
 
     private sealed interface Action { val frame: Int }
-    private data class Silence(override val frame: Int, val on: Boolean) : Action
+    private data class Silence(override val frame: Int, val on: Boolean, val otherApp: Boolean = true) : Action
     private data class Route(override val frame: Int, val to: MicRoute, val reason: RouteReason) : Action
     private data class Fail(override val frame: Int, val code: Int, val lost: Int) : Action
     private data class ForceAnchor(override val frame: Int) : Action
@@ -107,7 +110,7 @@ class FixtureAudioCapture(
 
     private val actions: List<Action> = script.flatMap {
         when (it) {
-            is Injection.ClientSilenced -> listOf(Silence(frames(it.fromMs), true), Silence(frames(it.toMs), false))
+            is Injection.ClientSilenced -> listOf(Silence(frames(it.fromMs), true, it.otherApp), Silence(frames(it.toMs), false))
             is Injection.RouteChanged -> listOf(Route(frames(it.atMs), it.to, it.reason))
             is Injection.ReadError -> listOf(Fail(frames(it.atMs), it.code, frames(it.lostMs)))
             is Injection.Anchor -> listOf(ForceAnchor(frames(it.atMs)))
@@ -203,7 +206,7 @@ class FixtureAudioCapture(
 
     private fun apply(a: Action) {
         when (a) {
-            is Silence -> engine.onClientSilenced(a.on)
+            is Silence -> engine.onClientSilenced(a.on, a.otherApp)
             is Route -> {
                 route = a.to
                 // As AndroidAudioCapture: losing the external mic reopens the recorder in a new epoch.

@@ -137,15 +137,18 @@ class CaptureEngine(
         emit(AudioSignal.CaptureFailed(clock.mono(), epochIndex, code, detail))
     }
 
-    /** Platform silencing state for our client; only changes are reported. */
-    fun onClientSilenced(silenced: Boolean) {
+    /**
+     * Platform silencing state for our client; only changes are reported. [otherApp]: another
+     * recording client is active (see [AudioSignal.ClientSilenced.otherApp]).
+     */
+    fun onClientSilenced(silenced: Boolean, otherApp: Boolean = true) {
         if (epochIndex < 0) return
         synchronized(silenceLock) {
             val since = silencedSince
             val frame = readFrames
             if (silenced && since < 0) {
                 silencedSince = frame
-                emit(AudioSignal.ClientSilenced(clock.mono(), epochIndex, true, frame))
+                emit(AudioSignal.ClientSilenced(clock.mono(), epochIndex, true, frame, otherApp = otherApp))
             } else if (!silenced && since >= 0) {
                 silencedSince = -1L
                 emit(AudioSignal.ClientSilenced(clock.mono(), epochIndex, false, frame, since))

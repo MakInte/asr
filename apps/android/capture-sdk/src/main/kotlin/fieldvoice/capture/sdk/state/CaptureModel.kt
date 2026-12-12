@@ -52,6 +52,8 @@ data class Env(
     val inCall: Boolean = false,
     val clientSilenced: Boolean = false,
     val silencedSince: MonoNanos? = null,
+    /** The silencing began while no other app recorded: the system mic toggle (E2), not another app. */
+    val silencedBySystem: Boolean = false,
     /** Start of the current exact-zero run, if one is going on. */
     val zeroSince: MonoNanos? = null,
     val speaking: Boolean = false,
@@ -72,8 +74,11 @@ data class Env(
     /** Environment facts first, in any state (08 §2.3). */
     fun apply(e: CaptureEvent): Env = when (e) {
         is CaptureEvent.CallState -> copy(inCall = e.inCall)
-        is CaptureEvent.ClientSilenced ->
-            copy(clientSilenced = e.silenced, silencedSince = if (e.silenced) silencedSince ?: e.at else null)
+        is CaptureEvent.ClientSilenced -> copy(
+            clientSilenced = e.silenced,
+            silencedSince = if (e.silenced) silencedSince ?: e.at else null,
+            silencedBySystem = e.silenced && (if (silencedSince != null) silencedBySystem else !e.otherApp),
+        )
         is CaptureEvent.ZeroRun ->
             copy(zeroSince = if (e.ended) null else zeroSince ?: (e.at - e.ms * MonoNanos.PER_MS))
         is CaptureEvent.VadSpeechStart -> copy(speaking = true)
@@ -244,7 +249,8 @@ sealed interface CaptureEvent {
     data class RouteChanged(override val at: MonoNanos, val from: String, val to: String) : CaptureEvent
     data class RouteReady(override val at: MonoNanos, val route: String) : CaptureEvent
     data class RouteFailed(override val at: MonoNanos, val reason: String) : CaptureEvent
-    data class ClientSilenced(override val at: MonoNanos, val silenced: Boolean) : CaptureEvent
+    /** [otherApp] false: nobody else records, so the system silenced us (the mic toggle, E2). */
+    data class ClientSilenced(override val at: MonoNanos, val silenced: Boolean, val otherApp: Boolean = true) : CaptureEvent
     /** A zero run of [ms] so far ([ended] = false, reported once it reaches the threshold) or its end. */
     data class ZeroRun(override val at: MonoNanos, val ms: Long, val ended: Boolean) : CaptureEvent
     data class CallState(override val at: MonoNanos, val inCall: Boolean) : CaptureEvent

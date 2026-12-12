@@ -31,10 +31,13 @@ sealed interface AudioSignal {
     /**
      * Concurrent-capture silencing changed (F3). When it ends, [sinceFrame] is where it began.
      * [byEpochEnd]: closed because the recorder went away, not because the platform said so.
+     * [otherApp]: another app was recording when it began (camera, assistant, E16). False: nobody
+     * else was, so the system silenced us: the mic toggle on Android 12+ (E2) does it this way.
      */
     data class ClientSilenced(
         override val at: MonoNanos, override val epoch: Int, val silenced: Boolean,
         val frame: Long, val sinceFrame: Long = frame, val byEpochEnd: Boolean = false,
+        val otherApp: Boolean = true,
     ) : AudioSignal
 
     /**

@@ -159,7 +159,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
             ?: startRecording(m, e.source, e.writePos, cfg.effectivePreRollButtonMs, e.at, button(e.source, ButtonAction.RECORD))
         e is CaptureEvent.CallState && e.inCall -> pauseFor(m, PauseReason.PhoneCall, e.at)          // row 11
         e is CaptureEvent.ClientSilenced && e.silenced && !m.env.inCall ->                            // row 12
-            pauseFor(m, PauseReason.MicInUseByOtherApp, e.at)
+            pauseFor(m, silencedReason(m.env), e.at)
         e is CaptureEvent.ZeroRun && !e.ended && e.ms >= cfg.zeroRunBlockedMs && !m.env.inCall && !m.env.clientSilenced ->
             pauseFor(m, PauseReason.MicBlocked, e.at)                                                 // row 13
         e is CaptureEvent.Pause -> userPause(m, e)                                                    // row 14
@@ -276,7 +276,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         if (durMs >= s.maxDurationMs) return finalize(m, s, EndReason.MAX_DURATION, e.writePos, now)    // row 28
         m.env.silencedSince?.let {                                                                       // row 29
             if ((now - it) / MonoNanos.PER_MS >= cfg.micLostGraceMs)
-                return finalizeThenPause(m, s, EndReason.MIC_LOST, PauseReason.MicInUseByOtherApp, now, micLost = durMs)
+                return finalizeThenPause(m, s, EndReason.MIC_LOST, silencedReason(m.env), now, micLost = durMs)
         }
         m.env.zeroSince?.let {
             if ((now - it) / MonoNanos.PER_MS >= cfg.micLostGraceMs && !m.env.inCall)
@@ -465,7 +465,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
                 }
             r is PauseReason.MicInUseByOtherApp && e is CaptureEvent.ClientSilenced && !e.silenced ->  // row 54
                 resume(m, e.at)
-            r is PauseReason.MicBlocked && e is CaptureEvent.ZeroRun && e.ended ->                    // row 55
+            r is PauseReason.MicBlocked && (e is CaptureEvent.ZeroRun && e.ended || e is CaptureEvent.ClientSilenced && !e.silenced) -> // row 55
                 resume(m, e.at, extra = listOf(Effect.Alert(AlertKind.MIC_BLOCKED, cancel = true)))
             r is PauseReason.User && (e is CaptureEvent.Resume || (e is CaptureEvent.Tick && s.resumeAt != null && e.at >= s.resumeAt)) -> // row 56
                 if (m.env.micGranted) resume(m, e.at, EpochReason.RESUME) else m.stay(Effect.Alert(AlertKind.PERMISSION_LOST))
@@ -637,6 +637,14 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
     private fun CaptureModel.with(s: CaptureState, vararg effects: Effect) = Transition(copy(state = s), effects.toList())
 
     private fun epochOf(m: CaptureModel) = m.shift?.epoch ?: 0
+
+    /**
+     * Rows 12, 29: silenced while another app records is E16 (it resumes when the app lets go); while
+     * nobody does, the system silenced us: on Android 12+ that is the mic toggle (E2, found on the
+     * Android 17 emulator), told as blocked, with the alert that says how to fix it.
+     */
+    private fun silencedReason(env: Env): PauseReason =
+        if (env.silencedBySystem) PauseReason.MicBlocked else PauseReason.MicInUseByOtherApp
 
     /** 08 §2.3: the first reason a recording can't start now, or null. */
     fun blockReason(env: Env): PauseReason? = when {

@@ -468,6 +468,18 @@ class CaptureControllerTest {
         c.stopShift(Trigger.APP_BUTTON)
     }
 
+    @Test fun `the system mic toggle silences us with nobody else recording, and is told as blocked`() {
+        val c = rig(TestAudio.sine(30_000, hz = 300.0), script = listOf(Injection.ClientSilenced(5_000, 12_000, otherApp = false)))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(6_000)
+        assertEquals(PauseReason.MicBlocked, assertIs<CaptureState.Paused>(c.state).reason)
+        assertTrue("mic_blocked" in spoken() && "mic_in_use" !in spoken())
+        c.play(8_000) // the toggle goes off at 12 s
+        assertIs<CaptureState.Idle>(c.state)
+        assertTrue(Effect.Alert(AlertKind.MIC_BLOCKED, cancel = true) in host.cues)
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
     @Test fun `a mic blocked while recording seals what was said and pauses`() {
         val c = rig(TestAudio.sine(40_000, hz = 300.0), script = listOf(Injection.ZeroRun(fromMs = 6_000, toMs = 20_000)))
         c.startShift(Trigger.APP_BUTTON)

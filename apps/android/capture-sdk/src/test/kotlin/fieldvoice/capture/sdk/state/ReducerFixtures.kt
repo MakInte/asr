@@ -104,6 +104,7 @@ object ReducerFixtures {
             model = when (k) {
                 "inCall" -> model.copy(env = e.copy(inCall = true))
                 "silenced" -> model.copy(env = e.copy(clientSilenced = true, silencedSince = T))
+                "silencedBySystem" -> model.copy(env = e.copy(clientSilenced = true, silencedSince = T, silencedBySystem = true))
                 "zero" -> model.copy(env = e.copy(zeroSince = T))
                 "speaking" -> model.copy(env = e.copy(speaking = true))
                 "noMic" -> model.copy(env = e.copy(micGranted = false))
@@ -167,7 +168,8 @@ object ReducerFixtures {
             "RouteChanged" -> if (args.size == 2) CaptureEvent.RouteChanged(t, args[0], args[1]) else CaptureEvent.RouteChanged(t, "builtin", args.single())
             "RouteReady" -> CaptureEvent.RouteReady(t, args.single())
             "RouteFailed" -> CaptureEvent.RouteFailed(t, "sco_timeout")
-            "Silenced" -> CaptureEvent.ClientSilenced(t, args.single().toBooleanStrict())
+            // Silenced(true) by another app, Silenced(true system) by the mic toggle.
+            "Silenced" -> CaptureEvent.ClientSilenced(t, args[0].toBooleanStrict(), otherApp = "system" !in args)
             "ZeroRun" -> CaptureEvent.ZeroRun(t, args.single().toLong(), ended = false)
             "ZeroRunEnd" -> CaptureEvent.ZeroRun(t, 4_000, ended = true)
             "Call" -> CaptureEvent.CallState(t, args.single().toBooleanStrict())

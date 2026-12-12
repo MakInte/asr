@@ -508,7 +508,7 @@ class CaptureController(
             val now = clock.mono()
             when (s) {
                 is AudioSignal.EpochStarted -> CaptureEvent.AudioStarted(now, s.epoch)
-                is AudioSignal.ClientSilenced -> CaptureEvent.ClientSilenced(now, s.silenced)
+                is AudioSignal.ClientSilenced -> CaptureEvent.ClientSilenced(now, s.silenced, s.otherApp)
                 is AudioSignal.ZeroRun -> CaptureEvent.ZeroRun(
                     now, if (s.ended) s.frames * 1_000 / captureConfig.sampleRate else captureConfig.zeroRunMs.toLong(), s.ended,
                 )

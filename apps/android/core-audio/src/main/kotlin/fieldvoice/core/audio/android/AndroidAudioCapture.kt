@@ -172,7 +172,9 @@ class AndroidAudioCapture(
                 val e = engine.beginEpoch(cfg, reason, opened.second, rec.routedDevice.toMicRoute())
                 first?.complete(e)
                 first = null
-                rec.activeRecordingConfiguration?.let { engine.onClientSilenced(it.isClientSilenced) }
+                rec.activeRecordingConfiguration?.let {
+                    engine.onClientSilenced(it.isClientSilenced, othersRecording(audioManager.activeRecordingConfigurations, rec))
+                }
 
                 var errorCode = 0
                 var emptyReads = 0
@@ -269,6 +271,13 @@ class AndroidAudioCapture(
 
     // ---- callbacks (fv-audio-callbacks) -----------------------------------------------------------
 
+    /**
+     * Another client is recording (apps see each other's configurations, anonymized). When we are
+     * silenced and nobody else records, the system did it: the mic toggle (E2), not an app (E16).
+     */
+    private fun othersRecording(configs: List<AudioRecordingConfiguration>, mine: AudioRecord): Boolean =
+        configs.any { it.clientAudioSessionId != mine.audioSessionId }
+
     /** 08 §2.5 E1: call mode, reported to the engine (and the reducer) on change. */
     private fun setCall(active: Boolean) {
         callActive = active
@@ -310,7 +319,7 @@ class AndroidAudioCapture(
         override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
             val rec = current ?: return
             val mine = configs.firstOrNull { it.clientAudioSessionId == rec.audioSessionId } ?: return
-            engine.onClientSilenced(mine.isClientSilenced)
+            engine.onClientSilenced(mine.isClientSilenced, othersRecording(configs, rec))
         }
     }
 
