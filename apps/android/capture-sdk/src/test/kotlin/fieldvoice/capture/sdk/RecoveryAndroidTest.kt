@@ -13,6 +13,7 @@ import fieldvoice.capture.sdk.runtime.RecoveryAlert
 import fieldvoice.capture.sdk.runtime.RecoverySnapshot
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.state.PauseReason
 import fieldvoice.capture.sdk.state.ShiftCtx
 import fieldvoice.core.model.MonoNanos
 import fieldvoice.core.model.ShiftId
@@ -126,11 +127,29 @@ class RecoveryAndroidTest {
         val del = shadowOf(full.deleteIntent)
         assertTrue(del.isServiceIntent && del.isImmutable)
         assertEquals(CaptureIntents.ACTION_NOTIFICATION_DISMISSED, del.savedIntent.action)
-        assertEquals(2, full.actions.size)
+        assertEquals(
+            listOf(CaptureIntents.ACTION_RECORD, CaptureIntents.ACTION_PAUSE, CaptureIntents.ACTION_STOP_SHIFT),
+            full.actions.map { shadowOf(it.actionIntent).savedIntent.action },
+        )
         val compact = n.build(idle, 0, 0, compact = true)
         assertEquals(listOf(CaptureIntents.ACTION_STOP_SHIFT), compact.actions.map { shadowOf(it.actionIntent).savedIntent.action })
         assertNotNull(compact.deleteIntent)
         assertTrue(CaptureIntents.ACTION_START_SHIFT !in CaptureIntents.NOTIFICATION_ACTIONS)
+    }
+
+    @Test fun `a paused notification says why, and offers Resume only where a tap resumes (T3_5)`() {
+        val n = CaptureNotifications(app).also { it.ensureChannel() }
+        val shift = ShiftCtx(ShiftId("01JF3Y0A1B2C3D4E5F6G7H8J9K"), MonoNanos(1))
+        fun actions(p: CaptureState.Paused) = n.build(CaptureModel(p, shift = shift), 0, 0).actions.map { shadowOf(it.actionIntent).savedIntent.action }
+        fun text(p: CaptureState.Paused) = n.build(CaptureModel(p, shift = shift), 0, 0).extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+        val user = CaptureState.Paused(PauseReason.User(MonoNanos(15 * 60_000_000_000L)), MonoNanos(0), MonoNanos(15 * 60_000_000_000L), autoResume = true)
+        val call = CaptureState.Paused(PauseReason.PhoneCall, MonoNanos(0), autoResume = true)
+        assertEquals(listOf(CaptureIntents.ACTION_RESUME, CaptureIntents.ACTION_RECORD, CaptureIntents.ACTION_STOP_SHIFT), actions(user))
+        assertEquals(listOf(CaptureIntents.ACTION_RECORD, CaptureIntents.ACTION_STOP_SHIFT), actions(call))
+        assertTrue(text(user)!!.startsWith("Resumes at "), text(user))
+        assertEquals("Paused for a call. Resumes when it ends.", text(call))
+        val resume = shadowOf(n.build(CaptureModel(user, shift = shift), 0, 0).actions[0].actionIntent)
+        assertTrue(resume.isServiceIntent && resume.isImmutable)
     }
 
     @Test fun `in-shift alerts open the app and can be cancelled`() {

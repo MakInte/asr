@@ -4,9 +4,16 @@
     <string name="fv_notif_shift_on_text">Tap Record to capture a report</string>
     <string name="fv_notif_recording">Recording</string>
     <string name="fv_notif_paused">Listening paused</string>
+    <string name="fv_notif_paused_until">Resumes at %1$s</string>
+    <string name="fv_notif_paused_call">Paused for a call. Resumes when it ends.</string>
+    <string name="fv_notif_paused_mic_in_use">Another app is using the microphone</string>
+    <string name="fv_notif_paused_mic_blocked">Microphone blocked in system settings</string>
+    <string name="fv_notif_paused_fault">Microphone error. Tap Resume to try again.</string>
     <string name="fv_action_record">Record</string>
     <string name="fv_action_stop_recording">Stop recording</string>
     <string name="fv_action_stop_shift">Stop shift</string>
+    <string name="fv_action_pause">Pause 15 min</string>
+    <string name="fv_action_resume">Resume</string>
     <string name="fv_channel_alerts">Shift alerts</string>
     <string name="fv_prompt_restart_title">Shift interrupted by restart</string>
     <string name="fv_prompt_restart_text">Tap to start your shift again</string>

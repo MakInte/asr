@@ -129,6 +129,10 @@ data class ShiftUiState(
      * shows a banner that the shift is still on (08 §2.5 E13).
      */
     val notificationHidden: Boolean = false,
+    /** Why listening is paused (`PauseReason.wire`: `user`, `phone_call`, `mic_blocked`, …). */
+    val pauseReason: String? = null,
+    /** `SystemClock.elapsedRealtime()` ms when a timed user pause ends. */
+    val resumeAtElapsedMs: Long? = null,
 )
 
 /** A sealed Session on this device. */
@@ -469,6 +473,19 @@ object CaptureSdk {
     }
 
     /**
+     * Pause listening for [forMs] (null: until [resume]); 04 §2.5 offers 15 min, 1 h and "until I
+     * resume". Says how long, and resumes by itself when the time is up. Ignored without a shift.
+     */
+    fun pause(forMs: Long? = CaptureIntents.DEFAULT_PAUSE_MS) {
+        service?.post { it.pause(forMs) }
+    }
+
+    /** Ends a pause early (also retries after a microphone fault). */
+    fun resume(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.resume(source) }
+    }
+
+    /**
      * Sign-in or registration finished (T2.5): Sessions held for a credential, or recorded before
      * registration (`unenrolled`), can upload now.
      */
@@ -517,7 +534,9 @@ object CaptureSdk {
             CaptureState.Off -> ShiftUiState()
             is CaptureState.Recording -> ShiftUiState(UiPhase.RECORDING, shift, s.session.value, s.startedAt.value / 1_000_000)
             is CaptureState.Closing -> ShiftUiState(UiPhase.RECORDING, shift, s.rec.session.value, s.rec.startedAt.value / 1_000_000)
-            is CaptureState.Paused -> ShiftUiState(UiPhase.PAUSED, shift)
+            is CaptureState.Paused -> ShiftUiState(
+                UiPhase.PAUSED, shift, pauseReason = s.reason.wire, resumeAtElapsedMs = s.resumeAt?.let { it.value / 1_000_000 },
+            )
             is CaptureState.Starting, is CaptureState.Idle, is CaptureState.Finalizing, is CaptureState.Stopping ->
                 ShiftUiState(UiPhase.LISTENING, shift)
         }.let { if (it.phase == UiPhase.OFF) it.also { notificationHidden = false } else it.copy(notificationHidden = notificationHidden) }

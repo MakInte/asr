@@ -150,6 +150,8 @@ class CaptureService : Service(), CaptureHost {
             CaptureIntents.ACTION_RECORD -> post { it.recordNow(trigger) }
             CaptureIntents.ACTION_STOP_RECORDING -> post { it.stopRecording(trigger) }
             CaptureIntents.ACTION_STOP_SHIFT -> post { it.stopShift(trigger) }
+            CaptureIntents.ACTION_PAUSE -> post { it.pause(CaptureIntents.DEFAULT_PAUSE_MS) }
+            CaptureIntents.ACTION_RESUME -> post { it.resume(trigger) }
             CaptureIntents.ACTION_NOTIFICATION_DISMISSED -> post { if (it.model.value.state == CaptureState.Off) stopService() else it.notificationDismissed() }
             else -> post { if (it.model.value.state == CaptureState.Off) stopService() }
         }

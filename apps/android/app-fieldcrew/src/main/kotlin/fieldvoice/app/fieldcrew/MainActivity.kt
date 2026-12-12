@@ -188,6 +188,17 @@ class MainActivity : ComponentActivity() {
                 sessionsTitle = stringResource(R.string.sessions_title),
                 noSessions = stringResource(R.string.no_sessions),
                 notificationHidden = stringResource(R.string.notification_hidden),
+                pause = stringResource(R.string.pause_15),
+                resume = stringResource(R.string.resume),
+                pausedBecause = mapOf(
+                    "phone_call" to stringResource(R.string.paused_call),
+                    "mic_in_use" to stringResource(R.string.paused_mic_in_use),
+                    "mic_blocked" to stringResource(R.string.paused_mic_blocked),
+                    "audio_fault" to stringResource(R.string.paused_fault),
+                    "storage_full" to stringResource(R.string.paused_storage),
+                    "low_battery" to stringResource(R.string.paused_battery),
+                    "thermal" to stringResource(R.string.paused_thermal),
+                ),
             ),
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
             // A blocked preflight reopens onboarding on the next refresh.
@@ -202,6 +213,8 @@ class MainActivity : ComponentActivity() {
             onRecord = { CaptureSdk.recordNow() },
             onStopRecording = { CaptureSdk.stopRecording() },
             onStopShift = { CaptureSdk.stopShift() },
+            onPause = { CaptureSdk.pause() },
+            onResume = { CaptureSdk.resume() },
             modifier = modifier,
         )
     }

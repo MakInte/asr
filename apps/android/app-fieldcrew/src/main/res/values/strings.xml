@@ -13,6 +13,15 @@
     <string name="location_warning">Location is off: reports will have no position.</string>
     <string name="sessions_title">Recordings on this phone</string>
     <string name="no_sessions">None yet</string>
+    <string name="pause_15">Pause 15 min</string>
+    <string name="resume">Resume</string>
+    <string name="paused_call">Paused for a call. Listening resumes when it ends.</string>
+    <string name="paused_mic_in_use">Another app is using the microphone. Listening resumes when it lets go.</string>
+    <string name="paused_mic_blocked">The microphone is blocked in system settings. Turn microphone access back on.</string>
+    <string name="paused_fault">Microphone error. Tap Resume to try again.</string>
+    <string name="paused_storage">Storage is full. Free some space to resume.</string>
+    <string name="paused_battery">Battery low. Listening resumes when charging or above 15 %.</string>
+    <string name="paused_thermal">The phone is too hot. Listening resumes when it cools down.</string>
     <string name="notification_hidden">The shift notification is hidden. The shift is still on: stop it here.</string>
     <!-- Consent and location notice (T2.8; draft until the legal review, 07 §7). Bump
          consent_notice_version whenever any of this text changes: Start shift is blocked until the

@@ -13,6 +13,7 @@ import fieldvoice.capture.sdk.runtime.RecoveryAlert
 import fieldvoice.capture.sdk.state.AlertKind
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.state.PauseReason
 
 /**
  * The ongoing shift notification (08 §8.1 notes): channel `capture`, IMPORTANCE_LOW (earcons do the
@@ -78,9 +79,15 @@ internal class CaptureNotifications(private val context: Context) {
                     .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
             }
             model.state is CaptureState.Paused -> {
+                val p = model.state as CaptureState.Paused
                 b.setContentTitle(context.getString(R.string.fv_notif_paused))
                     .setShowWhen(false)
-                    .addAction(0, context.getString(R.string.fv_action_record), action(CaptureIntents.ACTION_RECORD))
+                pausedText(p, wallNowMs, monoNowNs)?.let(b::setContentText)
+                // A user pause or a mic fault resumes on a tap; the others resume by themselves (T3.5).
+                if (p.reason is PauseReason.User || p.reason is PauseReason.AudioFault) {
+                    b.addAction(0, context.getString(R.string.fv_action_resume), action(CaptureIntents.ACTION_RESUME))
+                }
+                b.addAction(0, context.getString(R.string.fv_action_record), action(CaptureIntents.ACTION_RECORD))
                     .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
             }
             else -> {
@@ -88,10 +95,23 @@ internal class CaptureNotifications(private val context: Context) {
                     .setContentText(context.getString(R.string.fv_notif_shift_on_text))
                     .setShowWhen(false)
                     .addAction(0, context.getString(R.string.fv_action_record), action(CaptureIntents.ACTION_RECORD))
+                    .addAction(0, context.getString(R.string.fv_action_pause), action(CaptureIntents.ACTION_PAUSE))
                     .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
             }
         }
         return b.build()
+    }
+
+    /** Why listening is paused, and until when (04 §2.5: "PAUSED · resumes 11:45"). */
+    private fun pausedText(p: CaptureState.Paused, wallNowMs: Long, monoNowNs: Long): String? = when (val r = p.reason) {
+        is PauseReason.User -> p.resumeAt?.let {
+            val at = wallNowMs + (it.value - monoNowNs) / 1_000_000
+            context.getString(R.string.fv_notif_paused_until, android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(at)))
+        }
+        PauseReason.PhoneCall -> context.getString(R.string.fv_notif_paused_call)
+        PauseReason.MicInUseByOtherApp -> context.getString(R.string.fv_notif_paused_mic_in_use)
+        PauseReason.MicBlocked -> context.getString(R.string.fv_notif_paused_mic_blocked)
+        else -> if (r is PauseReason.AudioFault) context.getString(R.string.fv_notif_paused_fault) else null
     }
 
     /** Updates the posted notification (the FGS itself doesn't need the permission, F7). */

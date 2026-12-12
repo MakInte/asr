@@ -39,6 +39,10 @@ data class ShiftHomeLabels(
     val sessionsTitle: String, val noSessions: String,
     /** Banner when the shift notification was swiped away twice (F6, 08 §2.5 E13). */
     val notificationHidden: String = "",
+    /** T3.5: pause for 15 minutes / resume, and why a pause happened (keyed by `ShiftUiState.pauseReason`). */
+    val pause: String = "",
+    val resume: String = "",
+    val pausedBecause: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -59,6 +63,8 @@ fun ShiftHome(
     onStopRecording: () -> Unit,
     onStopShift: () -> Unit,
     modifier: Modifier = Modifier,
+    onPause: () -> Unit = {},
+    onResume: () -> Unit = {},
 ) {
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val title = when (state.phase) {
@@ -84,8 +90,18 @@ fun ShiftHome(
                 Button(onStartShift, primary, enabled = preflight.canStart) { Text(labels.startShift) }
             }
             // A press overrides most pauses (08 §2.4 row 58); the SDK says no for a call or a blocked mic.
-            UiPhase.LISTENING, UiPhase.PAUSED -> {
+            UiPhase.LISTENING -> {
                 Button(onRecord, primary) { Text(labels.record) }
+                if (labels.pause.isNotEmpty()) OutlinedButton(onPause, secondary) { Text(labels.pause) }
+                OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
+            }
+            UiPhase.PAUSED -> {
+                labels.pausedBecause[state.pauseReason]?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+                // A user pause or a mic fault waits for a tap; the others resume by themselves.
+                if (labels.resume.isNotEmpty() && (state.pauseReason == "user" || state.pauseReason == "audio_fault")) {
+                    Button(onResume, primary) { Text(labels.resume) }
+                }
+                Button(onRecord, secondary) { Text(labels.record) }
                 OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
             }
             UiPhase.RECORDING -> {

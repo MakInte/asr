@@ -27,6 +27,11 @@ internal object CaptureIntents {
     const val ACTION_STOP_SHIFT = "fieldvoice.capture.action.STOP_SHIFT"
     /** The ongoing notification's `deleteIntent` (F6): the worker swiped it away. Never starts a shift. */
     const val ACTION_NOTIFICATION_DISMISSED = "fieldvoice.capture.action.NOTIFICATION_DISMISSED"
+    /** Pause listening for [DEFAULT_PAUSE_MS] (04 §2.5: the notification's one-tap pause). */
+    const val ACTION_PAUSE = "fieldvoice.capture.action.PAUSE"
+    const val ACTION_RESUME = "fieldvoice.capture.action.RESUME"
+    /** The notification's pause: 15 minutes (04 §2.5's shortest option). */
+    const val DEFAULT_PAUSE_MS = 15 * 60_000L
     const val EXTRA_TRIGGER = "fieldvoice.capture.extra.TRIGGER"
     /** Set only by [startShift]: the reducer's `fromVisibleUi` (08 §2.4 row 1). */
     const val EXTRA_FROM_VISIBLE_UI = "fieldvoice.capture.extra.FROM_VISIBLE_UI"
@@ -35,7 +40,9 @@ internal object CaptureIntents {
     val TRAMPOLINE_SOURCES = setOf(Trigger.TILE, Trigger.WIDGET, Trigger.NOTIFICATION)
 
     /** Notification buttons, and the notification's delete intent. */
-    val NOTIFICATION_ACTIONS = listOf(ACTION_RECORD, ACTION_STOP_RECORDING, ACTION_STOP_SHIFT, ACTION_NOTIFICATION_DISMISSED)
+    val NOTIFICATION_ACTIONS = listOf(
+        ACTION_RECORD, ACTION_STOP_RECORDING, ACTION_STOP_SHIFT, ACTION_NOTIFICATION_DISMISSED, ACTION_PAUSE, ACTION_RESUME,
+    )
 
     /** Start shift from a visible screen; [source] is the entry point that led there. */
     fun startShift(from: Activity, source: Trigger) {

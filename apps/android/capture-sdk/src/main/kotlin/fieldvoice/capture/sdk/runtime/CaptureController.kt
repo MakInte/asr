@@ -193,6 +193,18 @@ class CaptureController(
 
     fun stopShift(source: Trigger) = dispatch(CaptureEvent.StopShift(clock.mono(), source))
 
+    /**
+     * Pause listening (04 §2.5, §5.4) for [forMs] (null: until [resume]). While recording, the report
+     * is sealed first (row 38). The recorder stops, so the privacy indicator goes off (row 14).
+     */
+    fun pause(forMs: Long?) {
+        val now = clock.mono()
+        dispatch(CaptureEvent.Pause(now, forMs?.let { now + it * MonoNanos.PER_MS }))
+    }
+
+    /** Ends a user pause early, or retries after an audio fault (rows 56, 59). */
+    fun resume(source: Trigger) = dispatch(CaptureEvent.Resume(clock.mono(), source))
+
     /** The ongoing notification's `deleteIntent` (F6, row 60). */
     fun notificationDismissed() = dispatch(CaptureEvent.NotificationDismissed(clock.mono()))
 
