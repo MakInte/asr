@@ -144,8 +144,10 @@ class Phone(val root: File = Files.createTempDirectory("fv-upload").toFile(), va
 
     fun row(sid: String): SessionEntity = runBlocking { repo.get(sid)!! }
 
-    fun uploader(api: UploadClient?, identity: UploadIdentity? = UploadIdentity(USER, DEVICE), partBytes: Int = SessionUploader.DEFAULT_EVENTS_PART_BYTES) =
-        SessionUploader(repo, store, { api }, { identity }, eventsPartBytes = partBytes, nowUtcMs = clock)
+    fun uploader(
+        api: UploadClient?, identity: UploadIdentity? = UploadIdentity(USER, DEVICE), partBytes: Int = SessionUploader.DEFAULT_EVENTS_PART_BYTES,
+        liveEvents: (String) -> ByteArray? = { null },
+    ) = SessionUploader(repo, store, { api }, { identity }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents)
 
     override fun close() {
         db.close()
@@ -165,6 +167,10 @@ class FakeApi : Dispatcher() {
     val parts = ConcurrentHashMap<String, MutableMap<Int, ByteArray>>()
     val trail = ConcurrentHashMap<String, String>()
     val finalized = ConcurrentHashMap<String, Int>()
+    /** Session → `urgent_hint` of its last open (the server upgrades on a repeat with it, T3.6). */
+    val urgentOpens = ConcurrentHashMap<String, Boolean>()
+    /** Session → the last partial copy of its events (T3.6). */
+    val partials = ConcurrentHashMap<String, ByteArray>()
     /** "METHOD path" of every request, in arrival order. */
     val log = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -216,6 +222,7 @@ class FakeApi : Dispatcher() {
                 val o = FieldVoiceJson.decodeFromString(SessionOpen.serializer(), String(body))
                 if (o.device.deviceId != DEVICE) return json(403, problem(403, "device_not_owned"))
                 val first = opens.putIfAbsent(seg[1], o.device.deviceId) == null
+                urgentOpens[seg[1]] = o.urgentHint == true
                 json(if (first) 201 else 200, session(seg[1]))
             }
             seg.size == 4 && seg[2] == "chunks" -> {
@@ -242,6 +249,12 @@ class FakeApi : Dispatcher() {
                     prev.contentEquals(body) -> json(200, """{"status":"duplicate","part":$part,"sha256":"$sha"}""")
                     else -> json(409, problem(409, "chunk_digest_mismatch"))
                 }
+            }
+            seg.size == 3 && seg[2] == "partial-events" -> {
+                if (!opens.containsKey(seg[1])) return json(404, problem(404, "not_found"))
+                if (finalized.containsKey(seg[1])) return json(409, problem(409, "invalid_transition"))
+                partials[seg[1]] = body
+                json(200, """{"status":"stored","events":${String(body).count { it == '\n' }},"sha256":"${sha256Hex(body)}"}""")
             }
             seg.size == 4 && seg[0] == "devices" && seg[2] == "trail" -> {
                 val n = String(body).count { it == '\n' }

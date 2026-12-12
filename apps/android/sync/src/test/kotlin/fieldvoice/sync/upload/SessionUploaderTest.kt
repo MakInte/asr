@@ -77,6 +77,64 @@ class SessionUploaderTest {
         assertEquals(emptyList(), api.log)
     }
 
+    @Test fun `an urgent Session sends its events so far while recording, again only when they change`() {
+        val sid = phone.record(chunks = 1, urgent = true)
+        var live = "{\"seq\":0}\n".toByteArray()
+        val u = phone.uploader(api.client(), liveEvents = { if (it == sid) live else null })
+
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(listOf("PUT /sessions/$sid", "PUT /sessions/$sid/chunks/1", "PUT /sessions/$sid/partial-events"), api.log)
+        assertEquals(true, api.urgentOpens[sid])
+        assertTrue(api.partials[sid]!!.contentEquals(live))
+        assertEquals("sha-256=:" + java.util.Base64.getEncoder().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(live)) + ":", api.requests[2].headers["Repr-Digest"])
+
+        api.log.clear()
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(emptyList(), api.log, "same events: nothing sent")
+
+        live += "{\"seq\":1}\n".toByteArray()
+        phone.addChunk(sid)
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(listOf("PUT /sessions/$sid/chunks/2", "PUT /sessions/$sid/partial-events"), api.log)
+        assertTrue(api.partials[sid]!!.contentEquals(live))
+    }
+
+    @Test fun `a plain Session never sends partial events`() {
+        val sid = phone.record(chunks = 1)
+        val u = phone.uploader(api.client(), liveEvents = { "{}\n".toByteArray() })
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(listOf("PUT /sessions/$sid", "PUT /sessions/$sid/chunks/1"), api.log)
+        assertEquals(false, api.urgentOpens[sid])
+    }
+
+    @Test fun `a hint after the start re-opens the Session with urgent_hint, then sends the events`() {
+        val sid = phone.record(chunks = 1)
+        val u = phone.uploader(api.client(), liveEvents = { "{}\n".toByteArray() })
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(false, api.urgentOpens[sid])
+
+        runBlocking { phone.repo.markUrgent(sid) }
+        api.log.clear()
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(listOf("PUT /sessions/$sid", "PUT /sessions/$sid/partial-events"), api.log)
+        assertEquals(true, api.urgentOpens[sid], "the repeat open carries the hint")
+        assertTrue(phone.row(sid).serverAcked)
+        // open.json on the phone is untouched: the hint lives in the events and the manifest
+        assertEquals(null, phone.store.readOpen(SessionId(sid))!!.urgentHint)
+    }
+
+    @Test fun `a refused partial copy doesn't stop the upload, a transient failure retries`() {
+        val sid = phone.record(chunks = 1, urgent = true)
+        val u = phone.uploader(api.client(), liveEvents = { "{}\n".toByteArray() })
+        api.failNext("partial-events", 409, "invalid_transition")
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(null, api.partials[sid])
+        api.failNext("partial-events", 503, "unavailable")
+        assertIs<SyncOutcome.Retry>(sync(u, sid))
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertTrue(api.partials[sid] != null)
+    }
+
     @Test fun `chunks recovered by the sealer but never indexed are reconciled from the manifest`() {
         val sid = phone.record(chunks = 1)
         phone.addChunk(sid, record = false) // process death before the Room row

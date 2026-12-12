@@ -51,6 +51,10 @@ data class ChunkReceipt(val status: ReceiptStatus, val seq: Int, val sha256: Str
 @Serializable
 data class PartReceipt(val status: ReceiptStatus, val part: Int, val sha256: String, val receivedAt: String? = null)
 
+/** `putPartialEvents`: how many lines the server now holds in its copy. */
+@Serializable
+data class PartialEventsReceipt(val status: String, val events: Int, val sha256: String)
+
 @Serializable
 data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val points: Int)
 

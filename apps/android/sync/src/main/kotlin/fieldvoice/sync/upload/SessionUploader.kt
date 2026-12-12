@@ -40,8 +40,10 @@ data class UploadIdentity(val userId: String, val deviceId: String)
  * 1. Take the lease (2 min, renewed before every request).
  * 2. A Session recorded before enrolment (`unenrolled`) waits for an [identity], then is adopted:
  *    `open.json` (and the manifest, once sealed) are rewritten to the enrolled user and device.
- * 3. `PUT /sessions/{sid}` with `open.json` unless the row is `serverAcked`.
- * 4. While RECORDING: `PUT` every ENCODED chunk in seq order, then [SyncOutcome.MoreLater].
+ * 3. `PUT /sessions/{sid}` with `open.json` unless the row is `serverAcked`. A row that turned urgent after
+ *    the start is unacknowledged again (T3.6): the repeat open carries `urgent_hint`, and the server upgrades.
+ * 4. While RECORDING: `PUT` every ENCODED chunk in seq order; for an urgent Session also the events so far
+ *    ([liveEvents], `PUT partial-events`, T3.6 hazard fast path); then [SyncOutcome.MoreLater].
  * 5. Sealed: SEALED → UPLOADING; chunk rows reconciled with the manifest (recovered chunks); chunks;
  *    `events.jsonl` in line-aligned parts of at most [eventsPartBytes]; the trail slice as one trail
  *    batch keyed by the Session id; `POST finalize` with the sealed manifest. 200 → UPLOADED; 202 →
@@ -59,6 +61,8 @@ class SessionUploader(
     private val log: (String) -> Unit = {},
     private val eventsPartBytes: Int = DEFAULT_EVENTS_PART_BYTES,
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
+    /** The capture service's in-memory copy of an open Session's events (T3.6); null when not recording here. */
+    private val liveEvents: (String) -> ByteArray? = { null },
 ) {
     suspend fun syncOnce(id: String, owner: String): SyncOutcome {
         if (!repo.acquireLease(id, owner)) {
@@ -97,6 +101,7 @@ class SessionUploader(
 
             if (row.status == SessionStatus.RECORDING) {
                 uploadChunks()?.let { return it }
+                if (row.urgentHint) uploadPartialEvents()?.let { return it }
                 val now = repo.get(id) ?: return SyncOutcome.Done
                 if (now.status == SessionStatus.RECORDING) return SyncOutcome.MoreLater
                 if (now.status !in SessionLifecycle.UPLOADABLE) return SyncOutcome.Done
@@ -135,11 +140,34 @@ class SessionUploader(
             return null
         }
 
-        private suspend fun openSession(): SyncOutcome? =
-            when (val r = call { client.putSession(open) }) {
-                is ApiResult.Ok -> { repo.markServerAcked(id); null }
+        /** `open.json`, with `urgent_hint` if the row turned urgent after the start (T3.6). */
+        private suspend fun openSession(): SyncOutcome? {
+            val urgent = repo.get(id)?.urgentHint == true
+            val body = if (urgent && open.urgentHint != true) open.copy(urgentHint = true) else open
+            return when (val r = call { client.putSession(body) }) {
+                is ApiResult.Ok -> { repo.markServerAcked(id, urgentSent = body.urgentHint == true); null }
                 is ApiFailure -> handle(UploadStep.OPEN, r) { null }
             }
+        }
+
+        /**
+         * An urgent Session's events so far (T3.6), when they changed since the last copy. Best effort: the
+         * sealed parts carry the same events, so a refusal is logged and the upload goes on; only a
+         * transient failure (or a lost credential) waits and retries like any request.
+         */
+        private suspend fun uploadPartialEvents(): SyncOutcome? {
+            val bytes = liveEvents(id)?.takeIf { it.isNotEmpty() } ?: return null
+            val sha = sha256Hex(bytes)
+            if (repo.file(id, PARTIAL_EVENTS_NAME)?.sha256 == sha) return null
+            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            return when (val r = call { client.putPartialEvents(id, bytes) }) {
+                is ApiResult.Ok -> { repo.markFileUploaded(id, PARTIAL_EVENTS_NAME, sha, bytes.size.toLong()); null }
+                is ApiFailure -> when (RetryTable.decide(UploadStep.EVENTS, r)) {
+                    is RetryDecision.Retry, RetryDecision.SignIn -> handle(UploadStep.EVENTS, r) { null }
+                    else -> { log("$id: partial events refused (${describe(r)}); the sealed parts carry them"); null }
+                }
+            }
+        }
 
         /** Every ENCODED chunk in seq order. Null when all are on the server. */
         private suspend fun uploadChunks(): SyncOutcome? {
@@ -296,6 +324,8 @@ class SessionUploader(
         /** `session_file` names for what the server holds (T2.6). */
         const val EVENTS_PART_NAME = "events.part%04d"
         const val TRAIL_NAME = "trail.batch"
+        /** The last partial copy of an urgent Session's events on the server (T3.6). */
+        const val PARTIAL_EVENTS_NAME = "events.partial"
 
         fun sha256Hex(b: ByteArray): String =
             MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 0xFF) }

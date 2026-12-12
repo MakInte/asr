@@ -261,6 +261,29 @@ class SessionSyncWorkerTest {
         assertEquals(SessionStatus.UPLOADED, phone.row(b).status)
     }
 
+    @Test fun `Wi-Fi-only on a metered network hands plain Sessions to WorkManager and uploads urgent ones now`() = runBlocking {
+        val handed = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
+        val fallback = object : UploadScheduler {
+            override fun kick(id: String, urgent: Boolean) { handed += id to urgent }
+            override fun kickAll() {}
+        }
+        val plain = phone.record(chunks = 1)
+        val urgent = phone.record(chunks = 1, urgent = true)
+        val late = phone.record(chunks = 1)
+        phone.repo.markUrgent(late) // the hint came after a plain kick: Room decides
+        val service = InServiceUploader(phone.uploader(api.client()), phone.repo, fallback, holdForWifi = { true })
+        service.kick(plain, urgent = false)
+        service.kick(urgent, urgent = true)
+        service.kick(late, urgent = false)
+        awaitTrue("urgent ones streamed") { api.chunks[urgent]?.size == 1 && api.chunks[late]?.size == 1 }
+        awaitTrue("plain one handed off") { (plain to false) in handed }
+        assertNull(api.chunks[plain], "nothing sent on the metered network")
+        handed.clear()
+        service.close()
+        // the shift-end hand-off keeps each Session's urgency
+        assertEquals(setOf(plain to false, urgent to true, late to true), handed.toSet())
+    }
+
     @Test fun `the in-service uploader takes urgent Sessions first and holds sign-in waits until credentials change`() = runBlocking {
         val client = java.util.concurrent.atomic.AtomicReference<fieldvoice.sync.api.UploadClient?>(null)
         val order = java.util.Collections.synchronizedList(mutableListOf<String>())

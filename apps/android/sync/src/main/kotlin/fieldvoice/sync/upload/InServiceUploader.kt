@@ -38,6 +38,9 @@ interface UploadScheduler {
  * stream (hazard fast path). One coroutine works through a queue, urgent Sessions first; each Session is
  * a [SessionUploader.syncOnce] under the [LeaseOwners.SERVICE] lease.
  *
+ * Wi-Fi-only (08 §3.5): while [holdForWifi] says so, a Session that isn't urgent goes to [fallback] instead,
+ * whose WorkManager request waits for an unmetered network. Urgent Sessions ignore it (T3.6).
+ *
  * Retries back off here (exponential from [initialBackoffMs], or the server's `Retry-After`).
  * [close] at shift end (or service death) stops the loop and hands every Session with work left to
  * [fallback] (WorkManager), so nothing waits for the next shift.
@@ -52,6 +55,8 @@ class InServiceUploader(
     /** How long to wait before looking again at a Session the worker holds (the lease TTL). */
     private val leasedRecheckMs: Long = SessionRepository.LEASE_TTL_MS,
     private val log: (String) -> Unit = {},
+    /** True while the worker chose Wi-Fi-only and the network is metered. */
+    private val holdForWifi: () -> Boolean = { false },
 ) : UploadScheduler {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val lock = Any()
@@ -112,7 +117,14 @@ class InServiceUploader(
                 wake.receive()
                 continue
             }
-            val (id, urgent) = next
+            val (id, queuedUrgent) = next
+            // The hint may have come after the kick that queued it: Room says.
+            val urgent = queuedUrgent || runCatching { repo.get(id)?.urgentHint }.getOrNull() == true
+            if (!urgent && holdForWifi()) {
+                fallback.kick(id, false)
+                log("upload $id waits for Wi-Fi (handed to WorkManager)")
+                continue
+            }
             running = id
             val out = try {
                 uploader.syncOnce(id, LeaseOwners.SERVICE)
@@ -171,7 +183,7 @@ class InServiceUploader(
         }
         loop.cancelAndJoin()
         val rows = repo.inStatus(SessionLifecycle.UPLOADABLE).associate { it.id to it.urgentHint }
-        (rows + held).forEach { (id, urgent) -> fallback.kick(id, urgent) }
+        (rows.keys + held.keys).forEach { id -> fallback.kick(id, rows[id] == true || held[id] == true) }
         log("upload hand-off to WorkManager: ${(rows.keys + held.keys).size} sessions (${signIn.size} waiting for sign-in)")
         scope.coroutineContext[Job]?.cancel()
     }

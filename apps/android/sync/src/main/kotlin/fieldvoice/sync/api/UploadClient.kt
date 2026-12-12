@@ -60,6 +60,21 @@ class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSourc
         }
 
     /**
+     * An urgent Session's `events.jsonl` so far, while it records (T3.6, hazard fast path). Replaces the
+     * server's last copy; not one of the numbered parts. 409 once the Session is finalized.
+     */
+    @ApiOperation("putPartialEvents")
+    fun putPartialEvents(sid: String, ndjson: ByteArray): ApiResult<PartialEventsReceipt> = core.exchange(
+        {
+            url(core.url("sessions", sid, "partial-events"))
+                .header("Repr-Digest", reprDigest(ndjson))
+                .put(ndjson.toRequestBody(NDJSON))
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, PartialEventsReceipt.serializer()), it.code) },
+    )
+
+    /**
      * Sends the sealed manifest. 200 complete (with the unsigned receipt) or 202 with `missing` parts.
      * Idempotent for the same manifest; 409 if it disagrees with the open body or a stored chunk.
      */
