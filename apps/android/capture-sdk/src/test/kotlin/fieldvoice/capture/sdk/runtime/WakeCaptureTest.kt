@@ -177,7 +177,7 @@ class WakeCaptureTest {
         val broken = object : fieldvoice.capture.sdk.kws.KeywordListener {
             override val engineId = "broken"; override val modelId = "broken"
             override fun pump(ring: fieldvoice.core.audio.PcmRing, set: fieldvoice.capture.sdk.state.KeywordSetName) =
-                if (++pumps == 3) throw IllegalStateException("native crash") else emptyList<fieldvoice.wakeword.api.ListenEvent>()
+                if (++pumps == 3) throw UnsatisfiedLinkError("dlopen failed: libsherpa-onnx-jni.so") else emptyList<fieldvoice.wakeword.api.ListenEvent>()
             override fun close() {}
         }
         val c = CaptureController(

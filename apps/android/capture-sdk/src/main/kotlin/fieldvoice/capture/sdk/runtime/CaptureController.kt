@@ -481,7 +481,10 @@ class CaptureController(
         val l = listener ?: return
         val heard = try {
             l.pump(capture.ring, keywordSet)
-        } catch (t: Exception) {
+        } catch (t: Throwable) {
+            // Exceptions, and LinkageError: a missing or wrong-ABI sherpa-onnx library throws
+            // UnsatisfiedLinkError on first load. Anything else (OOM, …) is not ours to swallow.
+            if (t !is Exception && t !is LinkageError) throw t
             log("listener failed; wake word off", t)
             emit(EventBody.Error("kws_failed", (t.message ?: t.javaClass.name).take(500)))
             listener = null

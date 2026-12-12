@@ -11,6 +11,8 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import fieldvoice.capture.sdk.bench.AudioProgress
 import fieldvoice.capture.sdk.bench.BenchRunner
+import fieldvoice.capture.sdk.kws.LazyListener
+import fieldvoice.capture.sdk.kws.Listening
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
 import fieldvoice.capture.sdk.runtime.NotificationDismissals
@@ -107,6 +109,9 @@ class CaptureService : Service(), CaptureHost {
             index = rt.uploads.index,
             uploads = uploads,
             snapshots = rt.snapshots,
+            listener = rt.listenModels?.let { models ->
+                LazyListener(Listening.engines.wake.id!!, Listening.engines.wake.modelId!!) { Listening.create(models) }
+            },
         )
         executor.scheduleWithFixedDelay({ guarded { controller.tick() } }, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
         CaptureSdk.attach(this)
@@ -147,6 +152,7 @@ class CaptureService : Service(), CaptureHost {
         mediaButton?.stop()
         mediaButton = null
         executor.submit { guarded { if (controller.model.value.state != CaptureState.Off) controller.stopShift(Trigger.SYSTEM) } }
+        executor.submit { guarded { controller.close() } }
         executor.shutdown()
         if (!executor.awaitTermination(10, TimeUnit.SECONDS)) CaptureSdk.telemetry.event("capture_thread_stop_timeout")
         bench?.stop()

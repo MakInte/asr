@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.system.Os
 import android.system.OsConstants
+import fieldvoice.capture.sdk.kws.Listening
 import fieldvoice.capture.sdk.bench.BenchConfig
 import fieldvoice.capture.sdk.export.DiagnosticsExport
 import fieldvoice.capture.sdk.onboarding.Onboarding
@@ -181,6 +182,8 @@ object CaptureSdk {
         val security: AndroidSecurity,
         /** The recovery snapshot (08 §2.6, T2.9). */
         val snapshots: SnapshotStore,
+        /** The wake word's models directory, or null when they aren't on the device (T3.2). */
+        val listenModels: File? = null,
     )
 
     /**
@@ -241,10 +244,18 @@ object CaptureSdk {
         val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
         val uploads = Uploads(app, store, security, config)
         val snapshots = PrefsSnapshotStore(app)
+        // The wake word (T3.2) when its models are on the device; checked once per process. With it the
+        // VAD drives the silence knock and stop too (CaptureParams.vad); without it, buttons only.
+        val models = File(app.noBackupFilesDir, "models")
+        val listening = Listening.available(models)
+        val identity = identity(app, config).let { if (listening) it.copy(engines = Listening.engines) else it }
         val rt = Runtime(
-            app, clock, store, cipher, LocationTrail(), identity(app, config), SessionCatalog(store), CaptureParams(maxDurationMs = config.maxRecordingMs),
+            app, clock, store, cipher, LocationTrail(), identity, SessionCatalog(store),
+            CaptureParams(maxDurationMs = config.maxRecordingMs, vad = listening),
             config.mediaButtonTrigger, config, OnboardingStore(app), uploads, security, snapshots,
+            listenModels = models.takeIf { listening },
         )
+        config.telemetry.event("wake_word", mapOf("available" to listening))
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }
