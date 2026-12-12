@@ -48,8 +48,8 @@ data class DurabilityPolicy(
 
 /**
  * What the sealer needs from a Session log without reading the file back (a streaming-AEAD file can't
- * be read while it is still open for append): the start and end events, chunk events, the latest
- * `audio_anchor` per epoch, routes per epoch and gaps.
+ * be read while it is still open for append): the start and end events (a `continue` clears the end),
+ * chunk events, the latest `audio_anchor` per epoch, routes per epoch and gaps.
  */
 class LogIndex internal constructor() {
     var lines: Int = 0; private set
@@ -85,7 +85,10 @@ class LogIndex internal constructor() {
         maxMono.merge(e.boot, e.tMonoNs, ::maxOf)
         when (val b = e.body) {
             is EventBody.SessionStart -> if (sessionStart == null) sessionStart = e
+            // The first `end` wins (a recovery re-append can't replace it), except after a `continue`:
+            // "continue" in the window reopened the Session, so the next `end` is the real one.
             is EventBody.End -> if (end == null) end = e
+            is EventBody.Continue -> end = null
             is EventBody.Chunk -> chunks.putIfAbsent(b.chunkSeq, b)
             is EventBody.UrgentHint -> urgentHint = true
             is EventBody.AudioAnchor -> {

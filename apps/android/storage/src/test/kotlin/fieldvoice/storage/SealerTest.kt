@@ -163,6 +163,24 @@ class SealerTest {
         assertEquals(EndReason.SHIFT_STOP, r.manifest.end.reason)
     }
 
+    @Test fun `a continue reopens the Session - the end after it is the manifest's`() {
+        val log = record(end = EventBody.End(EndReason.END_PHRASE, 0, 500_000))
+        log.append(S + 24 * SEC, BOOT, EventBody.Continue(0, 500_000, gapMs = 1_200, keywordId = "cmd.continue"))
+        log.append(S + 37 * SEC, BOOT, EventBody.End(EndReason.SILENCE_TIMEOUT, 0, 740_000))
+        val r = sealer().seal(id, log) as SealResult.Sealed
+        assertEquals(SessionManifest.End(EndReason.SILENCE_TIMEOUT, S + 37 * SEC, 0, 740_000), r.manifest.end)
+        Schemas.assertValidPackage(dir().root)
+    }
+
+    @Test fun `a death after a continue gets a process-death end, not the end before the continue`() {
+        val log = record(end = EventBody.End(EndReason.END_PHRASE, 0, 500_000))
+        log.append(S + 24 * SEC, BOOT, EventBody.Continue(0, 500_000, gapMs = 1_200, keywordId = "cmd.continue"))
+        log.close()
+        val r = sealer().recover(id) as SealResult.Sealed
+        assertEquals(EndReason.PROCESS_DEATH, r.manifest.end.reason)
+        assertEquals(740_000, r.manifest.end.frame)
+    }
+
     @Test fun `cancelled, empty and unopened sessions are not sealed`() {
         assertIs<SealResult.Unrecoverable>(sealer().seal(id))
         assertEquals(SealResult.Cancelled, sealer().seal(id, record(end = EventBody.End(EndReason.CANCELLED, 0, 300_000))))
