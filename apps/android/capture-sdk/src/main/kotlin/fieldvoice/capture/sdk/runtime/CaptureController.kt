@@ -48,6 +48,7 @@ import fieldvoice.core.security.FileCipher
 import fieldvoice.storage.EventLogWriter
 import fieldvoice.storage.EventRouter
 import fieldvoice.storage.JsonlEventLog
+import fieldvoice.storage.LiveEventCopy
 import fieldvoice.storage.SealResult
 import fieldvoice.storage.Sealer
 import fieldvoice.storage.SessionFileStore
@@ -145,6 +146,9 @@ class CaptureController(
     )
     private var rec: OpenRecording? = null
 
+    /** Open Sessions' event lines in memory, for the urgent partial upload (T3.6). Read from the upload thread. */
+    private val live = java.util.concurrent.ConcurrentHashMap<String, LiveEventCopy>()
+
     /** Closed Sessions waiting for `Seal`/`Trash`: their detached event logs. */
     private val closed = HashMap<SessionId, EventLogWriter?>()
 
@@ -184,10 +188,20 @@ class CaptureController(
     fun startShift(source: Trigger, fromVisibleUi: Boolean = source == Trigger.APP_BUTTON) =
         dispatch(CaptureEvent.StartShift(clock.mono(), source, fromVisibleUi))
 
-    fun recordNow(source: Trigger) {
+    /** [urgent]: the Hazard button (T3.6): starts an urgent report, or marks the one recording now urgent. */
+    fun recordNow(source: Trigger, urgent: Boolean = false) {
         drainSignals()
-        dispatch(CaptureEvent.RecordNow(clock.mono(), source, capture.ring.writePos()))
+        dispatch(CaptureEvent.RecordNow(clock.mono(), source, capture.ring.writePos(), urgent))
     }
+
+    /** "Mark urgent" on the recording notification (T3.6); ignored unless recording. */
+    fun markUrgent() = dispatch(CaptureEvent.MarkUrgent(clock.mono()))
+
+    /**
+     * The events of Session [id] so far, while it is open (any thread): the uploader sends them for an
+     * urgent Session before it is sealed (T3.6). Null once sealed or trashed.
+     */
+    fun liveEvents(id: String): ByteArray? = live[id]?.snapshot()
 
     fun stopRecording(source: Trigger) = dispatch(CaptureEvent.StopRecording(clock.mono(), source, capture.ring.writePos()))
 
@@ -260,7 +274,11 @@ class CaptureController(
                 }
                 is Effect.Earcon, is Effect.Speak, is Effect.Haptic, is Effect.Alert -> host.cue(e)
                 is Effect.RouteMic -> pending.addLast(CaptureEvent.RouteFailed(clock.mono(), "earbud_route_not_built"))
-                is Effect.KickUpload -> e.id?.let { uploads.kick(it.value, e.urgent) } ?: uploads.kickAll()
+                is Effect.KickUpload -> e.id?.let {
+                    // The hint may come after the start: the row (and so the server, on the next run) learns it first.
+                    if (e.urgent) index.sessionUrgent(it)
+                    uploads.kick(it.value, e.urgent)
+                } ?: uploads.kickAll()
                 is Effect.PersistSnapshot -> persist(e.model)
                 Effect.ClearRoute -> Unit
             }
@@ -368,7 +386,8 @@ class CaptureController(
         val open = sessionOpen(e, current.index, startFrame, preRoll)
         val dir = store.create(open)
         index.sessionOpened(open, dir.root.path)
-        r.attachSession(store.openEventLog(e.id))?.let { stale ->
+        val events = LiveEventCopy(store.openEventLog(e.id)).also { live[e.id.value] = it }
+        r.attachSession(events)?.let { stale ->
             log("a session log was still attached", null)
             stale.close()
         }
@@ -472,6 +491,7 @@ class CaptureController(
     /** [finalize]: report `FinalizeDone` (Seal); a Trash expects none. */
     private fun seal(id: SessionId, reason: EndReason, finalize: Boolean) {
         parked.remove(id)
+        live.remove(id.value)
         val logFile = closed.remove(id)
         val result = try {
             sealer.seal(id, logFile, reason)

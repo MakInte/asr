@@ -89,7 +89,13 @@ class CaptureService : Service(), CaptureHost {
             if (!CaptureSdk.awaitRecovery(RECOVERY_WAIT_MS)) rt.config.telemetry.event("startup_recovery_wait_timeout")
             guarded {
                 val up = rt.uploads
-                inService = InServiceUploader(up.uploader, up.repo, up.work, log = { rt.config.telemetry.event("uploader", mapOf("detail" to it)) })
+                val connectivity = getSystemService(android.net.ConnectivityManager::class.java)
+                inService = InServiceUploader(
+                    up.uploader, up.repo, up.work,
+                    log = { rt.config.telemetry.event("uploader", mapOf("detail" to it)) },
+                    // Wi-Fi-only (08 §3.5): non-urgent Sessions wait for an unmetered network; urgent ones never do.
+                    holdForWifi = { UploadPrefs.wifiOnly(this) && connectivity?.isActiveNetworkMetered != false },
+                )
             }
         }
         val signals = SignalQueue()
@@ -152,6 +158,7 @@ class CaptureService : Service(), CaptureHost {
             CaptureIntents.ACTION_STOP_SHIFT -> post { it.stopShift(trigger) }
             CaptureIntents.ACTION_PAUSE -> post { it.pause(CaptureIntents.DEFAULT_PAUSE_MS) }
             CaptureIntents.ACTION_RESUME -> post { it.resume(trigger) }
+            CaptureIntents.ACTION_URGENT -> post { it.markUrgent() }
             CaptureIntents.ACTION_NOTIFICATION_DISMISSED -> post { if (it.model.value.state == CaptureState.Off) stopService() else it.notificationDismissed() }
             else -> post { if (it.model.value.state == CaptureState.Off) stopService() }
         }
@@ -177,6 +184,9 @@ class CaptureService : Service(), CaptureHost {
         CaptureSdk.detach(this)
         super.onDestroy()
     }
+
+    /** An open Session's events so far, for the urgent partial upload (T3.6). Any thread. */
+    internal fun liveEvents(id: String): ByteArray? = if (::controller.isInitialized) controller.liveEvents(id) else null
 
     /** Runs [block] on the capture thread. */
     internal fun post(block: (CaptureController) -> Unit) {

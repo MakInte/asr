@@ -35,6 +35,9 @@ interface SessionIndex {
     /** "continue" inside the window reopened the Session: CLOSING → RECORDING (08 §2.1). */
     fun sessionReopened(id: SessionId) {}
 
+    /** The urgent hint was set (T3.6): the row is urgent, and the server is told on the next upload run. */
+    fun sessionUrgent(id: SessionId) {}
+
     /** The sealer finished: SEALED (manifest digest, every chunk), TRASHED (cancelled, no audio) or FAILED. */
     fun sessionSealed(id: SessionId, result: SealResult)
 
@@ -101,6 +104,11 @@ class RoomSessionIndex(
     override fun sessionReopened(id: SessionId) = guard("reopen ${id.value}") {
         // closingReason and endFrame stay until the next close overwrites them; a RECORDING row's are ignored.
         repo.transition(id.value, setOf(SessionStatus.CLOSING), SessionStatus.RECORDING)
+        Unit
+    }
+
+    override fun sessionUrgent(id: SessionId) = guard("urgent ${id.value}") {
+        repo.markUrgent(id.value)
         Unit
     }
 
@@ -171,6 +179,8 @@ class RoomSessionIndex(
         when (result) {
             is SealResult.Sealed -> {
                 val m = result.manifest
+                // A package recovered after a death: the hint is in its events even if the row missed it.
+                if (m.urgentHint == true) repo.markUrgent(sid)
                 m.audio.chunks.forEach { c ->
                     repo.recordChunk(sid, RecordedChunk(c.seq, c.epoch, c.startFrame, c.frames, c.file, c.bytes, c.sha256))
                 }

@@ -39,6 +39,9 @@ import fieldvoice.core.model.session.EventBody
 import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.core.model.session.LocationMode
 import fieldvoice.core.model.session.SessionEvent
+import fieldvoice.core.model.session.UrgentVia
+import fieldvoice.sync.upload.UploadScheduler
+import kotlin.test.assertNull
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.PlaintextFileCipher
@@ -149,6 +152,7 @@ class CaptureControllerTest {
 
     private fun controller(
         capture: AudioCapture, fixtureForSignals: FixtureAudioCapture, params: CaptureParams = CaptureParams(),
+        index: SessionIndex = SessionIndex.None, uploads: UploadScheduler = UploadScheduler.None,
     ): CaptureController {
         cap = capture
         var drained = 0
@@ -164,15 +168,28 @@ class CaptureControllerTest {
             store = store, cipher = PlaintextFileCipher, trail = trail, host = host, identity = identity,
             flacBackend = { JvmFlacEncoder() }, zoneId = { "America/Chicago" },
             onSealed = { id, r -> sealed[id] = r },
+            index = index, uploads = uploads,
         )
     }
 
     private fun rig(
         audio: ShortArray, script: List<Injection> = emptyList(), params: CaptureParams = CaptureParams(),
         route: MicRoute = MicRoute.BuiltIn,
+        index: SessionIndex = SessionIndex.None, uploads: UploadScheduler = UploadScheduler.None,
     ): CaptureController {
         fixture = FixtureAudioCapture(clock, audio, script, route = route)
-        return controller(fixture, fixture, params)
+        return controller(fixture, fixture, params, index, uploads)
+    }
+
+    /** Rows marked urgent and upload kicks (T3.6). */
+    private val markedUrgent = mutableListOf<SessionId>()
+    private val kicks = mutableListOf<Pair<String, Boolean>>()
+    private val urgentIndex = object : SessionIndex by SessionIndex.None {
+        override fun sessionUrgent(id: SessionId) { markedUrgent += id }
+    }
+    private val kickLog = object : UploadScheduler {
+        override fun kick(id: String, urgent: Boolean) { kicks += id to urgent }
+        override fun kickAll() {}
     }
 
     private val CaptureController.state get() = model.value.state
@@ -516,6 +533,54 @@ class CaptureControllerTest {
         assertTrue(events.any { (it.body as? EventBody.AudioEpochStart)?.let { e -> e.epoch == 1 && e.reason == EpochReason.ROUTE } == true })
         assertTrue(events.any { (it.body as? EventBody.Gap)?.let { g -> g.epoch == 0 && g.cause == GapCause.ROUTE } == true })
         assertTrue(events.any { (it.body as? EventBody.RouteChange)?.let { r -> r.from == "bt_sco" && r.to == "builtin" } == true })
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `the Hazard press records an urgent report whose events and chunks go up as it records`() {
+        val c = rig(TestAudio.sine(45_000, hz = 300.0), index = urgentIndex, uploads = kickLog)
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(2_000)
+        c.recordNow(Trigger.APP_BUTTON, urgent = true)
+        val rec = assertIs<CaptureState.Recording>(c.state)
+        assertTrue(rec.urgentHint)
+        assertEquals(true, store.readOpen(rec.session)!!.urgentHint, "open.json says so: the server's placeholder comes with the open")
+        assertEquals(listOf(rec.session), markedUrgent)
+        assertEquals(rec.session.value to true, kicks.single(), "the upload starts now, not at the first chunk")
+        assertEquals("urgent_marked", spoken().last())
+        val live = c.liveEvents(rec.session.value)!!
+        val types = String(live).lines().filter { it.isNotBlank() }.map { FieldVoiceJson.decodeFromString(SessionEvent.serializer(), it).body.wireType }
+        assertTrue("session_start" in types && "urgent_hint" in types, "$types")
+
+        c.play(32_000)
+        assertEquals(rec.session.value to true, kicks.last(), "a closed chunk kicks again, urgent")
+        c.stopRecording(Trigger.APP_BUTTON)
+        assertNull(c.liveEvents(rec.session.value), "the live copy goes with the seal")
+        val m = assertValidPackage(store.dir(rec.session).root)
+        assertEquals(true, m.urgentHint)
+        val events = store.readEvents(rec.session)
+        assertEquals(listOf(UrgentVia.BUTTON), events.mapNotNull { (it.body as? EventBody.UrgentHint)?.via })
+        assertEquals(listOf(ButtonAction.URGENT, ButtonAction.STOP), events.mapNotNull { (it.body as? EventBody.Button)?.action })
+        assertTrue(store.dir(rec.session).events.readBytes().copyOf(live.size).contentEquals(live), "the live copy is the log's head, byte for byte")
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `Mark urgent while recording marks the row once and kicks the upload`() {
+        val c = rig(TestAudio.sine(20_000, hz = 300.0), index = urgentIndex, uploads = kickLog)
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(1_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val rec = assertIs<CaptureState.Recording>(c.state)
+        assertTrue(kicks.isEmpty() && markedUrgent.isEmpty(), "a plain report waits for its first chunk")
+        assertEquals(null, store.readOpen(rec.session)!!.urgentHint)
+        c.play(1_000)
+        c.markUrgent()
+        c.markUrgent()
+        c.recordNow(Trigger.APP_BUTTON, urgent = true)
+        assertEquals(listOf(rec.session), markedUrgent, "once")
+        assertEquals(listOf(rec.session.value to true), kicks)
+        assertTrue(assertIs<CaptureState.Recording>(c.state).urgentHint)
+        c.stopRecording(Trigger.APP_BUTTON)
+        assertEquals(true, assertValidPackage(store.dir(rec.session).root).urgentHint, "the sealer reads the hint from the events")
         c.stopShift(Trigger.APP_BUTTON)
     }
 

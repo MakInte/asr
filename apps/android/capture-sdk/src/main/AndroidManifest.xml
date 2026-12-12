@@ -18,6 +18,8 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Haptic twins of the earcons (04 §1.2, T3.4); a normal permission. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Wi-Fi-only uploads (08 §3.5, T3.6): is the network metered? A normal permission; WorkManager merges it too. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Only to post "Start shift" after a restart; a mic FGS can't start from boot (F12, T2.7). -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

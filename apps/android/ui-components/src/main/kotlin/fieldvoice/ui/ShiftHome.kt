@@ -14,6 +14,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.Preflight
@@ -43,6 +45,14 @@ data class ShiftHomeLabels(
     val pause: String = "",
     val resume: String = "",
     val pausedBecause: Map<String, String> = emptyMap(),
+    /**
+     * T3.6: Hazard starts an urgent report; Mark urgent turns the one recording urgent; [urgent] says it is;
+     * [wifiOnly] labels the upload switch. Empty hides each.
+     */
+    val hazard: String = "",
+    val markUrgent: String = "",
+    val urgent: String = "",
+    val wifiOnly: String = "",
 )
 
 /**
@@ -65,6 +75,9 @@ fun ShiftHome(
     modifier: Modifier = Modifier,
     onPause: () -> Unit = {},
     onResume: () -> Unit = {},
+    onHazard: () -> Unit = {},
+    wifiOnly: Boolean = false,
+    onWifiOnly: (Boolean) -> Unit = {},
 ) {
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val title = when (state.phase) {
@@ -79,6 +92,7 @@ fun ShiftHome(
         }
         val primary = Modifier.fillMaxWidth().heightIn(min = 72.dp)
         val secondary = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+        val hazardColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
         when (state.phase) {
             UiPhase.OFF -> {
                 if (!preflight.canStart) {
@@ -92,6 +106,7 @@ fun ShiftHome(
             // A press overrides most pauses (08 §2.4 row 58); the SDK says no for a call or a blocked mic.
             UiPhase.LISTENING -> {
                 Button(onRecord, primary) { Text(labels.record) }
+                if (labels.hazard.isNotEmpty()) Button(onHazard, primary, colors = hazardColors) { Text(labels.hazard) }
                 if (labels.pause.isNotEmpty()) OutlinedButton(onPause, secondary) { Text(labels.pause) }
                 OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
             }
@@ -102,6 +117,7 @@ fun ShiftHome(
                     Button(onResume, primary) { Text(labels.resume) }
                 }
                 Button(onRecord, secondary) { Text(labels.record) }
+                if (labels.hazard.isNotEmpty()) Button(onHazard, secondary, colors = hazardColors) { Text(labels.hazard) }
                 OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
             }
             UiPhase.RECORDING -> {
@@ -109,7 +125,18 @@ fun ShiftHome(
                     onStopRecording, primary,
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) { Text(labels.stopRecording) }
+                if (state.urgent && labels.urgent.isNotEmpty()) {
+                    Text(labels.urgent, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+                } else if (!state.urgent && labels.markUrgent.isNotEmpty()) {
+                    OutlinedButton(onHazard, secondary) { Text(labels.markUrgent) }
+                }
                 OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
+            }
+        }
+        if (labels.wifiOnly.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(labels.wifiOnly, Modifier.weight(1f))
+                Switch(checked = wifiOnly, onCheckedChange = onWifiOnly)
             }
         }
         Text(labels.sessionsTitle, style = MaterialTheme.typography.titleMedium)

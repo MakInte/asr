@@ -15,6 +15,10 @@
     <string name="no_sessions">None yet</string>
     <string name="pause_15">Pause 15 min</string>
     <string name="resume">Resume</string>
+    <string name="hazard">Hazard</string>
+    <string name="mark_urgent">Mark urgent</string>
+    <string name="urgent_recording">Urgent. Sending while you record.</string>
+    <string name="wifi_only">Upload on Wi-Fi only (urgent reports always send)</string>
     <string name="paused_call">Paused for a call. Listening resumes when it ends.</string>
     <string name="paused_mic_in_use">Another app is using the microphone. Listening resumes when it lets go.</string>
     <string name="paused_mic_blocked">The microphone is blocked in system settings. Turn microphone access back on.</string>

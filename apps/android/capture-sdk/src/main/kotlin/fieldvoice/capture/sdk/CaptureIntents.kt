@@ -30,6 +30,8 @@ internal object CaptureIntents {
     /** Pause listening for [DEFAULT_PAUSE_MS] (04 §2.5: the notification's one-tap pause). */
     const val ACTION_PAUSE = "fieldvoice.capture.action.PAUSE"
     const val ACTION_RESUME = "fieldvoice.capture.action.RESUME"
+    /** "Mark urgent" on the recording notification (T3.6, 12 R7): a local signal, like the Hazard button. */
+    const val ACTION_URGENT = "fieldvoice.capture.action.URGENT"
     /** The notification's pause: 15 minutes (04 §2.5's shortest option). */
     const val DEFAULT_PAUSE_MS = 15 * 60_000L
     const val EXTRA_TRIGGER = "fieldvoice.capture.extra.TRIGGER"
@@ -42,6 +44,7 @@ internal object CaptureIntents {
     /** Notification buttons, and the notification's delete intent. */
     val NOTIFICATION_ACTIONS = listOf(
         ACTION_RECORD, ACTION_STOP_RECORDING, ACTION_STOP_SHIFT, ACTION_NOTIFICATION_DISMISSED, ACTION_PAUSE, ACTION_RESUME,
+        ACTION_URGENT,
     )
 
     /** Start shift from a visible screen; [source] is the entry point that led there. */

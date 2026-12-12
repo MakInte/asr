@@ -76,7 +76,10 @@ internal class CaptureNotifications(private val context: Context) {
                     .setShowWhen(true)
                     .setWhen(wallNowMs - (monoNowNs - recording.startedAt.value) / 1_000_000)
                     .addAction(0, context.getString(R.string.fv_action_stop_recording), action(CaptureIntents.ACTION_STOP_RECORDING))
-                    .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
+                // T3.6: the urgent hint from the shade; once set it says so instead (the upload is under way).
+                if (recording.urgentHint) b.setContentText(context.getString(R.string.fv_notif_urgent_text))
+                else if (model.state is CaptureState.Recording) b.addAction(0, context.getString(R.string.fv_action_mark_urgent), action(CaptureIntents.ACTION_URGENT))
+                b.addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
             }
             model.state is CaptureState.Paused -> {
                 val p = model.state as CaptureState.Paused

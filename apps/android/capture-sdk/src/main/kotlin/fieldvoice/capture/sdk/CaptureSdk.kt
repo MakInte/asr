@@ -110,7 +110,16 @@ data class CaptureSdkConfig(
      * sampler. While the capture service runs it logs a `bench_sample` event every 5 min.
      */
     val bench: BenchConfig? = null,
+    /**
+     * The tool's report type (08 §7 `ReportTypeConfig`, reduced to T3.6): its id goes into `tool.report_type_hint`
+     * unless the tool sets one, and [ReportTypePreset.urgentByDefault] starts every Session with the urgent
+     * hint (`via = report_type`), so it uploads at once and the server shows an unconfirmed placeholder.
+     */
+    val reportType: ReportTypePreset? = null,
 )
+
+/** 08 §7 `ReportTypeConfig`, the part capture needs. [id] must exist in the server's pack, e.g. `generic.hazard@1.0.0`. */
+data class ReportTypePreset(val id: String, val urgentByDefault: Boolean = false)
 
 /** Who a shift records for, once signed in and registered (T2.5). */
 data class EnrolledIdentity(val userId: String, val deviceId: String)
@@ -133,6 +142,8 @@ data class ShiftUiState(
     val pauseReason: String? = null,
     /** `SystemClock.elapsedRealtime()` ms when a timed user pause ends. */
     val resumeAtElapsedMs: Long? = null,
+    /** The report being recorded carries the urgent hint (T3.6): it uploads as it records. */
+    val urgent: Boolean = false,
 )
 
 /** A sealed Session on this device. */
@@ -204,9 +215,11 @@ object CaptureSdk {
                 repo, store, config.uploadClient,
                 identity = { runCatching { config.enrolment() }.getOrNull()?.let { UploadIdentity(it.userId, it.deviceId) } },
                 log = { config.telemetry.event("uploader", mapOf("detail" to it)) },
+                // An urgent Session's events while it records (T3.6): only the running service has them.
+                liveEvents = { id -> service?.liveEvents(id) },
             )
         }
-        val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo) }
+        val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo, wifiOnly = { UploadPrefs.wifiOnly(app) }) }
     }
 
     @Volatile private var runtime: Runtime? = null
@@ -255,7 +268,7 @@ object CaptureSdk {
         val identity = identity(app, config).let { if (listening) it.copy(engines = Listening.engines) else it }
         val rt = Runtime(
             app, clock, store, cipher, LocationTrail(), identity, SessionCatalog(store),
-            CaptureParams(maxDurationMs = config.maxRecordingMs, vad = listening),
+            CaptureParams(maxDurationMs = config.maxRecordingMs, vad = listening, urgentByDefault = config.reportType?.urgentByDefault == true),
             config.mediaButtonTrigger, config, OnboardingStore(app), uploads, security, snapshots,
             listenModels = models.takeIf { listening },
         )
@@ -486,6 +499,23 @@ object CaptureSdk {
     }
 
     /**
+     * The Hazard button (T3.6, 12 R7): starts a report with the urgent hint, or marks the one being recorded
+     * urgent. Its chunks and events upload as it records, on any network, and the server shows an unconfirmed
+     * hazard at once. Ignored without a shift; while paused it is refused like Record (a call, a blocked mic).
+     */
+    fun hazard(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.recordNow(source, urgent = true) }
+    }
+
+    /**
+     * Upload only on Wi-Fi (08 §3.5): Sessions wait for an unmetered network, except urgent ones (T3.6).
+     * Takes effect for the next upload request.
+     */
+    var wifiOnlyUploads: Boolean
+        get() = runtime?.app?.let { UploadPrefs.wifiOnly(it) } ?: false
+        set(v) = UploadPrefs.setWifiOnly(runtime().app, v)
+
+    /**
      * Sign-in or registration finished (T2.5): Sessions held for a credential, or recorded before
      * registration (`unenrolled`), can upload now.
      */
@@ -532,8 +562,8 @@ object CaptureSdk {
         val before = _shift.value.phase
         _shift.value = when (val s = model.state) {
             CaptureState.Off -> ShiftUiState()
-            is CaptureState.Recording -> ShiftUiState(UiPhase.RECORDING, shift, s.session.value, s.startedAt.value / 1_000_000)
-            is CaptureState.Closing -> ShiftUiState(UiPhase.RECORDING, shift, s.rec.session.value, s.rec.startedAt.value / 1_000_000)
+            is CaptureState.Recording -> ShiftUiState(UiPhase.RECORDING, shift, s.session.value, s.startedAt.value / 1_000_000, urgent = s.urgentHint)
+            is CaptureState.Closing -> ShiftUiState(UiPhase.RECORDING, shift, s.rec.session.value, s.rec.startedAt.value / 1_000_000, urgent = s.rec.urgentHint)
             is CaptureState.Paused -> ShiftUiState(
                 UiPhase.PAUSED, shift, pauseReason = s.reason.wire, resumeAtElapsedMs = s.resumeAt?.let { it.value / 1_000_000 },
             )
@@ -554,7 +584,7 @@ object CaptureSdk {
         val pi = app.packageManager.getPackageInfo(app.packageName, 0)
         val versionCode = pi.longVersionCode.toInt()
         return CaptureIdentity(
-            tool = config.tool,
+            tool = config.reportType?.let { rt -> config.tool.copy(reportTypeHint = config.tool.reportTypeHint ?: rt.id) } ?: config.tool,
             app = SessionManifest.App(app.packageName, pi.versionName ?: "0", versionCode, SDK_VERSION),
             device = SessionManifest.Device(
                 deviceId = config.deviceId, manufacturer = Build.MANUFACTURER, model = Build.MODEL,

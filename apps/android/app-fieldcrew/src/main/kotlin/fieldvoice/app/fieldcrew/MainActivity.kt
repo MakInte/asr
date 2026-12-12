@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dagger.hilt.android.AndroidEntryPoint
@@ -169,6 +170,7 @@ class MainActivity : ComponentActivity() {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
+        var wifiOnly by remember { mutableStateOf(CaptureSdk.wifiOnlyUploads) }
         ShiftHome(
             state = shift,
             sessions = sessions,
@@ -199,6 +201,10 @@ class MainActivity : ComponentActivity() {
                     "low_battery" to stringResource(R.string.paused_battery),
                     "thermal" to stringResource(R.string.paused_thermal),
                 ),
+                hazard = stringResource(R.string.hazard),
+                markUrgent = stringResource(R.string.mark_urgent),
+                urgent = stringResource(R.string.urgent_recording),
+                wifiOnly = stringResource(R.string.wifi_only),
             ),
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
             // A blocked preflight reopens onboarding on the next refresh.
@@ -215,6 +221,9 @@ class MainActivity : ComponentActivity() {
             onStopShift = { CaptureSdk.stopShift() },
             onPause = { CaptureSdk.pause() },
             onResume = { CaptureSdk.resume() },
+            onHazard = { CaptureSdk.hazard() },
+            wifiOnly = wifiOnly,
+            onWifiOnly = { wifiOnly = it; CaptureSdk.wifiOnlyUploads = it },
             modifier = modifier,
         )
     }
