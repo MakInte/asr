@@ -75,6 +75,10 @@ object ReducerFixtures {
             "closing_e0" -> on.copy(state = CaptureState.Closing(rec(), EndReason.END_PHRASE, FramePos(WRITE_POS), at(3_000), endEpoch = 0))
             "finalizing" -> on.copy(state = CaptureState.Finalizing(S0, EndReason.BUTTON, at(1_500)))
             "paused_call" -> on.copy(state = paused(PauseReason.PhoneCall), env = Env(inCall = true))
+            // A call that cut S1 (row 37): seal outcome pending, saved, failed (T3.5).
+            "paused_call_cut" -> on.copy(state = paused(PauseReason.PhoneCall).copy(cut = CutReport(S1)), env = Env(inCall = true))
+            "paused_call_saved" -> on.copy(state = paused(PauseReason.PhoneCall).copy(cut = CutReport(S1, true)), env = Env(inCall = true))
+            "paused_call_failed" -> on.copy(state = paused(PauseReason.PhoneCall).copy(cut = CutReport(S1, false)), env = Env(inCall = true))
             "paused_mic_in_use" -> on.copy(state = paused(PauseReason.MicInUseByOtherApp), env = Env(clientSilenced = true, silencedSince = T))
             "paused_mic_blocked" -> on.copy(state = paused(PauseReason.MicBlocked), env = Env(zeroSince = T))
             "paused_user" -> off.copy(state = paused(PauseReason.User(null)))
@@ -159,7 +163,8 @@ object ReducerFixtures {
             "VadStart" -> CaptureEvent.VadSpeechStart(t, args.firstOrNull()?.let { FramePos(it.toLong()) } ?: pos)
             "VadEnd" -> CaptureEvent.VadSpeechEnd(t, args.firstOrNull()?.let { FramePos(it.toLong()) } ?: pos)
             "Tick" -> CaptureEvent.Tick(t, pos)
-            "RouteChanged" -> CaptureEvent.RouteChanged(t, "builtin", args.single())
+            // RouteChanged(to) from the built-in mic, or RouteChanged(from to).
+            "RouteChanged" -> if (args.size == 2) CaptureEvent.RouteChanged(t, args[0], args[1]) else CaptureEvent.RouteChanged(t, "builtin", args.single())
             "RouteReady" -> CaptureEvent.RouteReady(t, args.single())
             "RouteFailed" -> CaptureEvent.RouteFailed(t, "sco_timeout")
             "Silenced" -> CaptureEvent.ClientSilenced(t, args.single().toBooleanStrict())
@@ -203,7 +208,8 @@ object ReducerFixtures {
         ).joinToString(" ") + ")"
         is CaptureState.Closing -> "Closing(${id(s.rec.session)} ${s.reason.low()} until${ms(s.continueUntil)})"
         is CaptureState.Finalizing -> "Finalizing(${id(s.session)} ${s.reason.low()})"
-        is CaptureState.Paused -> "Paused(${s.reason.wire}" + (s.resumeAt?.let { " resume${ms(it)}" } ?: "") + ")"
+        is CaptureState.Paused -> "Paused(${s.reason.wire}" + (s.resumeAt?.let { " resume${ms(it)}" } ?: "") +
+            (s.cut?.let { " cut=${id(it.session)}" + when (it.saved) { true -> ":saved"; false -> ":failed"; null -> "" } } ?: "") + ")"
         is CaptureState.Stopping -> "Stopping(${s.reason.wire} ${s.pendingSeals.map(::id).sorted().joinToString("+")})"
     }
 

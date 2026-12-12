@@ -501,6 +501,7 @@ class CaptureController(
                     now, if (s.ended) s.frames * 1_000 / captureConfig.sampleRate else captureConfig.zeroRunMs.toLong(), s.ended,
                 )
                 is AudioSignal.RouteChanged -> CaptureEvent.RouteChanged(now, s.from.wire, s.to.wire)
+                is AudioSignal.CallState -> CaptureEvent.CallState(now, s.inCall)
                 is AudioSignal.CaptureFailed -> CaptureEvent.AudioFailed(now, s.code, s.detail)
                 // A read error: core-audio reopens the recorder itself (T1.3) and the gap is logged above,
                 // so rows 18/19/41 (AudioReadError) are for an AudioCapture that doesn't.

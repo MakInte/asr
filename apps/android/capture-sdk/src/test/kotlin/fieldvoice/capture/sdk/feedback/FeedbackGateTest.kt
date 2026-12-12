@@ -35,6 +35,14 @@ class FeedbackGateTest {
     }
 
     @Test
+    fun `private-only speech never goes to the loudspeaker (E3a)`() {
+        val lost = Effect.Speak("earbud_lost", verboseOnly = true, privateOnly = true)
+        assertEquals(Cue.Drop("not_private"), FeedbackGate.decide(lost, on.copy(speakerOutput = true)))
+        assertEquals(Cue.Say("earbud_lost", emptyMap()), FeedbackGate.decide(lost, on))
+        assertEquals(Cue.Say("save_failed", mapOf("reason" to "disk")), FeedbackGate.decide(error, on.copy(speakerOutput = true)))
+    }
+
+    @Test
     fun `quiet mode drops verbose speech but never an error's explanation`() {
         val quiet = on.copy(verbose = false)
         assertEquals(Cue.Drop("quiet_mode"), FeedbackGate.decide(saved, quiet))

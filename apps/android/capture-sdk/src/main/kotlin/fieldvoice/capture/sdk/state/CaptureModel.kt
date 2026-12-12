@@ -153,11 +153,13 @@ sealed interface CaptureState {
         val refractoryUntil: MonoNanos,
     ) : CaptureState { override val wire get() = "finalizing" }
 
+    /** [cut]: the report this pause sealed (a call, a pause while recording), told on resume after a call. */
     data class Paused(
         val reason: PauseReason,
         val since: MonoNanos,
         val resumeAt: MonoNanos? = null,
         val autoResume: Boolean,
+        val cut: CutReport? = null,
     ) : CaptureState { override val wire get() = "paused" }
 
     /** Stop shift: waiting for [pendingSeals] (10 s watchdog, row 52). */
@@ -165,6 +167,12 @@ sealed interface CaptureState {
         override val wire get() = "stopping"
     }
 }
+
+/**
+ * A report sealed because of the interruption. [saved] is the seal's outcome once `FinalizeDone`
+ * arrives. During a call nothing can be said (invariant 4), so the outcome is said when it ends.
+ */
+data class CutReport(val session: SessionId, val saved: Boolean? = null)
 
 sealed interface RecPhase {
     data object Active : RecPhase
@@ -297,7 +305,14 @@ sealed interface Effect {
     data class Log(val body: EventBody) : Effect
     data class ForceClockAnchor(val reason: AnchorReason) : Effect
     data class Earcon(val kind: EarconKind) : Effect
-    data class Speak(val key: String, val args: Map<String, String> = emptyMap(), val verboseOnly: Boolean = false) : Effect
+    /**
+     * [privateOnly]: only through earbuds or a headset, never the loudspeaker (08 §2.5 E3a, "earbud
+     * lost"): a haptic carries it otherwise.
+     */
+    data class Speak(
+        val key: String, val args: Map<String, String> = emptyMap(), val verboseOnly: Boolean = false,
+        val privateOnly: Boolean = false,
+    ) : Effect
     data class Haptic(val pattern: HapticPattern) : Effect
     /** The ongoing FGS notification and the in-app shift state. */
     data class Notify(val kind: NotifyKind) : Effect

@@ -15,10 +15,17 @@ class SpeechLinesTest {
     fun `every Speak key in the reducer has a line`() {
         val reducer = File("src/main/kotlin/fieldvoice/capture/sdk/state/CaptureReducer.kt").readText()
         val keys = Regex("""Speak\(\s*(?:if \([^)]*\) )?"([a-z_]+)"(?: else "([a-z_]+)")?""").findAll(reducer)
-            .flatMap { m -> m.groupValues.drop(1).filter { it.isNotEmpty() } }.toSet()
-        assertTrue(keys.size >= 14, "found only $keys")
+            .flatMap { m -> m.groupValues.drop(1).filter { it.isNotEmpty() } }.toSet() + speakKeys(reducer)
+        assertTrue(keys.size >= 25, "found only $keys")
         val missing = keys - lines.keys
         assertTrue(missing.isEmpty(), "no fv_say_ line for $missing")
+    }
+
+    /** The keys `speakKey(reason)` returns (a blocked record or wake says why). */
+    private fun speakKeys(reducer: String): Set<String> {
+        val body = reducer.substringAfter("private fun speakKey(").substringBefore("\n    }")
+        return Regex("""-> "([a-z_]+)"""").findAll(body).map { it.groupValues[1] }.toSet()
+            .also { assertTrue(it.size >= 8, "speakKey keys: $it") }
     }
 
     @Test

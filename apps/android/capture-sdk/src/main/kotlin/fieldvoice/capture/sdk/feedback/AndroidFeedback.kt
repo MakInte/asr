@@ -1,6 +1,7 @@
 package fieldvoice.capture.sdk.feedback
 
 import android.content.Context
+import android.hardware.SensorPrivacyManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
@@ -98,7 +99,7 @@ class AndroidFeedback(
     }
 
     private fun play(effect: Effect) {
-        val cue = FeedbackGate.decide(effect, FeedbackContext(foreground(), inCall(), verbose(), scoOutput()))
+        val cue = FeedbackGate.decide(effect, FeedbackContext(foreground(), inCall(), verbose(), scoOutput(), speakerOutput()))
         try {
             when (cue) {
                 is Cue.Sound -> withFocus(earconAttrs, cue) { sound(cue) }
@@ -196,6 +197,12 @@ class AndroidFeedback(
             else r.getQuantityString(R.plurals.fv_say_minutes, (s / 60).toInt(), (s / 60).toInt())
             return r.getString(R.string.fv_say_mic_lost_saved, dur)
         }
+        if (c.key == "paused_for") {
+            val min = (c.args["min"]?.toLongOrNull() ?: 0).toInt()
+            return r.getString(R.string.fv_say_paused_for, r.getQuantityString(R.plurals.fv_say_minutes, min, min))
+        }
+        // 08 §2.5 E2: name the system toggle only where the phone has one (Android 12+).
+        if (c.key == "mic_blocked" && micToggleExists()) return r.getString(R.string.fv_say_mic_blocked_toggle)
         return SPEECH[c.key]?.let(r::getString)
     }
 
@@ -218,6 +225,17 @@ class AndroidFeedback(
         else -> true
     }
 
+    /** Speech would play from the loudspeaker: routed there (33+), or no private output connected. */
+    private fun speakerOutput(): Boolean =
+        if (Build.VERSION.SDK_INT >= 33) {
+            audio.getAudioDevicesForAttributes(speechAttrs).all { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        } else {
+            audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.type in PRIVATE_OUTPUTS }
+        }
+
+    private fun micToggleExists(): Boolean = Build.VERSION.SDK_INT >= 31 &&
+        context.getSystemService(SensorPrivacyManager::class.java)?.supportsSensorToggle(SensorPrivacyManager.Sensors.MICROPHONE) == true
+
     private fun scoOutput(): Boolean =
         if (Build.VERSION.SDK_INT >= 31) audio.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
         else @Suppress("DEPRECATION") audio.isBluetoothScoOn
@@ -230,6 +248,11 @@ class AndroidFeedback(
     }
 
     private companion object {
+        val PRIVATE_OUTPUTS = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+        )
         const val TAIL_MS = 30L
         const val TTS_INIT_TIMEOUT_MS = 3_000L
         const val SPEECH_TIMEOUT_MS = 8_000L
@@ -249,6 +272,16 @@ class AndroidFeedback(
             "mic_blocked" to R.string.fv_say_mic_blocked,
             "storage_full" to R.string.fv_say_storage_full,
             "battery_low_paused" to R.string.fv_say_battery_low_paused,
+            "paused_until_resume" to R.string.fv_say_paused_until_resume,
+            "paused" to R.string.fv_say_paused,
+            "call_report_saved" to R.string.fv_say_call_report_saved,
+            "call_report_not_saved" to R.string.fv_say_call_report_not_saved,
+            "earbud_lost" to R.string.fv_say_earbud_lost,
+            "in_call" to R.string.fv_say_in_call,
+            "battery_low" to R.string.fv_say_battery_low,
+            "too_hot" to R.string.fv_say_too_hot,
+            "mic_permission_missing" to R.string.fv_say_mic_permission_missing,
+            "mic_fault" to R.string.fv_say_mic_fault,
         )
     }
 }

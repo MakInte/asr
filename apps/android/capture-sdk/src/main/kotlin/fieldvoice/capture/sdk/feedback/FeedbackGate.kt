@@ -13,12 +13,15 @@ import fieldvoice.capture.sdk.state.HapticPattern
  *   drops cues while it knows of a call (invariant 4); this catches the gap before it hears of one.
  * @param verbose 04 §1.2 verbose mode (earcons plus short speech); quiet mode drops `verboseOnly` speech.
  * @param scoOutput the output goes over a Bluetooth SCO link, which clips the first ~300 ms.
+ * @param speakerOutput cues would come out of the phone's loudspeaker (no earbud or headset), so
+ *   `privateOnly` speech is dropped (08 §2.5 E3a).
  */
 data class FeedbackContext(
     val foreground: Boolean,
     val inCall: Boolean,
     val verbose: Boolean,
     val scoOutput: Boolean,
+    val speakerOutput: Boolean = false,
 )
 
 /** What to do with one Earcon / Speak / Haptic effect. */
@@ -38,8 +41,11 @@ object FeedbackGate {
         // No audio focus needed; the reducer never sends one alone during a call.
         is Effect.Haptic -> Cue.Buzz(effect.pattern)
         is Effect.Earcon -> audible(ctx) ?: Cue.Sound(effect.kind, if (ctx.scoOutput) SCO_LEAD_MS else 0)
-        is Effect.Speak -> audible(ctx)
-            ?: if (effect.verboseOnly && !ctx.verbose) Cue.Drop("quiet_mode") else Cue.Say(effect.key, effect.args)
+        is Effect.Speak -> audible(ctx) ?: when {
+            effect.verboseOnly && !ctx.verbose -> Cue.Drop("quiet_mode")
+            effect.privateOnly && ctx.speakerOutput -> Cue.Drop("not_private")
+            else -> Cue.Say(effect.key, effect.args)
+        }
         else -> Cue.Drop("not_a_cue")
     }
 

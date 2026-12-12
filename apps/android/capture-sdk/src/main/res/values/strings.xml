@@ -50,6 +50,19 @@
     <string name="fv_say_mic_blocked">The microphone is blocked. Listening paused.</string>
     <string name="fv_say_storage_full">Storage is full. Listening paused.</string>
     <string name="fv_say_battery_low_paused">Battery low. Listening paused.</string>
+    <!-- Interruptions (T3.5). -->
+    <string name="fv_say_mic_blocked_toggle">The microphone is blocked in system settings. Listening paused.</string>
+    <string name="fv_say_paused_for">Listening paused for %1$s.</string>
+    <string name="fv_say_paused_until_resume">Listening paused until you resume.</string>
+    <string name="fv_say_paused">Listening is paused.</string>
+    <string name="fv_say_call_report_saved">Call ended. Your report from before the call was saved. Listening again.</string>
+    <string name="fv_say_call_report_not_saved">Call ended. Your report from before the call was not saved. Open the app for details.</string>
+    <string name="fv_say_earbud_lost">Earbud lost. Recording on the phone.</string>
+    <string name="fv_say_in_call">You are on a call. Recording is off until it ends.</string>
+    <string name="fv_say_battery_low">Battery too low to record.</string>
+    <string name="fv_say_too_hot">The phone is too hot to record.</string>
+    <string name="fv_say_mic_permission_missing">Microphone permission is off. Open the app to fix it.</string>
+    <string name="fv_say_mic_fault">Microphone error. Tap the notification to resume.</string>
     <plurals name="fv_say_seconds">
         <item quantity="one">%d second</item>
         <item quantity="other">%d seconds</item>

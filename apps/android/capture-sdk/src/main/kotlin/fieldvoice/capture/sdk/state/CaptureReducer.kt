@@ -58,7 +58,12 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         is CaptureEvent.FinalizeDone ->
             if (m.state is CaptureState.Finalizing || m.state is CaptureState.Stopping) null
             else if (m.state == CaptureState.Off) m.stay()                                    // a seal that outlived the shift
-            else m.stay(*finalizeFeedback(m, e, deferred = m.state is CaptureState.Recording || m.state is CaptureState.Closing).toTypedArray())
+            else {
+                // A report a call (or a pause) sealed: remember how it went, to say after the call.
+                val s = m.state
+                val mm = if (s is CaptureState.Paused && s.cut?.session == e.session) m.copy(state = s.copy(cut = s.cut.copy(saved = e.ok))) else m
+                mm.stay(*finalizeFeedback(mm, e, deferred = m.state is CaptureState.Recording || m.state is CaptureState.Closing).toTypedArray())
+            }
         is CaptureEvent.PermissionChanged -> when {
             !m.isActive() || e.granted -> null
             e.perm == Permissions.RECORD_AUDIO ->                                             // row 63
@@ -119,7 +124,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
                 Effect.Speak("listening_on", verboseOnly = true), Effect.Notify(NotifyKind.LISTENING),
                 Effect.ForceClockAnchor(AnchorReason.STATE),
             ),
-        )
+        ).then { if (it.env.inCall) pauseFor(it, PauseReason.PhoneCall, e.at) else it.stay() }    // a shift started during a call
         e is CaptureEvent.ServiceStartFailed -> startFailed(m, "service_start_failed", e.error)    // row 5
         e is CaptureEvent.AudioFailed -> startFailed(m, "audio_start_failed", "code=${e.code} ${e.detail}")
         e is CaptureEvent.Tick && (e.at - s.since) / MonoNanos.PER_MS > cfg.startingTimeoutMs ->     // row 6
@@ -254,6 +259,9 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
             else m.stay(Effect.Log(EventBody.Thermal(e.status)))
         is CaptureEvent.AudioReadError -> m.stay(Effect.StopAudio, Effect.StartAudio(EpochReason.READ_ERROR))       // row 41
         is CaptureEvent.AudioFailed -> finalizeThenPause(m, s, EndReason.MIC_LOST, PauseReason.AudioFault(e.code), e.at)
+        // E3a: the earbud or headset mic went away; the runner goes on in a new epoch on the phone's mic.
+        is CaptureEvent.RouteChanged -> if (e.from in EXTERNAL_MICS && e.to !in EXTERNAL_MICS)
+            m.stay(Effect.Speak("earbud_lost", verboseOnly = true, privateOnly = true), Effect.Haptic(HapticPattern.TWO)) else m.stay()
         is CaptureEvent.SessionOpenFailed -> if (e.session != s.session) m.stay() else
             Transition(m, listOf(Effect.Log(EventBody.Error("session_open_failed", e.detail.take(500)))))
                 .then { finalize(it, s, EndReason.MIC_LOST, null, e.at) }
@@ -328,6 +336,13 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
     ): Transition = finalize(m, s, r, null, at)
         .then { if (micLost != null) it.stay(Effect.Earcon(EarconKind.ERROR), Effect.Speak("mic_lost_saved", mapOf("dur" to "${micLost / 1000}"))) else it.stay() }
         .then { if (pause != null) userPause(it, pause) else pauseFor(it, p, at) }
+        .let { if (p == PauseReason.PhoneCall) it.cut(s.session) else it }
+
+    /** The call pause entered sealed [session]; its outcome is said when the call ends (T3.5). */
+    private fun Transition.cut(session: SessionId): Transition {
+        val p = model.state as? CaptureState.Paused ?: return this
+        return copy(model = model.copy(state = p.copy(cut = CutReport(session))))
+    }
 
     private fun seal(m: CaptureModel, id: SessionId, r: EndReason, at: MonoNanos) = Transition(
         m.copy(state = CaptureState.Finalizing(id, r, refractoryUntil = at + cfg.wakeRefractoryMs * MonoNanos.PER_MS)),
@@ -376,7 +391,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         e is CaptureEvent.Discard -> cancel(m, s.rec.session, e.at, cancelVia(e.source), null, closed = true)             // row 46
         e is CaptureEvent.KeywordDetected && e.det.keyword.role == KeywordRole.CANCEL ->
             cancel(m, s.rec.session, e.at, CancelVia.PHRASE, e.det.keyword.id, closed = true)
-        e is CaptureEvent.CallState && e.inCall -> seal(m, s.rec.session, s.reason, e.at).then { pauseFor(it, PauseReason.PhoneCall, e.at) }
+        e is CaptureEvent.CallState && e.inCall -> seal(m, s.rec.session, s.reason, e.at).then { pauseFor(it, PauseReason.PhoneCall, e.at) }.cut(s.rec.session)
         e is CaptureEvent.AudioFailed -> seal(m, s.rec.session, s.reason, e.at).then { pauseFor(it, PauseReason.AudioFault(e.code), e.at) }
         else -> m.stay()
     }
@@ -438,7 +453,16 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         val r = s.reason
         return when {
             r is PauseReason.PhoneCall && e is CaptureEvent.CallState && !e.inCall ->                // row 53
-                resume(m, e.at, refractory = cfg.callResumeDelayMs, extra = listOf(Effect.Speak("listening_resumed", verboseOnly = true)))
+                resume(m, e.at, refractory = cfg.callResumeDelayMs, notice = afterCall(s.cut))
+            // The call silenced us before its mode change arrived: it is the call, said nothing more.
+            e is CaptureEvent.CallState && e.inCall && (r is PauseReason.MicInUseByOtherApp || r is PauseReason.MicBlocked) ->
+                pauseFor(m, PauseReason.PhoneCall, e.at).let { t ->
+                    val p = t.model.state as CaptureState.Paused
+                    Transition(
+                        t.model.copy(state = p.copy(since = s.since, cut = s.cut)),
+                        listOfNotNull(if (r is PauseReason.MicBlocked) Effect.Alert(AlertKind.MIC_BLOCKED, cancel = true) else null) + t.effects,
+                    )
+                }
             r is PauseReason.MicInUseByOtherApp && e is CaptureEvent.ClientSilenced && !e.silenced ->  // row 54
                 resume(m, e.at)
             r is PauseReason.MicBlocked && e is CaptureEvent.ZeroRun && e.ended ->                    // row 55
@@ -466,21 +490,34 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
     /**
      * Paused → Idle. [restart]: reopen the recorder if a pause stopped it ([force]: even if it should
      * be running, after an audio fault). [refractory]: no wake for that long (after a call, E1).
+     * [notice]: the spoken line (T3.5). Resumed into a call the reducer already knows of: paused for it.
      */
     private fun resume(
         m: CaptureModel, at: MonoNanos, restart: EpochReason? = null, refractory: Long = 0,
         extra: List<Effect> = emptyList(), force: Boolean = false,
+        notice: Effect.Speak = Effect.Speak("listening_resumed", verboseOnly = true),
     ): Transition {
         val audioOff = m.shift?.audioOn != true
-        return Transition(
+        val t = Transition(
             m.copy(state = CaptureState.Idle(at, if (refractory > 0) at + refractory * MonoNanos.PER_MS else null)),
             listOfNotNull(
                 if (restart != null && (audioOff || force)) Effect.StartAudio(restart) else null,
                 Effect.Sensing(SensingMode.IDLE),
                 Effect.KeywordSet(KeywordSetName.IDLE),
                 Effect.Earcon(EarconKind.RESUMED),
-            ) + extra + Effect.Notify(NotifyKind.LISTENING),
+            ) + extra + notice + Effect.Notify(NotifyKind.LISTENING),
         )
+        return if (m.env.inCall) t.then { pauseFor(it, PauseReason.PhoneCall, at) } else t
+    }
+
+    /**
+     * Row 53: nothing could be said during the call, so a report it cut is told now: saved, or not
+     * (the failure's alert is already posted). Otherwise the plain resume line.
+     */
+    private fun afterCall(cut: CutReport?): Effect.Speak = when (cut?.saved) {
+        true -> Effect.Speak("call_report_saved")
+        false -> Effect.Speak("call_report_not_saved")
+        null -> Effect.Speak("listening_resumed", verboseOnly = true)
     }
 
     private fun pauseFor(m: CaptureModel, reason: PauseReason, at: MonoNanos): Transition {
@@ -502,14 +539,24 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         )
     }
 
-    /** Row 14: the recorder stops, so the privacy indicator goes off. */
+    /**
+     * Row 14: the recorder stops, so the privacy indicator goes off. Spoken: for how long (04 §5.4,
+     * every pause path gives the same earcon and line).
+     */
     private fun userPause(m: CaptureModel, e: CaptureEvent.Pause) = Transition(
         m.copy(state = CaptureState.Paused(PauseReason.User(e.resumeAt), e.at, e.resumeAt, autoResume = e.resumeAt != null)),
         listOf(
             Effect.KeywordSet(KeywordSetName.NONE), Effect.StopAudio, Effect.Sensing(SensingMode.PAUSED),
-            Effect.Earcon(EarconKind.PAUSED), Effect.Notify(NotifyKind.PAUSED),
+            Effect.Earcon(EarconKind.PAUSED),
+            if (e.resumeAt == null) Effect.Speak("paused_until_resume", verboseOnly = true)
+            else Effect.Speak("paused_for", mapOf("min" to "${pauseMinutes(e.at, e.resumeAt)}"), verboseOnly = true),
+            Effect.Notify(NotifyKind.PAUSED),
         ),
     )
+
+    /** Whole minutes, rounded up (a 90 s pause is said as 2 minutes). */
+    private fun pauseMinutes(from: MonoNanos, to: MonoNanos): Long =
+        ((to - from) / MonoNanos.PER_MS + 59_999) / 60_000
 
     // ---- Stopping -----------------------------------------------------------------------------------
 
@@ -638,6 +685,9 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
     }
 
     companion object {
+        /** `route_change` wire values of mics that can go away mid-Session (`MicRoute.isExternal`). */
+        val EXTERNAL_MICS = setOf("wired", "usb", "bt_sco", "ble_headset")
+
         fun buttonSource(t: Trigger): ButtonSource? = when (t) {
             Trigger.APP_BUTTON -> ButtonSource.APP
             Trigger.NOTIFICATION -> ButtonSource.NOTIFICATION
