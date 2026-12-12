@@ -61,6 +61,8 @@ object Onboarding {
                 earbudMode = earbudMode,
                 bluetoothGranted = sdk >= 31 && granted(Manifest.permission.BLUETOOTH_CONNECT),
                 batteryDone = OemBatteryChecklist.isDone(checklist(), batteryFacts(ctx), store.batteryConfirmed),
+                // The recording notification asks for promotion (T3.4); the step offers the setting.
+                liveUpdatesWanted = true,
                 canPostPromotedNotifications = Build.VERSION.SDK_INT >= 36 && nm != null && nm.canPostPromotedNotifications(),
                 tileOffered = store.tileOffered,
                 skipped = store.skipped,

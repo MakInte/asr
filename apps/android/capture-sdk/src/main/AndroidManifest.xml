@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Partial wake lock while Recording (08 §4.1). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Live Update while Recording (F10, 36+); a normal permission, the user can still turn it off. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <!-- Haptic twins of the earcons (04 §1.2, T3.4); a normal permission. -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Only to post "Start shift" after a restart; a mic FGS can't start from boot (F12, T2.7). -->

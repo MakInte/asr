@@ -17,7 +17,8 @@ import fieldvoice.capture.sdk.state.CaptureState
 /**
  * The ongoing shift notification (08 §8.1 notes): channel `capture`, IMPORTANCE_LOW (earcons do the
  * sound), immutable action `PendingIntent`s into the service. Only the shift status is shown, never
- * content (10 §0 item 9). Live Update promotion while recording (F10) is still to come.
+ * content (10 §0 item 9). While Recording, and only then, it asks to be a Live Update (F10, T3.4): a status
+ * chip with the recording's chronometer. Shift-long listening, Closing and Paused stay ordinary.
  * Also the high-importance `alerts` channel: recovery (T2.9), in-shift alerts and the restart prompt.
  *
  * Lock screen (10 §2.6, SEC-13, T2.10): the ongoing shift notification is `VISIBILITY_PUBLIC`
@@ -66,6 +67,10 @@ internal class CaptureNotifications(private val context: Context) {
         when {
             recording != null -> {
                 b.setContentTitle(context.getString(R.string.fv_notif_recording))
+                    // F10: an activity "actively in progress, with a distinct start and end". Ongoing, titled,
+                    // not colorized, no RemoteViews, channel LOW (not MIN): promotable. The system ignores
+                    // the request without POST_PROMOTED_NOTIFICATIONS or when the user turned it off.
+                    .setRequestPromotedOngoing(model.state is CaptureState.Recording)
                     .setUsesChronometer(true)
                     .setShowWhen(true)
                     .setWhen(wallNowMs - (monoNowNs - recording.startedAt.value) / 1_000_000)
