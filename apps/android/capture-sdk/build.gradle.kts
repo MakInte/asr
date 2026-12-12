@@ -72,4 +72,9 @@ val syncKwsTestAssets = tasks.register<Sync>("syncKwsTestAssets") {
     into(kwsTestAssets)
 }
 android.sourceSets.getByName("androidTest").assets.srcDir(kwsTestAssets.get().asFile)
-tasks.matching { it.name.endsWith("AndroidTestAssets") }.configureEach { dependsOn(syncKwsTestAssets) }
+// Everything that reads the androidTest assets: the merge, and lint's androidTest analysis/model (which
+// otherwise fails Gradle's implicit-dependency check when `check` and a device run share a build).
+tasks.matching {
+    it.name.endsWith("AndroidTestAssets") || it.name.endsWith("AndroidTestLintModel") ||
+        (it.name.startsWith("lint") && it.name.endsWith("AndroidTest"))
+}.configureEach { dependsOn(syncKwsTestAssets) }
