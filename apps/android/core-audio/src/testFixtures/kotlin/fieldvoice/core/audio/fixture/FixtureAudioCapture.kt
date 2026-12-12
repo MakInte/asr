@@ -82,6 +82,9 @@ class FixtureAudioCapture(
     override val signals: SharedFlow<AudioSignal> get() = engine.signals
 
     private val lock = Any()
+
+    /** Each epoch's first fixture frame: epoch frames restart at 0, so a replay maps them back to fixture time. */
+    val epochStarts: MutableMap<Int, Int> = java.util.concurrent.ConcurrentHashMap()
     private var cfg = CaptureConfig()
     private var buf = ShortArray(cfg.readFrames)
     private var running = false
@@ -124,6 +127,9 @@ class FixtureAudioCapture(
 
     val isAtEnd: Boolean get() = synchronized(lock) { mediaFrame >= audio.size }
 
+    /** The next fixture frame to play. */
+    val position: Int get() = synchronized(lock) { mediaFrame }
+
     override fun currentRoute(): MicRoute = engine.route
 
     override fun requestAnchor() = engine.requestAnchor()
@@ -134,7 +140,7 @@ class FixtureAudioCapture(
             this.cfg = cfg
             buf = ShortArray(cfg.readFrames)
             running = true
-            engine.beginEpoch(cfg, reason, cfg.source, route)
+            begin(reason)
         }
         if (realtimeFactor > 0.0) {
             val blockNs = cfg.readFrames * MonoNanos.PER_SECOND / PcmRing.SAMPLE_RATE
@@ -149,7 +155,7 @@ class FixtureAudioCapture(
     override fun restart(reason: EpochReason) = synchronized(lock) {
         check(running) { "not running" }
         engine.endEpoch()
-        engine.beginEpoch(cfg, reason, cfg.source, route)
+        begin(reason)
         Unit
     }
 
@@ -212,7 +218,7 @@ class FixtureAudioCapture(
                 // As AndroidAudioCapture: losing the external mic reopens the recorder in a new epoch.
                 if (engine.onRoute(a.to, a.reason)) {
                     engine.endEpoch()
-                    engine.beginEpoch(cfg, EpochReason.ROUTE, cfg.source, route)
+                    begin(EpochReason.ROUTE)
                 }
             }
             is CallMode -> engine.onCallState(a.on)
@@ -221,11 +227,14 @@ class FixtureAudioCapture(
                 engine.endEpoch()
                 mediaFrame = minOf(audio.size, mediaFrame + a.lost)
                 clock.advance(a.lost * MonoNanos.PER_SECOND / PcmRing.SAMPLE_RATE)
-                engine.beginEpoch(cfg, EpochReason.READ_ERROR, cfg.source, route)
+                begin(EpochReason.READ_ERROR)
             }
             is ForceAnchor -> engine.requestAnchor()
         }
     }
+
+    private fun begin(reason: EpochReason): AudioEpoch =
+        engine.beginEpoch(cfg, reason, cfg.source, route).also { epochStarts[it.index] = mediaFrame }
 
     override fun toString() = "FixtureAudioCapture(frames=${audio.size}, at=$mediaFrame, epoch=${epoch.value?.index})"
 
