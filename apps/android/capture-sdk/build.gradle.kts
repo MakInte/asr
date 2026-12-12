@@ -38,6 +38,9 @@ dependencies {
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.junit)
+    // T3.2's WakeOnDeviceTest drives the controller from fixture audio on the device.
+    androidTestImplementation(testFixtures(project(":core-audio")))
+    androidTestImplementation(testFixtures(project(":core-model")))
 }
 
 // The session package is held to the shared contract in /schemas (T1.6).
