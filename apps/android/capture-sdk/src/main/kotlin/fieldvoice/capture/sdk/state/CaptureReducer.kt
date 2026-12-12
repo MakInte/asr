@@ -26,6 +26,7 @@ import fieldvoice.wakeword.api.KeywordRole
  *
  * Applied to every transition, after the state rules ([finish]):
  * - no `Earcon`/`Speak` while in a call (row 11, invariant 4);
+ * - each earcon left without its own haptic gets its 04 §1.2 twin ([HapticPattern.twinOf]);
  * - `ShiftCtx.audioOn` follows the last StartAudio/StopAudio;
  * - a change of state class adds `Log(state)` (before `CloseShift`, so it reaches the shift log) and
  *   `PersistSnapshot`.
@@ -567,6 +568,10 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         var model = t.model
         var effects = t.effects
         if (model.env.inCall) effects = effects.filter { it !is Effect.Earcon && it !is Effect.Speak }
+        effects = effects.flatMap { f ->
+            val twin = (f as? Effect.Earcon)?.let { HapticPattern.twinOf(it.kind) }
+            if (twin == null) listOf(f) else listOf(f, Effect.Haptic(twin))
+        }
         effects.lastOrNull { it is Effect.StartAudio || it == Effect.StopAudio }?.let { last ->
             model.shift?.let { model = model.copy(shift = it.copy(audioOn = last is Effect.StartAudio)) }
         }

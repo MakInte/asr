@@ -111,7 +111,7 @@ class CaptureTimersTest {
         val start = recording()
         feed(CaptureEvent.VadSpeechStart(start, FramePos(0))) // keep talking: no silence stop
         assertEquals(270_000, tickUntil(start) { (m.state as? CaptureState.Recording)?.capWarned == true })
-        assertEquals(listOf(Effect.Earcon(EarconKind.CAP_WARN)), effects)
+        assertEquals(listOf(Effect.Earcon(EarconKind.CAP_WARN), Effect.Haptic(HapticPattern.TWO)), effects)
         assertEquals(300_000, tickUntil(start) { m.state is CaptureState.Finalizing })
         assertEquals(EndReason.MAX_DURATION, (m.state as CaptureState.Finalizing).reason)
     }

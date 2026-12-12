@@ -319,7 +319,35 @@ enum class EarconKind {
     ARMED, WAKE, KNOCK, CAP_WARN, STOP, SAVED, QUEUED_OFFLINE, ERROR, PAUSED, RESUMED,
     DISCARDED, QUESTION, CONFIRMED, ACK, OFF,
 }
-enum class HapticPattern { ONE_FIRM, TWO, TWO_SHORT }
+/**
+ * The phone's twin of an earcon (04 §1.2: earbuds can't vibrate). ONE_FIRM wake, TWO the silence
+ * knock, TWO_SHORT stop: sent explicitly by the reducer. The rest come from [HapticPattern.twinOf].
+ */
+enum class HapticPattern {
+    ONE_FIRM, TWO, TWO_SHORT,
+    /** Listening armed or resumed: a short tick. */
+    TICK,
+    /** Listening paused or off: one pulse. */
+    ONE,
+    /** Error / not saved: three pulses. */
+    THREE,
+    ;
+
+    companion object {
+        /**
+         * The twin the reducer adds after an earcon that doesn't carry its own (04 §1.2 table). WAKE,
+         * KNOCK and STOP have explicit haptics (the earbud WAKE earcon comes later than its haptic);
+         * SAVED, QUEUED_OFFLINE and DISCARDED have none.
+         */
+        fun twinOf(kind: EarconKind): HapticPattern? = when (kind) {
+            EarconKind.ARMED, EarconKind.RESUMED -> TICK
+            EarconKind.PAUSED, EarconKind.OFF -> ONE
+            EarconKind.ERROR -> THREE
+            EarconKind.CAP_WARN -> TWO
+            else -> null
+        }
+    }
+}
 enum class AlertKind {
     TAP_TO_RESUME, MIC_BLOCKED, MIC_IN_USE, PERMISSION_LOST, STORAGE_FULL, LOW_BATTERY,
     START_FAILED, SAVE_FAILED, RECORDING_INTERRUPTED,
