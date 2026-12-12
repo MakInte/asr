@@ -3,6 +3,7 @@ package fieldvoice.app.fieldcrew
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
 import fieldvoice.app.fieldcrew.auth.AuthGraph
+import fieldvoice.app.fieldcrew.devtools.DevTools
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.CaptureSdkConfig
 import fieldvoice.core.model.session.SessionManifest
@@ -22,6 +23,8 @@ class FieldCrewApp : Application() {
                 enrolment = { AuthGraph.get(this).enrolledIdentity() },
                 // The upload-only slot (12 R5/R6): the only credential the uploader holds (T2.6).
                 uploadClient = { AuthGraph.get(this).clients.upload },
+                // Bench build only (T1.10, 08 §9.4): the 5-min battery sampler. Null in debug and release.
+                bench = DevTools.bench,
             ),
         )
         ShiftWidgetUpdater.install(this)

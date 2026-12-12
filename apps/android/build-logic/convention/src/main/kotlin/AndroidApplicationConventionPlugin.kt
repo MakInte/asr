@@ -42,6 +42,10 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                 variant.packaging.jniLibs.excludes.addAll(debugAbis)
                 variant.deviceTests.values.forEach { it.packaging.jniLibs.excludes.addAll(debugAbis) }
             }
+            // The battery bench build (T1.10) runs on the same dev phones and emulators.
+            onVariants(selector().withBuildType("bench")) { variant ->
+                variant.packaging.jniLibs.excludes.addAll(debugAbis)
+            }
         }
         configureKotlin()
     }

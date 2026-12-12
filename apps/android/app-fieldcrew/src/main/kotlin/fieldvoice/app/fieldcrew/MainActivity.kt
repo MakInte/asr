@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import dagger.hilt.android.AndroidEntryPoint
 import fieldvoice.app.fieldcrew.auth.SignInPrompt
+import fieldvoice.app.fieldcrew.devtools.DevTools
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.StartResult
 import fieldvoice.capture.sdk.onboarding.Onboarding
@@ -52,16 +53,27 @@ class MainActivity : ComponentActivity() {
     /** The step whose system prompt came back denied: offer App settings instead. */
     private val denied = mutableStateOf<OnboardingStep?>(null)
 
+    /** A dev-tools command (debug/bench only, T1.10), run once the Activity is visible. */
+    private var devIntent: Intent? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        devIntent = intent
+    }
+
     override fun onResume() {
         super.onResume()
         refresh.intValue++
         CaptureSdk.refreshSessions()
+        devIntent?.let { DevTools.handle(this, it) }
+        devIntent = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Content screen: no screenshots, recording or Recents thumbnail (SEC-12, T2.10).
         SecureScreen.apply(this)
+        devIntent = intent
         enableEdgeToEdge()
         setContent {
             MaterialTheme {
@@ -81,6 +93,7 @@ class MainActivity : ComponentActivity() {
         if (step == null) {
             Column(modifier) {
                 SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
+                DevTools.HomeTools() // debug and bench builds only (T1.10); nothing in release
                 Home(Modifier.fillMaxSize())
             }
         } else {

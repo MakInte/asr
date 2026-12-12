@@ -9,6 +9,8 @@ import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.os.PowerManager
 import androidx.core.app.ServiceCompat
+import fieldvoice.capture.sdk.bench.AudioProgress
+import fieldvoice.capture.sdk.bench.BenchRunner
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
 import fieldvoice.capture.sdk.runtime.NotificationDismissals
@@ -54,6 +56,8 @@ class CaptureService : Service(), CaptureHost {
     private var inService: InServiceUploader? = null
     /** F6: swipes of the ongoing notification in this shift (capture thread). */
     private val dismissals = NotificationDismissals()
+    /** Bench builds only (T1.10): the 08 §9.4 battery sampler, for the life of the service. */
+    private var bench: BenchRunner? = null
 
     /** Upload kicks from the controller and from [CaptureSdk.onCredentialsChanged]. */
     internal val uploads: UploadScheduler = object : UploadScheduler {
@@ -106,6 +110,11 @@ class CaptureService : Service(), CaptureHost {
         )
         executor.scheduleWithFixedDelay({ guarded { controller.tick() } }, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
         CaptureSdk.attach(this)
+        bench = rt.config.bench?.let { cfg ->
+            BenchRunner.forService(this, cfg, rt.config.telemetry) {
+                AudioProgress(capture.ring.epoch.index, capture.ring.writePos().value)
+            }.also { it.start() }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -140,6 +149,8 @@ class CaptureService : Service(), CaptureHost {
         executor.submit { guarded { if (controller.model.value.state != CaptureState.Off) controller.stopShift(Trigger.SYSTEM) } }
         executor.shutdown()
         if (!executor.awaitTermination(10, TimeUnit.SECONDS)) CaptureSdk.telemetry.event("capture_thread_stop_timeout")
+        bench?.stop()
+        bench = null
         wakeLock(false, 0)
         // Whatever the shift didn't finish uploading continues as WorkManager work (08 §3.5).
         inService?.let { CaptureSdk.handOff(it) }

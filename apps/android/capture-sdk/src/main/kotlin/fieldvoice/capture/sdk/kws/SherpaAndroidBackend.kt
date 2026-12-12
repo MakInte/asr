@@ -65,7 +65,8 @@ class SherpaAndroidBackend(files: SherpaModelFiles, config: SherpaKwsConfig = Sh
         /** The pilot engine from a model directory (08 §1.4). */
         fun engine(modelDir: File, config: SherpaKwsConfig = SherpaKwsConfig()): SherpaKwsEngine {
             val files = SherpaModelFiles.gigaspeech(modelDir)
-            return SherpaKwsEngine(SherpaAndroidBackend(files, config), files.modelId)
+            // Decodes are counted for the bench sampler (T1.10, KwsDecodeCounter).
+            return SherpaKwsEngine(SherpaAndroidBackend(files, config).counted(), files.modelId)
         }
     }
 }

@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.system.Os
 import android.system.OsConstants
+import fieldvoice.capture.sdk.bench.BenchConfig
+import fieldvoice.capture.sdk.export.DiagnosticsExport
 import fieldvoice.capture.sdk.onboarding.Onboarding
 import fieldvoice.capture.sdk.onboarding.OnboardingPlan
 import fieldvoice.capture.sdk.onboarding.OnboardingStep
@@ -102,6 +104,11 @@ data class CaptureSdkConfig(
      * `android.util.Log` itself.
      */
     val telemetry: Telemetry = LogcatTelemetry(),
+    /**
+     * Bench builds only (T1.10, 08 §9.4): the battery sampler's settings; null (debug, release) = no
+     * sampler. While the capture service runs it logs a `bench_sample` event every 5 min.
+     */
+    val bench: BenchConfig? = null,
 )
 
 /** Who a shift records for, once signed in and registered (T2.5). */
@@ -456,6 +463,12 @@ object CaptureSdk {
     internal fun handOff(uploader: InServiceUploader) {
         io.execute { runCatching { runBlocking { uploader.close() } }.onFailure { telemetry.error("upload_handoff_failed", it) } }
     }
+
+    /**
+     * Debug and bench builds only (T1.10): the decrypted Sessions and shift logs as a zip. Release code
+     * never calls it (R8 drops it there); the app's `DevTools` shares the file. Blocking: not on main.
+     */
+    fun diagnosticsExport(): DiagnosticsExport = DiagnosticsExport(runtime().store)
 
     /** Re-reads the sealed Sessions (off the caller's thread). */
     fun refreshSessions() {

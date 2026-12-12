@@ -33,7 +33,7 @@ internal const val NAMESPACE_ROOT = "fieldvoice"
  * x86_64 host. sherpa-onnx ships onnxruntime for four ABIs (~90 MB, uncompressed for 16 KB alignment),
  * which made the debug app ~207 MB: PackageManager stages the APK and keeps a low-storage reserve, so it
  * didn't install on an emulator with ~800 MB free. `-Pfieldvoice.debugAbis=arm64-v8a,x86_64` overrides.
- * Release builds are not filtered here.
+ * The bench build (T1.10) is filtered the same way; release builds are not.
  */
 internal fun Project.debugExcludedAbis(): List<String> {
     val keep = (findProperty("fieldvoice.debugAbis") as String?)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }

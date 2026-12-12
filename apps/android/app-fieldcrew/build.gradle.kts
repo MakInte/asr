@@ -12,6 +12,29 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        // Battery bench build (T1.10, 08 §9.4): release code and R8 (extra logging off), plus the
+        // 5-min sampler and the dev tools (Sessions/logs export, shell-only shift start). Signed with the
+        // debug key so it installs next to the debug build (own application id); never shipped.
+        create("bench") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".bench"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += listOf("release")
+        }
+    }
+    // Dev tools (T1.10): debug and bench builds only. Release compiles src/release's no-op DevTools and
+    // gets no FileProvider; checkReleaseMergedManifest fails if one appears.
+    sourceSets {
+        listOf("debug", "bench").forEach { type ->
+            getByName(type) {
+                kotlin.directories.add("src/devtools/kotlin")
+                res.directories.add("src/devtools/res")
+                manifest.srcFile("src/devtools/AndroidManifest.xml")
+            }
+        }
+    }
 }
 
 dependencies {
@@ -61,6 +84,10 @@ abstract class CheckMergedManifest : DefaultTask() {
     /** The debug build type: AGP marks its merged manifest debuggable. */
     @get:Input
     abstract val debugBuild: Property<Boolean>
+
+    /** Debug and bench builds carry the dev tools' export FileProvider (T1.10); release must not. */
+    @get:Input
+    abstract val devTools: Property<Boolean>
 
     @get:OutputFile
     abstract val report: RegularFileProperty
@@ -132,6 +159,23 @@ abstract class CheckMergedManifest : DefaultTask() {
         elements("activity").firstOrNull { attr(it, "name") == "fieldvoice.app.fieldcrew.MainActivity" }?.let { main ->
             val actions = main.getElementsByTagName("action").let { l -> (0 until l.length).map { attr(l.item(it) as org.w3c.dom.Element, "name") } }.toSet()
             if (actions != setOf("android.intent.action.MAIN")) errors += "MainActivity must handle only MAIN/LAUNCHER, has $actions"
+        }
+        // T1.10: the Sessions/logs export (a decrypting zip on the share sheet) exists only in debug and
+        // bench builds. Without a FileProvider the release app has no way to hand a file to another app.
+        val fileProviders = elements("provider").filter { attr(it, "name") == "androidx.core.content.FileProvider" }
+        if (devTools.get()) {
+            val export = fileProviders.filter { attr(it, "authorities").orEmpty().endsWith(".export") }
+            if (export.size != 1) errors += "the dev tools' export FileProvider (authority *.export) is missing"
+            export.forEach { if (attr(it, "grantUriPermissions") != "true") errors += "export FileProvider must grant URI permissions (it is not exported)" }
+        } else {
+            fileProviders.forEach { errors += "release must not declare a FileProvider (dev tools export), found ${attr(it, "authorities")}" }
+        }
+        // The shell-only shift start (T1.10): an alias that requires DUMP, never in release.
+        val shellAlias = elements("activity-alias").filter { attr(it, "name") == "fieldvoice.app.fieldcrew.devtools.ShellCommands" }
+        if (!devTools.get()) {
+            if (shellAlias.isNotEmpty()) errors += "release must not declare the dev tools' ShellCommands alias"
+        } else if (shellAlias.size != 1 || attr(shellAlias.single(), "permission") != "android.permission.DUMP") {
+            errors += "the dev tools' ShellCommands alias must exist and require android.permission.DUMP"
         }
         // 10 §8.1: no content provider is exported, permission or not.
         elements("provider").filter { attr(it, "exported") == "true" }.forEach { errors += "provider ${attr(it, "name")} is exported" }
@@ -214,6 +258,7 @@ androidComponents {
             networkSecurityConfig.set(layout.projectDirectory.file(if (debug) "src/debug/res/xml/network_security_config.xml" else "src/main/res/xml/network_security_config.xml"))
             dataExtractionRules.set(layout.projectDirectory.file("src/main/res/xml/data_extraction_rules.xml"))
             debugBuild.set(debug)
+            devTools.set(variant.buildType == "debug" || variant.buildType == "bench")
             cleartextHosts.set(if (debug) setOf("localhost", "127.0.0.1", "10.0.2.2") else emptySet())
             report.set(layout.buildDirectory.file("reports/manifest-policy/${variant.name}.txt"))
         }

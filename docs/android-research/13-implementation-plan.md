@@ -124,6 +124,7 @@ Each ticket lists: **deps**, **does**, **done when** and **test**. Section refer
 **T1.10 Bench sampler and export.** deps: T1.7.
 - Does: a `bench` build flag; a 5-min sampler (charge counter, current, CPU time per thread, KWS decode count; 08 §9.4); `tools/battery/run.sh`; and an export of Sessions and logs as a zip through the share sheet (debug and bench builds only).
 - Done when: a battery report is produced from the emulator. **[HW]** for real numbers.
+- Decided in T1.10 (see 13-progress): `bench` is an app **build type** (release + R8, debug-signed, id suffix `.bench`), not a flavor. The sampler lives in capture-sdk (`fieldvoice.capture.sdk.bench`), runs for the capture service's life (`CaptureSdkConfig.bench`, null = off) and logs `bench_sample` through Telemetry; "reads continued with the screen off" is measured as `audio_read_permille` (ring frames per wall-clock frame), not anchor cadence. KWS decode count = `KwsDecodeCounter`, fed by the `CountingKwsBackend` wrapper (`SherpaAndroidBackend.engine()` applies it). Dev tools (export zip, shell shift control) live in `app-fieldcrew/src/devtools` (debug + bench); release gets a no-op `DevTools`. 08 §9.4's "intent to the trampoline" became a DUMP-protected activity-alias `devtools.ShellCommands` (only the adb shell can start it). The export is **decrypted**.
 
 **M1 data review (not a ticket).** Decide from the data:
 - Is the battery ≤ 15 % per 9 h? If not, apply 07 §5.5's mitigations in order.
