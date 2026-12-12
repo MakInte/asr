@@ -277,6 +277,7 @@ class AndroidFeedback(
             "call_report_saved" to R.string.fv_say_call_report_saved,
             "call_report_not_saved" to R.string.fv_say_call_report_not_saved,
             "earbud_lost" to R.string.fv_say_earbud_lost,
+            "urgent_marked" to R.string.fv_say_urgent_marked,
             "in_call" to R.string.fv_say_in_call,
             "battery_low" to R.string.fv_say_battery_low,
             "too_hot" to R.string.fv_say_too_hot,

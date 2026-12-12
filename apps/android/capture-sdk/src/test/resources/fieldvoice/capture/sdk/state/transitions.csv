@@ -55,8 +55,8 @@ row,from,env,event,to,effects,note
 30,rec,-,StopRecording(notification),Finalizing(S1 button),Log(button:stop); CloseSession(S1 button end=176000); Earcon(STOP); Seal(S1 button); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),
 31,rec,-,KW(CANCEL),Idle,Log(cancel:phrase); CloseSession(S1 cancelled end=head); Trash(S1); WakeLock(off); KeywordSet(idle); Sensing(idle); Earcon(DISCARDED); Speak(discarded_undo); Notify(LISTENING),
 31,rec,-,Discard(notification),Idle,Log(cancel:notification); CloseSession(S1 cancelled end=head); Trash(S1); WakeLock(off); KeywordSet(idle); Sensing(idle); Earcon(DISCARDED); Speak(discarded_undo); Notify(LISTENING),
-32,rec,-,KW(URGENT_HINT),Recording(S1 active urgent),Log(urgent_hint:keyword); KickUpload(S1 urgent),
-32,rec,-,MarkUrgent,Recording(S1 active urgent),Log(urgent_hint:button); KickUpload(S1 urgent),
+32,rec,-,KW(URGENT_HINT),Recording(S1 active urgent),Log(urgent_hint:keyword); Speak(urgent_marked verbose); KickUpload(S1 urgent),T3.6: the row is marked urgent before the kick; the next upload run re-opens the session with urgent_hint
+32,rec,-,MarkUrgent,Recording(S1 active urgent),Log(urgent_hint:button); Speak(urgent_marked verbose); KickUpload(S1 urgent),the notification's Mark urgent
 33,rec_earbud,earbud,RouteReady(bt_sco),Recording(S1 active routing=ready),Earcon(WAKE),route_change is logged by the runner from the audio signal
 34,rec_earbud,earbud,RouteFailed,Recording(S1 active routing=failed),Earcon(WAKE); Speak(route_failed_phone_mic verbose); Log(error:route_failed),
 35,rec,-,RouteChanged(bt_sco),Recording(S1 active),-,logged by the runner; core-audio re-pins built-in (E3)
@@ -142,3 +142,11 @@ x14,rec,-,RouteChanged(builtin wired),Recording(S1 active),-,a headset plugged i
 x15,idle,-,Silenced(true system),Paused(mic_blocked),KeywordSet(none); Earcon(ERROR); Haptic(THREE); Speak(mic_blocked); Alert(MIC_BLOCKED); Notify(PAUSED),"T3.5, E2: silenced while no other app records: the system mic toggle (Android 12+ silences, no zeros)"
 x15,rec,silencedBySystem,Tick@+5000,Paused(mic_blocked),CloseSession(S1 mic_lost end=head); Earcon(STOP); Seal(S1 mic_lost); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); Earcon(ERROR); Haptic(THREE); Speak(mic_lost_saved); KeywordSet(none); Earcon(ERROR); Haptic(THREE); Speak(mic_blocked); Alert(MIC_BLOCKED); Notify(PAUSED),
 x15,paused_mic_blocked,-,Silenced(false),Idle,Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); AlertCancel(MIC_BLOCKED); Speak(listening_resumed verbose); Notify(LISTENING),the toggle turned back off
+x16,idle,-,RecordNow(app_button urgent),Recording(S2 active urgent),WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0 urgent); Log(button:urgent); Log(urgent_hint:button); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Speak(urgent_marked verbose); Notify(RECORDING); KickUpload(S2 urgent),"T3.6, 12 R7: the Hazard button starts an urgent report; open.json carries the hint and the upload starts now"
+x16,rec,-,RecordNow(app_button urgent),Recording(S1 active urgent),Log(urgent_hint:button); Speak(urgent_marked verbose); KickUpload(S1 urgent),Hazard while recording marks this report
+x16,rec_urgent,-,RecordNow(app_button urgent),Recording(S1 active urgent),-,already urgent: once
+x16,rec_urgent,-,KW(URGENT_HINT),Recording(S1 active urgent),-,
+x16,rec,-,RecordNow(app_button),Recording(S1 active),-,a plain Record press while recording does nothing
+x16,paused_user,-,RecordNow(app_button urgent),Recording(S2 active urgent),StartAudio(resume); WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=new urgent); Log(button:urgent); Log(urgent_hint:button); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Speak(urgent_marked verbose); Notify(RECORDING); KickUpload(S2 urgent),a Hazard press during a user pause starts the recorder like Record (row 58)
+x16,paused_call,-,RecordNow(app_button urgent),Paused(phone_call),-,not over a call (row 58)
+x17,idle,urgentByDefault,RecordNow(app_button),Recording(S2 active urgent),WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0 urgent); Log(button:record); Log(urgent_hint:report_type); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Speak(urgent_marked verbose); Notify(RECORDING); KickUpload(S2 urgent),"T3.6: the tool's report type is urgent by default (08 §7 urgentByDefault)"

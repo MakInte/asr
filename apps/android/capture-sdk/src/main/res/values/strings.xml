@@ -9,11 +9,13 @@
     <string name="fv_notif_paused_mic_in_use">Another app is using the microphone</string>
     <string name="fv_notif_paused_mic_blocked">Microphone blocked in system settings</string>
     <string name="fv_notif_paused_fault">Microphone error. Tap Resume to try again.</string>
+    <string name="fv_notif_urgent_text">Urgent. Sending while you record.</string>
     <string name="fv_action_record">Record</string>
     <string name="fv_action_stop_recording">Stop recording</string>
     <string name="fv_action_stop_shift">Stop shift</string>
     <string name="fv_action_pause">Pause 15 min</string>
     <string name="fv_action_resume">Resume</string>
+    <string name="fv_action_mark_urgent">Mark urgent</string>
     <string name="fv_channel_alerts">Shift alerts</string>
     <string name="fv_prompt_restart_title">Shift interrupted by restart</string>
     <string name="fv_prompt_restart_text">Tap to start your shift again</string>
@@ -65,6 +67,7 @@
     <string name="fv_say_call_report_saved">Call ended. Your report from before the call was saved. Listening again.</string>
     <string name="fv_say_call_report_not_saved">Call ended. Your report from before the call was not saved. Open the app for details.</string>
     <string name="fv_say_earbud_lost">Earbud lost. Recording on the phone.</string>
+    <string name="fv_say_urgent_marked">Marked urgent.</string>
     <string name="fv_say_in_call">You are on a call. Recording is off until it ends.</string>
     <string name="fv_say_battery_low">Battery too low to record.</string>
     <string name="fv_say_too_hot">The phone is too hot to record.</string>

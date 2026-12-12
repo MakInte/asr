@@ -156,7 +156,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
                 ?: startRecording(m, Trigger.WAKE_WORD, e.det.startFrame, cfg.effectivePreRollWakeMs, e.at, Effect.Log(wake(e.det, null)))
         }
         e is CaptureEvent.RecordNow -> blockReason(m.env)?.let { blocked(m, it, e.at, null) }         // row 10
-            ?: startRecording(m, e.source, e.writePos, cfg.effectivePreRollButtonMs, e.at, button(e.source, ButtonAction.RECORD))
+            ?: startRecording(m, e.source, e.writePos, cfg.effectivePreRollButtonMs, e.at, button(e.source, pressed(e)), hazard(e))
         e is CaptureEvent.CallState && e.inCall -> pauseFor(m, PauseReason.PhoneCall, e.at)          // row 11
         e is CaptureEvent.ClientSilenced && e.silenced && !m.env.inCall ->                            // row 12
             pauseFor(m, silencedReason(m.env), e.at)
@@ -182,14 +182,27 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         return Transition(pause.model, listOfNotNull(log?.let { Effect.Log(it) }, Effect.Earcon(EarconKind.ERROR), speak) + pause.effects)
     }
 
+    /** The Hazard button's press is logged as `urgent`, a plain one as `record`. */
+    private fun pressed(e: CaptureEvent.RecordNow) = if (e.urgent) ButtonAction.URGENT else ButtonAction.RECORD
+
+    private fun hazard(e: CaptureEvent.RecordNow) = if (e.urgent) UrgentVia.BUTTON else null
+
+    /**
+     * [urgent]: why the Session starts with the urgent hint (T3.6): the Hazard button, else the tool's
+     * report type if it is urgent by default. Then `open.json` says so and the upload starts at once, so the
+     * server's placeholder (09 §4.7) appears while the worker is still talking.
+     */
     private fun startRecording(
         m: CaptureModel, trigger: Trigger, start: FramePos, preRollMs: Int, at: MonoNanos, log: Effect.Log?,
+        urgent: UrgentVia? = null,
     ): Transition {
         val shift = checkNotNull(m.shift) { "recording without a shift" }
         val id = ids.session()
+        val via = urgent ?: UrgentVia.REPORT_TYPE.takeIf { cfg.urgentByDefault }
         val rec = CaptureState.Recording(
             id, trigger, start, preRollMs, at, lastSpeechAt = at, maxDurationMs = maxMs,
             routing = if (cfg.recordViaEarbud) Routing.Pending(at) else Routing.None,
+            urgentHint = via != null,
         )
         // A press while the recorder is off (a pause that stopped it, row 58): restart it first and
         // start at the new epoch's head; pre-roll from the old epoch is gone.
@@ -199,13 +212,16 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
             listOfNotNull(
                 if (audioOff) Effect.StartAudio(EpochReason.RESUME) else null,
                 Effect.WakeLock(true, maxMs + CaptureParams.WAKE_LOCK_SLACK_MS),
-                Effect.OpenSession(id, shift.id, trigger, if (audioOff) null else shift.epoch, start, preRollMs, at, urgentHint = false),
+                Effect.OpenSession(id, shift.id, trigger, if (audioOff) null else shift.epoch, start, preRollMs, at, urgentHint = via != null),
                 log,
+                via?.let { Effect.Log(EventBody.UrgentHint(it)) },
                 Effect.KeywordSet(KeywordSetName.RECORDING),
                 Effect.Sensing(SensingMode.RECORDING),
                 if (cfg.recordViaEarbud) Effect.RouteMic(true) else Effect.Earcon(EarconKind.WAKE),
                 Effect.Haptic(HapticPattern.ONE_FIRM),
+                via?.let { Effect.Speak("urgent_marked", verboseOnly = true) },
                 Effect.Notify(NotifyKind.RECORDING),
+                via?.let { Effect.KickUpload(id, urgent = true) },
             ),
         )
     }
@@ -241,6 +257,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
             Transition(m, listOfNotNull(button(e.source, ButtonAction.STOP))).then { finalize(it, s, EndReason.BUTTON, e.writePos, e.at) }
         is CaptureEvent.Discard -> cancel(m, s.session, e.at, cancelVia(e.source), null, closed = false)              // row 31
         is CaptureEvent.MarkUrgent -> urgent(m, s, EventBody.UrgentHint(UrgentVia.BUTTON))                           // row 32
+        is CaptureEvent.RecordNow -> if (e.urgent) urgent(m, s, EventBody.UrgentHint(UrgentVia.BUTTON)) else m.stay() // T3.6: Hazard while recording
         is CaptureEvent.RouteReady -> if (s.routing !is Routing.Pending) m.stay() else                                // row 33
             m.with(s.copy(routing = Routing.Ready(e.route)), Effect.Earcon(EarconKind.WAKE))
         is CaptureEvent.RouteFailed -> if (s.routing !is Routing.Pending) m.stay() else                               // row 34
@@ -310,7 +327,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
 
     private fun urgent(m: CaptureModel, s: CaptureState.Recording, body: EventBody.UrgentHint): Transition =
         if (s.urgentHint) m.stay()
-        else m.with(s.copy(urgentHint = true), Effect.Log(body), Effect.KickUpload(s.session, urgent = true))
+        else m.with(s.copy(urgentHint = true), Effect.Log(body), Effect.Speak("urgent_marked", verboseOnly = true), Effect.KickUpload(s.session, urgent = true))
 
     /** End phrase or silence: close the Session and open the "continue" window (rows 24, 26). */
     private fun close(m: CaptureModel, s: CaptureState.Recording, r: EndReason, endPos: FramePos, now: MonoNanos, det: Detection?) =
@@ -479,7 +496,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
                 resume(m, e.at, EpochReason.RESUME)
             e is CaptureEvent.RecordNow ->                                                            // row 58
                 if (r !is PauseReason.PhoneCall && r !is PauseReason.MicBlocked && r !is PauseReason.MicInUseByOtherApp && blockReason(m.env) == null)
-                    startRecording(m, e.source, e.writePos, cfg.effectivePreRollButtonMs, e.at, button(e.source, ButtonAction.RECORD))
+                    startRecording(m, e.source, e.writePos, cfg.effectivePreRollButtonMs, e.at, button(e.source, pressed(e)), hazard(e))
                 else m.stay(Effect.Earcon(EarconKind.ERROR), Effect.Speak(speakKey(r)))
             e is CaptureEvent.Pause && r !is PauseReason.User -> userPause(m, e)
             e is CaptureEvent.ShiftHoursEnded -> stopShift(m, StopReason.SHIFT_HOURS, e.at)

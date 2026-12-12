@@ -67,6 +67,7 @@ object ReducerFixtures {
             "idle" -> on.copy(state = CaptureState.Idle(T))
             "idle_refractory" -> on.copy(state = CaptureState.Idle(T, at(1_500)))
             "rec" -> on.copy(state = rec())
+            "rec_urgent" -> on.copy(state = rec().copy(urgentHint = true))
             "rec_endcand" -> on.copy(state = rec(RecPhase.EndCandidate(at(10_000), detection(KeywordRole.END))))
             "rec_warned" -> on.copy(state = rec(RecPhase.SilenceWarned(at(8_000))))
             "rec_earbud" -> on.copy(state = rec(routing = Routing.Pending(T)))
@@ -118,6 +119,7 @@ object ReducerFixtures {
                 "hoursEnded" -> model.copy(shift = model.shift!!.copy(hoursEnded = true))
                 "earbud" -> model.also { p = p.copy(recordViaEarbud = true) }
                 "novad" -> model.also { p = p.copy(vad = false) }
+                "urgentByDefault" -> model.also { p = p.copy(urgentByDefault = true) }
                 else -> error("unknown env modifier '$mod'")
             }
         }
@@ -142,7 +144,7 @@ object ReducerFixtures {
         return when (name) {
             "StartShift" -> CaptureEvent.StartShift(t, trigger(), fromVisibleUi = "visible" in args)
             "StopShift" -> CaptureEvent.StopShift(t, trigger())
-            "RecordNow" -> CaptureEvent.RecordNow(t, trigger(), pos)
+            "RecordNow" -> CaptureEvent.RecordNow(t, trigger(), pos, urgent = "urgent" in args)
             "StopRecording" -> CaptureEvent.StopRecording(t, trigger(), pos)
             "Discard" -> CaptureEvent.Discard(t, trigger())
             "Pause" -> CaptureEvent.Pause(t, args.firstOrNull()?.let { t + it.toLong() * MonoNanos.PER_MS })
@@ -225,7 +227,7 @@ object ReducerFixtures {
         Effect.StopAudio -> "StopAudio"
         is Effect.KeywordSet -> "KeywordSet(${e.set.low()})"
         is Effect.Sensing -> "Sensing(${e.mode.low()})"
-        is Effect.OpenSession -> "OpenSession(${id(e.id)} ${e.trigger.low()} frame=${e.startFrame.value} preroll=${e.preRollMs} epoch=${e.epoch ?: "new"})"
+        is Effect.OpenSession -> "OpenSession(${id(e.id)} ${e.trigger.low()} frame=${e.startFrame.value} preroll=${e.preRollMs} epoch=${e.epoch ?: "new"}${if (e.urgentHint) " urgent" else ""})"
         is Effect.CloseSession -> "CloseSession(${id(e.id)} ${e.reason.low()} end=${e.endFrame?.value ?: "head"}${if (e.phrase != null) " phrase" else ""})"
         is Effect.ReopenSession -> "ReopenSession(${id(e.id)} at=${e.atFrame.value})"
         is Effect.Seal -> "Seal(${id(e.id)} ${e.reason.low()})"

@@ -220,7 +220,8 @@ sealed interface CaptureEvent {
     // user / triggers
     data class StartShift(override val at: MonoNanos, val source: Trigger, val fromVisibleUi: Boolean) : CaptureEvent
     data class StopShift(override val at: MonoNanos, val source: Trigger) : CaptureEvent
-    data class RecordNow(override val at: MonoNanos, val source: Trigger, val writePos: FramePos) : CaptureEvent
+    /** [urgent]: the Hazard button (T3.6, 12 R7): the report starts urgent, or one recording now turns urgent. */
+    data class RecordNow(override val at: MonoNanos, val source: Trigger, val writePos: FramePos, val urgent: Boolean = false) : CaptureEvent
     data class StopRecording(override val at: MonoNanos, val source: Trigger, val writePos: FramePos) : CaptureEvent
     data class Discard(override val at: MonoNanos, val source: Trigger) : CaptureEvent
     /** [resumeAt] null: pause until the user resumes. */
@@ -430,6 +431,11 @@ data class CaptureParams(
      * KWS thread (T3.2).
      */
     val vad: Boolean = false,
+    /**
+     * The tool's report type is urgent by default (08 §7 `ReportTypeConfig.urgentByDefault`, T3.6): every
+     * Session starts with the urgent hint, `via = report_type`.
+     */
+    val urgentByDefault: Boolean = false,
 ) {
     /** The length cap in force: [maxDurationMs] clamped to 1 s .. [MAX_DURATION_CAP_MS]. */
     val effectiveMaxDurationMs: Long get() = maxDurationMs.coerceIn(1_000, MAX_DURATION_CAP_MS)
