@@ -193,11 +193,7 @@ async def put_session(sid: Sid, request: Request, p: Principal = Depends(require
         if existing is None:
             throttled = False
             if opened.urgent_hint:
-                # 12 R7: per-device limit. The device row is locked above, so concurrent opens count right.
-                n = await (await conn.execute(
-                    """SELECT count(*) AS n FROM app.session WHERE device_id = %s AND urgent_hint
-                       AND created_at > now() - interval '1 hour'""", (device,))).fetchone()
-                throttled = n["n"] >= settings.urgent_hints_per_device_per_hour
+                throttled = await over_urgent_limit(conn, device, settings)
             row = await (await conn.execute(
                 """INSERT INTO app.session (org_id, id, user_id, device_id, shift_id, purpose, tool_id, pipeline_id,
                        schema_version, trigger, tz, t0_utc, open_body, urgent_hint, urgent, urgent_throttled)
@@ -219,8 +215,31 @@ async def put_session(sid: Sid, request: Request, p: Principal = Depends(require
         conflicts = open_conflicts(existing["open_body"], body)
         if conflicts:
             raise ApiError(409, "session_conflict", f"immutable fields differ: {', '.join(conflicts)}")
+        if opened.urgent_hint and not existing["urgent_hint"] and existing["state"] == "receiving":
+            existing = await upgrade_to_urgent(conn, existing, opened, device, settings)
         chunks, parts = await stored_chunks(conn, sid), await stored_parts(conn, sid)
         return JSONResponse(session_view(existing, chunks, parts), status_code=200)
+
+
+async def over_urgent_limit(conn, device: UUID, settings) -> bool:
+    """12 R7: the per-device urgent-hint limit. The caller holds the device row lock, so concurrent opens count right."""
+    n = await (await conn.execute(
+        """SELECT count(*) AS n FROM app.session WHERE device_id = %s AND urgent_hint
+           AND created_at > now() - interval '1 hour'""", (device,))).fetchone()
+    return n["n"] >= settings.urgent_hints_per_device_per_hour
+
+
+async def upgrade_to_urgent(conn, row, opened: SessionOpen, device: UUID, settings):
+    """The hint came after the start (T3.6): a repeat open with `urgent_hint` while the session is still
+    receiving. Same limit and placeholder as an urgent open; the hint never turns off again."""
+    throttled = await over_urgent_limit(conn, device, settings)
+    row = await (await conn.execute(
+        """UPDATE app.session SET urgent_hint = true, urgent = true, urgent_throttled = %s,
+               open_body = jsonb_set(open_body, '{urgent_hint}', 'true')
+           WHERE id = %s AND NOT urgent_hint RETURNING *""", (throttled, row["id"]))).fetchone()
+    if row is not None:
+        await create_placeholder(conn, row, opened, throttled=throttled)
+    return row or await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (opened.session_id,))).fetchone()
 
 
 async def own_device(conn, p: Principal, device_id: str, *, lock: bool = False) -> UUID:
@@ -347,18 +366,7 @@ async def put_events(
     if dup is not None:
         return part_dup_or_conflict(part, bytes(dup["sha256"]), declared, dup["received_at"])
 
-    body = await read_body(request, request.app.state.settings.max_ndjson_bytes)
-    actual = hashlib.sha256(body).digest()
-    if actual != declared:
-        raise ApiError(422, "digest_mismatch", "body does not match Repr-Digest")
-    events, errors = [], []
-    for n, obj in ndjson_lines(body):
-        try:
-            events.append(parse_event(obj))
-        except ValidationError as e:
-            errors += validation_errors(e, prefix=f"/{n}")
-    if errors:
-        raise ApiError(422, "schema_invalid_fields", "events do not match session-event.schema.json", errors=errors)
+    body, actual, events = await read_events(request, declared)
 
     key = f"{object_prefix(p, sid)}/events/{part:04d}-{actual.hex()[:16]}.jsonl"
     await objects.put(key, body, "application/x-ndjson")
@@ -375,18 +383,69 @@ async def put_events(
                 "SELECT sha256, received_at FROM app.session_events_part WHERE session_id = %s AND part = %s",
                 (sid, part))).fetchone()
             return part_dup_or_conflict(part, bytes(dup["sha256"]), actual, dup["received_at"])
-        async with conn.cursor() as cur:
-            await cur.executemany(
-                """INSERT INTO app.context_event (org_id, session_id, kind, t_mono_ns, boot, seq, utc, payload,
-                       accuracy_m, geom)
-                   VALUES (%s, %s, %s, %s, %s, %s, to_timestamp(%s / 1000.0), %s, %s,
-                           CASE WHEN %s::float8 IS NULL THEN NULL
-                                ELSE ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography END)
-                   ON CONFLICT DO NOTHING""",
-                [event_row(p, sid, e) for e in events])
+        await insert_context_events(conn, p, sid, events)
         await mark_complete_if_done(conn, row, await stored_chunks(conn, sid), await stored_parts(conn, sid))
     return JSONResponse({"status": "stored", "part": part, "sha256": actual.hex(), "received_at": iso(ins["received_at"])},
                         status_code=201)
+
+
+async def read_events(request: Request, declared: bytes):
+    """The NDJSON body, its digest (checked against `Repr-Digest`) and its events (each schema-checked)."""
+    body = await read_body(request, request.app.state.settings.max_ndjson_bytes)
+    actual = hashlib.sha256(body).digest()
+    if actual != declared:
+        raise ApiError(422, "digest_mismatch", "body does not match Repr-Digest")
+    events, errors = [], []
+    for n, obj in ndjson_lines(body):
+        try:
+            events.append(parse_event(obj))
+        except ValidationError as e:
+            errors += validation_errors(e, prefix=f"/{n}")
+    if errors:
+        raise ApiError(422, "schema_invalid_fields", "events do not match session-event.schema.json", errors=errors)
+    return body, actual, events
+
+
+async def insert_context_events(conn, p: Principal, sid: str, events) -> None:
+    """Context events, keyed so a repeat (a later part, or a partial copy sent again) is a no-op."""
+    async with conn.cursor() as cur:
+        await cur.executemany(
+            """INSERT INTO app.context_event (org_id, session_id, kind, t_mono_ns, boot, seq, utc, payload,
+                   accuracy_m, geom)
+               VALUES (%s, %s, %s, %s, %s, %s, to_timestamp(%s / 1000.0), %s, %s,
+                       CASE WHEN %s::float8 IS NULL THEN NULL
+                            ELSE ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography END)
+               ON CONFLICT DO NOTHING""",
+            [event_row(p, sid, e) for e in events])
+
+
+# ---- PUT /sessions/{sid}/partial-events ------------------------------------------------------
+
+
+@router.put("/sessions/{sid}/partial-events", operation_id="putPartialEvents")
+async def put_partial_events(
+    sid: Sid, request: Request,
+    repr_digest_header: Annotated[str | None, Header(alias="Repr-Digest")] = None,
+    p: Principal = Depends(require(UPLOAD, READ)), database: Database = Depends(db),
+    objects: ObjectStore = Depends(store),
+):
+    """An urgent session's events so far, while it records (T3.6, 09 §4.7). Replaces the last copy."""
+    declared = parse_repr_digest(repr_digest_header)
+    require_media_type(request, "application/x-ndjson")
+    rid = request.state.request_id
+    async with database.as_principal(p, rid) as conn:
+        check_partial_allowed(await load_session(conn, p, sid, own=True))
+    body, actual, events = await read_events(request, declared)
+    await objects.put(f"{object_prefix(p, sid)}/events/partial.jsonl", body, "application/x-ndjson")
+    async with database.as_principal(p, rid) as conn:
+        check_partial_allowed(await load_session(conn, p, sid, own=True, lock=True))
+        await insert_context_events(conn, p, sid, events)
+    return JSONResponse({"status": "stored", "events": len(events), "sha256": actual.hex()}, status_code=200)
+
+
+def check_partial_allowed(row) -> None:
+    if row["state"] != "receiving" or row["manifest"] is not None:
+        raise ApiError(409, "invalid_transition", f"session is {row['state']}{' and finalized' if row['manifest'] is not None else ''}")
 
 
 def event_row(p: Principal, sid: str, e) -> tuple:

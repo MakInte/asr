@@ -331,6 +331,16 @@ def test_urgent_hint_creates_an_unconfirmed_placeholder_at_once(worker):
     assert result(worker, sid2).json()["reports"] == []
 
 
+def test_an_urgent_upgrade_gets_one_placeholder(worker):
+    """T3.6: the hint after the start creates the placeholder then; repeating the open adds none."""
+    sid, body, _ = open_session(worker)
+    assert result(worker, sid).json()["reports"] == []
+    for _ in range(2):
+        worker.client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json={**body, "urgent_hint": True})
+    [rep] = result(worker, sid).json()["reports"]
+    assert (rep["urgent"], rep["review_state"]) == (True, "machine_draft")
+
+
 @pytest.mark.parametrize(("acc", "verdict"), [(6.0, "pin"), (80.0, "cloud")])
 def test_placeholder_uses_the_latest_fix(worker, acc, verdict):
     device = worker.enrol()

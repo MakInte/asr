@@ -56,6 +56,9 @@ paths:
         409 `session_conflict`. `urgent_hint` is a hint only (12 R7): it is rate-limited per device.
         Over the limit the session is still created and stays urgent, but `urgent_throttled` is set
         and supervisors are not notified again (11 §4.6: a hazard is never dropped).
+        A repeat PUT may turn `urgent_hint` on (the hint came after the start, T3.6) while the session is
+        `receiving`: the session becomes urgent, counts toward the same limit and gets its placeholder.
+        The hint never turns off.
       requestBody:
         required: true
         content:
@@ -200,6 +203,44 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PartReceipt' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sessions/{sid}/partial-events:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    put:
+      operationId: putPartialEvents
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: The events of an urgent session so far, while it is still recording (replaceable)
+      description: |
+        Hazard fast path (09 §4.7, 08 §3.5): while an urgent session records, the phone sends its
+        `events.jsonl` so far, each time replacing the last copy, so the server sees the context before
+        the seal. Not part of the sealed upload: the numbered parts follow at finalize, and events already
+        stored are not duplicated. Accepted only while the session is `receiving` and before finalize
+        (else 409 `invalid_transition`). `Repr-Digest` and the event schema as for `putEvents`.
+      parameters:
+        - $ref: '#/components/parameters/ReprDigest'
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema: { type: string }
+            x-item-schema:
+              $ref: './session-event.schema.json'
+      responses:
+        '200':
+          description: Stored (replacing any earlier copy)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartialEventsReceipt' }
         '401': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
         '409': { $ref: '#/components/responses/Problem' }
@@ -617,6 +658,14 @@ components:
         part: { type: integer, minimum: 1 }
         sha256: { $ref: '#/components/schemas/Sha256Hex' }
         received_at: { type: string, format: date-time }
+
+    PartialEventsReceipt:
+      type: object
+      required: [status, events, sha256]
+      properties:
+        status: { const: stored }
+        events: { type: integer, minimum: 0, description: Lines in this copy }
+        sha256: { $ref: '#/components/schemas/Sha256Hex' }
 
     FinalizeRequest:
       type: object

@@ -168,6 +168,45 @@ def test_event_part_stored_duplicate_conflict_and_rows(worker, superuser):
     assert any(kind == "location" and lon is not None for kind, lon in rows)
 
 
+def put_partial(c: Caller, sid: str, data: bytes):
+    h = {**c.upload, "Repr-Digest": digest(data), "Content-Type": "application/x-ndjson"}
+    return c.client.put(f"/api/v1/sessions/{sid}/partial-events", content=data, headers=h)
+
+
+def test_partial_events_replace_while_recording_and_parts_do_not_duplicate_them(worker, superuser, store):
+    """T3.6: an urgent session's events so far go up before the seal; the sealed parts add only what's new."""
+    sid, _, _ = open_session(worker, urgent=True)
+    lines = events_ndjson().splitlines(keepends=True)
+    first = b"".join(lines[:2])
+    r = put_partial(worker, sid, first)
+    assert r.status_code == 200, r.text
+    conforms(r.json(), "PartialEventsReceipt")
+    assert r.json()["events"] == 2
+    count = "SELECT count(*) FROM app.context_event WHERE session_id = %s"
+    assert superuser.execute(count, (sid,)).fetchone()[0] == 2
+    # a later copy replaces the stored object and adds only the new lines
+    assert put_partial(worker, sid, events_ndjson()).status_code == 200
+    assert superuser.execute(count, (sid,)).fetchone()[0] == len([x for x in lines if x.strip()])
+    assert any(k.endswith("/events/partial.jsonl") and store.objects[k] == events_ndjson() for k in store.objects)
+    # the sealed part repeats them: no duplicates
+    assert put_events(worker, sid, 1, events_ndjson()).status_code == 201
+    assert superuser.execute(count, (sid,)).fetchone()[0] == len([x for x in lines if x.strip()])
+
+
+def test_partial_events_checks(worker):
+    sid, body, _ = open_session(worker)
+    data = events_ndjson()
+    bad = worker.client.put(f"/api/v1/sessions/{sid}/partial-events", content=data,
+                            headers={**worker.upload, "Repr-Digest": digest(b"x"), "Content-Type": "application/x-ndjson"})
+    assert (bad.status_code, bad.json()["code"]) == (422, "digest_mismatch")
+    assert put_partial(worker, sid, b'{"nope": 1}\n').status_code == 422
+    assert put_partial(worker, ulid(), data).status_code == 404
+    # after finalize the sealed parts are the record: no more partial copies
+    finalize(worker, sid, manifest(body, [flac("x")]))
+    r = put_partial(worker, sid, data)
+    assert (r.status_code, r.json()["code"]) == (409, "invalid_transition")
+
+
 def test_invalid_events_are_422_with_pointers(worker):
     sid, _, _ = open_session(worker)
     bad = b'{"v":1,"seq":0,"t_mono_ns":1,"boot":0,"type":"location","lat":95,"lon":0,"provider":"gps"}\n'
@@ -421,6 +460,37 @@ def test_urgent_hint_is_rate_limited_per_device_but_never_dropped(worker):
     # non-urgent sessions are unaffected, and so is another device
     assert open_session(worker, device=device)[2].json()["urgent_throttled"] is False
     assert open_session(worker, device=worker.enrol(), urgent=True)[2].json()["urgent_throttled"] is False
+
+
+def test_a_repeat_open_turns_the_urgent_hint_on_once_and_counts_it(worker):
+    """T3.6: the hint came after the start. The repeat open upgrades the session; it never turns off."""
+    device = worker.enrol()
+    sid, body, r = open_session(worker, device=device)
+    assert r.json()["urgent"] is False
+    up = worker.client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json={**body, "urgent_hint": True})
+    assert up.status_code == 200, up.text
+    assert (up.json()["urgent"], up.json()["urgent_throttled"]) == (True, False)
+    again = worker.client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json=body)
+    assert again.status_code == 200 and again.json()["urgent"] is True
+    # the upgrade counts toward the per-device limit like an urgent open
+    results = [open_session(worker, device=device, urgent=True)[2].json() for _ in range(URGENT_LIMIT)]
+    assert [x["urgent_throttled"] for x in results] == [False] * (URGENT_LIMIT - 1) + [True]
+
+
+def test_an_upgrade_over_the_limit_is_still_urgent_but_throttled(worker):
+    device = worker.enrol()
+    for _ in range(URGENT_LIMIT):
+        open_session(worker, device=device, urgent=True)
+    sid, body, _ = open_session(worker, device=device)
+    up = worker.client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json={**body, "urgent_hint": True})
+    assert (up.json()["urgent"], up.json()["urgent_throttled"]) == (True, True)
+
+
+def test_no_upgrade_after_the_session_left_receiving(worker, superuser):
+    sid, body, _ = open_session(worker)
+    superuser.execute("UPDATE app.session SET state = 'queued' WHERE id = %s", (sid,))
+    up = worker.client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json={**body, "urgent_hint": True})
+    assert up.status_code == 200 and up.json()["urgent"] is False
 
 
 def test_urgent_window_is_one_hour(worker, superuser):
