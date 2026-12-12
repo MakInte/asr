@@ -8,7 +8,7 @@ import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
 import fieldvoice.wakeword.api.KWS_SAMPLE_RATE
 
-/** Host [KwsBackend] on sherpa-onnx's Java API (`sherpa-onnx-jvm` + host native jar). Tests only. */
+/** Host [KwsBackend] on sherpa-onnx's Java API (`sherpa-onnx-jvm` + host native jar). Test fixtures only. */
 class SherpaJvmBackend(files: SherpaModelFiles, config: SherpaKwsConfig = SherpaKwsConfig()) : KwsBackend {
     private val spotter = KeywordSpotter(
         KeywordSpotterConfig.builder()
@@ -51,7 +51,7 @@ class SherpaJvmBackend(files: SherpaModelFiles, config: SherpaKwsConfig = Sherpa
     override fun close() = spotter.release()
 }
 
-/** Host [VadBackend] on sherpa-onnx's Java `Vad` (Silero v4 file). Tests only. */
+/** Host [VadBackend] on sherpa-onnx's Java `Vad` (Silero v4 file). Test fixtures only. */
 class SherpaJvmVadBackend(model: java.io.File) : VadBackend {
     private val vad = com.k2fsa.sherpa.onnx.Vad(
         com.k2fsa.sherpa.onnx.VadModelConfig.builder()

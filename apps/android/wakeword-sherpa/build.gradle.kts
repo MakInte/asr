@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.fieldvoice.jvm.library)
+    `java-test-fixtures`
 }
 
 // Engine module: may depend only on wakeword-api/core-model (checkModuleGraph). The sherpa
@@ -8,9 +9,11 @@ plugins {
 dependencies {
     api(project(":wakeword-api"))
     testImplementation(testFixtures(project(":core-model")))
-    testImplementation(libs.sherpa.onnx.jvm)
-    testRuntimeOnly(libs.sherpa.onnx.native.osx.aarch64)
-    testRuntimeOnly(libs.sherpa.onnx.native.linux.x64)
+    // The host KwsBackend/VadBackend on sherpa-onnx's Java API (test fixtures): this module's replay and
+    // capture-sdk's fixture replay suite (T3.7) both run the real engines on the JVM.
+    testFixturesApi(libs.sherpa.onnx.jvm)
+    testFixturesRuntimeOnly(libs.sherpa.onnx.native.osx.aarch64)
+    testFixturesRuntimeOnly(libs.sherpa.onnx.native.linux.x64)
 }
 
 // Host replay (08 §9.2): the same model files as the APK, fetched by tools/fetch-models.sh;
