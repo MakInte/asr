@@ -220,6 +220,7 @@ Write the decisions back into this plan.
 **T3.5 Interruptions.** deps: T3.3.
 - Does: Paused during a phone call, on the mic toggle, or on the user's pause, with a spoken notice and auto-resume; Bluetooth drop mid-Session starts a new epoch.
 - Test: fixture cases for the call, the mic block and the Bluetooth drop. **[HW]** for the real Bluetooth drop.
+- Done (see 13-progress): calls come from the capture layer's audio-mode listener (no READ_PHONE_STATE); a report a call cuts is sealed `phone_call` and its outcome is said when the call ends, since nothing can be said during it. On Android 17 the system mic toggle silences our client instead of handing us zeros, so "silenced while no other app records" is told as blocked. Losing an external mic starts a new epoch (`route`), the Session goes on. User pause: notification (15 min), app and SDK. Not done: geofence pause (04 §2.5), "ignore mode changes we caused" (no earbud mode yet, T1.8), pause/resume on the tile and widget.
 
 **T3.6 Urgent hint and hazard fast path.** deps: T3.1, T2.6.
 - Does: the urgent hint is set only from a local signal (the urgent keyword, the Hazard button or a report-type preset; 12 R7); while recording, chunks and partial events upload immediately; Wi-Fi-only is ignored for urgent Sessions.
