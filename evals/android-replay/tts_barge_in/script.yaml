@@ -1,0 +1,11 @@
+# 08 §9.2: TTS barge-in (the read-back's audio mixed into the mic).
+description: >-
+  The phone's own voice (the read-back, T4.4) plays while the mic is open and leaks into the mic
+  track: it must not be heard as a keyword, and the worker can talk over it to answer or stop it.
+  Defined now; it runs once TTS read-back exists (T4.4), which brings the review dialog and the TTS
+  audio to mix in.
+voices: [samantha]
+pending: T4.4
+noise: {floor: 30}
+audio:
+  - quiet: 2.0

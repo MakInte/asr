@@ -1,0 +1,11 @@
+sessions:
+  - trigger: wake_word
+    start: {at: wake.onset, tol: 0.15}
+    end_reason: mic_lost
+  - trigger: wake_word
+    start: {at: wake2.onset, tol: 0.15}
+    end_reason: end_phrase
+shift:
+  final: idle
+  pauses: [mic_blocked]
+  said: [mic_lost_saved, mic_blocked, listening_resumed]

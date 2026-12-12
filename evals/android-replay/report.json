@@ -1,0 +1,329 @@
+{
+    "ticket": "T3.7",
+    "engines": "sherpa-kws sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/int8 + silero-vad silero_vad.onnx/v4, sherpa-onnx host natives",
+    "audio": "composed: macOS `say` clips (tools/make-kws-fixtures.sh) over a seeded floor; synthetic, not field recordings",
+    "pending": [
+        "tts_barge_in: T4.4"
+    ],
+    "passed": 24,
+    "runs": 24,
+    "results": [
+        {
+            "case": "bt_drop_mid_report",
+            "voice": "eddy",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "bt_drop_mid_report/eddy: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 2.06–20.40 s, end_phrase, 2 chunks, epochs [0, 1], sealed, events {audio_anchor=4, audio_epoch=1, chunk=2, clock_anchor=2, end=1, end_candidate=1, gap=1, route_change=1, session_start=1, state=1, vad=6, wake=1}",
+                "  heard: start.okay_field_voice@3.64",
+                "  earcons: {armed=[0.00], wake=[3.80], stop=[20.40], saved=[25.00], off=[27.40]}, said [listening_on, earbud_lost, saved, listening_off]",
+                "  labels: wake 2.00–3.26, report 4.19–9.96, end 17.91–18.97"
+            ]
+        },
+        {
+            "case": "bt_drop_mid_report",
+            "voice": "fred",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "bt_drop_mid_report/fred: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–20.00 s, end_phrase, 2 chunks, epochs [0, 1], sealed, events {audio_anchor=4, audio_epoch=1, chunk=2, clock_anchor=2, end=1, end_candidate=1, gap=1, route_change=1, session_start=1, state=1, vad=12, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], stop=[20.00], saved=[24.60], off=[26.64]}, said [listening_on, earbud_lost, saved, listening_off]",
+                "  labels: wake 2.00–3.25, report 3.78–9.95, end 17.39–18.62"
+            ]
+        },
+        {
+            "case": "bt_drop_mid_report",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "bt_drop_mid_report/samantha: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–17.60 s, end_phrase, 2 chunks, epochs [0, 1], sealed, events {audio_anchor=4, audio_epoch=1, chunk=2, clock_anchor=2, end=1, end_candidate=1, gap=1, route_change=1, session_start=1, state=1, vad=5, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], stop=[17.60], saved=[22.20], off=[24.53]}, said [listening_on, earbud_lost, saved, listening_off]",
+                "  labels: wake 2.01–3.12, report 3.67–9.01, end 15.48–16.49"
+            ]
+        },
+        {
+            "case": "call_interruption",
+            "voice": "fred",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "call_interruption/fred: final idle, states [starting, idle, recording, paused, idle, recording, closing, finalizing, idle], pauses [phone_call]",
+                "  session 1: wake_word 1.87–9.80 s, phone_call, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, mic_state=1, session_start=1, state=1, vad=2, wake=1}",
+                "  session 2: wake_word 22.54–32.60 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=5, wake=1}",
+                "  heard: start.okay_field_voice@3.44, start.okay_field_voice@24.12",
+                "  earcons: {armed=[0.00], wake=[3.60, 24.20], resumed=[20.80], stop=[32.60], saved=[37.20], off=[39.44]}, said [listening_on, call_report_saved, saved, listening_off]",
+                "  labels: wake 2.00–3.25, report 3.78–10.65, call 10.66–20.66, wake2 22.66–23.92, end 30.19–31.42"
+            ]
+        },
+        {
+            "case": "call_interruption",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "call_interruption/samantha: final idle, states [starting, idle, recording, paused, idle, recording, closing, finalizing, idle], pauses [phone_call]",
+                "  session 1: wake_word 1.87–8.60 s, phone_call, 1 chunks, epochs [0], sealed, events {audio_anchor=1, chunk=1, clock_anchor=2, end=1, mic_state=1, session_start=1, state=1, vad=1, wake=1}",
+                "  session 2: wake_word 21.43–30.40 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=5, wake=1}",
+                "  heard: start.okay_field_voice@3.44, start.okay_field_voice@23.04",
+                "  earcons: {armed=[0.00], wake=[3.60, 23.20], resumed=[19.60], stop=[30.40], saved=[35.00], off=[37.14]}, said [listening_on, call_report_saved, saved, listening_off]",
+                "  labels: wake 2.01–3.12, report 3.67–9.49, call 9.53–19.53, wake2 21.54–22.65, end 28.09–29.09"
+            ]
+        },
+        {
+            "case": "cancel",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "cancel/samantha: final idle, states [starting, idle, recording, idle], pauses []",
+                "  session 1: wake_word 1.87–10.80 s, cancelled, 0 chunks, epochs [], cancelled, events {audio_anchor=2, cancel=1, chunk=1, clock_anchor=2, end=1, session_start=1, state=1, vad=5, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], discarded=[10.80], off=[15.57]}, said [listening_on, discarded_undo, listening_off]",
+                "  labels: wake 2.01–3.12, cancel 9.48–10.54"
+            ]
+        },
+        {
+            "case": "cancel",
+            "voice": "shelley",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "cancel/shelley: final idle, states [starting, idle, recording, idle], pauses []",
+                "  session 1: wake_word 2.06–12.80 s, cancelled, 0 chunks, epochs [], cancelled, events {audio_anchor=2, cancel=1, chunk=1, clock_anchor=2, end=1, session_start=1, state=1, vad=5, wake=1}",
+                "  heard: start.okay_field_voice@3.64",
+                "  earcons: {armed=[0.00], wake=[3.80], discarded=[12.80], off=[17.75]}, said [listening_on, discarded_undo, listening_off]",
+                "  labels: wake 2.00–3.25, cancel 11.16–12.31"
+            ]
+        },
+        {
+            "case": "clean_wake_report",
+            "voice": "eddy",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "clean_wake_report/eddy: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 2.06–14.40 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=3, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=6, wake=1}",
+                "  heard: start.okay_field_voice@3.64",
+                "  earcons: {armed=[0.00], wake=[3.80], stop=[14.40], saved=[19.00], off=[21.55]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.00–3.26, report 4.19–11.06, end 12.07–13.12"
+            ]
+        },
+        {
+            "case": "clean_wake_report",
+            "voice": "fred",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "clean_wake_report/fred: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–14.20 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=3, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=7, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], stop=[14.20], saved=[18.80], off=[21.20]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.00–3.25, report 3.79–11.33, end 11.95–13.18"
+            ]
+        },
+        {
+            "case": "clean_wake_report",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "clean_wake_report/samantha: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–12.60 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=6, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], stop=[12.60], saved=[17.20], off=[19.44]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.01–3.12, report 3.67–9.74, end 10.39–11.40"
+            ]
+        },
+        {
+            "case": "continue_within_3s",
+            "voice": "eddy",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "continue_within_3s/eddy: final idle, states [starting, idle, recording, closing, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 2.06–26.40 s, end_phrase, 2 chunks, epochs [0], sealed, events {audio_anchor=5, chunk=2, clock_anchor=4, continue=1, end=2, end_candidate=2, session_start=1, state=2, vad=10, wake=1}",
+                "  heard: start.okay_field_voice@3.64",
+                "  earcons: {armed=[0.00], wake=[3.80, 16.40], stop=[14.40, 26.40], saved=[31.00], off=[33.50]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.00–3.26, end1 12.07–13.12, cont 15.05–15.75, end2 24.02–25.07"
+            ]
+        },
+        {
+            "case": "continue_within_3s",
+            "voice": "fred",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "continue_within_3s/fred: final idle, states [starting, idle, recording, closing, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–25.80 s, end_phrase, 2 chunks, epochs [0], sealed, events {audio_anchor=6, chunk=2, clock_anchor=4, continue=1, end=2, end_candidate=2, session_start=1, state=2, vad=14, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60, 15.60], stop=[14.20, 25.80], saved=[30.40], off=[32.70]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.00–3.25, end1 11.95–13.18, cont 14.70–15.31, end2 23.45–24.68"
+            ]
+        },
+        {
+            "case": "continue_within_3s",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "continue_within_3s/samantha: final idle, states [starting, idle, recording, closing, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–22.40 s, end_phrase, 2 chunks, epochs [0], sealed, events {audio_anchor=4, chunk=2, clock_anchor=4, continue=1, end=2, end_candidate=2, session_start=1, state=2, vad=12, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60, 14.20], stop=[12.60, 22.40], saved=[27.00], off=[29.20]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.01–3.12, end1 10.39–11.40, cont 12.95–13.51, end2 20.16–21.16"
+            ]
+        },
+        {
+            "case": "end_phrase_mid_sentence",
+            "voice": "eddy",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "end_phrase_mid_sentence/eddy: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 2.06–27.20 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=5, chunk=1, clock_anchor=2, end=1, end_candidate=2, end_rejected=1, session_start=1, state=1, vad=8, wake=1}",
+                "  heard: start.okay_field_voice@3.64",
+                "  earcons: {armed=[0.00], wake=[3.80], stop=[27.20], saved=[31.80], off=[34.37]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.00–3.26, report 4.19–9.96, mid 10.97–12.02, runon 12.02–17.55, end 24.89–25.94"
+            ]
+        },
+        {
+            "case": "end_phrase_mid_sentence",
+            "voice": "fred",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "end_phrase_mid_sentence/fred: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–27.40 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=5, chunk=1, clock_anchor=2, end=1, end_candidate=2, end_rejected=1, session_start=1, state=1, vad=11, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], stop=[27.40], saved=[32.00], off=[34.18]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.00–3.25, report 3.78–9.95, mid 10.57–11.79, runon 11.79–17.69, end 24.93–26.16"
+            ]
+        },
+        {
+            "case": "end_phrase_mid_sentence",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "end_phrase_mid_sentence/samantha: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–24.20 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=5, chunk=1, clock_anchor=2, end=1, end_candidate=2, end_rejected=1, session_start=1, state=1, vad=8, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], stop=[24.20], saved=[28.80], off=[30.92]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.01–3.12, report 3.67–9.01, mid 9.66–10.66, runon 10.66–15.41, end 21.88–22.88"
+            ]
+        },
+        {
+            "case": "mic_blocked",
+            "voice": "eddy",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "mic_blocked/eddy: final idle, states [starting, idle, recording, paused, idle, recording, closing, finalizing, idle], pauses [mic_blocked]",
+                "  session 1: wake_word 2.06–11.20 s, mic_lost, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, gap=1, mic_state=1, session_start=1, state=1, vad=2, wake=1}",
+                "  session 2: wake_word 19.57–32.00 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=3, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=7, wake=1}",
+                "  heard: start.okay_field_voice@3.64, start.okay_field_voice@21.16",
+                "  earcons: {armed=[0.00], wake=[3.80, 21.20], stop=[11.20, 32.00], error=[11.20, 11.20], saved=[11.20, 36.60], resumed=[17.80], off=[39.22]}, said [listening_on, mic_lost_saved, mic_blocked, saved, listening_resumed, saved, listening_off]",
+                "  labels: wake 2.00–3.26, report 4.20–9.17, blocked 9.67–17.67, wake2 19.67–20.92, end 29.73–30.79"
+            ]
+        },
+        {
+            "case": "mic_blocked",
+            "voice": "fred",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "mic_blocked/fred: final idle, states [starting, idle, recording, paused, idle, recording, closing, finalizing, idle], pauses [mic_blocked]",
+                "  session 1: wake_word 1.87–10.80 s, mic_lost, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, gap=1, mic_state=1, session_start=1, state=1, vad=3, wake=1}",
+                "  session 2: wake_word 18.83–31.60 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=3, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=6, wake=1}",
+                "  heard: start.okay_field_voice@3.44, start.okay_field_voice@20.44",
+                "  earcons: {armed=[0.00], wake=[3.60, 20.60], stop=[10.80, 31.60], error=[10.80, 10.80], saved=[10.80, 36.20], resumed=[17.00], off=[38.15]}, said [listening_on, mic_lost_saved, mic_blocked, saved, listening_resumed, saved, listening_off]",
+                "  labels: wake 2.00–3.25, report 3.78–8.93, blocked 8.95–16.95, wake2 18.95–20.20, end 28.91–30.13"
+            ]
+        },
+        {
+            "case": "mic_blocked",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "mic_blocked/samantha: final idle, states [starting, idle, recording, paused, idle, recording, closing, finalizing, idle], pauses [mic_blocked]",
+                "  session 1: wake_word 1.87–10.80 s, mic_lost, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, gap=1, mic_state=1, session_start=1, state=1, vad=2, wake=1}",
+                "  session 2: wake_word 17.90–28.40 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=5, wake=1}",
+                "  heard: start.okay_field_voice@3.44, start.okay_field_voice@19.52",
+                "  earcons: {armed=[0.00], wake=[3.60, 19.60], stop=[10.80, 28.40], error=[10.80, 10.80], saved=[10.80, 33.00], resumed=[16.20], off=[35.45]}, said [listening_on, mic_lost_saved, mic_blocked, saved, listening_resumed, saved, listening_off]",
+                "  labels: wake 2.01–3.12, report 3.67–7.97, blocked 8.01–16.01, wake2 18.01–19.13, end 26.40–27.41"
+            ]
+        },
+        {
+            "case": "missed_end_word",
+            "voice": "eddy",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "missed_end_word/eddy: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 2.06–37.60 s, silence_timeout, 2 chunks, epochs [0], sealed, events {audio_anchor=7, chunk=2, clock_anchor=2, end=1, session_start=1, state=1, vad=2, wake=1}",
+                "  heard: start.okay_field_voice@3.64",
+                "  earcons: {armed=[0.00], wake=[3.80], knock=[17.60], stop=[37.60], saved=[42.20], off=[45.67]}, said [listening_on, still_recording, stopped_after_pause, saved, listening_off]",
+                "  labels: wake 2.00–3.26, report 4.20–9.17"
+            ]
+        },
+        {
+            "case": "missed_end_word",
+            "voice": "fred",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "missed_end_word/fred: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–37.40 s, silence_timeout, 2 chunks, epochs [0], sealed, events {audio_anchor=7, chunk=2, clock_anchor=2, end=1, session_start=1, state=1, vad=3, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], knock=[17.40], stop=[37.40], saved=[42.00], off=[44.95]}, said [listening_on, still_recording, stopped_after_pause, saved, listening_off]",
+                "  labels: wake 2.00–3.25, report 3.78–8.93"
+            ]
+        },
+        {
+            "case": "missed_end_word",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "missed_end_word/samantha: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–36.40 s, silence_timeout, 2 chunks, epochs [0], sealed, events {audio_anchor=7, chunk=2, clock_anchor=2, end=1, session_start=1, state=1, vad=2, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], knock=[16.40], stop=[36.40], saved=[41.00], off=[44.01]}, said [listening_on, still_recording, stopped_after_pause, saved, listening_off]",
+                "  labels: wake 2.01–3.12, report 3.67–7.97"
+            ]
+        },
+        {
+            "case": "wake_in_truck_cab_noise",
+            "voice": "fred",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "wake_in_truck_cab_noise/fred: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–13.00 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=3, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], stop=[13.00], saved=[17.60], off=[19.85]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.00–3.25, report 3.78–9.98, end 10.60–11.83"
+            ]
+        },
+        {
+            "case": "wake_in_truck_cab_noise",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "wake_in_truck_cab_noise/samantha: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 1.87–11.60 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=1, wake=1}",
+                "  heard: start.okay_field_voice@3.44",
+                "  earcons: {armed=[0.00], wake=[3.60], stop=[11.60], saved=[16.20], off=[18.54]}, said [listening_on, saved, listening_off]",
+                "  labels: wake 2.01–3.12, report 3.67–8.84, end 9.49–10.50"
+            ]
+        }
+    ]
+}
