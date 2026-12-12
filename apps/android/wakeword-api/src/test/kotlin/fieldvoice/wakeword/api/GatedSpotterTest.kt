@@ -35,6 +35,8 @@ class GatedSpotterTest {
         val heard = ArrayList<Long>()           // every frame fed, in order
         val resets = ArrayList<Long>()
         var next = 0L
+        /** Like sherpa's estimate: start = end − [span], clamped to the last reset; null = the last reset. */
+        var span: Long? = null
         override fun prepare(sets: List<KeywordSet>) {}
         override fun activate(setName: String, at: FramePos, epoch: Int) { activeSet = setName; reset(at) }
         override fun accept(pcm: ShortArray, off: Int, frames: Int, firstFrame: FramePos): List<Detection> {
@@ -43,7 +45,10 @@ class GatedSpotterTest {
             for (i in 0 until frames) {
                 val f = firstFrame.value + i
                 heard += f
-                if (pcm[off + i] == MARK) out += Detection(PilotKeywordSets.START, null, id, modelId, 0, FramePos(resets.last()), FramePos(f + 1))
+                if (pcm[off + i] == MARK) {
+                    val start = span?.let { maxOf(resets.last(), f + 1 - it) } ?: resets.last()
+                    out += Detection(PilotKeywordSets.START, null, id, modelId, 0, FramePos(start), FramePos(f + 1))
+                }
             }
             next = firstFrame.value + frames
             return out
@@ -139,6 +144,40 @@ class GatedSpotterTest {
         assertTrue(engine.resets.size > before)
         assertEquals(1_000_000L, engine.resets.last())
         assertTrue(!spotter.vad.isSpeech())
+    }
+
+    @Test fun `a keyword at the start of an utterance starts where the VAD heard speech begin, less the guard`() {
+        spotter.activate("idle", FramePos(0), 0)
+        val onset = 48_000L
+        val events = feed(audio(6, onset until onset + 16_000, markAt = onset + 15_000))
+        val speechStart = (events.first { it is ListenEvent.Vad }.let { (it as ListenEvent.Vad).transition }).frame.value
+        val kw = events.filterIsInstance<ListenEvent.Keyword>().single().detection
+        // The engine said start − 300 ms (its stream origin); the VAD's start (within a window of the onset)
+        // less the 120 ms guard is later than that, so it wins.
+        assertEquals(speechStart - 1_920, kw.startFrame.value)
+        assertTrue(kw.startFrame.value in onset - 1_920 - 512..onset - 1_920 + 512, "start ${kw.startFrame} ≈ onset $onset − 120 ms")
+    }
+
+    @Test fun `a keyword said mid-utterance keeps the engine's estimate`() {
+        engine.span = 20_000                   // the engine's window: 1.25 s before the end
+        spotter.activate("idle", FramePos(0), 0)
+        val onset = 16_000L                    // the utterance begins 4.5 s before the keyword ends
+        val events = feed(audio(8, onset until 96_000L, markAt = 88_000L))
+        val kw = events.filterIsInstance<ListenEvent.Keyword>().single().detection
+        assertEquals(88_001L - 20_000, kw.startFrame.value, "the speech start (less the guard) is before the engine's window")
+    }
+
+    @Test fun `a speech start after the keyword's end is not used`() {
+        engine.span = 8_000
+        spotter.activate("idle", FramePos(0), 0)
+        // Utterance 1 ends with the keyword; utterance 2 starts 0.6 s later. Fed in 2 s blocks (the history's
+        // length), the keyword and the second start come back from the same call (32 000..64 000).
+        val pcm = audio(8, 16_000L until 40_000L, markAt = 39_000L)
+        for (i in 50_000 until 60_000) pcm[i] = if (i % 2 == 0) 3_000 else -3_000
+        val events = feed(pcm, block = 32_000)
+        assertEquals(2, events.count { it is ListenEvent.Vad && it.transition is VadTransition.SpeechStart })
+        val kw = events.filterIsInstance<ListenEvent.Keyword>().single().detection
+        assertEquals(39_001L - 8_000, kw.startFrame.value, "utterance 1 began before the engine's window; utterance 2 is after")
     }
 
     private companion object { const val MARK: Short = 7_777 }

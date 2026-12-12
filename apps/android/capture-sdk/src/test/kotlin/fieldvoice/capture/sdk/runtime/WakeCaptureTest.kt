@@ -45,8 +45,8 @@ import kotlin.test.assertTrue
 /**
  * T3.2 on the JVM: the wake word starts a Session with its pre-roll, through the real ring, controller,
  * reducer, chunk writer and sealer. The VAD is Silero's decision rule over a loudness "model"; the
- * spotter fires a keyword where the audio holds its marker sample, with the start estimate a real
- * engine gives (the phrase onset). The real engines are checked on the emulator (`WakeOnDeviceTest`).
+ * spotter fires a keyword where the audio holds its marker sample, with a start estimate 1 s early
+ * like sherpa's, which the gate's VAD start refines. The real engines are checked on the emulator (`WakeOnDeviceTest`).
  */
 class WakeCaptureTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -57,7 +57,7 @@ class WakeCaptureTest {
         override fun close() {}
     }
 
-    /** Fires the keyword whose marker it hears, if the active set has it; start = the phrase onset. */
+    /** Fires the keyword whose marker it hears, if the active set has it, with the start estimate it is given. */
     private class MarkerEngine(private val onsetFrames: Map<Short, Long>) : WakeWordEngine {
         override val id = "marker"; override val modelId = "marker-1"; override val preferredChunkFrames = 640
         override var activeSet: String? = null
@@ -128,14 +128,15 @@ class WakeCaptureTest {
             if (marker != null && i == TestAudio.frames(markAtMs)) marker else if (i % 2 == 0) 4_000 else -4_000
         }
 
-    @Test fun `the wake phrase opens a Session at its onset minus 250 ms and the end phrase closes it`() {
+    @Test fun `the wake phrase opens a Session within 150 ms of its onset, keeps 250 ms before it, and the end phrase closes it`() {
         // 4 s quiet | 1 s wake phrase (fires at its end) | 4 s report | 1 s end phrase | 6 s quiet (0.7 s to close + the 3 s continue window)
         val wakeOnset = TestAudio.frames(4_000).toLong()
         val endOnset = TestAudio.frames(9_000).toLong()
         val audio = TestAudio.concat(
             quiet(4_000), speech(1_000, WAKE, 990), speech(4_000), speech(1_000, END, 990), quiet(6_000),
         )
-        val c = rig(audio, mapOf(WAKE to wakeOnset, END to endOnset))
+        // The engine errs 1 s early, like sherpa's estimate; the VAD's speech start corrects it.
+        val c = rig(audio, mapOf(WAKE to wakeOnset - 16_000, END to endOnset - 16_000))
 
         c.startShift(Trigger.APP_BUTTON)
         c.play(4_800)
@@ -143,7 +144,9 @@ class WakeCaptureTest {
         c.play(400)
         val rec = assertIs<CaptureState.Recording>(c.model.value.state)
         assertEquals(Trigger.WAKE_WORD, rec.trigger)
-        assertEquals(wakeOnset, rec.startFrame.value)
+        // 13 T3.2: the start is within ±150 ms of the phrase onset, and the pre-roll keeps the onset.
+        val startErrMs = (rec.startFrame.value - wakeOnset) * 1_000 / 16_000
+        assertTrue(startErrMs in -150..150, "start error $startErrMs ms")
         assertEquals(250, rec.preRollMs)
 
         c.play(10_800)
@@ -153,8 +156,9 @@ class WakeCaptureTest {
         val m = r.manifest
         assertEquals(Trigger.WAKE_WORD, m.start.trigger)
         assertEquals(EndReason.END_PHRASE, m.end.reason)
-        val keepFrom = wakeOnset - 4_000
-        assertEquals(keepFrom, m.audio.chunks.first().startFrame, "pre-roll: onset − 250 ms")
+        val keepFrom = rec.startFrame.value - 4_000
+        assertEquals(keepFrom, m.audio.chunks.first().startFrame, "pre-roll: start − 250 ms")
+        assertTrue(keepFrom < wakeOnset, "the phrase onset is kept")
         val root = store.dir(rec.session).root
         val pcm = m.audio.chunks.flatMap { FlacDecoder.decode(File(root, it.file).readBytes()).pcm16().toList() }.toShortArray()
         assertContentEquals(audio.copyOfRange(keepFrom.toInt(), keepFrom.toInt() + pcm.size), pcm, "the kept audio is the ring's")

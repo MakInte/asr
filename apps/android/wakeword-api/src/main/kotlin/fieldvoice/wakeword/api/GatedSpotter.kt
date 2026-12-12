@@ -26,8 +26,15 @@ data class GateConfig(
     val hangoverMs: Int = 1_000,
     /** On SpeechStart the spotter is reset and re-fed from this long before the speech start. */
     val backfillMs: Int = 300,
+    /**
+     * A keyword's start is moved up to the VAD's speech start minus this (T3.2). Silero fires late on
+     * soft and unvoiced onsets ("okay", "continue": up to +290 ms on the T3.1 host replay), so the
+     * guard centres the wake phrase's start error: −143…+72 ms on that replay, inside 13's ±150 ms,
+     * and the 250 ms wake pre-roll covers the late tail. Field voices may need another value (M1).
+     */
+    val startGuardMs: Int = 120,
 ) {
-    init { require(hangoverMs >= 0 && backfillMs >= 0) { "gate durations must be ≥ 0" } }
+    init { require(hangoverMs >= 0 && backfillMs >= 0 && startGuardMs >= 0) { "gate durations must be ≥ 0" } }
 }
 
 /**
@@ -36,6 +43,12 @@ data class GateConfig(
  * `speechStart − backfill` and re-fed from a short history of this listener's own audio (the
  * capture ring would do the same), so the phrase onset is never cut. After `hangover` without
  * speech the spotter stops being fed.
+ *
+ * **Phrase start (T3.2).** Engines estimate a keyword's start early on purpose (sherpa: end − token
+ * span − 1 s). The VAD knows where the utterance began to a window (32 ms), so a keyword's
+ * `startFrame` is moved up to the latest SpeechStart before its end, less [GateConfig.startGuardMs], when that lies inside the engine's
+ * window. A phrase said mid-utterance keeps the engine's estimate (the speech began earlier still), so
+ * the estimate only ever moves later within [engine start, end) and never past where speech began.
  *
  * Pure JVM and engine-neutral; one thread. Audio never leaves this class except into the two
  * engines (the history is overwritten in place).
@@ -47,6 +60,7 @@ class GatedSpotter(
 ) : AutoCloseable {
     private val backfill = config.backfillMs.toLong() * KWS_SAMPLE_RATE / 1000
     private val hangover = config.hangoverMs.toLong() * KWS_SAMPLE_RATE / 1000
+    private val startGuard = config.startGuardMs.toLong() * KWS_SAMPLE_RATE / 1000
 
     // History ring: enough for the VAD's reporting delay (min speech + a window) plus the backfill.
     private val history = ShortArray(HISTORY_FRAMES)
@@ -57,6 +71,8 @@ class GatedSpotter(
     private var open = false         // the spotter is being fed
     private var fedUpTo = 0L         // spotter has heard frames < fedUpTo
     private var lastSpeechEnd: Long? = null
+    /** Recent SpeechStart frames, newest last (a block can hold a start after a keyword's end). */
+    private val speechStarts = ArrayDeque<Long>(SPEECH_STARTS_KEPT)
 
     /** Frames the spotter decoded since creation (gating's saving; T1.10's sampler can read it). */
     var spotterFrames = 0L; private set
@@ -82,6 +98,7 @@ class GatedSpotter(
         val out = ArrayList<ListenEvent>(0)
         val transitions = vad.accept(pcm, off, frames, firstFrame)
         if (!config.enabled) {
+            transitions.forEach { if (it is VadTransition.SpeechStart) rememberSpeechStart(it.frame.value) }
             transitions.mapTo(out) { ListenEvent.Vad(it) }
             feed(pcm, off, frames, firstFrame.value, out)
             out.sortBy { it.frame.value }
@@ -91,6 +108,7 @@ class GatedSpotter(
             out += ListenEvent.Vad(t)
             when (t) {
                 is VadTransition.SpeechStart -> {
+                    rememberSpeechStart(t.frame.value)
                     lastSpeechEnd = null
                     if (!open) {
                         open = true
@@ -130,7 +148,19 @@ class GatedSpotter(
         engine.reset(at)
     }
 
+    private fun rememberSpeechStart(frame: Long) {
+        if (speechStarts.size == SPEECH_STARTS_KEPT) speechStarts.removeFirst()
+        speechStarts.addLast(frame)
+    }
+
+    /** The latest SpeechStart before the end, less the guard, if inside `(engine start, end)`; otherwise the engine's. */
+    private fun refineStart(d: Detection): Detection {
+        val s = (speechStarts.lastOrNull { it < d.endFrame.value } ?: return d) - startGuard
+        return if (s > d.startFrame.value) d.copy(startFrame = FramePos(s)) else d
+    }
+
     private fun restartGate(at: FramePos) {
+        speechStarts.clear()
         vad.reset()
         open = false
         lastSpeechEnd = null
@@ -141,7 +171,7 @@ class GatedSpotter(
     }
 
     private fun feed(pcm: ShortArray, off: Int, frames: Int, first: Long, out: MutableList<ListenEvent>) {
-        engine.accept(pcm, off, frames, FramePos(first)).mapTo(out) { ListenEvent.Keyword(it) }
+        engine.accept(pcm, off, frames, FramePos(first)).mapTo(out) { ListenEvent.Keyword(refineStart(it)) }
         spotterFrames += frames
         fedUpTo = first + frames
     }
@@ -173,5 +203,7 @@ class GatedSpotter(
     companion object {
         /** 2 s: covers min speech (≤ 1 s in any sane config), the VAD window and the backfill. */
         const val HISTORY_FRAMES = 2 * KWS_SAMPLE_RATE
+
+        private const val SPEECH_STARTS_KEPT = 4
     }
 }
