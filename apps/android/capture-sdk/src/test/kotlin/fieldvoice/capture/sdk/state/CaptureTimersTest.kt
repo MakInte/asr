@@ -80,7 +80,7 @@ class CaptureTimersTest {
         feed(CaptureEvent.KeywordDetected(now, ReducerFixtures.detection(KeywordRole.END), FramePos(64_000)))
         tickUntil(now) { m.state is CaptureState.Closing }
         val closedAt = now
-        assertEquals(4_250, tickUntil(closedAt) { m.state is CaptureState.Finalizing }, "first tick after continueUntil + the 1 s grace")
+        assertEquals(4_750, tickUntil(closedAt) { m.state is CaptureState.Finalizing }, "first tick after continueUntil + the 1.5 s grace")
         // and a "continue" at exactly 3 s still reopens
         m = CaptureModel(); now = ms(0)
         val s2 = recording()

@@ -353,9 +353,10 @@ data class CaptureParams(
     val continueWindowMs: Long = 3_000,
     /**
      * A "continue" that **started** inside the window is still taken when the spotter reports it up to
-     * this late (the phrase's length plus the KWS latency), so the seal waits this long past the window.
+     * this late, so the seal waits this long past the window: the phrase (~0.6 s), the spotter's end
+     * latency (p95 694 ms for "continue" in `evals/wakeword/report.json`) and a tick.
      */
-    val continueGraceMs: Long = 1_000,
+    val continueGraceMs: Long = 1_500,
     val wakeRefractoryMs: Long = 1_500,
     val micLostGraceMs: Long = 5_000,
     val zeroRunBlockedMs: Long = 3_000,

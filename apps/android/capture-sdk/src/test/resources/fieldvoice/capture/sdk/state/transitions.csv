@@ -75,8 +75,8 @@ row,from,env,event,to,effects,note
 43,closing_e0,-,KW(CONTINUE)@+2000,Recording(S1 active),ReopenSession(S1 at=160000); Log(continue); KeywordSet(recording); Earcon(WAKE),T3.3: reopens from the old end; the audio has no hole
 43,closing_e0,-,KW(CONTINUE start=208000)@+4000,Recording(S1 active),ReopenSession(S1 at=160000); Log(continue); KeywordSet(recording); Earcon(WAKE),T3.3: started at 3 s (frame 160000 + 48000) and heard late: still in the window
 43,closing_e0,-,KW(CONTINUE start=208001)@+3250,Closing(S1 end_phrase until@+3000),-,T3.3: started after 3 s
-44,closing,-,Tick@+4250,Finalizing(S1 end_phrase),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),the window + continueGraceMs (1 s) for a late "continue"
-44,closing,-,Tick@+4000,Closing(S1 end_phrase until@+3000),-,
+44,closing,-,Tick@+4750,Finalizing(S1 end_phrase),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),the window + continueGraceMs (1.5 s) for a late "continue"
+44,closing,-,Tick@+4500,Closing(S1 end_phrase until@+3000),-,
 45,closing,-,RecordNow(app_button),Recording(S2 active),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0); Log(button:record); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),
 46,closing,-,Discard(app_button),Idle,Log(cancel:button); Trash(S1); WakeLock(off); KeywordSet(idle); Sensing(idle); Earcon(DISCARDED); Speak(discarded_undo); Notify(LISTENING),
 47,finalizing,-,FinalizeDone(S0 ok)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(SAVED); Speak(saved verbose); KickUpload(S0); Notify(LISTENING),
