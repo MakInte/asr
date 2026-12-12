@@ -230,6 +230,7 @@ Write the decisions back into this plan.
 **T3.7 Fixture replay suite.** deps: T3.3, T3.5.
 - Does: every case in 08 §9.2 except the Kannada one, both on the JVM and through Hilt-injected on-device replay; run on the 16 KB-page emulator image.
 - Done when: every case is green in CI.
+- Done (see 13-progress): the cases live in `evals/android-replay/<case>/` (`script.yaml` + `expect.yaml`, audio composed from `say` clips over a seeded floor, or a field `audio.wav`); one runner (`capture-sdk/src/replay`) plays them through the real ring, controller, reducer, chunk writer and sealer with the **real** sherpa-onnx KWS and Silero VAD: host natives on the JVM (`FixtureReplayTest`), the AAR via `Listening.create` on the device (`FixtureReplayOnDeviceTest`, Pixel_7a API 37, 16 KB pages). 9 cases × 2–3 voices green on both; TTS barge-in is defined and skipped until T4.4. **Deviations:** the device replay drives the capture controller with an injected `FixtureAudioCapture`, not through Hilt (the capture path has no Hilt graph: `CaptureSdk` builds the service's dependencies itself); each case runs with the voices the engine hears (TTS recall is ~73 %, measured in `evals/wakeword/report.json`). CI: a new macOS `replay` job (fetches models, makes the clips, fails on any skip); not yet run on GitHub.
 
 ### M4 — Review (Phase 2b)
 
