@@ -34,6 +34,8 @@ row,from,env,event,to,effects,note
 19,idle,audioErrors=2,AudioReadError(-6),Paused(audio_fault),KeywordSet(none); StopAudio; Alert(TAP_TO_RESUME); Notify(PAUSED),the third error
 20,idle,-,ShiftHoursEnded,Off,StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Speak(listening_off); Notify(STOPPING); WakeLock(off); KickUpload(all); CloseShift; StopForeground; StopSelf,nothing to seal: straight through Stopping
 21,rec_endcand,-,VadStart,Recording(S1 active),Log(end_rejected); Log(vad:true),
+21,rec_endcand,-,VadEnd(169201),Recording(S1 active),Log(end_rejected); Log(vad:false),T3.3: speech ran on > 700 ms past the end phrase (ends 158000): said mid-sentence
+21,rec_endcand,-,VadEnd(169200),Recording(S1 end_candidate),Log(vad:false),T3.3: speech ended 700 ms after the phrase: still the end of the utterance
 22,rec,-,VadStart,Recording(S1 active),Log(vad:true),
 22,rec,-,VadEnd,Recording(S1 active),Log(vad:false),
 23,rec,-,KW(END),Recording(S1 end_candidate),Log(end_candidate),
@@ -69,9 +71,12 @@ row,from,env,event,to,effects,note
 41,rec,-,AudioReadError(-6),Recording(S1 active),StopAudio; StartAudio(read_error),gap logged by the runner
 42,rec,-,ShiftHoursEnded,Recording(S1 active),-,never cut a report; see x5
 43,closing,-,KW(CONTINUE)@+2000,Recording(S1 active),ReopenSession(S1 at=192000); Log(continue); KeywordSet(recording); Earcon(WAKE),
-43,closing,-,KW(CONTINUE)@+3250,Closing(S1 end_phrase until@+3000),-,too late
-44,closing,-,Tick@+3250,Finalizing(S1 end_phrase),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),
-44,closing,-,Tick@+3000,Closing(S1 end_phrase until@+3000),-,
+43,closing,-,KW(CONTINUE)@+3250,Closing(S1 end_phrase until@+3000),-,too late (end epoch unknown: judged by when it was heard)
+43,closing_e0,-,KW(CONTINUE)@+2000,Recording(S1 active),ReopenSession(S1 at=160000); Log(continue); KeywordSet(recording); Earcon(WAKE),T3.3: reopens from the old end; the audio has no hole
+43,closing_e0,-,KW(CONTINUE start=208000)@+4000,Recording(S1 active),ReopenSession(S1 at=160000); Log(continue); KeywordSet(recording); Earcon(WAKE),T3.3: started at 3 s (frame 160000 + 48000) and heard late: still in the window
+43,closing_e0,-,KW(CONTINUE start=208001)@+3250,Closing(S1 end_phrase until@+3000),-,T3.3: started after 3 s
+44,closing,-,Tick@+4250,Finalizing(S1 end_phrase),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),the window + continueGraceMs (1 s) for a late "continue"
+44,closing,-,Tick@+4000,Closing(S1 end_phrase until@+3000),-,
 45,closing,-,RecordNow(app_button),Recording(S2 active),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0); Log(button:record); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),
 46,closing,-,Discard(app_button),Idle,Log(cancel:button); Trash(S1); WakeLock(off); KeywordSet(idle); Sensing(idle); Earcon(DISCARDED); Speak(discarded_undo); Notify(LISTENING),
 47,finalizing,-,FinalizeDone(S0 ok)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(SAVED); Speak(saved verbose); KickUpload(S0); Notify(LISTENING),

@@ -134,12 +134,16 @@ sealed interface CaptureState {
         val routing: Routing = Routing.None,
     ) : CaptureState { override val wire get() = "recording" }
 
-    /** The "continue" window after an end phrase or a silence stop (08 §2.3 `close`). */
+    /**
+     * The "continue" window after an end phrase or a silence stop (08 §2.3 `close`). [endFrame] is in
+     * epoch [endEpoch] (null: unknown, so frames can't be compared with a later detection's).
+     */
     data class Closing(
         val rec: Recording,
         val reason: EndReason,
         val endFrame: FramePos,
         val continueUntil: MonoNanos,
+        val endEpoch: Int? = null,
     ) : CaptureState { override val wire get() = "closing" }
 
     /** The Session is closed and sealing; back to Idle on `FinalizeDone` (rows 47–49). */
@@ -336,11 +340,22 @@ data class CaptureParams(
     val preRollWakeMs: Int = 250,
     val preRollButtonMs: Int = PreRoll.DEFAULT_PRE_ROLL_MS,
     val endConfirmSilenceMs: Long = 700,
+    /**
+     * An end phrase must end the utterance (04 §1.5.7, 01 §1.4): if the VAD's speech end comes more
+     * than this after the phrase's end ("…stop recording the hours from yesterday…"), it was said
+     * mid-sentence and is rejected. Covers the engine's late end estimate and a short trailing word.
+     */
+    val endRunOnMs: Long = 700,
     val silenceWarnMs: Long = 8_000,
     val silenceStopAfterWarnMs: Long = 20_000,
     val maxDurationMs: Long = DEFAULT_MAX_DURATION_MS,
     val capWarnBeforeMs: Long = 30_000,
     val continueWindowMs: Long = 3_000,
+    /**
+     * A "continue" that **started** inside the window is still taken when the spotter reports it up to
+     * this late (the phrase's length plus the KWS latency), so the seal waits this long past the window.
+     */
+    val continueGraceMs: Long = 1_000,
     val wakeRefractoryMs: Long = 1_500,
     val micLostGraceMs: Long = 5_000,
     val zeroRunBlockedMs: Long = 3_000,
@@ -373,6 +388,8 @@ data class CaptureParams(
 
     companion object {
         const val MB = 1024L * 1024
+        /** Capture frames per ms (16 kHz mono, 08 §4.2). */
+        const val FRAMES_PER_MS = fieldvoice.core.model.FrameTimeline.SAMPLE_RATE_HZ / 1_000L
         /** Compiled recording cap (12 R2). Raising it is a privacy review item. */
         const val MAX_DURATION_CAP_MS = 15 * 60_000L
         /** Default per tool (12 R2); the construction daily log uses the cap. */

@@ -71,6 +71,8 @@ object ReducerFixtures {
             "rec_warned" -> on.copy(state = rec(RecPhase.SilenceWarned(at(8_000))))
             "rec_earbud" -> on.copy(state = rec(routing = Routing.Pending(T)))
             "closing" -> on.copy(state = CaptureState.Closing(rec(), EndReason.END_PHRASE, FramePos(WRITE_POS), at(3_000)))
+            // Closed in epoch 0, so a "continue" is judged by where it started (row 43).
+            "closing_e0" -> on.copy(state = CaptureState.Closing(rec(), EndReason.END_PHRASE, FramePos(WRITE_POS), at(3_000), endEpoch = 0))
             "finalizing" -> on.copy(state = CaptureState.Finalizing(S0, EndReason.BUTTON, at(1_500)))
             "paused_call" -> on.copy(state = paused(PauseReason.PhoneCall), env = Env(inCall = true))
             "paused_mic_in_use" -> on.copy(state = paused(PauseReason.MicInUseByOtherApp), env = Env(clientSilenced = true, silencedSince = T))
@@ -147,9 +149,15 @@ object ReducerFixtures {
             "AudioFailed" -> CaptureEvent.AudioFailed(t, args.single().toInt(), "dead")
             "AudioReadError" -> CaptureEvent.AudioReadError(t, args.single().toInt())
             "SessionOpenFailed" -> CaptureEvent.SessionOpenFailed(t, session(args.single()), "disk")
-            "KW" -> CaptureEvent.KeywordDetected(t, detection(KeywordRole.valueOf(args.single())), pos)
-            "VadStart" -> CaptureEvent.VadSpeechStart(t, pos)
-            "VadEnd" -> CaptureEvent.VadSpeechEnd(t, pos)
+            // KW(ROLE) or KW(ROLE start=frame): the phrase started at that frame (and ended 8 000 frames later).
+            "KW" -> {
+                val start = args.getOrNull(1)?.removePrefix("start=")?.toLong()
+                val d = detection(KeywordRole.valueOf(args.first()))
+                CaptureEvent.KeywordDetected(t, if (start == null) d else d.copy(startFrame = FramePos(start), endFrame = FramePos(start + 8_000)), pos)
+            }
+            // VadStart / VadEnd at the event's write position, or at the frame given.
+            "VadStart" -> CaptureEvent.VadSpeechStart(t, args.firstOrNull()?.let { FramePos(it.toLong()) } ?: pos)
+            "VadEnd" -> CaptureEvent.VadSpeechEnd(t, args.firstOrNull()?.let { FramePos(it.toLong()) } ?: pos)
             "Tick" -> CaptureEvent.Tick(t, pos)
             "RouteChanged" -> CaptureEvent.RouteChanged(t, "builtin", args.single())
             "RouteReady" -> CaptureEvent.RouteReady(t, args.single())

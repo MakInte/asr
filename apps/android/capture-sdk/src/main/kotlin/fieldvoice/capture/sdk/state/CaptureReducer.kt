@@ -218,7 +218,13 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
                 ).toTypedArray(),
             )
         }
-        is CaptureEvent.VadSpeechEnd -> m.with(s.copy(lastSpeechAt = e.at), Effect.Log(EventBody.Vad(false, epochOf(m), e.frame.value))) // row 22
+        is CaptureEvent.VadSpeechEnd -> {                                                             // rows 21, 22
+            val p = s.phase
+            val vad = Effect.Log(EventBody.Vad(false, epochOf(m), e.frame.value))
+            if (p is RecPhase.EndCandidate && ranOn(m, p.det, e.frame))
+                m.with(s.copy(lastSpeechAt = e.at, phase = RecPhase.Active), Effect.Log(endRejected(p.det)), vad)
+            else m.with(s.copy(lastSpeechAt = e.at), vad)
+        }
         is CaptureEvent.KeywordDetected -> when (e.det.keyword.role) {
             KeywordRole.END -> m.with(s.copy(phase = RecPhase.EndCandidate(e.at, e.det)), Effect.Log(endCandidate(e.det))) // row 23
             KeywordRole.CANCEL -> cancel(m, s.session, e.at, CancelVia.PHRASE, e.det.keyword.id, closed = false)       // row 31
@@ -285,6 +291,14 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         return m.stay()
     }
 
+    /**
+     * Row 21: the speech that held the end phrase went on past it by more than `endRunOnMs` (the VAD's
+     * speech end is in frames, exact), so the phrase was mid-sentence. Frames from another epoch can't
+     * be compared: then only a new speech start rejects it.
+     */
+    private fun ranOn(m: CaptureModel, det: Detection, speechEnd: FramePos): Boolean =
+        det.epoch == epochOf(m) && speechEnd.value - det.endFrame.value > cfg.endRunOnMs * CaptureParams.FRAMES_PER_MS
+
     private fun urgent(m: CaptureModel, s: CaptureState.Recording, body: EventBody.UrgentHint): Transition =
         if (s.urgentHint) m.stay()
         else m.with(s.copy(urgentHint = true), Effect.Log(body), Effect.KickUpload(s.session, urgent = true))
@@ -292,7 +306,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
     /** End phrase or silence: close the Session and open the "continue" window (rows 24, 26). */
     private fun close(m: CaptureModel, s: CaptureState.Recording, r: EndReason, endPos: FramePos, now: MonoNanos, det: Detection?) =
         Transition(
-            m.copy(state = CaptureState.Closing(s, r, endPos, now + cfg.continueWindowMs * MonoNanos.PER_MS)),
+            m.copy(state = CaptureState.Closing(s, r, endPos, now + cfg.continueWindowMs * MonoNanos.PER_MS, m.shift?.epoch)),
             listOfNotNull(
                 Effect.CloseSession(s.session, r, endPos, det?.let { EventBody.PhraseSpan(it.keyword.id, it.epoch, it.startFrame.value, it.endFrame.value, it.score?.toDouble()) }),
                 Effect.KeywordSet(KeywordSetName.CLOSING),
@@ -341,15 +355,21 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
     // ---- Closing ------------------------------------------------------------------------------------
 
     private fun closing(m: CaptureModel, s: CaptureState.Closing, e: CaptureEvent): Transition = when {
-        e is CaptureEvent.KeywordDetected && e.det.keyword.role == KeywordRole.CONTINUE && e.at <= s.continueUntil -> Transition( // row 43
-            m.copy(state = s.rec.copy(phase = RecPhase.Active, lastSpeechAt = e.at)),
-            listOf(
-                Effect.ReopenSession(s.rec.session, e.writePos),
-                Effect.Log(EventBody.Continue(epochOf(m), e.writePos.value, gapMs = ((e.at - s.continueUntil) / MonoNanos.PER_MS + cfg.continueWindowMs).toInt().coerceAtLeast(0), keywordId = e.det.keyword.id)),
-                Effect.KeywordSet(KeywordSetName.RECORDING), Effect.Earcon(EarconKind.WAKE),
-            ),
-        )
-        e is CaptureEvent.Tick && e.at > s.continueUntil -> seal(m, s.rec.session, s.reason, e.at)                      // row 44
+        e is CaptureEvent.KeywordDetected && e.det.keyword.role == KeywordRole.CONTINUE && continueInWindow(m, s, e) -> { // row 43
+            // Keep the audio from the old end so the report has no hole (the server trims "continue"); if the
+            // recorder restarted since, from the new epoch's head.
+            val from = if (s.endEpoch != null && s.endEpoch == epochOf(m)) s.endFrame else e.writePos
+            Transition(
+                m.copy(state = s.rec.copy(phase = RecPhase.Active, lastSpeechAt = e.at)),
+                listOf(
+                    Effect.ReopenSession(s.rec.session, from),
+                    Effect.Log(EventBody.Continue(epochOf(m), from.value, gapMs = ((e.at - s.continueUntil) / MonoNanos.PER_MS + cfg.continueWindowMs).toInt().coerceAtLeast(0), keywordId = e.det.keyword.id)),
+                    Effect.KeywordSet(KeywordSetName.RECORDING), Effect.Earcon(EarconKind.WAKE),
+                ),
+            )
+        }
+        e is CaptureEvent.Tick && e.at > s.continueUntil + cfg.continueGraceMs * MonoNanos.PER_MS ->                     // row 44
+            seal(m, s.rec.session, s.reason, e.at)
         e is CaptureEvent.RecordNow || (e is CaptureEvent.KeywordDetected && e.det.keyword.role == KeywordRole.START) -> // row 45
             seal(m, s.rec.session, s.reason, e.at).then { idle(it.copy(state = CaptureState.Idle(e.at)), CaptureState.Idle(e.at), e) }
         e is CaptureEvent.Discard -> cancel(m, s.rec.session, e.at, cancelVia(e.source), null, closed = true)             // row 46
@@ -358,6 +378,16 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         e is CaptureEvent.CallState && e.inCall -> seal(m, s.rec.session, s.reason, e.at).then { pauseFor(it, PauseReason.PhoneCall, e.at) }
         e is CaptureEvent.AudioFailed -> seal(m, s.rec.session, s.reason, e.at).then { pauseFor(it, PauseReason.AudioFault(e.code), e.at) }
         else -> m.stay()
+    }
+
+    /**
+     * Row 43: "continue" within `continueWindowMs` of the stop. Judged by where the phrase **started**
+     * (same epoch), since the spotter reports it after it ends; otherwise by when it was heard.
+     */
+    private fun continueInWindow(m: CaptureModel, s: CaptureState.Closing, e: CaptureEvent.KeywordDetected): Boolean {
+        if (e.at <= s.continueUntil) return true
+        val sameEpoch = s.endEpoch != null && s.endEpoch == e.det.epoch && e.det.epoch == epochOf(m)
+        return sameEpoch && e.det.startFrame.value - s.endFrame.value <= cfg.continueWindowMs * CaptureParams.FRAMES_PER_MS
     }
 
     // ---- Finalizing ---------------------------------------------------------------------------------
