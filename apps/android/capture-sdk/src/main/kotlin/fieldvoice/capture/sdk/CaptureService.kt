@@ -11,6 +11,7 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import fieldvoice.capture.sdk.bench.AudioProgress
 import fieldvoice.capture.sdk.bench.BenchRunner
+import fieldvoice.capture.sdk.feedback.AndroidFeedback
 import fieldvoice.capture.sdk.kws.LazyListener
 import fieldvoice.capture.sdk.kws.Listening
 import fieldvoice.capture.sdk.runtime.CaptureController
@@ -53,7 +54,10 @@ class CaptureService : Service(), CaptureHost {
     private var wakeLock: PowerManager.WakeLock? = null
     /** Only when `CaptureSdkConfig.mediaButtonTrigger` is on (off by default, 10 §3 T3). */
     private var mediaButton: MediaButtonTrigger? = null
-    private var inForeground = false
+    /** Read by the feedback thread: earcons and speech only while in the foreground (F5). */
+    @Volatile private var inForeground = false
+    /** Earcons, speech and haptics (T3.4), on their own thread. */
+    private lateinit var feedback: AndroidFeedback
     /** Uploads during the shift (F4); created on the capture thread (it opens the encrypted database). */
     private var inService: InServiceUploader? = null
     /** F6: swipes of the ongoing notification in this shift (capture thread). */
@@ -72,6 +76,12 @@ class CaptureService : Service(), CaptureHost {
         super.onCreate()
         val rt = CaptureSdk.runtime()
         notifications = CaptureNotifications(this).also { it.ensureChannel() }
+        feedback = AndroidFeedback(
+            this,
+            foreground = { inForeground },
+            verbose = { CaptureSdk.verboseFeedback },
+            log = { name, fields -> rt.config.telemetry.event(name, fields) },
+        )
         executor = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "fv-capture-state") }
         // First task on the capture thread, so every later controller call sees it.
         executor.execute {
@@ -157,6 +167,7 @@ class CaptureService : Service(), CaptureHost {
         if (!executor.awaitTermination(10, TimeUnit.SECONDS)) CaptureSdk.telemetry.event("capture_thread_stop_timeout")
         bench?.stop()
         bench = null
+        feedback.shutdown(FEEDBACK_DRAIN_MS)
         wakeLock(false, 0)
         // Whatever the shift didn't finish uploading continues as WorkManager work (08 §3.5).
         inService?.let { CaptureSdk.handOff(it) }
@@ -223,8 +234,8 @@ class CaptureService : Service(), CaptureHost {
     }
 
     override fun cue(effect: Effect) {
-        // Earcons, speech and haptics come with M3; alerts are notifications on the `alerts` channel.
-        if (effect is Effect.Alert) notifications.postShiftAlert(effect.kind, effect.cancel)
+        // Alerts are notifications on the `alerts` channel; the rest is sound, speech or a vibration.
+        if (effect is Effect.Alert) notifications.postShiftAlert(effect.kind, effect.cancel) else feedback.cue(effect)
     }
 
     override fun wakeLock(on: Boolean, timeoutMs: Long) {
@@ -243,6 +254,8 @@ class CaptureService : Service(), CaptureHost {
     }
 
     override fun stopService() {
+        // Audio focus needs the FGS (F5): play the shift's last cues ("Listening off") before leaving it.
+        if (inForeground) feedback.awaitIdle(FEEDBACK_DRAIN_MS)
         if (inForeground) ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         inForeground = false
         stopSelf()
@@ -251,6 +264,8 @@ class CaptureService : Service(), CaptureHost {
     private companion object {
         const val TICK_MS = 250L
         const val RECOVERY_WAIT_MS = 15_000L
+        /** An earcon and a short line of speech. */
+        const val FEEDBACK_DRAIN_MS = 3_000L
         /** The compiled recording cap (12 R2) + 60 s. */
         const val WAKE_LOCK_TIMEOUT_MS = CaptureParams.MAX_DURATION_CAP_MS + CaptureParams.WAKE_LOCK_SLACK_MS
     }

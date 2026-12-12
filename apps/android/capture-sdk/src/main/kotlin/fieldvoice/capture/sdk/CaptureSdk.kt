@@ -363,6 +363,14 @@ object CaptureSdk {
         return report
     }
 
+    /**
+     * 04 §1.2 verbose mode: earcons plus short speech (the default). False is quiet mode: earcons, and
+     * speech only where a sound alone can't explain (errors, pauses).
+     */
+    var verboseFeedback: Boolean
+        get() = runtime?.app?.let { fieldvoice.capture.sdk.feedback.FeedbackPrefs.verbose(it) } ?: true
+        set(v) = fieldvoice.capture.sdk.feedback.FeedbackPrefs.setVerbose(runtime().app, v)
+
     /** F6: the service stopped re-posting its notification after a second swipe. */
     internal fun setNotificationHidden(hidden: Boolean) {
         notificationHidden = hidden
