@@ -215,6 +215,7 @@ Write the decisions back into this plan.
 **T3.4 Earcons and feedback.** deps: T3.2.
 - Does: the earcon set from 04 §1.2; audio focus only while the FGS runs (F5); a Live Update notification only while Recording (F10); no earcons during a call.
 - Test: reducer invariant 4.
+- Done (see 13-progress): earcons are synthesised in code (`feedback/Earcons`), not shipped as audio files, so their contours are tested; haptic twins come from the reducer; speech covers every `Speak` key and never says a keyword. No wake-word threshold boost during cues (it rebuilds the spotter's streams and would cut a "continue" said just after the stop earcon); T4.4's read-back is where it belongs. Not done: the 04 §1.2 volume floor and E3(d)'s loudspeaker mute.
 
 **T3.5 Interruptions.** deps: T3.3.
 - Does: Paused during a phone call, on the mic toggle, or on the user's pause, with a spoken notice and auto-resume; Bluetooth drop mid-Session starts a new epoch.
