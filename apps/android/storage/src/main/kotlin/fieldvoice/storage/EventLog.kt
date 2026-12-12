@@ -242,3 +242,28 @@ class EventRouter(private val shiftLog: EventLogWriter?) : EventSink {
         session?.flush(durable)
     }
 }
+
+/**
+ * A Session log that also keeps its lines in memory, so an urgent Session's events can upload while it is
+ * still recording (T3.6, 08 §3.5 hazard fast path). The file is encrypted in segments and can't be read
+ * back until closed; this copy can. Lines are encoded exactly as [inner] writes them. Holds at most
+ * [maxBytes]: past that, [snapshot] keeps the first lines (the start and the urgent hint) and drops the rest.
+ */
+class LiveEventCopy(private val inner: EventLogWriter, private val maxBytes: Int = DEFAULT_MAX_BYTES) : EventLogWriter by inner {
+    private val lock = Any()
+    private val buf = java.io.ByteArrayOutputStream()
+
+    override fun append(tMonoNs: Long, boot: Int, body: EventBody, tUtcMs: Long?): SessionEvent {
+        val e = inner.append(tMonoNs, boot, body, tUtcMs)
+        val line = (FieldVoiceJson.encodeToString(SessionEvent.serializer(), e) + "\n").toByteArray()
+        synchronized(lock) { if (buf.size() + line.size <= maxBytes) buf.write(line, 0, line.size) }
+        return e
+    }
+
+    /** Every complete line appended so far (any thread). */
+    fun snapshot(): ByteArray = synchronized(lock) { buf.toByteArray() }
+
+    companion object {
+        const val DEFAULT_MAX_BYTES = 1 shl 20
+    }
+}

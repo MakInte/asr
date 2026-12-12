@@ -52,6 +52,25 @@ class SessionRepositoryTest {
         return s
     }
 
+    @Test fun `a late urgent hint un-acknowledges the open once, and an in-flight plain ack can't hide it`(): Unit = runBlocking {
+        val s = recording()
+        assertTrue(repo.markServerAcked(s.id, urgentSent = false))
+        assertTrue(repo.markUrgent(s.id))
+        repo.get(s.id)!!.let { assertTrue(it.urgentHint); assertFalse(it.serverAcked, "the server must hear the hint") }
+        // a PUT sent before the hint finishes now: it must not count as telling the server
+        assertFalse(repo.markServerAcked(s.id, urgentSent = false))
+        assertFalse(repo.get(s.id)!!.serverAcked)
+        assertTrue(repo.markServerAcked(s.id, urgentSent = true))
+        // marking again changes nothing: still acknowledged
+        assertTrue(repo.markUrgent(s.id))
+        assertTrue(repo.get(s.id)!!.serverAcked)
+        // urgent from the start: acknowledged by its first open
+        val u = recording(urgent = true)
+        assertTrue(repo.markServerAcked(u.id, urgentSent = true))
+        assertTrue(repo.markUrgent(u.id))
+        assertTrue(repo.get(u.id)!!.serverAcked)
+    }
+
     @Test fun `create is idempotent and must start RECORDING`(): Unit = runBlocking {
         val s = recording()
         assertFalse(repo.createRecording(s.copy(micRoute = "bt_sco")))

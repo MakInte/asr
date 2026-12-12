@@ -92,8 +92,20 @@ interface SessionDao {
     @Query("UPDATE session SET leaseOwner = NULL, leaseUntilUtcMs = NULL WHERE id = :id AND leaseOwner = :owner")
     suspend fun releaseLease(id: String, owner: String): Int
 
-    @Query("UPDATE session SET serverAcked = 1 WHERE id = :id")
-    suspend fun markServerAcked(id: String): Int
+    /**
+     * The server holds `open.json`. [urgentSent]: whether that PUT carried the urgent hint. If the row turned
+     * urgent while the PUT was in flight it stays unacknowledged, so the next run sends the hint (T3.6).
+     */
+    @Query("UPDATE session SET serverAcked = 1 WHERE id = :id AND (urgentHint = 0 OR :urgentSent)")
+    suspend fun markServerAcked(id: String, urgentSent: Boolean): Int
+
+    /**
+     * The urgent hint arrived after the Session started (T3.6, 12 R7). A row that wasn't urgent yet is
+     * unacknowledged again, so the uploader repeats `PUT /sessions/{sid}` with `urgent_hint` (the server
+     * upgrades the open Session). Idempotent. SQLite evaluates the SET expressions on the old row.
+     */
+    @Query("UPDATE session SET serverAcked = CASE WHEN urgentHint = 1 THEN serverAcked ELSE 0 END, urgentHint = 1 WHERE id = :id")
+    suspend fun markUrgent(id: String): Int
 
     /** A Session adopted after enrolment (T2.6) has a rewritten manifest; only sealed rows carry one. */
     @Query("UPDATE session SET manifestSha256 = :sha WHERE id = :id AND manifestSha256 IS NOT NULL")

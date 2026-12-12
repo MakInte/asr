@@ -124,6 +124,26 @@ class EventLogTest {
         assertEquals(listOf(2L, 3L), s.map { it.tMonoNs })
     }
 
+    @Test fun `the live copy holds exactly the file's lines, up to its cap`() {
+        val store = SessionFileStore(tmp.root, PlaintextFileCipher)
+        store.create(sampleOpen())
+        val id = SessionId(SID)
+        val live = LiveEventCopy(store.openEventLog(id))
+        live.append(1, 7, EventBody.State("recording", "idle"))
+        live.append(2, 7, loc, tUtcMs = 1_765_390_000_000L)
+        val snap = live.snapshot()
+        live.close()
+        assertEquals(store.dir(id).events.readText(), String(snap), "same bytes as the log (T3.6 partial upload)")
+
+        store.create(sampleOpen(sid = "01JF3Z8Q4K7M2N5P8R1S3T6V9X"))
+        val small = LiveEventCopy(store.openEventLog(SessionId("01JF3Z8Q4K7M2N5P8R1S3T6V9X")), maxBytes = snap.size - 1)
+        small.append(1, 7, EventBody.State("recording", "idle"))
+        small.append(2, 7, loc, tUtcMs = 1_765_390_000_000L)
+        assertEquals(1, String(small.snapshot()).count { it == '\n' }, "past the cap: whole lines from the start")
+        assertEquals(2, small.nextSeq)
+        small.close()
+    }
+
     @Test fun `concurrent appends keep seq unique and increasing in file order`() {
         val store = SessionFileStore(tmp.root, PlaintextFileCipher)
         val log = store.openShiftLog(ShiftId(SHIFT))

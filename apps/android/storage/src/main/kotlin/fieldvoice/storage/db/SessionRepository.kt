@@ -173,7 +173,10 @@ class SessionRepository(
     suspend fun markChunkUploaded(id: String, seq: Int): Boolean = chunks.markUploaded(id, seq, nowUtcMs()) == 1
 
     /** `PUT /sessions/{sid}` was accepted: chunks may follow. */
-    suspend fun markServerAcked(id: String): Boolean = sessions.markServerAcked(id) == 1
+    suspend fun markServerAcked(id: String, urgentSent: Boolean = false): Boolean = sessions.markServerAcked(id, urgentSent) == 1
+
+    /** The urgent hint came after the start: the next upload run re-opens the Session with it (T3.6). */
+    suspend fun markUrgent(id: String): Boolean = sessions.markUrgent(id) == 1
 
     /** A failed upload attempt: count it and keep the error and the next attempt time for support and UI. */
     suspend fun recordAttempt(id: String, error: String?, nextAttemptUtcMs: Long? = null): Boolean =
