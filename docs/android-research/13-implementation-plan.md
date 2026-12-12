@@ -225,6 +225,7 @@ Write the decisions back into this plan.
 **T3.6 Urgent hint and hazard fast path.** deps: T3.1, T2.6.
 - Does: the urgent hint is set only from a local signal (the urgent keyword, the Hazard button or a report-type preset; 12 R7); while recording, chunks and partial events upload immediately; Wi-Fi-only is ignored for urgent Sessions.
 - Server: a per-device rate limit on the urgent hint (in T2.4's slice).
+- Done (see 13-progress): the hint comes from the urgent keyword, the Hazard button (`CaptureSdk.hazard()`, home screen, the recording notification's Mark urgent) or `CaptureSdkConfig.reportType.urgentByDefault`; nothing remote sets it. A hint after the start marks the Room row and the next upload run repeats the open with `urgent_hint`, which the server now accepts once while `receiving` (same limit, same placeholder). While an urgent Session records, its events so far go to the new `PUT /sessions/{sid}/partial-events` after each chunk (from an in-memory copy: the encrypted log can't be read until closed). Wi-Fi-only is a user setting (`CaptureSdk.wifiOnlyUploads`); on a metered network the in-service uploader hands non-urgent Sessions to WorkManager (UNMETERED). Not done: server-urgent (`urgentServer`) handling, which comes with the result fetch (T4.2).
 
 **T3.7 Fixture replay suite.** deps: T3.3, T3.5.
 - Does: every case in 08 §9.2 except the Kannada one, both on the JVM and through Hilt-injected on-device replay; run on the 16 KB-page emulator image.
