@@ -29,6 +29,7 @@ from fastapi.testclient import TestClient
 from fieldvoice_api import admin
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import create_app
+from fieldvoice_api.push import RecordingPushSender
 from fieldvoice_api.settings import Settings
 from fieldvoice_api.store import MemoryStore
 
@@ -218,16 +219,22 @@ def store():
 
 
 @pytest.fixture(scope="session")
-def client(pg, store):
-    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()))
+def pushes():
+    """Every push both apps send (T4.2). Tests tell theirs apart by the device's token."""
+    return RecordingPushSender()
+
+
+@pytest.fixture(scope="session")
+def client(pg, store, pushes):
+    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()), push=pushes)
     with TestClient(app) as c:
         yield c
 
 
 @pytest.fixture(scope="session")
-def stub_client(pg, store):
+def stub_client(pg, store, pushes):
     """The same database with the stub report endpoint on (plan 13 T4.1)."""
-    app = create_app(make_settings(pg, stub_reports=True), store=store, keys=StaticKeySource(jwks()))
+    app = create_app(make_settings(pg, stub_reports=True), store=store, keys=StaticKeySource(jwks()), push=pushes)
     with TestClient(app) as c:
         yield c
 

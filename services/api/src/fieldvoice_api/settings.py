@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     stub_reports: bool = False
     stub_fixtures_dir: str | None = None          # default: schemas/fixtures/review-bundle found upwards
 
+    # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent
+    # (no FCM sender until there is a Firebase project); `none` drops them.
+    push_sender: Literal["log", "none"] = "log"
+
     @property
     def jwks_url(self) -> str:
         return self.oidc_jwks_url or self.oidc_issuer.rstrip("/") + "/protocol/openid-connect/certs"

@@ -26,6 +26,8 @@ from .db import Database, Principal
 from .deps import db, require
 from .digest import jcs
 from .problems import ApiError, not_found
+from .push import session_device_token
+from .push import sync as push_sync
 from .report_store import SEVERITY_RANK, etag, render
 from .sessions import ULID_RE, read_json, validation_errors
 
@@ -253,6 +255,10 @@ async def revise_report(rid: Rid, request: Request, if_match: IfMatch = None, id
         new, rev_id = await save(conn, p, row, kind="revision", raw=raw, digest=digest, key=idem, before=before,
                                  rerun=rerun, body=body_cols, report_type=report["type"],
                                  severity=report["severity"], **changes)
+        # Someone else changed the author's report: their phone refetches it (T4.2). Normal priority, since
+        # nothing new needs their review now.
+        token = await session_device_token(conn, row["session_id"]) if row["user_id"] != p.user_id else None
+    await push_sync(request.app.state.push, token, high=False)
     return accepted(rev_id, new["version"], rerun)
 
 

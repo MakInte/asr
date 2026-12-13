@@ -14,6 +14,7 @@ from . import devices, reports, sessions
 from .auth import JwksKeySource, KeySource, Verifier
 from .db import Database
 from .problems import ApiError, problem
+from .push import PushSender, make_sender
 from .settings import Settings
 from .store import FileStore, ObjectStore, S3Store
 from .stub import FixtureCatalog, find_fixtures_dir
@@ -31,7 +32,7 @@ def make_store(s: Settings) -> ObjectStore:
 
 
 def create_app(settings: Settings | None = None, *, store: ObjectStore | None = None,
-               keys: KeySource | None = None) -> FastAPI:
+               keys: KeySource | None = None, push: PushSender | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -47,6 +48,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
     app.state.settings = settings
     app.state.db = Database(settings.database_url, settings.db_pool_max)
     app.state.store = store or make_store(settings)
+    app.state.push = push or make_sender(settings.push_sender)
     app.state.fixtures = FixtureCatalog(find_fixtures_dir(settings.stub_fixtures_dir)) if settings.stub_reports else None
     app.state.verifier = Verifier(keys or JwksKeySource(settings.jwks_url), issuer=settings.oidc_issuer,
                                   audience=settings.oidc_audience, algorithms=settings.oidc_algorithms)

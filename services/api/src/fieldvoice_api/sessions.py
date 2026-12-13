@@ -19,6 +19,8 @@ from .db import Database, Principal
 from .deps import db, require, store
 from .digest import jcs, parse_repr_digest, repr_digest
 from .problems import ApiError, not_found
+from .push import session_device_token
+from .push import sync as push_sync
 from .report_store import create_placeholder, create_stub_result, session_reports, stub_result
 from .store import ObjectStore
 from .stub import HEADER as STUB_HEADER
@@ -140,6 +142,19 @@ async def mark_complete_if_done(conn, row, chunks: dict[int, bytes], parts: set[
             """UPDATE app.session SET state = 'queued', completed_at = now()
                WHERE id = %s RETURNING *""", (row["id"],))).fetchone()
     return row
+
+
+async def result_push_token(conn, request: Request, before, after) -> str | None:
+    """The device to tell "fetch your result" (T4.2), when this request completed the Session. Only the
+    stub has results at completion; the pipeline will push when it has one (separate server plan)."""
+    if request.app.state.fixtures is None or before["state"] != "receiving" or after["state"] != "queued":
+        return None
+    return await session_device_token(conn, after["id"])
+
+
+async def push_result_ready(request: Request, token: str | None) -> None:
+    # High priority: there is something to review (08 F9). Sent after the commit, best effort.
+    await push_sync(request.app.state.push, token, high=True)
 
 
 def session_view(row, chunks: dict[int, bytes], parts: set[int]) -> dict[str, Any]:
@@ -309,7 +324,9 @@ async def put_chunk(
                 "SELECT sha256, received_at FROM app.audio_chunk WHERE session_id = %s AND seq = %s",
                 (sid, seq))).fetchone()
             return chunk_dup_or_conflict(seq, bytes(dup["sha256"]), actual, dup["received_at"])
-        await mark_complete_if_done(conn, row, await stored_chunks(conn, sid), await stored_parts(conn, sid))
+        done = await mark_complete_if_done(conn, row, await stored_chunks(conn, sid), await stored_parts(conn, sid))
+        token = await result_push_token(conn, request, row, done)
+    await push_result_ready(request, token)
     return JSONResponse({"status": "stored", "seq": seq, "sha256": actual.hex(), "received_at": iso(ins["received_at"])},
                         status_code=201)
 
@@ -384,7 +401,9 @@ async def put_events(
                 (sid, part))).fetchone()
             return part_dup_or_conflict(part, bytes(dup["sha256"]), actual, dup["received_at"])
         await insert_context_events(conn, p, sid, events)
-        await mark_complete_if_done(conn, row, await stored_chunks(conn, sid), await stored_parts(conn, sid))
+        done = await mark_complete_if_done(conn, row, await stored_chunks(conn, sid), await stored_parts(conn, sid))
+        token = await result_push_token(conn, request, row, done)
+    await push_result_ready(request, token)
     return JSONResponse({"status": "stored", "part": part, "sha256": actual.hex(), "received_at": iso(ins["received_at"])},
                         status_code=201)
 
@@ -519,9 +538,11 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
                 raise ApiError(409, "chunk_digest_mismatch", f"chunk {seq} is stored with another digest")
         if any(part > body.events_parts for part in parts):
             raise ApiError(409, "session_conflict", "more event parts are stored than declared")
-        row = await mark_complete_if_done(conn, row, chunks, parts)
+        before, row = row, await mark_complete_if_done(conn, row, chunks, parts)
+        token = await result_push_token(conn, request, before, row)
         view = session_view(row, chunks, parts)
         rcpt = receipt(row, chunks)
+    await push_result_ready(request, token)
     return JSONResponse({"session": view, "receipt": rcpt}, status_code=200 if rcpt else 202)
 
 
