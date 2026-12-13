@@ -219,9 +219,9 @@ paths:
         - oidc: [upload]
         - oidc: [read]
       tags: [sessions]
-      summary: The events of an urgent session so far, while it is still recording (replaceable)
+      summary: The events of an urgent session so far, before its seal (replaceable)
       description: |
-        Hazard fast path (09 §4.7, 08 §3.5): while an urgent session records, the phone sends its
+        Hazard fast path (09 §4.7, 08 §3.5): while an urgent session is still open, the phone sends its
         `events.jsonl` so far, each time replacing the last copy, so the server sees the context before
         the seal. Not part of the sealed upload: the numbered parts follow at finalize, and events already
         stored are not duplicated. Accepted only while the session is `receiving` and before finalize
