@@ -195,10 +195,12 @@ def test_no_server_initiated_channels():
 
 
 def test_push_messages_only_ask_the_phone_to_fetch():
-    kinds = SPEC["components"]["schemas"]["PushMessage"]["properties"]["kind"]["enum"]
-    assert set(kinds) <= {"result_ready", "report_updated"}, "a new push kind needs an R10 review"
-    for k in kinds:
-        assert not words(k) & FORBIDDEN
+    """10 §0.8: the one push is `{"t": "sync", "v": "1"}`. Any new field or value needs an R10 review."""
+    push = SPEC["components"]["schemas"]["PushMessage"]
+    assert push["additionalProperties"] is False
+    assert set(push["properties"]) == {"t", "v"}, "push content needs an R10 and 10 §7.4 review"
+    assert push["properties"]["t"] == {"const": "sync"}
+    assert not words(push["properties"]["t"]["const"]) & FORBIDDEN
 
 
 def test_no_inline_property_or_enum_mentions_capture():

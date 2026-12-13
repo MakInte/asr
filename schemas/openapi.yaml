@@ -402,7 +402,7 @@ paths:
         - oidc: [read]
       tags: [devices]
       summary: Rotate the FCM token
-      description: The server only ever sends the data messages in `PushMessage`.
+      description: The server only ever sends the content-free data message in `PushMessage`.
       requestBody:
         required: true
         content:
@@ -741,13 +741,16 @@ components:
     PushMessage:
       type: object
       description: |
-        The only FCM data messages the server sends. Each one tells the phone to **fetch** something;
-        none can make the phone listen (12 R10). The phone ignores any other `kind`.
-      required: [kind]
+        The only FCM data message the server sends (10 §0.8, §7.4; plan 13 T4.2): "fetch over your
+        authenticated channel". It carries no ids, names, places, severities or text, because FCM is not
+        end-to-end encrypted, and nothing in it can make the phone listen (12 R10). FCM data values are
+        strings, hence `"1"`. Priority is FCM metadata, not content: high when there is something to review
+        (08 F9), normal otherwise. The phone ignores any other message.
+      required: [t, v]
+      additionalProperties: false
       properties:
-        kind: { enum: [result_ready, report_updated] }
-        session_id: { $ref: '#/components/schemas/Ulid' }
-        report_id: { type: string }
+        t: { const: sync }
+        v: { const: "1" }
 
     TrailReceipt:
       type: object
