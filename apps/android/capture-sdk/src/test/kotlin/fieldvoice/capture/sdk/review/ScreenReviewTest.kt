@@ -13,6 +13,8 @@ import fieldvoice.core.model.session.SessionPurpose
 import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.storage.SessionFileStore
+import fieldvoice.storage.db.DraftText
+import fieldvoice.storage.db.DraftTranscriptEntity
 import fieldvoice.storage.db.FieldVoiceDatabase
 import fieldvoice.storage.db.OutboxStatus
 import fieldvoice.storage.db.ReportEntity
@@ -22,6 +24,7 @@ import fieldvoice.storage.db.SessionEntity
 import fieldvoice.storage.db.SessionRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Rule
@@ -49,15 +52,65 @@ class ScreenReviewTest {
 
     private fun rev() = RevisionId("01JF3Z8Q4K7M2N5P8R1S3T%04d".format(++seq))
 
-    private fun stored(fixture: String = "screen-only", urgent: Boolean = false): ReportEntity = runBlocking {
+    private fun stored(
+        fixture: String = "screen-only", urgent: Boolean = false, withTranscript: Boolean = true, version: Int? = null,
+    ): ReportEntity = runBlocking {
         val dir = File(System.getProperty("fieldvoice.schemasDir"), "fixtures/review-bundle")
         val b = FieldVoiceJson.decodeFromString(ReviewBundle.serializer(), File(dir, "$fixture.json").readText())
-        val r = b.reports.single()
+        val r = b.reports.single().let { if (version != null) it.copy(version = version) else it }
         ReportEntity(
             reportId = r.id, sessionId = b.session.id, version = r.version, reportType = r.type, status = ReportStatus.NEEDS_REVIEW,
             severity = r.severity, urgent = urgent, reviewPolicy = "", fetchedUtcMs = 0,
-            payloadJson = FieldVoiceJson.encodeToString(ReviewItem.serializer(), ReviewItem(r, b.transcript)),
+            payloadJson = FieldVoiceJson.encodeToString(ReviewItem.serializer(), ReviewItem(r, b.transcript.takeIf { withTranscript })),
         ).also { repo.storeReport(it) }
+    }
+
+    private fun draft(sessionId: String) = DraftTranscriptEntity(
+        sessionId, "sherpa-onnx-asr", "nemo-480ms-int8", "wire down across elm street",
+        """[{"w":"wire","startMs":400,"endMs":700,"conf":0.91},{"w":"down","startMs":700,"endMs":1000,"conf":0.42},""" +
+            """{"w":"across","startMs":1000,"endMs":1400},{"w":"elm","startMs":1400,"endMs":1700},{"w":"street","startMs":1700,"endMs":2200}]""",
+        1_000,
+    )
+
+    @Test fun `the draft previews until the server's transcript arrives (T5_17)`() = runBlocking {
+        // The not-ready answer's urgent placeholder (T3.6): a report, no transcript yet.
+        val placeholder = stored("hazard-urgent", urgent = true, withTranscript = false)
+        assertEquals(null, screen.observe(placeholder.reportId).first()!!.draft, "no draft made yet")
+
+        repo.saveDraft(draft(placeholder.sessionId))
+        val shown = withTimeout(5_000) { screen.observe(placeholder.reportId).first { it?.draft != null } }!!
+        assertEquals("wire down across elm street", shown.draft!!.text)
+        assertEquals(listOf("wire", "down", "across", "elm", "street"), shown.draft!!.words.map { it.w })
+        assertEquals(400L, shown.draft!!.words.first().startMs)
+        assertEquals(null, shown.item.transcript)
+
+        // The processed result: the same report with the server's transcript. It replaces the draft.
+        stored("hazard-urgent", urgent = true, version = placeholder.version + 1)
+        val replaced = withTimeout(5_000) { screen.observe(placeholder.reportId).first { it?.item?.transcript != null } }!!
+        assertEquals(null, replaced.draft)
+        assertTrue(replaced.item.transcript!!.segments.single().text.startsWith("urgent, wire down"))
+    }
+
+    @Test fun `the queue shows the draft only until the result is on the phone (T5_17)`() {
+        fun s(st: SessionStatus) = SessionEntity(
+            id = "s", shiftId = "sh", toolId = "t", purpose = SessionPurpose.REPORT, trigger = Trigger.APP_BUTTON, status = st,
+            statusChangedUtcMs = 0, createdUtcMs = 5, createdMonoNs = 0, bootCount = 0, epochStart = 0, startFrame = 0,
+            urgentHint = false, micRoute = "builtin", dirPath = "/x",
+        )
+        for (st in listOf(SessionStatus.SEALED, SessionStatus.UPLOADING, SessionStatus.UPLOADED, SessionStatus.FAILED)) {
+            assertEquals("gas leak", ScreenReview.item(s(st), null, emptyList(), "gas leak").draft, st.name)
+        }
+        val r = ReportEntity("r", "s", 1, "t", ReportStatus.NEEDS_REVIEW, Severity.LOW, false, "", "{}", 0)
+        for (st in listOf(SessionStatus.RESULT_READY, SessionStatus.REVIEWING, SessionStatus.DONE, SessionStatus.TRASHED)) {
+            assertEquals(null, ScreenReview.item(s(st), r, emptyList(), "gas leak").draft, st.name)
+        }
+        assertEquals(null, ScreenReview.item(s(SessionStatus.UPLOADED), null, emptyList(), " ").draft)
+    }
+
+    @Test fun `the queue's rows carry each Session's draft text from Room`() = runBlocking {
+        repo.saveDraft(draft("01JF4A5E6F7G8H9J0K1M2N3P4Q"))
+        val rows = repo.observeQueueWithReports().first()
+        assertEquals(listOf(DraftText("01JF4A5E6F7G8H9J0K1M2N3P4Q", "wire down across elm street")), rows.drafts)
     }
 
     @Test fun `an edit shows at once over the stored copy and decides nothing`() = runBlocking {

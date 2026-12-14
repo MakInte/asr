@@ -296,7 +296,12 @@ class SessionRepository(
 
     /** The queue screen (T4.6, 04 §2.4): Sessions newest first, every report and every outbox row. */
     fun observeQueueWithReports(): Flow<QueueRows> =
-        combine(sessions.observeQueue(), db.reports().observeAll(), db.revisions().observeAll()) { s, r, v -> QueueRows(s, r, v) }
+        combine(sessions.observeQueue(), db.reports().observeAll(), db.revisions().observeAll(), db.drafts().observeTexts()) { s, r, v, d ->
+            QueueRows(s, r, v, d)
+        }
+
+    /** A Session's on-device draft as it appears (T5.17): the review screen previews it until the server's transcript is there. */
+    fun observeDraft(id: String): Flow<DraftTranscriptEntity?> = db.drafts().observe(id)
 
     /** A report with its outbox rows, for the review screen (T4.6): both change as edits are made and sent. */
     fun observeReportWithRevisions(reportId: String): Flow<Pair<ReportEntity?, List<RevisionOutboxEntity>>> =
@@ -466,4 +471,9 @@ class SessionRepository(
 }
 
 /** [SessionRepository.observeQueueWithReports]'s rows. */
-data class QueueRows(val sessions: List<SessionEntity>, val reports: List<ReportEntity>, val revisions: List<RevisionOutboxEntity>)
+data class QueueRows(
+    val sessions: List<SessionEntity>,
+    val reports: List<ReportEntity>,
+    val revisions: List<RevisionOutboxEntity>,
+    val drafts: List<DraftText> = emptyList(),
+)

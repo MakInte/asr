@@ -1,5 +1,6 @@
 package fieldvoice.capture.sdk.review
 
+import fieldvoice.capture.sdk.stt.DraftStt
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.review.ReviewItem
 import fieldvoice.core.model.review.Revision
@@ -9,6 +10,7 @@ import fieldvoice.core.model.session.SessionPurpose
 import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.storage.SessionFileStore
+import fieldvoice.storage.db.DraftTranscriptEntity
 import fieldvoice.storage.db.OutboxStatus
 import fieldvoice.storage.db.ReportEntity
 import fieldvoice.storage.db.ReportStatus
@@ -17,8 +19,11 @@ import fieldvoice.storage.db.SessionEntity
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.sync.review.LocalEdits
 import fieldvoice.sync.review.OutboxKind
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 /** A report's outcome on the phone (the Room status, for the UI). */
@@ -55,7 +60,25 @@ data class QueueItem(
     val stage: QueueStage,
     val report: QueueReport?,
     val lastError: String?,
+    /** The on-device draft's text (T5.17), only until the server's result is on the phone. */
+    val draft: String? = null,
 )
+
+/**
+ * The phone's draft transcript as the review screen previews it (T5.16, T5.17): shown, marked as a
+ * draft, while the report has no transcript from the server; the server's replaces it.
+ */
+data class DraftPreview(val text: String, val words: List<Word>, val modelId: String) {
+    /** [startMs] from the first sample of the Session's audio, like the server's word times. */
+    data class Word(val w: String, val startMs: Long, val conf: Float?)
+
+    companion object {
+        fun of(d: DraftTranscriptEntity): DraftPreview {
+            val words = runCatching { DraftStt.words(d.wordsJson) }.getOrDefault(emptyList())
+            return DraftPreview(d.text, words.map { Word(it.w, it.startMs, it.conf) }, d.modelId)
+        }
+    }
+}
 
 /** The queue screen's content; [lastSyncedUtcMs]: the last upload accepted or result fetched. */
 data class QueueSnapshot(val items: List<QueueItem>, val lastSyncedUtcMs: Long?) {
@@ -78,6 +101,8 @@ data class ReviewView(
     val conflict: Boolean,
     /** When the Session was recorded (wall clock), if the phone still has it. */
     val recordedUtcMs: Long? = null,
+    /** The on-device draft while [item] has no transcript from the server yet (T5.17). */
+    val draft: DraftPreview? = null,
 )
 
 /**
@@ -93,16 +118,22 @@ class ScreenReview(
     fun queue(): Flow<QueueSnapshot> = repo().observeQueueWithReports().map { q ->
         val reports = q.reports.associateBy { it.sessionId }
         val rows = q.revisions.groupBy { it.reportId }
+        val drafts = q.drafts.associate { it.sessionId to it.text }
         val items = q.sessions.filter { it.purpose != SessionPurpose.SLOT_ANSWER }.map { s ->
             val r = reports[s.id]
-            item(s, r, r?.let { rows[it.reportId] }.orEmpty())
+            item(s, r, r?.let { rows[it.reportId] }.orEmpty(), drafts[s.id])
         }
         val synced = (q.sessions.mapNotNull { it.committedUtcMs } + q.reports.map { it.fetchedUtcMs }).maxOrNull()
         QueueSnapshot(items, synced)
     }.distinctUntilChanged()
 
-    fun observe(reportId: String): Flow<ReviewView?> = repo().observeReportWithRevisions(reportId).map { (r, rows) ->
-        r?.let { view(it, rows)?.copy(recordedUtcMs = repo().get(it.sessionId)?.createdUtcMs) }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observe(reportId: String): Flow<ReviewView?> = repo().observeReportWithRevisions(reportId).flatMapLatest { (r, rows) ->
+        if (r == null) return@flatMapLatest flowOf(null)
+        val recorded = repo().get(r.sessionId)?.createdUtcMs
+        repo().observeDraft(r.sessionId).map { d ->
+            view(r, rows)?.let { v -> v.copy(recordedUtcMs = recorded, draft = preview(v, d)) }
+        }
     }.distinctUntilChanged()
 
     /**
@@ -143,7 +174,19 @@ class ScreenReview(
 
         fun phase(s: ReportStatus) = ReportPhase.valueOf(s.name)
 
-        internal fun item(s: SessionEntity, r: ReportEntity?, rows: List<RevisionOutboxEntity>): QueueItem {
+        /**
+         * The Session statuses before the server's result is on the phone: the queue shows the draft then
+         * (FAILED too: it is what the worker said). From RESULT_READY on, the server's words replace it.
+         */
+        val DRAFT_SHOWN = setOf(
+            SessionStatus.CLOSING, SessionStatus.SEALED, SessionStatus.UPLOADING, SessionStatus.UPLOADED, SessionStatus.FAILED,
+        )
+
+        /** The draft for [v] while its report has no server transcript (an urgent placeholder, T3.6); else null. */
+        fun preview(v: ReviewView, d: DraftTranscriptEntity?): DraftPreview? =
+            if (d != null && v.item.transcript?.segments.isNullOrEmpty()) DraftPreview.of(d) else null
+
+        internal fun item(s: SessionEntity, r: ReportEntity?, rows: List<RevisionOutboxEntity>, draft: String? = null): QueueItem {
             val unsent = rows.count { it.status in UNSETTLED }
             val stage = when (s.status) {
                 SessionStatus.RECORDING, SessionStatus.CLOSING, SessionStatus.SEALED -> QueueStage.RECORDED
@@ -163,7 +206,10 @@ class ScreenReview(
                 val title = runCatching { FieldVoiceJson.decodeFromString(ReviewItem.serializer(), it.payloadJson).report.title }.getOrNull()
                 QueueReport(it.reportId, it.version, title, it.reportType, it.severity, phase(it.status), rows.any { row -> row.status == OutboxStatus.CONFLICT })
             }
-            return QueueItem(s.id, s.createdUtcMs, s.durationMs, s.urgentHint || s.urgentServer, stage, report, s.lastError)
+            return QueueItem(
+                s.id, s.createdUtcMs, s.durationMs, s.urgentHint || s.urgentServer, stage, report, s.lastError,
+                draft = draft?.takeIf { it.isNotBlank() && s.status in DRAFT_SHOWN },
+            )
         }
 
         internal fun view(r: ReportEntity, rows: List<RevisionOutboxEntity>): ReviewView? {

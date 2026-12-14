@@ -340,6 +340,13 @@ interface DraftTranscriptDao {
     @Query("SELECT * FROM draft_transcript WHERE sessionId = :id")
     suspend fun get(id: String): DraftTranscriptEntity?
 
+    @Query("SELECT * FROM draft_transcript WHERE sessionId = :id")
+    fun observe(id: String): Flow<DraftTranscriptEntity?>
+
+    /** Every draft's text, for the queue's preview line (T5.17); the words stay in the table. */
+    @Query("SELECT sessionId, text FROM draft_transcript")
+    fun observeTexts(): Flow<List<DraftText>>
+
     /** The on-device transcript is the Session's words: it goes with the audio (T5.5). */
     @Query("DELETE FROM draft_transcript WHERE sessionId = :id")
     suspend fun delete(id: String): Int

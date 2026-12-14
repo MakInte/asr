@@ -187,6 +187,9 @@ data class DraftTranscriptEntity(
     val createdUtcMs: Long,
 )
 
+/** A draft's text alone (the queue's preview line, T5.17). */
+data class DraftText(val sessionId: String, val text: String)
+
 @Entity(tableName = "push_token")
 data class PushTokenEntity(
     @PrimaryKey val id: Int = 1,
