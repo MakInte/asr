@@ -386,13 +386,18 @@ object CaptureSdk {
         // VAD drives the silence knock and stop too (CaptureParams.vad); without it, buttons only.
         val models = File(app.noBackupFilesDir, "models")
         val listening = Listening.available(models)
-        val identity = identity(app, config).let { if (listening) it.copy(engines = Listening.engines) else it }
+        val drafting = config.draftStt && DraftStt.available(models)
+        // The engines each Session records (open.json and the manifest): the draft engine too when it will run (T5.17).
+        val identity = identity(app, config).let { id ->
+            val engines = if (listening) Listening.engines else id.engines
+            id.copy(engines = engines.copy(draftAsr = DraftStt.engine.takeIf { drafting }))
+        }
         val rt = Runtime(
             app, clock, store, cipher, LocationTrail(), identity, SessionCatalog(store),
             CaptureParams(maxDurationMs = config.maxRecordingMs, vad = listening, urgentByDefault = config.reportType?.urgentByDefault == true),
             config.mediaButtonTrigger, config, OnboardingStore(app), uploads, security, snapshots,
             listenModels = models.takeIf { listening },
-            draftModels = models.takeIf { config.draftStt && DraftStt.available(it) },
+            draftModels = models.takeIf { drafting },
         )
         config.telemetry.event("wake_word", mapOf("available" to listening))
         config.telemetry.event("draft_stt", mapOf("available" to (rt.draftModels != null)))

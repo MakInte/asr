@@ -37,6 +37,7 @@ import fieldvoice.core.model.UlidGenerator
 import fieldvoice.core.model.review.DialogParams
 import fieldvoice.core.model.review.ReviewDialog
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.storage.DraftAttacher
 import fieldvoice.storage.SealResult
 import fieldvoice.sync.result.AndroidReviewNotifier
 import fieldvoice.sync.upload.InServiceUploader
@@ -110,6 +111,9 @@ class CaptureService : Service(), CaptureHost {
             save = { d -> runBlocking { rt.uploads.repo.saveDraft(d) } },
             tooHot = { power != null && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE },
             nowUtcMs = System::currentTimeMillis,
+            attach = { draft ->
+                runBlocking { DraftAttacher(rt.uploads.repo, rt.store).attach(SessionId(draft.sessionId), draft).wire }
+            },
         )
     }
 
