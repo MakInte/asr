@@ -8,11 +8,17 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonClassDiscriminator
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 
 // Wire types from schemas/openapi.yaml `components.schemas` that have no JSON Schema of their own.
 // Manifest, trail point and review bundle come from core-model. Encode and decode with FieldVoiceJson.
 
-/** RFC 9457 problem with the stable `code` from 09 §2.5. Unknown codes are kept as strings. */
+/**
+ * RFC 9457 problem with the stable `code` from 09 §2.5. Unknown codes are kept as strings.
+ *
+ * A 412 `version_conflict` on a report also carries [currentVersion] and the current [report]
+ * (openapi.yaml `confirmReport`), kept as JSON so a report the phone can't read doesn't hide the code.
+ */
 @Serializable
 data class Problem(
     val type: String,
@@ -22,6 +28,8 @@ data class Problem(
     val detail: String? = null,
     val instance: String? = null,
     val requestId: String? = null,
+    val currentVersion: Int? = null,
+    val report: JsonObject? = null,
 )
 
 /** The server's view of a Session (`Session`), not the review bundle's `SessionState`. */

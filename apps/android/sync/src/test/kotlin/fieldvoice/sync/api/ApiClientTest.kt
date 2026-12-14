@@ -10,6 +10,7 @@ import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.TrailPoint
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -269,6 +270,20 @@ class ApiClientTest {
         val result = read.confirmReport("rpt_1", reportEtag(1), ConfirmationRequest(ConfirmationAction.CANCEL, ConfirmationChannel.SCREEN))
         assertIs<ApiFailure.Http>(result)
         assertEquals("version_conflict", result.problem?.code)
+    }
+
+    @Test fun `412 carries the current version and report`() {
+        val report = Json.parseToJsonElement(schemas.resolve("fixtures/review-bundle/hazard-pin.json").readText())
+            .jsonObject["reports"]!!.jsonArray[0].jsonObject
+        val body = Json.parseToJsonElement(problem(412, "version_conflict")).jsonObject +
+            mapOf("current_version" to JsonPrimitive(5), "report" to report)
+        respond(412, JsonObject(body).toString(), "application/problem+json")
+
+        val result = read.confirmReport("rpt_1", reportEtag(3), ConfirmationRequest(ConfirmationAction.CONFIRM, ConfirmationChannel.VOICE))
+
+        assertIs<ApiFailure.Http>(result)
+        assertEquals(5, result.problem?.currentVersion)
+        assertEquals(report, result.problem?.report)
     }
 
     @Test fun `revision ops use op as discriminator`() {
