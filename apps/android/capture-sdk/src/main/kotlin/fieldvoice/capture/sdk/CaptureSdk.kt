@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import fieldvoice.capture.sdk.bench.BenchConfig
 import fieldvoice.capture.sdk.export.DiagnosticsExport
 import fieldvoice.capture.sdk.kws.Listening
+import fieldvoice.capture.sdk.stt.DraftStt
 import fieldvoice.capture.sdk.onboarding.Onboarding
 import fieldvoice.capture.sdk.onboarding.OnboardingPlan
 import fieldvoice.capture.sdk.onboarding.OnboardingStep
@@ -182,6 +183,11 @@ data class CaptureSdkConfig(
      * config delivers them. Capture and the voice review never consult it.
      */
     val readGate: ReadGateConfig = ReadGateConfig(),
+    /**
+     * On-device draft transcript of each sealed Session (T5.16, 08 `ToolConfig.draftAsr`). Only when the
+     * draft STT model is on the device; off, or without the model, there is no draft and nothing else changes.
+     */
+    val draftStt: Boolean = true,
 )
 
 /** 08 §7 `ReportTypeConfig`, the part capture needs. [id] must exist in the server's pack, e.g. `generic.hazard@1.0.0`. */
@@ -265,6 +271,8 @@ object CaptureSdk {
         val snapshots: SnapshotStore,
         /** The wake word's models directory, or null when they aren't on the device (T3.2). */
         val listenModels: File? = null,
+        /** The models directory when the draft STT model is on the device and [CaptureSdkConfig.draftStt] is on (T5.16). */
+        val draftModels: File? = null,
     ) {
         /** When an authenticated API call last succeeded (10 §6.6); the app's API clients record it. */
         val serverContact: ServerContact = FileServerContact(File(app.noBackupFilesDir, "server_contact"))
@@ -384,8 +392,10 @@ object CaptureSdk {
             CaptureParams(maxDurationMs = config.maxRecordingMs, vad = listening, urgentByDefault = config.reportType?.urgentByDefault == true),
             config.mediaButtonTrigger, config, OnboardingStore(app), uploads, security, snapshots,
             listenModels = models.takeIf { listening },
+            draftModels = models.takeIf { config.draftStt && DraftStt.available(it) },
         )
         config.telemetry.event("wake_word", mapOf("available" to listening))
+        config.telemetry.event("draft_stt", mapOf("available" to (rt.draftModels != null)))
         config.telemetry.event("hardened_mode", mapOf("capable" to security.hardened))
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).

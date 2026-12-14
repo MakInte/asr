@@ -16,6 +16,7 @@ import fieldvoice.capture.sdk.kws.LazyListener
 import fieldvoice.capture.sdk.kws.Listening
 import fieldvoice.capture.sdk.review.AndroidReviewHost
 import fieldvoice.capture.sdk.review.ReviewCoordinator
+import fieldvoice.capture.sdk.review.SessionAudio
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
 import fieldvoice.capture.sdk.runtime.NotificationDismissals
@@ -25,14 +26,18 @@ import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureReducer
 import fieldvoice.capture.sdk.state.CaptureState
 import fieldvoice.capture.sdk.state.Effect
+import fieldvoice.capture.sdk.stt.DraftStt
+import fieldvoice.capture.sdk.stt.DraftTranscriber
 import fieldvoice.core.audio.AudioCapture
 import fieldvoice.core.audio.android.AndroidAudioCapture
 import fieldvoice.core.audio.android.MediaCodecFlacEncoder
 import fieldvoice.core.audio.flac.FlacSelfTest
+import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.UlidGenerator
 import fieldvoice.core.model.review.DialogParams
 import fieldvoice.core.model.review.ReviewDialog
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.storage.SealResult
 import fieldvoice.sync.result.AndroidReviewNotifier
 import fieldvoice.sync.upload.InServiceUploader
 import fieldvoice.sync.upload.UploadScheduler
@@ -47,6 +52,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.runBlocking
 import java.util.TimeZone
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -86,6 +92,42 @@ class CaptureService : Service(), CaptureHost {
     /** Voice review (T4.4): Room's voice queue is watched here; its writes go to [reviewIo]. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var reviewIo: ExecutorService? = null
+
+    /** Draft STT (T5.16): one low-priority thread, so a draft never competes with capture or upload. */
+    private val draftIo: ExecutorService? by lazy {
+        CaptureSdk.runtime().draftModels?.let {
+            Executors.newSingleThreadExecutor { r -> Thread(r, "fv-draft-stt").also { t -> t.priority = Thread.MIN_PRIORITY } }
+        }
+    }
+    private val drafter: DraftTranscriber? by lazy {
+        val rt = CaptureSdk.runtime()
+        val models = rt.draftModels ?: return@lazy null
+        val power = getSystemService(PowerManager::class.java)
+        DraftTranscriber(
+            engine = { DraftStt.create(models) },
+            audio = { id -> SessionAudio.read(rt.store, id)?.samples },
+            existing = { id -> runBlocking { rt.uploads.repo.draft(id.value) } },
+            save = { d -> runBlocking { rt.uploads.repo.saveDraft(d) } },
+            tooHot = { power != null && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE },
+            nowUtcMs = System::currentTimeMillis,
+        )
+    }
+
+    /** A sealed Session's draft transcript, off the capture thread; a failure only costs the draft. */
+    private fun draft(id: SessionId) {
+        val io = draftIo ?: return
+        val d = drafter ?: return
+        val telemetry = CaptureSdk.runtime().config.telemetry
+        runCatching {
+            io.execute {
+                try {
+                    telemetry.event("draft_stt", DraftTranscriber.fields(d.run(id)))
+                } catch (t: Throwable) {
+                    telemetry.error("draft_stt_failed", t)
+                }
+            }
+        }
+    }
 
     /** Upload kicks from the controller and from [CaptureSdk.onCredentialsChanged]. */
     internal val uploads: UploadScheduler = object : UploadScheduler {
@@ -144,6 +186,7 @@ class CaptureService : Service(), CaptureHost {
             onSealed = { id, r ->
                 rt.config.telemetry.event("session_sealed", mapOf("result" to r.javaClass.simpleName))
                 CaptureSdk.refreshSessions()
+                if (r is SealResult.Sealed) draft(id)
             },
             log = { msg, t -> rt.config.telemetry.error("capture_controller", t, mapOf("detail" to msg)) },
             index = rt.uploads.index,
@@ -196,6 +239,8 @@ class CaptureService : Service(), CaptureHost {
     override fun onDestroy() {
         mediaButton?.stop()
         mediaButton = null
+        // A draft in progress finishes in this process if it lives on; an unstarted one is dropped (it is a preview).
+        draftIo?.shutdown()
         executor.submit { guarded { if (controller.model.value.state != CaptureState.Off) controller.stopShift(Trigger.SYSTEM) } }
         executor.submit { guarded { controller.close() } }
         scope.cancel()

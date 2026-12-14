@@ -180,6 +180,11 @@ class SessionRepository(
 
     suspend fun deleteDraft(id: String): Int = db.drafts().delete(id)
 
+    /** The on-device draft transcript (T5.16), one per Session; a re-run replaces it. */
+    suspend fun saveDraft(d: DraftTranscriptEntity) = db.drafts().upsert(d)
+
+    suspend fun draft(id: String): DraftTranscriptEntity? = db.drafts().get(id)
+
     /**
      * Moves the WAL into the main file and truncates it (10 §4.10 step 4), so deleted rows don't linger
      * in the log. Returns false if a reader kept part of the WAL busy (the next run tries again).
