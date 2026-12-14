@@ -285,6 +285,9 @@ class CaptureController(
         review?.ttsProgress(utteranceId, charOffset, capture.ring.writePos())
     }
 
+    /** A voice-review line for the shift log (the coordinator's `command` events). */
+    fun logReviewEvent(body: EventBody) = emit(body)
+
     /** The TTS player couldn't say a review line ([reason]: `focus_denied`, `tts_unavailable`, …). */
     fun reviewTtsFailed(utteranceId: Long, reason: String) {
         review?.ttsFailed(clock.mono(), utteranceId, reason)

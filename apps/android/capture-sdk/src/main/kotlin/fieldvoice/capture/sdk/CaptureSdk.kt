@@ -130,6 +130,11 @@ data class CaptureSdkConfig(
      * hint (`via = report_type`), so it uploads at once and the server shows an unconfirmed placeholder.
      */
     val reportType: ReportTypePreset? = null,
+    /**
+     * Voice review (T4.4, 08 §6): during a shift, read new reports back and take "yes confirm", "change
+     * location", "cancel recording". Only with the wake-word models on the device; off = screen review only.
+     */
+    val voiceReview: Boolean = true,
 )
 
 /** 08 §7 `ReportTypeConfig`, the part capture needs. [id] must exist in the server's pack, e.g. `generic.hazard@1.0.0`. */

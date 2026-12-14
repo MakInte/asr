@@ -14,6 +14,8 @@ import fieldvoice.capture.sdk.bench.BenchRunner
 import fieldvoice.capture.sdk.feedback.AndroidFeedback
 import fieldvoice.capture.sdk.kws.LazyListener
 import fieldvoice.capture.sdk.kws.Listening
+import fieldvoice.capture.sdk.review.AndroidReviewHost
+import fieldvoice.capture.sdk.review.ReviewCoordinator
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
 import fieldvoice.capture.sdk.runtime.NotificationDismissals
@@ -27,10 +29,26 @@ import fieldvoice.core.audio.android.AndroidAudioCapture
 import fieldvoice.core.audio.android.MediaCodecFlacEncoder
 import fieldvoice.core.audio.flac.FlacSelfTest
 import fieldvoice.core.model.UlidGenerator
+import fieldvoice.core.model.review.DialogParams
+import fieldvoice.core.model.review.ReviewDialog
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.sync.result.AndroidReviewNotifier
 import fieldvoice.sync.upload.InServiceUploader
 import fieldvoice.sync.upload.UploadScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import java.util.TimeZone
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -64,6 +82,9 @@ class CaptureService : Service(), CaptureHost {
     private val dismissals = NotificationDismissals()
     /** Bench builds only (T1.10): the 08 §9.4 battery sampler, for the life of the service. */
     private var bench: BenchRunner? = null
+    /** Voice review (T4.4): Room's voice queue is watched here; its writes go to [reviewIo]. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var reviewIo: ExecutorService? = null
 
     /** Upload kicks from the controller and from [CaptureSdk.onCredentialsChanged]. */
     internal val uploads: UploadScheduler = object : UploadScheduler {
@@ -101,6 +122,7 @@ class CaptureService : Service(), CaptureHost {
         val signals = SignalQueue()
         capture = AndroidAudioCapture(this, rt.clock, onSignal = signals::offer)
         val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p -> controller.onTrailPoint(p) }
+        val review = voiceReview(rt)
         controller = CaptureController(
             capture = capture,
             signals = signals,
@@ -128,7 +150,9 @@ class CaptureService : Service(), CaptureHost {
             listener = rt.listenModels?.let { models ->
                 LazyListener(Listening.engines.wake.id!!, Listening.engines.wake.modelId!!) { Listening.create(models) }
             },
+            review = review,
         )
+        if (review != null) watchVoiceQueue(rt)
         executor.scheduleWithFixedDelay({ guarded { controller.tick() } }, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
         CaptureSdk.attach(this)
         bench = rt.config.bench?.let { cfg ->
@@ -172,8 +196,14 @@ class CaptureService : Service(), CaptureHost {
         mediaButton = null
         executor.submit { guarded { if (controller.model.value.state != CaptureState.Off) controller.stopShift(Trigger.SYSTEM) } }
         executor.submit { guarded { controller.close() } }
+        scope.cancel()
         executor.shutdown()
         if (!executor.awaitTermination(10, TimeUnit.SECONDS)) CaptureSdk.telemetry.event("capture_thread_stop_timeout")
+        // The dialog's last outcome (a confirm at shift end) is written before the database is left.
+        reviewIo?.let {
+            it.shutdown()
+            if (!it.awaitTermination(REVIEW_IO_DRAIN_S, TimeUnit.SECONDS)) CaptureSdk.telemetry.event("review_io_stop_timeout")
+        }
         bench?.stop()
         bench = null
         feedback.shutdown(FEEDBACK_DRAIN_MS)
@@ -187,6 +217,44 @@ class CaptureService : Service(), CaptureHost {
 
     /** An open Session's events so far, for the urgent partial upload (T3.6). Any thread. */
     internal fun liveEvents(id: String): ByteArray? = if (::controller.isInitialized) controller.liveEvents(id) else null
+
+    /**
+     * The voice review (T4.4), or null: it needs the wake-word models (the review set is spotted with
+     * them) and `CaptureSdkConfig.voiceReview`. Slot answers are off (a "change" goes to the screen):
+     * recording an answer as a mini-session is not built yet.
+     */
+    private fun voiceReview(rt: CaptureSdk.Runtime): ReviewCoordinator? {
+        if (rt.listenModels == null || !rt.config.voiceReview) return null
+        val io = Executors.newSingleThreadExecutor { r -> Thread(r, "fv-review-io") }.also { reviewIo = it }
+        val host = AndroidReviewHost(
+            feedback = feedback,
+            repo = { rt.uploads.repo },
+            io = io,
+            // A report left for the screen is announced even in a shift: the worker was told "on your phone".
+            notifier = AndroidReviewNotifier(this) { false },
+            post = ::post,
+            echoCanceler = { on -> capture.echoCanceler(on) },
+            shiftLog = { controller.logReviewEvent(it) },
+            telemetryOut = rt.config.telemetry,
+        )
+        return ReviewCoordinator(ReviewDialog(DialogParams(slotAnswers = false), UlidGenerator(rt.clock)), host)
+    }
+
+    /** Room's voice queue, each time it changes, to the coordinator on the capture thread. */
+    private fun watchVoiceQueue(rt: CaptureSdk.Runtime) {
+        // Opening Room unwraps the SQLCipher key: on the io dispatcher, never here on the main thread.
+        flow { emitAll(rt.uploads.repo.observeVoiceQueue()) }
+            .map { rows ->
+                rows.mapNotNull { row ->
+                    AndroidReviewHost.candidate(row)
+                        ?: null.also { rt.config.telemetry.event("review_row_undecodable", mapOf("report" to row.reportId)) }
+                }
+            }
+            .distinctUntilChanged()
+            .onEach { list -> post { it.offerReviews(list) } }
+            .catch { t -> rt.config.telemetry.error("review_queue_failed", t) }
+            .launchIn(scope)
+    }
 
     /** Runs [block] on the capture thread. */
     internal fun post(block: (CaptureController) -> Unit) {
@@ -275,6 +343,7 @@ class CaptureService : Service(), CaptureHost {
 
     private companion object {
         const val TICK_MS = 250L
+        const val REVIEW_IO_DRAIN_S = 5L
         const val RECOVERY_WAIT_MS = 15_000L
         /** An earcon and a short line of speech. */
         const val FEEDBACK_DRAIN_MS = 3_000L
