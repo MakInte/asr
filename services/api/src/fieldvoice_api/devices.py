@@ -48,8 +48,10 @@ class PushTokenRequest(BaseModel):
     fcm_token: Annotated[str, Field(min_length=1, max_length=4096)]
 
 
-def device_view(row) -> dict:
-    return {"device_id": str(row["id"]), "enrolled_at": iso(row["enrolled_at"])}
+async def device_view(conn, request: Request, p: Principal, row) -> dict:
+    """With the org's current receipt key, which the phone pins (T5.4, 12 R4)."""
+    key = await request.app.state.receipt_keys.current(conn, p.org_id)
+    return {"device_id": str(row["id"]), "enrolled_at": iso(row["enrolled_at"]), "receipt_key": key.public()}
 
 
 def check_dpop_key(p: Principal, jkt: str | None) -> None:
@@ -91,8 +93,8 @@ async def register_device(request: Request, p: Principal = Depends(require(READ,
     rid = request.state.request_id
     async with database.as_principal(p, rid) as conn:
         row = await existing_device(conn, reg.install_id)
-    if row is not None:  # a repeat: the attestation was judged when the row was made
-        return confirm_existing(p, row)
+        if row is not None:  # a repeat: the attestation was judged when the row was made
+            return await confirm_existing(conn, request, p, row)
 
     # Attestation (T5.3) before the transaction: it may fetch Google's revocation list.
     settings = request.app.state.settings
@@ -116,14 +118,12 @@ async def register_device(request: Request, p: Principal = Depends(require(READ,
             (p.org_id, p.user_id, reg.install_id, reg.platform, reg.manufacturer, reg.model, reg.os_sdk,
              reg.app_version, spki, psycopg.types.json.Jsonb(attestation), status, reg.fcm_token))).fetchone()
         if row is None:  # a concurrent registration of this install won
-            row = await existing_device(conn, reg.install_id)
-        else:
-            # Raising in either rolls the insert back, and with it the override's use.
-            if status == "override":
-                await use_override(conn, reg.install_id, row["id"], verdict)
-            check_dpop_key(p, row["jkt"])
-            return JSONResponse(device_view(row), status_code=201)
-    return confirm_existing(p, row)
+            return await confirm_existing(conn, request, p, await existing_device(conn, reg.install_id))
+        # Raising in either rolls the insert back, and with it the override's use.
+        if status == "override":
+            await use_override(conn, reg.install_id, row["id"], verdict)
+        check_dpop_key(p, row["jkt"])
+        return JSONResponse(await device_view(conn, request, p, row), status_code=201)
 
 
 async def existing_device(conn, install_id: str):
@@ -132,13 +132,13 @@ async def existing_device(conn, install_id: str):
         (install_id,))).fetchone()
 
 
-def confirm_existing(p: Principal, row) -> JSONResponse:
+async def confirm_existing(conn, request: Request, p: Principal, row) -> JSONResponse:
     if row["user_id"] != p.user_id:
         raise ApiError(403, "device_not_owned", "this install is enrolled to another user")
     if row["revoked_at"] is not None:
         raise ApiError(403, "device_revoked", "this install was revoked; reinstall to enrol again")
     check_dpop_key(p, row["jkt"])
-    return JSONResponse(device_view(row), status_code=200)
+    return JSONResponse(await device_view(conn, request, p, row), status_code=200)
 
 
 async def use_override(conn, install_id: str, device_id: UUID, verdict: Verdict) -> None:

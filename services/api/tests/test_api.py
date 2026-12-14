@@ -12,7 +12,7 @@ from jsonschema import Draft202012Validator
 from fieldvoice_api.digest import jcs
 
 from .conftest import (SCHEMAS, URGENT_LIMIT, Caller, digest, events_ndjson, flac, manifest, mint, open_body,
-                       registration, ulid)
+                       receipt_payload, registration, ulid)
 from .test_contract import spec_operations
 
 SPEC = yaml.safe_load((SCHEMAS / "openapi.yaml").read_text())
@@ -44,8 +44,9 @@ def open_session(c: Caller, device: str | None = None, urgent: bool = False, sid
     return sid, body, r
 
 
-def finalize(c: Caller, sid: str, m: dict, parts: int = 1):
-    return c.client.post(f"/api/v1/sessions/{sid}/finalize", headers=c.upload, json={"manifest": m, "events_parts": parts})
+def finalize(c: Caller, sid: str, m: dict, parts: int = 1, jws: str | None = None):
+    body = {"manifest": m, "manifest_jws": jws or c.sign(m), "events_parts": parts}
+    return c.client.post(f"/api/v1/sessions/{sid}/finalize", headers=c.upload, json=body)
 
 
 # ---- session open --------------------------------------------------------------------------------
@@ -234,12 +235,13 @@ def test_chunks_upload_while_recording_then_finalize_is_complete(worker):
     conforms(body, "FinalizeResponse")
     assert body["session"]["state"] == "queued" and body["session"]["missing"] == []
     rc = body["receipt"]
-    assert rc["jws"] is None  # unsigned until pilot hardening (ADR-0002)
+    signed = receipt_payload(rc, worker.receipt_key)  # T5.4: signed with the key pinned at enrolment
+    assert signed == {k: v for k, v in rc.items() if k not in ("jws", "endorsements")}
     assert rc["manifest_sha256"] == hashlib.sha256(jcs(m)).hexdigest()
     assert rc["chunks"] == [{"seq": i, "sha256": hashlib.sha256(c).hexdigest()} for i, c in enumerate(chunks, 1)]
 
-    again = finalize(worker, sid, m)  # idempotent
-    assert again.status_code == 200 and again.json()["receipt"] == rc
+    again = finalize(worker, sid, m)  # idempotent: the same receipt, signed again
+    assert again.status_code == 200 and receipt_payload(again.json()["receipt"], worker.receipt_key) == signed
     assert put_chunk(worker, sid, 1, chunks[0]).status_code == 200  # late duplicate still fine
 
 
@@ -304,7 +306,8 @@ def test_finalize_body_must_be_valid(worker):
     r = finalize(worker, sid, m)
     assert (r.status_code, r.json()["code"]) == (400, "invalid_request")
     r = worker.client.post(f"/api/v1/sessions/{sid}/finalize", headers=worker.upload,
-                           json={"manifest": manifest(opened, [flac("a")]), "events_parts": 0, "chunk_count": 1})
+                           json={"manifest": (m := manifest(opened, [flac("a")])), "manifest_jws": worker.sign(m),
+                                 "events_parts": 0, "chunk_count": 1})
     assert r.status_code == 400  # unknown fields are refused
 
 

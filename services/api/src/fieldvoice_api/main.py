@@ -18,6 +18,7 @@ from .dpop import DpopChecker
 from .problems import ApiError, problem
 from .push import PushSender, make_sender
 from .settings import Settings
+from .signing import ReceiptKeys
 from .store import FileStore, ObjectStore, S3Store
 from .stub import FixtureCatalog, find_fixtures_dir
 
@@ -62,6 +63,9 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
                               settings.attestation_challenge_ttl_s),
         status=RevocationList(settings.attestation_status_url), apps=parse_apps(settings.attestation_apps),
         allow_software=settings.attestation_allow_software)
+    if not settings.receipt_key_secret:
+        raise RuntimeError("FV_RECEIPT_KEY_SECRET is required: it derives the orgs' receipt-signing keys (T5.4)")
+    app.state.receipt_keys = ReceiptKeys(settings.receipt_key_secret)
     app.state.verifier = Verifier(keys or JwksKeySource(settings.jwks_url), issuer=settings.oidc_issuer,
                                   audience=settings.oidc_audience, algorithms=settings.oidc_algorithms,
                                   dpop=app.state.dpop)

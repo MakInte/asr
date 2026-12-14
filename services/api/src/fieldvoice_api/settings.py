@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     attestation_challenge_ttl_s: int = 86400
     attestation_status_url: str = "https://android.googleapis.com/attestation/status"
 
+    # Signed receipts (T5.4). Each org's receipt keys are derived from this secret (signing.py): it must be
+    # shared by every replica and never change, or receipts stop verifying on the phones that pinned the keys.
+    receipt_key_secret: str | None = None
+
     # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
     store: Literal["s3", "file"] = "s3"
     s3_endpoint: str | None = None

@@ -18,7 +18,7 @@ METHODS = {"get", "put", "post", "delete", "patch", "head"}
 
 
 def app():
-    return create_app(Settings(check_db_role=False), store=MemoryStore(), keys=StaticKeySource(jwks()))
+    return create_app(Settings(check_db_role=False, receipt_key_secret="x"), store=MemoryStore(), keys=StaticKeySource(jwks()))
 
 
 def spec_operations() -> dict[str, tuple[str, str, frozenset[str]]]:

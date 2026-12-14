@@ -6,6 +6,8 @@
   fieldvoice-admin allow-unattested SLUG INSTALL_ID REASON…
                                                  one enrolment of INSTALL_ID without a valid key
                                                  attestation (T5.3, 10 §6.5); logged with $USER
+  fieldvoice-admin rotate-receipt-key SLUG       the org's next receipt-signing key, endorsed by the
+                                                 current one (T5.4); needs FV_RECEIPT_KEY_SECRET
 """
 
 from __future__ import annotations
@@ -68,6 +70,39 @@ def allow_unattested(slug: str, install_id: str, reason: str, granted_by: str | 
             raise SystemExit(f"the override for {install_id!r} was already used")
 
 
+def rotate_receipt_key(slug: str, secret: str | None = None, url: str | None = None) -> str:
+    """Adds the org's next receipt key, endorsed by the current one, and returns its kid. Receipts are signed
+    with it from the next finalize; phones accept it by walking the endorsement from the key they pinned."""
+    import json
+
+    from .dpop import jwk_thumbprint
+    from .signing import ReceiptKeys, derive_key, endorsement, jwk_of
+
+    keys = ReceiptKeys(secret or os.environ.get("FV_RECEIPT_KEY_SECRET"))
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"]) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,)).fetchone()
+        if org is None:
+            raise SystemExit(f"no org {slug!r}")
+        org_id = str(org[0])
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('receipt_key:' || %s))", (org_id,))
+        cur = conn.execute("SELECT version, kid FROM app.receipt_key WHERE org_id = %s ORDER BY version DESC LIMIT 1",
+                           (org_id,)).fetchone()
+        if cur is None:  # the API hasn't made version 1 yet: make it, then rotate from it
+            jwk = jwk_of(derive_key(keys.secret, org_id, 1).public_key())
+            conn.execute("INSERT INTO app.receipt_key (org_id, version, kid, jwk) VALUES (%s, 1, %s, %s) "
+                         "ON CONFLICT DO NOTHING", (org_id, jwk_thumbprint(jwk), json.dumps(jwk)))
+            cur = conn.execute("SELECT version, kid FROM app.receipt_key WHERE org_id = %s ORDER BY version DESC "
+                               "LIMIT 1", (org_id,)).fetchone()
+        prev = keys.key(org_id, cur[0], cur[1])  # refuses if the secret no longer derives the current key
+        version = prev.version + 1
+        jwk = jwk_of(derive_key(keys.secret, org_id, version).public_key())
+        kid = jwk_thumbprint(jwk)
+        conn.execute("INSERT INTO app.receipt_key (org_id, version, kid, jwk, endorsement) VALUES (%s, %s, %s, %s, %s)",
+                     (org_id, version, kid, json.dumps(jwk), endorsement(prev.private, prev.kid, org_id, version, jwk)))
+        return kid
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["migrate"]:
@@ -78,6 +113,8 @@ def main(argv: list[str] | None = None) -> int:
         require_dpop(args[1], args[2] == "on")
     elif args[:1] == ["allow-unattested"] and len(args) >= 4:
         allow_unattested(args[1], args[2], " ".join(args[3:]))
+    elif args[:1] == ["rotate-receipt-key"] and len(args) == 2:
+        print(rotate_receipt_key(args[1]))
     else:
         print(__doc__, file=sys.stderr)
         return 2

@@ -259,14 +259,16 @@ paths:
       tags: [sessions]
       summary: Declare the upload complete and queue the pipeline (idempotent)
       description: |
-        Carries the sealed manifest. Its immutable fields must equal those given to `putSession`, and
+        Carries the sealed manifest and `manifest_jws`, the device key's signature over it (T5.4, 10 §6.4):
+        a detached compact JWS (RFC 7515 Appendix F), ES256, header `typ` `fv-manifest+jws`, whose payload is
+        the manifest's RFC 8785 (JCS) bytes. It must verify with the key the session's device enrolled with,
+        else 422 `manifest_signature_invalid`. Its immutable fields must equal those given to `putSession`, and
         a chunk already stored must have the digest the manifest lists, else 409 (`session_conflict`,
         `chunk_digest_mismatch`). Chunk seqs must be 1..n (else 422). Idempotent: calling it again with
         the same manifest returns the current answer; a different manifest after the first finalize is
         409 `session_conflict`. 200 when every chunk and event part is stored (pipeline queued,
         `receipt` present); 202 when parts are missing (`missing`, `missing_event_parts`; `receipt`
-        is null). The receipt is **unsigned** until pilot hardening
-        (ADR-0002, 12 R4): `jws` is always null, and the phone must not delete local audio because of it.
+        is null). The receipt is signed with the org's receipt key (12 R4, see `FinalizeReceipt`).
       requestBody:
         required: true
         content:
@@ -646,7 +648,7 @@ components:
             digest_mismatch, idempotency_key_reused, incomplete_session, schema_invalid_fields,
             precondition_required, rate_limited, dependency_unavailable; DPoP (T5.2): use_dpop_nonce,
             invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch;
-            attestation (T5.3): attestation_failed.
+            attestation (T5.3): attestation_failed; signed manifest (T5.4): manifest_signature_invalid.
             Clients must accept unknown codes.
         request_id: { type: string }
         errors:
@@ -715,13 +717,18 @@ components:
 
     FinalizeRequest:
       type: object
-      required: [manifest, events_parts]
+      required: [manifest, manifest_jws, events_parts]
       description: |
-        The sealed manifest and the number of `events.jsonl` parts. The expected chunk set is
-        `manifest.audio.chunks`.
+        The sealed manifest, the device's signature over it, and the number of `events.jsonl` parts. The
+        expected chunk set is `manifest.audio.chunks`.
       properties:
         manifest:
           $ref: './session-manifest.schema.json'
+        manifest_jws:
+          type: string
+          maxLength: 4096
+          pattern: '^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+$'
+          description: Detached ES256 JWS by the device key over the manifest's JCS bytes (T5.4)
         events_parts: { type: integer, minimum: 0 }
 
     FinalizeResponse:
@@ -737,10 +744,17 @@ components:
     FinalizeReceipt:
       type: object
       description: |
-        What the server holds for the session (12 R4). Unsigned in v1 (ADR-0002): `jws` is null.
-        `manifest_sha256` is the sha256 of the manifest in RFC 8785 (JCS) canonical form, so the phone
-        can recompute it from its own copy. When signing lands, `jws` carries a JWS over the other fields with an org key pinned at enrolment.
-      required: [session_id, chunks, manifest_sha256, stored_at, jws]
+        What the server holds for the session (12 R4). `manifest_sha256` is the sha256 of the manifest in
+        RFC 8785 (JCS) canonical form, so the phone can recompute it from its own copy. `jws` is a compact
+        JWS (ES256, `typ` `fv-receipt+jws`, `kid` the receipt key's RFC 7638 thumbprint) by the org's receipt
+        key, whose payload is the JCS form of `session_id`, `chunks`, `manifest_sha256` and `stored_at` (T5.4).
+        The phone verifies it with the key it pinned at enrolment and trusts only the payload.
+
+        `endorsements` makes key rotation a signed update: one compact JWS per rotation, oldest first
+        (ES256, `typ` `fv-receipt-key+jws`, `kid` the previous key's), by key n over the JCS form of key
+        n+1's `{org_id, version, kid, jwk}`. A phone that meets an unknown `kid` walks them from the key it
+        pinned and trusts a new key only through that chain. Empty until the org's first rotation.
+      required: [session_id, chunks, manifest_sha256, stored_at, jws, endorsements]
       properties:
         session_id: { $ref: '#/components/schemas/Ulid' }
         chunks:
@@ -753,7 +767,10 @@ components:
               sha256: { $ref: '#/components/schemas/Sha256Hex' }
         manifest_sha256: { $ref: '#/components/schemas/Sha256Hex' }
         stored_at: { type: string, format: date-time }
-        jws: { type: [string, 'null'] }
+        jws: { type: string }
+        endorsements:
+          type: array
+          items: { type: string }
 
     DeviceRegistration:
       type: object
@@ -775,10 +792,26 @@ components:
 
     Device:
       type: object
-      required: [device_id]
+      required: [device_id, receipt_key]
       properties:
         device_id: { type: string }
         enrolled_at: { type: string, format: date-time }
+        receipt_key:
+          description: The org's current receipt key, which the phone pins (T5.4, 12 R4)
+          type: object
+          required: [kid, jwk]
+          properties:
+            kid: { type: string }
+            jwk: { $ref: '#/components/schemas/EcJwk' }
+
+    EcJwk:
+      type: object
+      required: [kty, crv, x, y]
+      properties:
+        kty: { const: EC }
+        crv: { const: P-256 }
+        x: { type: string }
+        y: { type: string }
 
     PushTokenRequest:
       type: object

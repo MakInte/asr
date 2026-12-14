@@ -18,6 +18,7 @@ from .auth import READ, UPLOAD
 from .db import Database, Principal
 from .deps import db, require, store
 from .digest import jcs, parse_repr_digest, repr_digest
+from .signing import OrgKey, SignatureError, verify_manifest
 from .problems import ApiError, not_found
 from .push import session_device_token
 from .push import sync as push_sync
@@ -168,17 +169,19 @@ def session_view(row, chunks: dict[int, bytes], parts: set[int]) -> dict[str, An
     }
 
 
-def receipt(row, chunks: dict[int, bytes]) -> dict[str, Any] | None:
-    """12 R4 receipt, unsigned until pilot hardening (ADR-0002): `jws` is always null."""
-    if row["completed_at"] is None:
+def receipt(row, chunks: dict[int, bytes], key: OrgKey | None, endorsements: list[str]) -> dict[str, Any] | None:
+    """12 R4 receipt, signed with the org's receipt key (T5.4): `jws` is a compact JWS whose payload is the
+    JCS form of the other fields. The phone trusts the payload, never the unsigned copy beside it.
+    `endorsements` lets a phone follow a key rotation from the key it pinned (signing.py)."""
+    if row["completed_at"] is None or key is None:
         return None
-    return {
+    fields = {
         "session_id": row["id"],
         "chunks": [{"seq": s, "sha256": chunks[s].hex()} for s in sorted(chunks)],
         "manifest_sha256": bytes(row["manifest_sha256"]).hex(),
         "stored_at": iso(row["completed_at"]),
-        "jws": None,
     }
+    return {**fields, "jws": key.sign_receipt(fields), "endorsements": endorsements}
 
 
 def object_prefix(p: Principal, sid: str) -> str:
@@ -494,6 +497,7 @@ def part_dup_or_conflict(part: int, stored: bytes, sent: bytes, received_at) -> 
 class FinalizeBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     manifest: dict[str, Any]
+    manifest_jws: Annotated[str, Field(min_length=1, max_length=4096)]
     events_parts: Annotated[int, Field(ge=0, le=9999)]
 
 
@@ -513,10 +517,14 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
     seqs = [c.seq for c in manifest.audio.chunks]
     if sorted(seqs) != list(range(1, len(seqs) + 1)):
         raise ApiError(422, "schema_invalid_fields", "manifest chunk seqs must be exactly 1..n")
-    manifest_sha = hashlib.sha256(jcs(body.manifest)).digest()
+    try:
+        manifest_sha = hashlib.sha256(jcs(body.manifest)).digest()
+    except ValueError as e:  # a number JCS can't carry, e.g. an integer beyond a double
+        raise ApiError(422, "schema_invalid_fields", str(e)) from e
 
     async with database.as_principal(p, request.state.request_id) as conn:
         row = await load_session(conn, p, sid, own=True, lock=True)
+        await check_manifest_signature(conn, row["device_id"], body)
         conflicts = open_conflicts(row["open_body"], dump(manifest))
         if conflicts:
             raise ApiError(409, "session_conflict", f"manifest differs from the session open: {', '.join(conflicts)}")
@@ -525,10 +533,11 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
                 raise ApiError(409, "session_conflict", "the session was already finalized with another manifest")
         else:
             row = await (await conn.execute(
-                """UPDATE app.session SET manifest = %s, manifest_sha256 = %s, expected_chunks = %s,
+                """UPDATE app.session SET manifest = %s, manifest_sha256 = %s, manifest_jws = %s, expected_chunks = %s,
                        events_parts = %s, finalized_at = now()
                    WHERE id = %s RETURNING *""",
-                (psycopg.types.json.Jsonb(body.manifest), manifest_sha, len(seqs), body.events_parts, sid))).fetchone()
+                (psycopg.types.json.Jsonb(body.manifest), manifest_sha, body.manifest_jws, len(seqs),
+                 body.events_parts, sid))).fetchone()
         chunks, parts = await stored_chunks(conn, sid), await stored_parts(conn, sid)
         expected = expected_digests(row)
         for seq, sha in chunks.items():
@@ -541,9 +550,22 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
         before, row = row, await mark_complete_if_done(conn, row, chunks, parts)
         token = await result_push_token(conn, request, before, row)
         view = session_view(row, chunks, parts)
-        rcpt = receipt(row, chunks)
+        keys = request.app.state.receipt_keys
+        key = await keys.current(conn, p.org_id) if row["completed_at"] else None
+        rcpt = receipt(row, chunks, key, await keys.endorsements(conn) if key else [])
     await push_result_ready(request, token)
     return JSONResponse({"session": view, "receipt": rcpt}, status_code=200 if rcpt else 202)
+
+
+async def check_manifest_signature(conn, device_id, body: FinalizeBody) -> None:
+    """10 §6.4: the manifest is signed by the device that recorded the session, with its enrolled key."""
+    dev = await (await conn.execute("SELECT public_key FROM app.device WHERE id = %s", (device_id,))).fetchone()
+    try:
+        verify_manifest(bytes(dev["public_key"]) if dev and dev["public_key"] else None, body.manifest_jws,
+                        body.manifest)
+    except SignatureError as e:
+        raise ApiError(422, "manifest_signature_invalid",
+                       f"manifest_jws is not this session's device signature over the manifest: {e}") from e
 
 
 # ---- GET /sessions/{sid}, GET /sessions/{sid}/result ------------------------------------------

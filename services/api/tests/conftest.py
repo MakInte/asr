@@ -30,10 +30,12 @@ from fastapi.testclient import TestClient
 
 from fieldvoice_api import admin
 from fieldvoice_api.auth import StaticKeySource
+from fieldvoice_api.digest import jcs
 from fieldvoice_api.dpop import ath, b64u, jwk_thumbprint
 from fieldvoice_api.main import create_app
 from fieldvoice_api.push import RecordingPushSender
 from fieldvoice_api.settings import Settings
+from fieldvoice_api.signing import MANIFEST_TYP, RECEIPT_TYP, public_key_of, sign_jws, verify_jws
 from fieldvoice_api.store import MemoryStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -45,6 +47,7 @@ AUDIENCE = "fieldvoice-api"
 APP_PW, MIG_PW = "app-test-pw", "mig-test-pw"
 URGENT_LIMIT = 2
 NONCE_SECRET = "test-dpop-nonce-secret"  # shared, as every worker and replica must share it
+RECEIPT_SECRET = "test-receipt-key-secret"
 
 # ---- database --------------------------------------------------------------------------------
 
@@ -137,7 +140,8 @@ def jwks() -> dict:
 
 
 ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-b"}},
-              "C": {"org-c": {"id": "kc-org-c"}}}
+              "C": {"org-c": {"id": "kc-org-c"}},
+              "R": {"org-r": {"id": "kc-org-r"}}}  # seeded by test_signing, which rotates its receipt key
 
 
 def mint(sub: str, org: str | None = "A", scopes: str = "openid read upload", roles=("field_worker",),
@@ -158,11 +162,19 @@ class Caller:
         self.client, self.org, self.sub = client, org, f"user-{uuid.uuid4()}"
         self.read = {"Authorization": f"Bearer {mint(self.sub, org, 'openid read', roles)}"}
         self.upload = {"Authorization": f"Bearer {mint(self.sub, org, 'upload', roles)}"}
+        self.key = DpopKey()  # the device key its devices enrol with; it signs their manifests (T5.4)
+        self.receipt_key: dict | None = None
 
     def enrol(self) -> str:
-        r = self.client.post("/api/v1/devices", headers=self.read, json=registration())
+        body = registration()
+        body["public_key_spki"] = base64.b64encode(self.key.spki).decode()
+        r = self.client.post("/api/v1/devices", headers=self.read, json=body)
         assert r.status_code == 201, r.text
+        self.receipt_key = r.json()["receipt_key"]
         return r.json()["device_id"]
+
+    def sign(self, manifest: dict) -> str:
+        return self.key.sign_manifest(manifest)
 
 
 class DpopKey:
@@ -189,6 +201,10 @@ class DpopKey:
         r, s = decode_dss_signature(self.priv.sign(signing.encode(), ec.ECDSA(hashes.SHA256())))
         return f"{signing}.{b64u(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
 
+    def sign_manifest(self, manifest: dict) -> str:
+        """The phone's detached JWS over the manifest's JCS bytes (T5.4)."""
+        return sign_jws(self.priv, {"typ": MANIFEST_TYP}, jcs(manifest), detached=True)
+
 
 class DpopCaller(Caller):
     """A user whose two tokens are bound to a device key (T5.1) and who calls with proofs (T5.2)."""
@@ -196,6 +212,7 @@ class DpopCaller(Caller):
     def __init__(self, client: TestClient, org: str = "A", roles=("field_worker",), key: DpopKey | None = None):
         self.client, self.org, self.sub = client, org, f"user-{uuid.uuid4()}"
         self.key = key or DpopKey()
+        self.receipt_key: dict | None = None
         cnf = {"jkt": self.key.jkt}
         self.tokens = {"read": mint(self.sub, org, "openid read", roles, cnf=cnf),
                        "upload": mint(self.sub, org, "upload", roles, cnf=cnf)}
@@ -220,7 +237,14 @@ class DpopCaller(Caller):
         body["public_key_spki"] = base64.b64encode(spki or self.key.spki).decode()
         r = self.call("POST", "/api/v1/devices", json=body)
         assert r.status_code == 201, r.text
+        self.receipt_key = r.json()["receipt_key"]
         return r.json()["device_id"]
+
+
+def receipt_payload(receipt: dict, pinned: dict) -> dict:
+    """What the phone does with a finalize receipt (T5.4): verify its JWS with the pinned key, use the payload."""
+    _, payload = verify_jws(public_key_of(pinned["jwk"]), receipt["jws"], RECEIPT_TYP)
+    return json.loads(payload)
 
 
 # ---- payloads --------------------------------------------------------------------------------
@@ -276,7 +300,8 @@ def events_ndjson() -> bytes:
 def make_settings(pg, **kw) -> Settings:
     return Settings(database_url=pg["app"], oidc_issuer=ISSUER, oidc_audience=AUDIENCE, store="file",
                     urgent_hints_per_device_per_hour=URGENT_LIMIT,
-                    **{"dpop_nonce_secret": NONCE_SECRET, "attestation_required": False, **kw})
+                    **{"dpop_nonce_secret": NONCE_SECRET, "attestation_required": False,
+                       "receipt_key_secret": RECEIPT_SECRET, **kw})
 
 
 @pytest.fixture(scope="session")

@@ -98,8 +98,9 @@ def test_the_whole_package_goes_up_with_dpop_on_both_slots(dw, superuser):
     r = dw.call("PUT", f"{sid_path(sid)}/events/1", "upload", content=ev,
                 headers={"Repr-Digest": digest(ev), "Content-Type": "application/x-ndjson"})
     assert r.status_code == 201
+    m = manifest(opened, [chunk], ev)
     r = dw.call("POST", f"{sid_path(sid)}/finalize", "upload",
-                json={"manifest": manifest(opened, [chunk], ev), "events_parts": 1})
+                json={"manifest": m, "manifest_jws": dw.key.sign_manifest(m), "events_parts": 1})
     assert r.status_code == 200, r.text
     assert dw.call("GET", sid_path(sid), "read").status_code == 200
     # The thumbprint Postgres derives from the enrolled SPKI is the one Python derives from the JWK.
@@ -238,7 +239,8 @@ def test_enrolment_must_register_the_key_that_signed_the_proof(client, superuser
 
 
 def test_a_device_without_a_p256_key_has_no_jkt(worker, superuser):
-    device = worker.enrol()  # conftest's registration() sends placeholder SPKI bytes
+    r = worker.client.post("/api/v1/devices", headers=worker.read, json=registration())  # placeholder SPKI bytes
+    device = r.json()["device_id"]
     assert superuser.execute("SELECT jkt FROM app.device WHERE id = %s", (device,)).fetchone()[0] is None
 
 
