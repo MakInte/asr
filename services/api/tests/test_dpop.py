@@ -141,8 +141,8 @@ def test_replayed_proof_is_refused_by_any_worker(dw, pg, store, pushes):
     ({"htu": "http://testserver/api/v1/sessions/01ARZ3NDEKTSV4RRFFQ69G5FAV"}, "htu"),
     ({"htu": "https://testserver/api/v1/devices/X/push-token"}, "htu"),
     ({"htm": "GET"}, "htm"),
-    ({"iat": int(time.time()) - 120}, "iat"),
-    ({"iat": int(time.time()) + 120}, "iat"),
+    ({"iat_offset": -120}, "iat"),  # relative: an absolute time from collection drifts in a long run
+    ({"iat_offset": 120}, "iat"),
     ({"ath": None}, "ath"),
     ({"ath": "not-the-hash"}, "ath"),
     ({"header": {"typ": "JWT"}}, "typ"),
@@ -151,7 +151,10 @@ def test_replayed_proof_is_refused_by_any_worker(dw, pg, store, pushes):
 def test_proofs_that_do_not_name_this_request_are_refused(dw, override, why):
     path = f"/api/v1/devices/{dw.device}/push-token"
     tok = dw.tokens["read"]
+    override = dict(override)  # parametrize shares the dict between runs
     header = override.pop("header", None)
+    if "iat_offset" in override:
+        override["iat"] = int(time.time()) + override.pop("iat_offset")
     if override.get("ath", "") is None:
         proof = dw.key.proof("PUT", f"http://testserver{path}", None, dw.nonce)  # no ath claim at all
     else:
