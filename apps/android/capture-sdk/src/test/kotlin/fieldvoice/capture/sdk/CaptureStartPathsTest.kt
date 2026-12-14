@@ -75,6 +75,12 @@ class CaptureStartPathsTest {
         // T2.9: SweepWorker runs recovery and posts "Tap to resume" (its tap opens the trampoline);
         // RetentionWorker deletes files. Neither starts capture.
         "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/work/MaintenanceWork.kt" to "maintenance",
+        // T4.2: forwards FCM data and new tokens to CaptureSdk.push; nothing else.
+        "app-fieldcrew/src/main/kotlin/fieldvoice/app/fieldcrew/push/FieldVoiceMessagingService.kt" to "push",
+        // T4.2: PushHandler only enqueues fetches; PushTokenWorker sends the token with the read client.
+        "sync/src/main/kotlin/fieldvoice/sync/result/Push.kt" to "push-handler",
+        // T4.2: GET /result into Room and a content-free notification that opens the launcher activity.
+        "sync/src/main/kotlin/fieldvoice/sync/result/FetchResultWorker.kt" to "fetch",
     )
 
     private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|CoroutineWorker|ListenableWorker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")

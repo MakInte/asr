@@ -23,3 +23,7 @@ export JAVA_HOME="$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home"
 ```
 
 Review the diff before committing: new entries are new code entering the build.
+
+## Push (FCM)
+
+FCM is off until the app has a Firebase project. The build doesn't use the google-services plugin. To turn FCM on, add the standard resources (`google_app_id`, `gcm_defaultSenderId`, `google_api_key`, `project_id`) to the app's resources; `FirebaseInitProvider` then initialises and `FieldVoiceMessagingService` receives the server's only push, `{"t":"sync","v":"1"}`. Without it, results arrive by polling after upload, the sweep, and sign-in.

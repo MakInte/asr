@@ -9,9 +9,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.system.Os
 import android.system.OsConstants
-import fieldvoice.capture.sdk.kws.Listening
+import androidx.work.WorkManager
 import fieldvoice.capture.sdk.bench.BenchConfig
 import fieldvoice.capture.sdk.export.DiagnosticsExport
+import fieldvoice.capture.sdk.kws.Listening
 import fieldvoice.capture.sdk.onboarding.Onboarding
 import fieldvoice.capture.sdk.onboarding.OnboardingPlan
 import fieldvoice.capture.sdk.onboarding.OnboardingStep
@@ -19,10 +20,10 @@ import fieldvoice.capture.sdk.onboarding.OnboardingStore
 import fieldvoice.capture.sdk.runtime.CaptureIdentity
 import fieldvoice.capture.sdk.runtime.ExitKind
 import fieldvoice.capture.sdk.runtime.RecoveryOutcome
+import fieldvoice.capture.sdk.runtime.RoomSessionIndex
 import fieldvoice.capture.sdk.runtime.SessionCatalog
 import fieldvoice.capture.sdk.runtime.SnapshotStore
 import fieldvoice.capture.sdk.runtime.StartupRecovery
-import fieldvoice.capture.sdk.work.MaintenanceWork
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureState
@@ -31,6 +32,7 @@ import fieldvoice.capture.sdk.trigger.TriggerCommand
 import fieldvoice.capture.sdk.trigger.TriggerContext
 import fieldvoice.capture.sdk.trigger.TriggerPolicy
 import fieldvoice.capture.sdk.trigger.TriggerRoute
+import fieldvoice.capture.sdk.work.MaintenanceWork
 import fieldvoice.context.sensors.trail.LocationTrail
 import fieldvoice.core.audio.android.AndroidMonoClock
 import fieldvoice.core.model.MonoClock
@@ -39,26 +41,32 @@ import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.ConsentRecord
 import fieldvoice.core.security.FileCipher
 import fieldvoice.core.telemetry.Telemetry
-import fieldvoice.security.LogcatTelemetry
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeyScope
+import fieldvoice.security.LogcatTelemetry
+import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.Retention
 import fieldvoice.storage.RetentionReport
-import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.SessionFileStore
 import fieldvoice.storage.db.FieldVoiceDatabase
 import fieldvoice.storage.db.SessionRepository
-import fieldvoice.capture.sdk.runtime.RoomSessionIndex
+import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.result.AndroidReviewNotifier
+import fieldvoice.sync.result.PushHandler
+import fieldvoice.sync.result.PushTokenRegistrar
+import fieldvoice.sync.result.ResultFetchScheduler
+import fieldvoice.sync.result.ResultFetcher
+import fieldvoice.sync.result.ResultWorkers
 import fieldvoice.sync.upload.InServiceUploader
 import fieldvoice.sync.upload.SessionUploader
 import fieldvoice.sync.upload.SyncWorkers
 import fieldvoice.sync.upload.UploadIdentity
 import fieldvoice.sync.upload.WorkUploadScheduler
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -100,6 +108,12 @@ data class CaptureSdkConfig(
      * up. It is the only credential the uploader sees; Sessions wait on the phone until it exists.
      */
     val uploadClient: () -> UploadClient? = { null },
+    /**
+     * The read API client (T2.5 `ApiClients.read`), or null while signed out. Only the result fetch and the
+     * push-token registration use it (T4.2), on their own workers; the capture service and the uploader
+     * never see it (12 R5/R6).
+     */
+    val readClient: () -> ReadClient? = { null },
     /**
      * Logging (08 §10, T2.10): every SDK log line goes here, redacted; nothing in the SDK calls
      * `android.util.Log` itself.
@@ -217,9 +231,24 @@ object CaptureSdk {
                 log = { config.telemetry.event("uploader", mapOf("detail" to it)) },
                 // An urgent Session's events while it records (T3.6): only the running service has them.
                 liveEvents = { id -> service?.liveEvents(id) },
+                afterCommit = { id -> results.afterUpload(id) },
             )
         }
         val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo, wifiOnly = { UploadPrefs.wifiOnly(app) }) }
+
+        // Results and pushes (T4.2): the read client stays on these workers.
+        val results: ResultFetchScheduler by lazy { ResultFetchScheduler.forContext(app, repo) }
+        val fetcher: ResultFetcher by lazy {
+            ResultFetcher(repo, config.readClient, log = { config.telemetry.event("result_fetch", mapOf("detail" to it)) })
+        }
+        val tokens: PushTokenRegistrar by lazy {
+            PushTokenRegistrar(
+                repo, { WorkManager.getInstance(app) }, config.readClient,
+                deviceId = { runCatching { config.enrolment() }.getOrNull()?.deviceId },
+                log = { config.telemetry.event("push_token", mapOf("detail" to it)) },
+            )
+        }
+        val notifier = AndroidReviewNotifier(app) { _shift.value.phase != UiPhase.OFF }
     }
 
     @Volatile private var runtime: Runtime? = null
@@ -276,6 +305,7 @@ object CaptureSdk {
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }
+        ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.tokens) }
         // The snapshot of the process that died is read now, before any new shift can write its own.
         val snapshot = runCatching { snapshots.load() }.getOrNull()
         recoveryGate.acquireUninterruptibly()
@@ -309,7 +339,11 @@ object CaptureSdk {
         snapshots = rt.snapshots,
         recoverPackages = { rt.catalog.recoverUnsealed(rt.trail) { _, t -> rt.config.telemetry.error("recover_package_failed", t) } },
         index = rt.uploads.index,
-        kickUploads = { rt.uploads.work.kickAll() },
+        kickUploads = {
+            rt.uploads.work.kickAll()
+            // Results whose fetch was lost with the process (T4.2).
+            rt.uploads.results.syncAll(expedited = false, includeReviewing = false)
+        },
         alerts = { a, saved -> CaptureNotifications(rt.app).postRecoveryAlert(a, saved) },
         bootCount = { PrefsSnapshotStore.bootCount(rt.app).takeIf { it >= 0 } ?: rt.clock.bootCount() },
         monoNowNs = { rt.clock.mono().value },
@@ -333,7 +367,8 @@ object CaptureSdk {
     /**
      * `SweepWorker` (08 §3.5, every 15 min): (c) a shift whose service is gone without its process (no
      * service here, snapshot still active, heartbeat older than 3 min) gets the recovery a cold start would
-     * have run, alert included (E7); (a) pending Sessions are re-kicked. Never starts capture.
+     * have run, alert included (E7); (a) pending Sessions are re-kicked; (b) Sessions still waiting for their
+     * result are fetched. Never starts capture.
      */
     internal fun sweep(nowUtcMs: Long = System.currentTimeMillis()): RecoveryOutcome? {
         val rt = runtime ?: return null
@@ -351,6 +386,8 @@ object CaptureSdk {
             }
         }
         runCatching { rt.uploads.work.kickAll() }.onFailure { rt.config.telemetry.error("sweep_kick_failed", it) }
+        // (b) results still missing (T4.2): a fetch that gave up, or FCM unavailable (08 §6.6).
+        runCatching { rt.uploads.results.syncAll(expedited = false, includeReviewing = false) }.onFailure { rt.config.telemetry.error("sweep_fetch_failed", it) }
         return outcome
     }
 
@@ -523,7 +560,19 @@ object CaptureSdk {
         val rt = runtime ?: return
         val s = service
         if (s != null) s.uploads.onCredentialsChanged() else io.execute { runCatching { rt.uploads.work.onCredentialsChanged() } }
+        io.execute {
+            runCatching {
+                rt.uploads.tokens.kick()
+                rt.uploads.results.syncAll(expedited = false, includeReviewing = false)
+            }.onFailure { rt.config.telemetry.error("result_kick_failed", it) }
+        }
     }
+
+    /**
+     * FCM (T4.2): the app's messaging service (`FieldVoiceMessagingService`) hands every data message and new token here. Only
+     * `{"t": "sync"}` does anything (fetch results); nothing a push says can start capture (10 §0 item 2).
+     */
+    val push: PushHandler = PushHandler({ runtime?.uploads?.results }, { runtime?.uploads?.tokens })
 
     /** Shift end or service death: the in-service uploader's work goes to WorkManager (off the main thread). */
     internal fun handOff(uploader: InServiceUploader) {

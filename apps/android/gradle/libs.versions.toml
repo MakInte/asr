@@ -27,6 +27,7 @@ robolectric = "4.18.1"
 androidxTestCore = "1.7.0"
 appauth = "0.11.1"
 work = "2.12.0"
+firebaseMessaging = "26.0.2"
 
 compileSdk = "37"
 compileSdkMinor = "1"
@@ -81,6 +82,8 @@ appauth = { module = "net.openid:appauth", version.ref = "appauth" }
 # Uploads (T2.6, 08 §3.5): SessionSyncWorker is the fallback outside a shift
 work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
+# FCM (T4.2): data-only {"t":"sync"} pushes; configured by resources, no google-services plugin
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 
 # build-logic only

@@ -43,5 +43,14 @@
             android:name=".auth.SignInActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+        <!-- FCM (T4.2, 10 §7.4): not exported; Firebase's receiver (guarded by c2dm SEND) starts it.
+             It only enqueues result fetches. -->
+        <service
+            android:name=".push.FieldVoiceMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
