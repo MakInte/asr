@@ -501,8 +501,15 @@ components:
     oidc:
       type: openIdConnect
       description: |
-        Keycloak OIDC bearer token. Scope `read`: the user's normal token. Scope `upload`: the
+        Keycloak OIDC access token. Scope `read`: the user's normal token. Scope `upload`: the
         upload-only credential held by the in-service uploader (12 R5, R6), which cannot read anything.
+
+        DPoP (RFC 9449; 10 §6.3): a token bound to a key (`cnf.jkt`) is sent as `Authorization: DPoP <at>`
+        with a `DPoP` proof (ES256, `htm`, `htu`, `iat`, `jti`, `ath`, and the server's nonce) signed by
+        the key of a device the user enrolled. Every response carries `DPoP-Nonce`; a proof without a
+        current nonce gets 401 `use_dpop_nonce` with a fresh one, to retry once. A bound token sent as
+        `Bearer` is refused (`invalid_token`), and so is any bearer token in an org that requires DPoP
+        (`dpop_required`). `registerDevice` must register the key that signed the proof.
       openIdConnectUrl: https://pilot.example.invalid/auth/realms/fieldvoice/.well-known/openid-configuration
 
   parameters:
@@ -601,7 +608,9 @@ components:
             device_not_owned, device_revoked, not_found, session_conflict, chunk_digest_mismatch,
             invalid_transition, version_conflict, payload_too_large, unsupported_media_type,
             digest_mismatch, idempotency_key_reused, incomplete_session, schema_invalid_fields,
-            precondition_required, rate_limited, dependency_unavailable. Clients must accept unknown codes.
+            precondition_required, rate_limited, dependency_unavailable; DPoP (T5.2): use_dpop_nonce,
+            invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch.
+            Clients must accept unknown codes.
         request_id: { type: string }
         errors:
           type: array
