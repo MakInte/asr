@@ -22,6 +22,7 @@ import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.core.security.GateState
 import fieldvoice.core.telemetry.Telemetry
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeyScope
@@ -50,6 +51,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
@@ -137,6 +139,11 @@ class HandsFreeEndToEndTest {
         startShift()
         val m = checkNotNull(mic) { "the service did not open the fixture mic" }
         mark("shift listening")
+        // T5.6: the content screens are locked for the whole run (no lock screen on the test emulator, or a
+        // PIN not entered recently); the hands-free review below must work regardless.
+        val gate = CaptureSdk.readGate.state()
+        assertNotEquals("read gate must be closed for this run (unlock the emulator and wait 5 min, or remove its PIN)", GateState.Open, gate)
+        mark("read gate closed: $gate")
 
         // The worker: wake, the urgent keyword, the report, the end phrase.
         m.say(quiet(1_500))
@@ -189,6 +196,7 @@ class HandsFreeEndToEndTest {
             s?.status == SessionStatus.DONE
         }
         mark("session DONE")
+        assertNotEquals("nothing in the voice review opened the read gate", GateState.Open, CaptureSdk.readGate.state())
 
         val r = checkNotNull(report) { "no report for $sid" }
         assertEquals("utility.hazard@1.0.0", r.reportType)

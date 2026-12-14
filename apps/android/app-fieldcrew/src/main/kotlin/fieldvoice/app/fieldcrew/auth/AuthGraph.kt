@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import fieldvoice.app.fieldcrew.R
+import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.EnrolledIdentity
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeystoreDeviceKey
@@ -11,6 +12,7 @@ import fieldvoice.sync.auth.ApiClients
 import fieldvoice.sync.auth.AuthConfig
 import fieldvoice.sync.auth.AuthManager
 import fieldvoice.sync.auth.DeviceEnrolment
+import fieldvoice.sync.auth.EnrolResult
 import fieldvoice.sync.auth.DeviceInfo
 import fieldvoice.sync.auth.DpopSigner
 import fieldvoice.sync.auth.SenderConstraint
@@ -52,7 +54,8 @@ class AuthGraph private constructor(context: Context) {
         endpoint = TokenEndpoint(http, config.endpoints, config.clientId, dpop),
         onSignInRequired = { SignInNotifier.post(app) },
     )
-    val clients = ApiClients(config, http, auth)
+    // Every accepted authenticated call resets the read gate's offline lock (T5.6, 10 §6.6).
+    val clients = ApiClients(config, http, auth, CaptureSdk.serverContact)
 
     /** The org receipt key pinned at enrolment, and those it endorsed since (T5.4). */
     private val receiptPins = ReceiptKeyPins(secrets)
@@ -83,6 +86,15 @@ class AuthGraph private constructor(context: Context) {
         return EnrolledIdentity(userId = user, deviceId = device)
     }
 
+
+    /**
+     * Online re-auth for the read gate's offline lock (T5.6, 10 §6.6): registers this install again
+     * (idempotent, `POST /devices` → 200), which records server contact when it succeeds. Blocking.
+     */
+    fun checkIn(): Boolean {
+        val subject = enrolment.enrolledSubject() ?: return false
+        return enrolment.enrol(subject) is EnrolResult.Enrolled
+    }
 
     companion object {
         private const val TAG = "FvAuth"

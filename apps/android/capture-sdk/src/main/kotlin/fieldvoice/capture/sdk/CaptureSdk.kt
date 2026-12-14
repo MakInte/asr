@@ -43,9 +43,14 @@ import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.ConsentRecord
 import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.FileServerContact
+import fieldvoice.core.security.ReadGate
+import fieldvoice.core.security.ReadGateConfig
+import fieldvoice.core.security.ServerContact
 import fieldvoice.core.telemetry.Telemetry
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeyScope
+import fieldvoice.security.KeystoreGateKey
 import fieldvoice.security.LogcatTelemetry
 import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.Retention
@@ -169,6 +174,12 @@ data class CaptureSdkConfig(
      * location", "cancel recording". Only with the wake-word models on the device; off = screen review only.
      */
     val voiceReview: Boolean = true,
+    /**
+     * The read gate for content screens (T5.6, 10 §4.4, §6.6): idle timeout (default 5 min) and the
+     * lock after days without server contact (default 7). Org settings; compiled defaults until managed
+     * config delivers them. Capture and the voice review never consult it.
+     */
+    val readGate: ReadGateConfig = ReadGateConfig(),
 )
 
 /** 08 §7 `ReportTypeConfig`, the part capture needs. [id] must exist in the server's pack, e.g. `generic.hazard@1.0.0`. */
@@ -252,7 +263,15 @@ object CaptureSdk {
         val snapshots: SnapshotStore,
         /** The wake word's models directory, or null when they aren't on the device (T3.2). */
         val listenModels: File? = null,
-    )
+    ) {
+        /** When an authenticated API call last succeeded (10 §6.6); the app's API clients record it. */
+        val serverContact: ServerContact = FileServerContact(File(app.noBackupFilesDir, "server_contact"))
+
+        /** Lazy: the gate key is made on first use, off the main thread. */
+        val readGate: ReadGate by lazy {
+            ReadGate(KeystoreGateKey(app, config.readGate.keyTimeoutSec), serverContact, { config.readGate })
+        }
+    }
 
     /**
      * Room and the uploaders (T2.6). Lazy: the SQLCipher key is unwrapped on first use, on a worker or
@@ -502,6 +521,15 @@ object CaptureSdk {
         val rt = runtime()
         return Onboarding.plan(ctx, rt.onboarding, rt.config.consentNoticeVersion, rt.config.notificationsRequired)
     }
+
+    /**
+     * The read gate for content screens (T5.6): the report list, transcript, playback and map ask it
+     * before showing anything. Its `state()` uses the Keystore: call it off the main thread.
+     */
+    val readGate: ReadGate get() = runtime().readGate
+
+    /** Where the app's API clients record accepted authenticated calls (`ApiClients(contact = …)`). */
+    val serverContact: ServerContact get() = runtime().serverContact
 
     /** Onboarding's bookkeeping: consent, skipped steps, battery confirmation. */
     val onboardingStore: OnboardingStore get() = runtime().onboarding

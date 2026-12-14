@@ -12,6 +12,9 @@
     <!-- Play restricts it; only a future `enterprise` flavor may declare it (08 §8.2 step 6). -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
 
+    <!-- T5.6: the read gate's unlock prompt (10 §4.4). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- 10 §0.9 / §4.6: no cloud backup and no device-to-device transfer.
          10 §7.2: cleartext off, system CAs only (network_security_config; the debug build adds
          loopback-only cleartext for local development, src/debug/res/xml).

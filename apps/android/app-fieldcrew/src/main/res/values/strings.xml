@@ -57,4 +57,19 @@
     <!-- T4.6 -->
     <string name="reports">Reports</string>
     <string name="reports_to_review">Reports: %1$d to review</string>
+    <!-- T5.6: the read gate on content screens (10 §4.4, §6.6) -->
+    <string name="gate_title">Reports are locked</string>
+    <string name="gate_needs_auth">Unlock with your fingerprint, PIN, pattern or password to see reports.</string>
+    <string name="gate_reenrolled">Your fingerprints or screen lock changed. Unlock with your PIN, pattern or password.</string>
+    <string name="gate_unlock">Unlock</string>
+    <string name="gate_prompt_title">Unlock reports</string>
+    <string name="gate_no_lock_screen">Set a screen lock on this phone to see reports.</string>
+    <string name="gate_set_lock">Set screen lock</string>
+    <plurals name="gate_offline">
+        <item quantity="one">This phone hasn\'t reached the server in %1$d day. Connect to the internet to see reports.</item>
+        <item quantity="other">This phone hasn\'t reached the server in %1$d days. Connect to the internet to see reports.</item>
+    </plurals>
+    <string name="gate_try_now">Try now</string>
+    <string name="gate_capture_continues">Recording and sending reports keep working.</string>
+    <string name="gate_back">Back</string>
 </resources>

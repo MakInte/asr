@@ -41,6 +41,7 @@ import fieldvoice.app.fieldcrew.auth.SignInPrompt
 import fieldvoice.app.fieldcrew.devtools.DevTools
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.StartResult
+import fieldvoice.core.security.GateState
 import fieldvoice.capture.sdk.onboarding.Onboarding
 import fieldvoice.capture.sdk.onboarding.OnboardingPlan
 import fieldvoice.capture.sdk.onboarding.OnboardingStep
@@ -112,8 +113,9 @@ class MainActivity : ComponentActivity() {
             var routeKey by rememberSaveable { mutableStateOf(Route.encode(Route.Home)) }
             val go: (Route) -> Unit = { routeKey = Route.encode(it) }
             when (val route = Route.decode(routeKey)) {
-                Route.Queue -> QueueRoute(go, modifier)
-                is Route.Review -> ReviewRoute(route, go, modifier)
+                // T5.6: the report list, transcript, playback and map are behind the read gate.
+                Route.Queue -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { QueueRoute(go, it) }
+                is Route.Review -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { ReviewRoute(route, go, it) }
                 Route.Home -> Column(modifier) {
                     SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
                     DevTools.HomeTools() // debug and bench builds only (T1.10); nothing in release
@@ -206,6 +208,8 @@ class MainActivity : ComponentActivity() {
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
         var wifiOnly by remember { mutableStateOf(CaptureSdk.wifiOnlyUploads) }
         val conflicts by remember { CaptureSdk.revisionConflicts() }.collectAsState(emptyList())
+        // The conflict cards show report fields: only while the read gate is open (T5.6).
+        val gate by rememberGateState(refresh.intValue)
         ShiftHome(
             state = shift,
             sessions = sessions,
@@ -259,7 +263,7 @@ class MainActivity : ComponentActivity() {
             onHazard = { CaptureSdk.hazard() },
             wifiOnly = wifiOnly,
             onWifiOnly = { wifiOnly = it; CaptureSdk.wifiOnlyUploads = it },
-            conflicts = conflicts,
+            conflicts = if (gate == GateState.Open) conflicts else emptyList(),
             conflictLabels = ConflictLabels(
                 title = stringResource(R.string.conflict_title),
                 yours = stringResource(R.string.conflict_yours),
