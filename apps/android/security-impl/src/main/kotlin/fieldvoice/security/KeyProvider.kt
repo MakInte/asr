@@ -7,6 +7,7 @@ import com.google.crypto.tink.StreamingAead
 import com.google.crypto.tink.TinkProtoKeysetFormat
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.aead.PredefinedAeadParameters
+import com.google.crypto.tink.hybrid.HybridConfig
 import com.google.crypto.tink.streamingaead.AesGcmHkdfStreamingParameters
 import com.google.crypto.tink.streamingaead.StreamingAeadConfig
 import java.io.File
@@ -161,6 +162,7 @@ internal object Tink {
     private val registered by lazy {
         AeadConfig.register()
         StreamingAeadConfig.register()
+        HybridConfig.register()
     }
 
     fun init() = registered
