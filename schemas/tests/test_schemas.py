@@ -1,5 +1,6 @@
 """T0.5: every schema is valid 2020-12, every example and fixture validates, and known-bad input fails."""
 import copy
+import hashlib
 import json
 from pathlib import Path
 
@@ -21,7 +22,7 @@ def validator(name: str) -> Draft202012Validator:
     return Draft202012Validator(schema)
 
 
-SCHEMAS = ["session-event", "session-manifest", "session-open", "trail-point", "review-bundle"]
+SCHEMAS = ["session-event", "session-manifest", "session-open", "trail-point", "review-bundle", "draft-transcript"]
 
 
 @pytest.mark.parametrize("name", SCHEMAS)
@@ -57,6 +58,16 @@ def test_session_package_validates(session):
     tv = validator("trail-point")
     for p in jsonl(session / "trail.jsonl"):
         tv.validate(p)
+    draft = session / "draft.json"
+    if draft.exists():
+        d = json.loads(draft.read_text())
+        validator("draft-transcript").validate(d)
+        assert d["session_id"] == manifest["session_id"]
+        assert d["engine"] == manifest["engines"]["draft_asr"]
+        ref = manifest["files"]["draft"]
+        body = draft.read_bytes()
+        assert (ref["name"], ref["bytes"], ref["sha256"]) == ("draft.json", len(body), hashlib.sha256(body).hexdigest())
+        assert d["text"] == " ".join(w["w"] for w in d["words"])
 
 
 @pytest.mark.parametrize("fixture", sorted((FIXTURES / "review-bundle").glob("*.json")), ids=lambda p: p.stem)
@@ -172,3 +183,23 @@ def test_review_fixture_geometry_is_lon_lat_in_the_us(name, report):
     loc = report.get("location", {})
     if "region68" in loc and "radius68_m" in loc and "radius95_m" in loc:
         assert loc["radius68_m"] < loc["radius95_m"]
+
+
+# ---- draft.json (T5.17) ----------------------------------------------------------------------
+
+def example_draft() -> dict:
+    return json.loads((SESSIONS[0] / "draft.json").read_text())
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda d: d.pop("engine"),
+    lambda d: d.update(schema_version="2.0"),
+    lambda d: d["words"][0].update(w=""),
+    lambda d: d["words"][0].update(conf=1.5),
+    lambda d: d["words"][0].update(start_ms=-1),
+    lambda d: d["words"][0].pop("end_ms"),
+])
+def test_bad_draft_fails(mutate):
+    d = example_draft()
+    mutate(d)
+    assert not validator("draft-transcript").is_valid(d)

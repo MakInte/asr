@@ -474,6 +474,38 @@ class SessionManifest(_Open):
             raise ValueError("a slot_answer needs parent_report_id and slot")
 
 
+# ---- draft.json -------------------------------------------------------------------------------
+
+
+class DraftEngine(_Open):
+    id: Annotated[str, Field(max_length=128)]
+    model_id: Annotated[str, Field(max_length=256)]
+
+
+class DraftWord(_Open):
+    w: Annotated[str, Field(min_length=1, max_length=128)]
+    start_ms: Annotated[int, Field(ge=0)]
+    end_ms: Annotated[int, Field(ge=0)]
+    conf: Annotated[float, Field(ge=0, le=1)] | None = None
+
+
+class DraftTranscript(_Open):
+    """``draft.json`` (/schemas/draft-transcript, plan T5.17): the phone's on-device draft transcript.
+
+    A preview from a small model, listed in the manifest's ``files.draft``. The server stores it and never
+    extracts from it. Word times are ms from the first sample of the Session's audio.
+    """
+
+    schema_version: Literal["1.0"]
+    session_id: ULID
+    engine: DraftEngine
+    created_utc_ms: Annotated[int, Field(ge=0)]
+    audio_ms: Annotated[int, Field(ge=0)]
+    text: Annotated[str, Field(max_length=200_000)]
+    words: Annotated[list[DraftWord], Field(max_length=20_000)]
+    compute_ms: Annotated[int, Field(ge=0)] | None = None
+
+
 # ---- session open (PUT /sessions/{sid}) ----------------------------------------------------
 
 

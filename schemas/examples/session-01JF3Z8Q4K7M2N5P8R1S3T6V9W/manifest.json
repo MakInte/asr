@@ -27,12 +27,14 @@
   },
   "engines": {
     "wake": { "id": "sherpa-kws", "model_id": "kws-zipformer-gigaspeech-3.3M" },
-    "vad": { "id": "silero", "model_id": "silero-vad-v5" }
+    "vad": { "id": "silero", "model_id": "silero-vad-v5" },
+    "draft_asr": { "id": "sherpa-onnx-asr", "model_id": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8" }
   },
   "location": { "permission": "fine", "services_on": true, "trail_from_mono_ns": 75834567890123, "trail_points": 2 },
   "files": {
     "events": { "name": "events.jsonl", "bytes": 2210, "sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae", "lines": 8 },
-    "trail": { "name": "trail.jsonl", "bytes": 402, "sha256": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9", "lines": 2 }
+    "trail": { "name": "trail.jsonl", "bytes": 402, "sha256": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9", "lines": 2 },
+    "draft": { "name": "draft.json", "bytes": 1754, "sha256": "21a0d688e161d49eb9227d5f3768a6810d0dc27332a34f61c6a9741a1f1ef8f9" }
   },
   "privacy": { "consent_notice_version": "2026-12-01", "retention_class": "standard" }
 }

@@ -20,7 +20,8 @@
   },
   "engines": {
     "wake": { "id": "sherpa-kws", "model_id": "kws-zipformer-gigaspeech-3.3M" },
-    "vad": { "id": "silero", "model_id": "silero-vad-v5" }
+    "vad": { "id": "silero", "model_id": "silero-vad-v5" },
+    "draft_asr": { "id": "sherpa-onnx-asr", "model_id": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8" }
   },
   "location": { "permission": "fine", "services_on": true, "trail_from_mono_ns": 75834567890123 },
   "privacy": { "consent_notice_version": "2026-12-01", "retention_class": "standard" }

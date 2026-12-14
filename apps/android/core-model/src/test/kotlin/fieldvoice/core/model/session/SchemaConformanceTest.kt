@@ -105,6 +105,24 @@ class SchemaConformanceTest {
         }
     }
 
+    @Test fun `draft json round-trips, validates and matches its manifest entry (T5_17)`() {
+        val s = schema("draft-transcript")
+        sessions.forEach { sess ->
+            val file = File(sess, SessionDraft.FILE_NAME)
+            assertRoundTrip(SessionDraft.serializer(), json.parseToJsonElement(file.readText()), s, "${sess.name}/draft.json")
+            val draft = SessionDraft.decode(file.readBytes())
+            assertValid(s, json.parseToJsonElement(String(draft.encode())), "encoded draft")
+            assertEquals(draft, SessionDraft.decode(draft.encode()))
+            val manifest = json.decodeFromString(SessionManifest.serializer(), File(sess, "manifest.json").readText())
+            assertEquals(manifest.engines.draftAsr, draft.engine, sess.name)
+            assertEquals(SessionDraft.FILE_NAME, manifest.files.draft?.name)
+        }
+        val bad = SessionDraft.decode(File(sessions.first(), SessionDraft.FILE_NAME).readBytes()).let {
+            it.copy(words = listOf(it.words.first().copy(conf = 1.5)))
+        }
+        assertTrue(s.validate(mapper.readTree(String(bad.encode()))).isNotEmpty(), "schema must reject conf > 1")
+    }
+
     @Test fun `review fixtures round-trip and validate`() {
         val s = schema("review-bundle")
         val fixtures = File(dir, "fixtures/review-bundle").listFiles { f -> f.extension == "json" }!!

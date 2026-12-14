@@ -17,7 +17,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from fieldvoice_core.review import ReviewBundle
-from fieldvoice_core.session import EVENT_TYPES, Event, SessionManifest, SessionOpen, TrailPoint, dump, open_conflicts, parse_event
+from fieldvoice_core.session import EVENT_TYPES, DraftTranscript, Event, SessionManifest, SessionOpen, TrailPoint, dump, open_conflicts, parse_event
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "schemas"
 SESSIONS = sorted((SCHEMAS / "examples").glob("session-*"))
@@ -136,3 +136,21 @@ def test_manifest_enc_block_rejects_what_the_schema_rejects(bad):
     with pytest.raises(ValidationError):
         SessionManifest.model_validate(raw)
     assert list(validator("session-manifest").iter_errors(raw))
+
+
+@pytest.mark.parametrize("session", SESSIONS, ids=lambda p: p.name)
+def test_draft_round_trips(session):
+    """T5.17: draft.json."""
+    raw = json.loads((session / "draft.json").read_text())
+    out = dump(DraftTranscript.model_validate(raw))
+    assert normal(out) == normal(raw)
+    validator("draft-transcript").validate(out)
+
+
+def test_draft_rejects_what_the_schema_rejects():
+    raw = json.loads((SESSIONS[0] / "draft.json").read_text())
+    for bad in ({**raw, "schema_version": "2.0"}, {**raw, "words": [{**raw["words"][0], "conf": 1.5}]},
+                {**raw, "words": [{**raw["words"][0], "w": ""}]}, {k: v for k, v in raw.items() if k != "engine"}):
+        with pytest.raises(ValidationError):
+            DraftTranscript.model_validate(bad)
+        assert list(validator("draft-transcript").iter_errors(bad))
