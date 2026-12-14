@@ -254,6 +254,30 @@ class SessionRepositoryTest {
         payloadJson = "{}", fetchedUtcMs = clock(),
     )
 
+    @Test fun `the voice queue (T4_4) holds reports needing review until deferred to the screen or resolved`() = runBlocking {
+        val a = uploaded(); val b = uploaded(); val c = uploaded()
+        listOf(a, b, c).forEach { repo.storeResult(it.id, listOf(fetched(it.id)), urgentServer = false) }
+        suspend fun queue() = repo.observeVoiceQueue().first().map { it.sessionId }.toSet()
+        assertEquals(setOf(a.id, b.id, c.id), queue())
+
+        assertTrue(repo.voiceAnnounced("rpt_${a.id}"))
+        assertEquals(setOf(a.id, b.id, c.id), queue(), "announced: still voiced again after a crash")
+        assertTrue(repo.voiceDeferred("rpt_${a.id}", voiceAgain = true))
+        assertEquals(1, repo.report("rpt_${a.id}")!!.reviewAttempts, "a deferral is not another voicing")
+        assertTrue(repo.voiceDeferred("rpt_${b.id}", voiceAgain = false))
+        assertEquals(setOf(a.id, c.id), queue())
+
+        val rev = RevisionOutboxEntity("01J0000000000000000000REV1", "rpt_${c.id}", 1, "confirm", "{\"action\":\"confirm\",\"channel\":\"voice\"}", clock())
+        assertTrue(repo.submitRevision(rev, ReportStatus.CONFIRMED))
+        assertFalse(repo.submitRevision(rev, ReportStatus.DISCARDED), "the same Idempotency-Key once")
+        repo.report("rpt_${c.id}")!!.let {
+            assertEquals(ReportStatus.CONFIRMED, it.status)
+            assertEquals(VoiceReviewState.DONE, it.reviewState)
+        }
+        assertEquals(listOf(rev), repo.pendingRevisions())
+        assertEquals(setOf(a.id), queue())
+    }
+
     @Test fun `storeResult stores the report and moves the Session to RESULT_READY once`() = runBlocking {
         val s = uploaded()
         val first = repo.storeResult(s.id, listOf(fetched(s.id)), urgentServer = true)

@@ -231,6 +231,34 @@ class SessionRepository(
 
     suspend fun report(reportId: String): ReportEntity? = db.reports().get(reportId)
 
+    // ---- voice review (T4.4) -------------------------------------------------------------------------
+
+    /** Reports the voice review may read out, oldest first (the coordinator orders them). */
+    fun observeVoiceQueue(): Flow<List<ReportEntity>> = db.reports().observeVoiceQueue()
+
+    /** A report is being voiced: ANNOUNCED, one more attempt. */
+    suspend fun voiceAnnounced(reportId: String): Boolean = db.reports().setReview(reportId, VoiceReviewState.ANNOUNCED) == 1
+
+    /** Left for later: QUEUED_VOICE (voiced again), or DEFERRED (the screen). Not a new attempt. */
+    suspend fun voiceDeferred(reportId: String, voiceAgain: Boolean): Boolean =
+        db.reports().setReviewState(reportId, if (voiceAgain) VoiceReviewState.QUEUED_VOICE else VoiceReviewState.DEFERRED) == 1
+
+    /** A Q&A answer was read out: the voice review is done with it. */
+    suspend fun voiceDone(reportId: String): Boolean = db.reports().setReviewState(reportId, VoiceReviewState.DONE) == 1
+
+    /**
+     * The review's outcome (08 §6.5): the revision into the outbox (its id is the `Idempotency-Key`, so
+     * a second insert of the same one is ignored) and the report's local [status], in one transaction.
+     * T4.5's `RevisionOutboxWorker` sends it.
+     */
+    suspend fun submitRevision(r: RevisionOutboxEntity, status: ReportStatus): Boolean = db.withTransaction {
+        val added = db.revisions().enqueue(r) != -1L
+        if (added) db.reports().resolve(r.reportId, status, VoiceReviewState.DONE)
+        added
+    }
+
+    suspend fun pendingRevisions(): List<RevisionOutboxEntity> = db.revisions().pending()
+
     /**
      * A processed result arrived for Session [id] (T4.2, 08 §3.5 `FetchResultWorker`), stored atomically:
      * each report unless a newer version is already here; `urgentServer` if the server judged it urgent;

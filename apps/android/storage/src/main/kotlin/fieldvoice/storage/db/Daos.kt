@@ -232,6 +232,18 @@ interface ReportDao {
 
     @Query("UPDATE report SET reviewState = :st, reviewAttempts = reviewAttempts + 1 WHERE reportId = :id")
     suspend fun setReview(id: String, st: VoiceReviewState): Int
+
+    /** The voice review queue (T4.4): needing review, not yet left for the screen or done. */
+    @Query("SELECT * FROM report WHERE status = 'NEEDS_REVIEW' AND reviewState IN ('NONE','QUEUED_VOICE','ANNOUNCED') ORDER BY fetchedUtcMs")
+    fun observeVoiceQueue(): Flow<List<ReportEntity>>
+
+    /** [setReview] without counting a voicing. */
+    @Query("UPDATE report SET reviewState = :st WHERE reportId = :id")
+    suspend fun setReviewState(id: String, st: VoiceReviewState): Int
+
+    /** The phone's outcome for a report until the server's next version says otherwise. */
+    @Query("UPDATE report SET status = :status, reviewState = :st WHERE reportId = :id")
+    suspend fun resolve(id: String, status: ReportStatus, st: VoiceReviewState): Int
 }
 
 @Dao
