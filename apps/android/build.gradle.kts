@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.hilt) apply false
     alias(libs.plugins.room) apply false
+    alias(libs.plugins.roborazzi) apply false
     // checkNoAndroidLog (T2.10, 08 §10): no android.util.Log outside the Telemetry implementation.
     alias(libs.plugins.fieldvoice.log.policy)
 }

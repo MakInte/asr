@@ -28,6 +28,8 @@ androidxTestCore = "1.7.0"
 appauth = "0.11.1"
 work = "2.12.0"
 firebaseMessaging = "26.0.2"
+maplibre = "13.8.0"
+roborazzi = "1.82.0"
 
 compileSdk = "37"
 compileSdkMinor = "1"
@@ -84,6 +86,14 @@ work-runtime = { module = "androidx.work:work-runtime", version.ref = "work" }
 work-testing = { module = "androidx.work:work-testing", version.ref = "work" }
 # FCM (T4.2): data-only {"t":"sync"} pushes; configured by resources, no google-services plugin
 firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
+# Review screen map (T4.6): MapLibre Native basemap under the geometry the app draws
+maplibre-android = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
+# Compose UI and screenshot tests under Robolectric (T4.6)
+compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+roborazzi-junit-rule = { module = "io.github.takahirom.roborazzi:roborazzi-junit-rule", version.ref = "roborazzi" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 
 # build-logic only
@@ -100,6 +110,7 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
 room = { id = "androidx.room", version.ref = "room" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
 # convention plugins (build-logic)
 fieldvoice-jvm-library = { id = "fieldvoice.jvm.library" }
 fieldvoice-android-library = { id = "fieldvoice.android.library" }
