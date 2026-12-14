@@ -54,4 +54,7 @@
     <string name="conflict_kind_confirm">You confirmed it</string>
     <string name="conflict_kind_escalate">You confirmed it for dispatch</string>
     <string name="conflict_kind_discard">You cancelled it</string>
+    <!-- T4.6 -->
+    <string name="reports">Reports</string>
+    <string name="reports_to_review">Reports: %1$d to review</string>
 </resources>

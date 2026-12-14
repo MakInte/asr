@@ -11,6 +11,9 @@ android {
         applicationId = "fieldvoice.app.fieldcrew"
         versionCode = 1
         versionName = "0.1.0"
+        // The review map's MapLibre style (T4.6, 07: self-hosted tiles). Empty: no basemap, the
+        // geometry on a plain background. Set with -Pfieldvoice.mapStyleUrl=https://…/style.json.
+        buildConfigField("String", "MAP_STYLE_URL", "\"${providers.gradleProperty("fieldvoice.mapStyleUrl").getOrElse("")}\"")
     }
     buildFeatures { buildConfig = true }
     buildTypes {

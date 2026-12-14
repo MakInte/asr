@@ -13,7 +13,18 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.dp
+import fieldvoice.capture.sdk.review.QueueSnapshot
+import fieldvoice.ui.map.LocalMapStyleUrl
+import fieldvoice.ui.theme.FieldVoiceContrast
+import fieldvoice.ui.theme.FieldVoiceTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,8 +89,12 @@ class MainActivity : ComponentActivity() {
         devIntent = intent
         enableEdgeToEdge()
         setContent {
-            MaterialTheme {
-                Scaffold { padding -> Root(Modifier.fillMaxSize().padding(padding)) }
+            // High contrast in sunlight by default would follow 04 §2.1; until a setting exists the
+            // system's dark mode picks light or dark.
+            FieldVoiceTheme(if (isSystemInDarkTheme()) FieldVoiceContrast.DARK else FieldVoiceContrast.LIGHT) {
+                CompositionLocalProvider(LocalMapStyleUrl provides BuildConfig.MAP_STYLE_URL.ifEmpty { null }) {
+                    Scaffold { padding -> Root(Modifier.fillMaxSize().padding(padding)) }
+                }
             }
         }
     }
@@ -93,10 +108,18 @@ class MainActivity : ComponentActivity() {
             if (step == null && !plan.inputs.finished) CaptureSdk.onboardingStore.finished = true
         }
         if (step == null) {
-            Column(modifier) {
-                SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
-                DevTools.HomeTools() // debug and bench builds only (T1.10); nothing in release
-                Home(Modifier.fillMaxSize())
+            // T4.6: the queue and review screens; home otherwise.
+            var routeKey by rememberSaveable { mutableStateOf(Route.encode(Route.Home)) }
+            val go: (Route) -> Unit = { routeKey = Route.encode(it) }
+            when (val route = Route.decode(routeKey)) {
+                Route.Queue -> QueueRoute(go, modifier)
+                is Route.Review -> ReviewRoute(route, go, modifier)
+                Route.Home -> Column(modifier) {
+                    SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
+                    DevTools.HomeTools() // debug and bench builds only (T1.10); nothing in release
+                    ReportsButton { go(Route.Queue) }
+                    Home(Modifier.fillMaxSize())
+                }
             }
         } else {
             Onboard(plan, step, modifier)
@@ -163,6 +186,16 @@ class MainActivity : ComponentActivity() {
             startActivity(intent)
         } catch (_: ActivityNotFoundException) {
             startActivity(Onboarding.appDetails(this))
+        }
+    }
+
+    /** The way into the queue (04 §2.4), with the count waiting for review. */
+    @Composable
+    private fun ReportsButton(onClick: () -> Unit) {
+        val queue by remember { CaptureSdk.reviewQueue() }.collectAsState(QueueSnapshot(emptyList(), null))
+        val n = queue.needsReview.size
+        OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 56.dp)) {
+            Text(if (n > 0) stringResource(R.string.reports_to_review, n) else stringResource(R.string.reports))
         }
     }
 
