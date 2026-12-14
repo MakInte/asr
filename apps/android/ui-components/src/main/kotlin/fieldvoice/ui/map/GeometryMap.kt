@@ -63,7 +63,8 @@ fun GeometryMap(
     view: GeometryView,
     modifier: Modifier = Modifier,
     onPickCandidate: ((Int) -> Unit)? = null,
-    padding: Dp = 28.dp,
+    // A pin rises ~40 dp above its tip: room for it at the edges.
+    padding: Dp = 44.dp,
 ) {
     val colors = mapColors()
     val measurer = rememberTextMeasurer()

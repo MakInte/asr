@@ -37,6 +37,8 @@ enum class QueueStage(val dots: Int) {
 
 data class QueueReport(
     val reportId: String,
+    /** The stored version: what a confirm from the queue (batch review) is made against. */
+    val version: Int,
     val title: String?,
     val type: String,
     val severity: Severity,
@@ -74,6 +76,8 @@ data class ReviewView(
     /** Revisions not yet settled with the server. */
     val unsent: Int,
     val conflict: Boolean,
+    /** When the Session was recorded (wall clock), if the phone still has it. */
+    val recordedUtcMs: Long? = null,
 )
 
 /**
@@ -98,7 +102,7 @@ class ScreenReview(
     }.distinctUntilChanged()
 
     fun observe(reportId: String): Flow<ReviewView?> = repo().observeReportWithRevisions(reportId).map { (r, rows) ->
-        r?.let { view(it, rows) }
+        r?.let { view(it, rows)?.copy(recordedUtcMs = repo().get(it.sessionId)?.createdUtcMs) }
     }.distinctUntilChanged()
 
     /**
@@ -157,7 +161,7 @@ class ScreenReview(
             }
             val report = r?.let {
                 val title = runCatching { FieldVoiceJson.decodeFromString(ReviewItem.serializer(), it.payloadJson).report.title }.getOrNull()
-                QueueReport(it.reportId, title, it.reportType, it.severity, phase(it.status), rows.any { row -> row.status == OutboxStatus.CONFLICT })
+                QueueReport(it.reportId, it.version, title, it.reportType, it.severity, phase(it.status), rows.any { row -> row.status == OutboxStatus.CONFLICT })
             }
             return QueueItem(s.id, s.createdUtcMs, s.durationMs, s.urgentHint || s.urgentServer, stage, report, s.lastError)
         }

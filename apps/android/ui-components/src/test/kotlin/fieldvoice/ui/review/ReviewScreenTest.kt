@@ -1,0 +1,168 @@
+package fieldvoice.ui.review
+
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import android.os.Looper
+import org.robolectric.Shadows.shadowOf
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.semantics.SemanticsActions
+import fieldvoice.capture.sdk.review.ReviewView
+import fieldvoice.core.model.review.Revision
+import fieldvoice.ui.theme.FieldVoiceTheme
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/** The review screen's actions become the right revisions (08 §6.4), with the 04 §2.3 safeguards. */
+@RunWith(RobolectricTestRunner::class)
+// The default screen: on a very tall one (w400dp-h2000dp) a dialog's text field never lets Compose idle
+// under Robolectric. Controls below the fold are scrolled to.
+@Config(sdk = [35])
+class ReviewScreenTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val revisions = mutableListOf<Revision>()
+    private val commands = mutableListOf<PlaybackCommand>()
+
+    private fun show(v: ReviewView, fixture: String = "hazard-pin") = compose.setContent {
+        FieldVoiceTheme {
+            ReviewScreen(v, ReviewFixtures.PLAYBACK, ReviewFixtures.track(fixture), ReviewFixtures::newId, { revisions += it }, { commands += it }, {})
+        }
+    }
+
+    @Test fun `a low-severity confirm is one tap, made on the stored version via the screen`() {
+        val v = ReviewFixtures.view("cloud")
+        show(v, "cloud")
+        compose.onNodeWithTag(ReviewTags.CONFIRM).performClick()
+        val c = assertIs<Revision.Confirm>(revisions.single())
+        assertEquals(Revision.Via.SCREEN, c.via)
+        assertEquals(v.version, c.baseVersion)
+        assertEquals(v.reportId, c.reportId.value)
+    }
+
+    @Test fun `a high-severity confirm needs a hold, and a short press does nothing`() {
+        show(ReviewFixtures.view("hazard-pin"))
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithTag(ReviewTags.CONFIRM).performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithTag(ReviewTags.CONFIRM).performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(2000)
+        assertTrue(revisions.isEmpty(), "released early: $revisions")
+
+        compose.onNodeWithTag(ReviewTags.CONFIRM).performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(HOLD_MS + 200)
+        compose.onNodeWithTag(ReviewTags.CONFIRM).performTouchInput { up() }
+        compose.mainClock.advanceTimeBy(100)
+        assertIs<Revision.Confirm>(revisions.single())
+    }
+
+    @Test fun `a screen reader confirms a held button with its click action`() {
+        show(ReviewFixtures.view("hazard-pin"))
+        compose.onNodeWithTag(ReviewTags.CONFIRM).performSemanticsAction(SemanticsActions.OnClick)
+        assertIs<Revision.Confirm>(revisions.single())
+    }
+
+    @Test fun `escalation is offered when the policy offers it`() {
+        show(ReviewFixtures.view("hazard-pin"))
+        compose.onNodeWithTag(ReviewTags.ESCALATE).performClick()
+        assertTrue(assertIs<Revision.Confirm>(revisions.single()).escalate)
+    }
+
+    /** Runs [ms] of frames by hand, letting the main looper run what each frame posts. */
+    private fun frames(ms: Long) {
+        val until = compose.mainClock.currentTime + ms
+        while (compose.mainClock.currentTime < until) {
+            compose.mainClock.advanceTimeByFrame()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test fun `a discard can be undone, and goes out after its window`() {
+        show(ReviewFixtures.view("cloud"), "cloud")
+        // The window is counted on frames: the clock runs by hand (clicks go through semantics, which
+        // needs no clock).
+        compose.mainClock.autoAdvance = false
+        fun click(tag: String) = compose.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.OnClick)
+        click(ReviewTags.DISCARD)
+        frames(1000)
+        click(ReviewTags.UNDO)
+        frames(DISCARD_UNDO_MS + 1000)
+        assertTrue(revisions.isEmpty())
+
+        click(ReviewTags.DISCARD)
+        frames(DISCARD_UNDO_MS - 500)
+        assertTrue(revisions.isEmpty(), "not before the window ends")
+        frames(1000)
+        assertIs<Revision.Discard>(revisions.single())
+    }
+
+    private fun scrollTo(tag: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+        compose.onNodeWithTag(ReviewTags.LIST).performScrollToNode(hasTestTag(tag))
+        return compose.onNodeWithTag(tag)
+    }
+
+    @Test fun `picking a candidate moves the pin there`() {
+        show(ReviewFixtures.view("candidates"), "candidates")
+        scrollTo(ReviewTags.CANDIDATE + "B").performClick()
+        val p = assertIs<Revision.PinMove>(revisions.single())
+        assertEquals(40.11906, p.lat)
+        assertEquals(-83.02478, p.lon)
+    }
+
+    @Test fun `the pin editor sends where the worker left the pin`() {
+        show(ReviewFixtures.view("unresolved"), "unresolved")
+        scrollTo(ReviewTags.ADJUST).performClick()
+        compose.onNodeWithTag(ReviewTags.USE_LOCATION).performClick()
+        val p = assertIs<Revision.PinMove>(revisions.single())
+        // Unresolved starts at the worker's last position (no pin to start from).
+        assertEquals(39.9725, p.lat, 1e-9)
+    }
+
+    @Test fun `severity can only be raised by the worker`() {
+        show(ReviewFixtures.view("hazard-pin"))
+        scrollTo(ReviewTags.CHIP + "severity").performClick()
+        compose.onNodeWithText("Low").assertIsNotEnabled()
+        compose.onNodeWithText("Critical").performClick()
+        val e = assertIs<Revision.FieldEdit>(revisions.single())
+        assertEquals(Revision.SEVERITY, e.path)
+        assertEquals(JsonPrimitive("critical"), e.value)
+    }
+
+    @Test fun `a text field chip edits that field`() {
+        show(ReviewFixtures.view("screen-only"), "screen-only")
+        scrollTo(ReviewTags.CHIP + "notes").performClick()
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("glass cracked")
+        compose.onNodeWithText("Save").performClick()
+        val e = assertIs<Revision.FieldEdit>(revisions.single())
+        assertEquals("/fields/notes", e.path)
+        assertEquals(JsonPrimitive("glass cracked"), e.value)
+    }
+
+    @Test fun `tapping a word plays from a second before it, holding it corrects it`() {
+        show(ReviewFixtures.view("screen-only"), "screen-only")
+        // "seal's" is word 9 (t 4200 ms, conf 0.38: marked uncertain).
+        scrollTo(ReviewTags.WORD + "0_9").performClick()
+        assertEquals(PlaybackCommand.PlayFrom(3200), commands.last())
+        compose.onNodeWithTag(ReviewTags.WORD + "0_9").performTouchInput { longClick() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("seal is")
+        compose.onNodeWithText("Save").performClick()
+        val f = assertIs<Revision.WordFix>(revisions.single())
+        assertEquals(listOf(0, 9, 10, "seal is"), listOf(f.segment, f.fromWord, f.toWord, f.text))
+    }
+}

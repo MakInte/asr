@@ -14,6 +14,8 @@ dependencies {
     api(project(":capture-sdk"))
     // Home-screen widget (T2.7, 08 §8.1)
     implementation(libs.glance.appwidget)
+    // BackHandler (the review screen's pin editor)
+    implementation(libs.androidx.activity.compose)
     // The review map's basemap (T4.6, 07: MapLibre Native, self-hosted tiles). Off without a style URL.
     implementation(libs.maplibre.android)
     // SecureScreen (T2.10) under Robolectric.

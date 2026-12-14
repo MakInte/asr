@@ -1,0 +1,659 @@
+package fieldvoice.ui.review
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fieldvoice.capture.sdk.review.ReportPhase
+import fieldvoice.capture.sdk.review.ReviewView
+import fieldvoice.core.model.ReportId
+import fieldvoice.core.model.RevisionId
+import fieldvoice.core.model.review.GeoVerdict
+import fieldvoice.core.model.review.PlaybackState
+import fieldvoice.core.model.review.Revision
+import fieldvoice.core.model.review.Segment
+import fieldvoice.core.model.review.Severity
+import fieldvoice.core.model.review.Token
+import fieldvoice.core.model.review.TranscriptTokens
+import fieldvoice.core.model.session.TrailPoint
+import fieldvoice.ui.components.R
+import fieldvoice.ui.map.GeometryMap
+import fieldvoice.ui.map.GeometryView
+import fieldvoice.ui.map.LatLon
+import fieldvoice.ui.map.PinAdjustMap
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Test tags of the review screen's controls (UI and screenshot tests). */
+object ReviewTags {
+    const val CONFIRM = "review_confirm"
+    const val DISCARD = "review_discard"
+    const val ESCALATE = "review_escalate"
+    const val UNDO = "review_undo"
+    const val PLAY = "review_play"
+    const val BACK10 = "review_back10"
+    const val FWD10 = "review_fwd10"
+    const val SPEED = "review_speed"
+    const val MAP = "review_map"
+    const val ADJUST = "review_adjust"
+    const val USE_LOCATION = "review_use_location"
+    const val CHIP = "review_chip_"
+    const val WORD = "review_word_"
+    const val CANDIDATE = "review_candidate_"
+    const val LIST = "review_list"
+}
+
+/** 04 §2.1: 72 dp for the primary action, 56 dp for secondary ones (gloves). */
+val PRIMARY_TARGET = 72.dp
+val SECONDARY_TARGET = 56.dp
+
+/** How long a discard can be undone before it goes to the outbox (04 §2.3 item 7). */
+const val DISCARD_UNDO_MS = 5_000L
+
+/** Press-and-hold time to confirm a high-severity report. */
+const val HOLD_MS = 1_200L
+
+/**
+ * The review screen (04 §2.3, 08 §6.4): header, field chips, the location on a map, the transcript tied
+ * to the audio, the audio bar, the context strip, and confirm / discard. It produces [Revision]s through
+ * [onRevision] (made with [newId] against the stored version) and never calls the network.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun ReviewScreen(
+    view: ReviewView,
+    playback: PlaybackState,
+    track: List<TrailPoint>,
+    newId: () -> RevisionId,
+    onRevision: (Revision) -> Unit,
+    onPlayback: (PlaybackCommand) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val report = view.item.report
+    val rid = ReportId(view.reportId)
+    val geometry = remember(report.location, track, view.edited) {
+        GeometryView.of(report.location, track, userSet = "/location" in view.edited || report.location?.explanation == USER_SET)
+    }
+    var adjusting by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<ChipModel?>(null) }
+    var fixing by remember { mutableStateOf<Pair<Segment, Token>?>(null) }
+    var discardPending by remember { mutableStateOf(false) }
+    var discardLeft by remember { mutableFloatStateOf(1f) }
+    val submit by rememberUpdatedState(onRevision)
+
+    // A pending discard goes out after its undo window (counted on frames, shown as a draining bar), or
+    // when the screen leaves with it pending.
+    LaunchedEffect(discardPending) {
+        if (discardPending) {
+            val start = withFrameMillis { it }
+            do {
+                val elapsed = withFrameMillis { it } - start
+                discardLeft = 1f - elapsed.toFloat() / DISCARD_UNDO_MS
+            } while (elapsed < DISCARD_UNDO_MS)
+            discardPending = false
+            submit(Revision.Discard(newId(), rid, view.version, Revision.Via.SCREEN))
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose { if (discardPending) submit(Revision.Discard(newId(), rid, view.version, Revision.Via.SCREEN)) }
+    }
+
+    BackHandler(enabled = adjusting) { adjusting = false }
+
+    if (adjusting) {
+        val start = geometry.anchor
+        if (start != null) {
+            PinEditor(start, geometry, onCancel = { adjusting = false }, onUse = { p ->
+                adjusting = false
+                onRevision(Revision.PinMove(newId(), rid, view.version, p.lat, p.lon))
+            }, modifier = modifier)
+            return
+        }
+    }
+
+    val sevLabel = stringResource(R.string.review_severity)
+    val sevDisplay = severityName(report.severity)
+    val chips = remember(view, sevLabel, sevDisplay) { ReviewModel.chips(view, sevLabel, sevDisplay) }
+    val canEdit = ReviewModel.canEdit(view)
+
+    Column(modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag(ReviewTags.LIST), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item { Header(view, onClose) }
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    chips.forEach { c ->
+                        FieldChip(c, enabled = canEdit || c.evidenceMs != null) {
+                            when {
+                                !canEdit -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
+                                c.action == ChipAction.Location -> adjusting = true
+                                c.action == ChipAction.None -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
+                                else -> editing = c
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                LocationSection(geometry, canEdit, onAdjust = { adjusting = true }, onPick = { i ->
+                    val c = geometry.candidates[i]
+                    onRevision(Revision.PinMove(newId(), rid, view.version, c.at.lat, c.at.lon))
+                })
+            }
+            item { TranscriptSection(view, playback, canEdit, onPlayback, onFix = { s, t -> fixing = s to t }) }
+            item { AudioBar(playback, onPlayback) }
+            ReviewModel.movement(track)?.let { m -> item { ContextStrip(m) } }
+        }
+        if (ReviewModel.canDecide(view)) {
+            ActionBar(
+                severity = report.severity,
+                escalation = ReviewModel.offersEscalation(view),
+                discardPending = discardPending,
+                discardLeft = { discardLeft },
+                onConfirm = { escalate -> onRevision(Revision.Confirm(newId(), rid, view.version, implicit = false, escalate = escalate, via = Revision.Via.SCREEN)) },
+                onDiscard = { discardPending = true },
+                onUndo = { discardPending = false },
+            )
+        }
+    }
+
+    editing?.let { c ->
+        when (val a = c.action) {
+            is ChipAction.EditText -> TextEditDialog(c.label, a.current, evidence = c.evidenceMs, onPlayback = onPlayback, onDismiss = { editing = null }) { text ->
+                editing = null
+                if (text != a.current) {
+                    val value = if (text.isBlank()) JsonNull else JsonPrimitive(text.trim())
+                    onRevision(Revision.FieldEdit(newId(), rid, view.version, a.path, value))
+                }
+            }
+            ChipAction.Severity -> SeverityDialog(report.severity, onDismiss = { editing = null }) { s ->
+                editing = null
+                if (s != report.severity) onRevision(Revision.FieldEdit(newId(), rid, view.version, Revision.SEVERITY, JsonPrimitive(s.name.lowercase(Locale.US))))
+            }
+            else -> editing = null
+        }
+    }
+    fixing?.let { (seg, tok) ->
+        val tid = view.item.transcript?.id
+        TextEditDialog(stringResource(R.string.review_fix_word, tok.text), tok.text, evidence = tok.startMs, onPlayback = onPlayback, onDismiss = { fixing = null }) { text ->
+            fixing = null
+            if (tid != null && text.isNotBlank() && text != tok.text) {
+                onRevision(Revision.WordFix(newId(), rid, view.version, tid, seg.idx, tok.index, tok.index + 1, text.trim()))
+            }
+        }
+    }
+}
+
+/** The server's own explanation of a pin the worker set (reports.py move_pin), as LocalEdits writes it too. */
+private const val USER_SET = "Set by you on the map."
+
+@Composable
+private fun severityName(s: Severity) = stringResource(
+    when (s) {
+        Severity.INFO -> R.string.severity_info
+        Severity.LOW -> R.string.severity_low
+        Severity.MEDIUM -> R.string.severity_medium
+        Severity.HIGH -> R.string.severity_high
+        Severity.CRITICAL -> R.string.severity_critical
+    },
+)
+
+@Composable
+internal fun stateLabel(v: ReviewView): String = stringResource(
+    when {
+        v.conflict -> R.string.review_conflict
+        v.phase == ReportPhase.DISCARDED -> R.string.review_discarded
+        v.phase == ReportPhase.NEEDS_REVIEW || v.phase == ReportPhase.DRAFT -> R.string.review_needs_review
+        v.phase == ReportPhase.CONFIRMED || v.phase == ReportPhase.AUTO_PENDING -> if (v.unsent > 0) R.string.review_sending else R.string.review_sent
+        else -> R.string.review_acknowledged
+    },
+)
+
+@Composable
+private fun Header(v: ReviewView, onClose: () -> Unit) {
+    val r = v.item.report
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onClose, modifier = Modifier.heightIn(min = SECONDARY_TARGET)) { Text("‹ " + stringResource(R.string.review_back)) }
+            Spacer(Modifier.weight(1f))
+            v.recordedUtcMs?.let { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)), style = MaterialTheme.typography.bodyMedium) }
+        }
+        Text(
+            r.title ?: ReviewModel.typeName(r.type),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.semantics { heading() },
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Badge(stateLabel(v), strong = true)
+            if (r.urgent) Badge("⚠ " + stringResource(R.string.review_urgent), strong = true, error = true)
+            Badge(stringResource(R.string.review_sure, (r.confidence.overall * 100).toInt()), strong = false)
+        }
+    }
+}
+
+@Composable
+private fun Badge(text: String, strong: Boolean, error: Boolean = false) {
+    val cs = MaterialTheme.colorScheme
+    val bg = when {
+        error -> cs.errorContainer
+        strong -> cs.secondaryContainer
+        else -> cs.surfaceVariant
+    }
+    val fg = when {
+        error -> cs.onErrorContainer
+        strong -> cs.onSecondaryContainer
+        else -> cs.onSurfaceVariant
+    }
+    Text(
+        text, color = fg, style = MaterialTheme.typography.labelLarge,
+        modifier = Modifier.background(bg, RoundedCornerShape(8.dp)).border(1.dp, cs.outline.copy(alpha = 0.4f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+    )
+}
+
+@Composable
+private fun FieldChip(c: ChipModel, enabled: Boolean, onClick: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        color = if (c.unsure) cs.errorContainer.copy(alpha = 0.55f) else cs.surfaceVariant,
+        border = androidx.compose.foundation.BorderStroke(if (c.edited) 2.dp else 1.dp, if (c.edited) cs.primary else cs.outline),
+        modifier = Modifier.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.CHIP + c.key),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(c.label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            Text(c.display, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+            when {
+                c.edited -> Text("✎ " + stringResource(R.string.review_edited), style = MaterialTheme.typography.labelSmall, color = cs.primary)
+                c.unsure -> Text("⚠ " + stringResource(R.string.review_unsure), style = MaterialTheme.typography.labelSmall, color = cs.error)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationSection(g: GeometryView, canEdit: Boolean, onAdjust: () -> Unit, onPick: (Int) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.review_location), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        if (g.extent().isNotEmpty()) {
+            GeometryMap(
+                g,
+                Modifier.fillMaxWidth().height(200.dp).border(1.dp, cs.outline, RoundedCornerShape(12.dp)).testTag(ReviewTags.MAP),
+                onPickCandidate = if (canEdit) onPick else null,
+            )
+        }
+        val line = listOfNotNull(
+            if (g.userSet) stringResource(R.string.review_user_set) else g.radiusLabel,
+            g.explanation?.takeUnless { g.userSet },
+        ).joinToString(" · ")
+        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium)
+        if (!canEdit) return@Column
+        when {
+            g.needsLocation && g.anchor == null -> Text(stringResource(R.string.review_no_location), style = MaterialTheme.typography.bodyMedium, color = cs.error)
+            g.needsLocation -> Button(onClick = onAdjust, modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {
+                Text(stringResource(R.string.review_set_location))
+            }
+            g.verdict == GeoVerdict.CANDIDATES -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                g.candidates.forEachIndexed { i, c ->
+                    OutlinedButton(onClick = { onPick(i) }, modifier = Modifier.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.CANDIDATE + c.label)) {
+                        Text(stringResource(R.string.review_pick_candidate, c.label))
+                    }
+                }
+                OutlinedButton(onClick = onAdjust, modifier = Modifier.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) { Text(stringResource(R.string.review_adjust)) }
+            }
+            else -> OutlinedButton(onClick = onAdjust, modifier = Modifier.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {
+                Text(stringResource(R.string.review_adjust))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: Boolean, onPlayback: (PlaybackCommand) -> Unit, onFix: (Segment, Token) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    val segments = v.item.transcript?.segments.orEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(stringResource(R.string.review_transcript), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
+        if (segments.isEmpty()) {
+            Text(stringResource(R.string.review_no_transcript), style = MaterialTheme.typography.bodyMedium)
+            return@Column
+        }
+        Text(stringResource(R.string.review_transcript_hint), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        val unsure = stringResource(R.string.review_unsure)
+        for (seg in segments) {
+            val tokens = remember(seg) { TranscriptTokens.of(seg) }
+            FlowRow {
+                for (t in tokens) {
+                    val low = ReviewModel.lowConfidence(t.conf)
+                    val current = playback.playing && playback.positionMs in t.startMs until t.endMs
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                    val underline = cs.error
+                    Text(
+                        (if (low) "⚠" else "") + t.text,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = cs.onSurface,
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .background(
+                                when {
+                                    current -> cs.primaryContainer
+                                    low -> cs.errorContainer.copy(alpha = 0.6f)
+                                    else -> androidx.compose.ui.graphics.Color.Transparent
+                                },
+                                RoundedCornerShape(4.dp),
+                            )
+                            .drawBehind {
+                                if (low) drawLine(underline, Offset(0f, size.height - 6f), Offset(size.width, size.height - 6f), 3f, pathEffect = dash)
+                            }
+                            .combinedClickable(
+                                onClick = { onPlayback(PlaybackCommand.PlayFrom((t.startMs - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) },
+                                onLongClick = if (canEdit) ({ onFix(seg, t) }) else null,
+                            )
+                            .semantics { if (low) contentDescription = "${t.text}, $unsure" }
+                            .padding(horizontal = 3.dp, vertical = 8.dp)
+                            .testTag(ReviewTags.WORD + "${seg.idx}_${t.index}"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AudioBar(p: PlaybackState, onPlayback: (PlaybackCommand) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        HorizontalDivider()
+        if (!p.loaded) {
+            Text(stringResource(R.string.review_no_audio), style = MaterialTheme.typography.bodyMedium)
+            return@Column
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(onClick = { onPlayback(PlaybackCommand.SeekBy(-10_000)) }, contentPadding = TIGHT, modifier = Modifier.sizeIn(minWidth = SECONDARY_TARGET, minHeight = SECONDARY_TARGET).testTag(ReviewTags.BACK10)) {
+                val d = stringResource(R.string.review_back10)
+                Text("−10 s", maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
+            }
+            val playLabel = stringResource(if (p.playing) R.string.review_pause else R.string.review_play)
+            Button(
+                onClick = { onPlayback(if (p.playing) PlaybackCommand.Pause else PlaybackCommand.PlayFrom(if (p.positionMs >= p.durationMs) 0 else p.positionMs)) },
+                modifier = Modifier.size(PRIMARY_TARGET).testTag(ReviewTags.PLAY),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+            ) { Text(if (p.playing) "❚❚" else "▶", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = playLabel }) }
+            OutlinedButton(onClick = { onPlayback(PlaybackCommand.SeekBy(10_000)) }, contentPadding = TIGHT, modifier = Modifier.sizeIn(minWidth = SECONDARY_TARGET, minHeight = SECONDARY_TARGET).testTag(ReviewTags.FWD10)) {
+                val d = stringResource(R.string.review_fwd10)
+                Text("+10 s", maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
+            }
+            val next = if (p.speed < 1.25f) 1.5f else 1f
+            OutlinedButton(onClick = { onPlayback(PlaybackCommand.Speed(next)) }, contentPadding = TIGHT, modifier = Modifier.sizeIn(minWidth = SECONDARY_TARGET, minHeight = SECONDARY_TARGET).testTag(ReviewTags.SPEED)) {
+                val shown = if (p.speed < 1.25f) "1×" else "1.5×"
+                val d = stringResource(R.string.review_speed, shown)
+                Text(shown, maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
+            }
+        }
+        Slider(
+            value = if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f,
+            onValueChange = { f -> onPlayback(PlaybackCommand.SeekBy((f * p.durationMs).toLong() - p.positionMs)) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET),
+        )
+        Row(Modifier.fillMaxWidth()) {
+            Text(clock(p.positionMs), style = MaterialTheme.typography.labelMedium)
+            Spacer(Modifier.weight(1f))
+            Text(clock(p.durationMs), style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+private val TIGHT = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+
+private fun clock(ms: Long): String = "%d:%02d".format(Locale.US, ms / 60_000, (ms / 1000) % 60)
+
+@Composable
+private fun ContextStrip(m: Pair<Double, Double?>) {
+    val (meters, mps) = m
+    if (meters < 15) return
+    val dist = GeometryView.distance(meters)
+    val mph = mps?.let { (it * 2.23694).toInt() }
+    Text(
+        if (mph != null && mph >= 3) stringResource(R.string.review_moved_speed, dist, mph) else stringResource(R.string.review_moved, dist),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun ActionBar(
+    severity: Severity,
+    escalation: Boolean,
+    discardPending: Boolean,
+    discardLeft: () -> Float,
+    onConfirm: (Boolean) -> Unit,
+    onDiscard: () -> Unit,
+    onUndo: () -> Unit,
+) {
+    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (discardPending) {
+                Text(stringResource(R.string.review_discarding), style = MaterialTheme.typography.titleMedium)
+                LinearProgressIndicator(progress = discardLeft, modifier = Modifier.fillMaxWidth())
+                Button(onClick = onUndo, modifier = Modifier.fillMaxWidth().height(PRIMARY_TARGET).testTag(ReviewTags.UNDO)) {
+                    Text(stringResource(R.string.review_undo), style = MaterialTheme.typography.titleMedium)
+                }
+                return@Column
+            }
+            if (ReviewModel.holdToConfirm(severity)) {
+                HoldButton(stringResource(R.string.review_hold_confirm), Modifier.testTag(ReviewTags.CONFIRM)) { onConfirm(false) }
+            } else {
+                Button(onClick = { onConfirm(false) }, modifier = Modifier.fillMaxWidth().height(PRIMARY_TARGET).testTag(ReviewTags.CONFIRM)) {
+                    Text(stringResource(R.string.review_confirm), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onDiscard, modifier = Modifier.weight(1f).heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.DISCARD)) {
+                    Text(stringResource(R.string.review_discard))
+                }
+                if (escalation) {
+                    OutlinedButton(
+                        onClick = { onConfirm(true) },
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.weight(1f).heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ESCALATE),
+                    ) { Text(stringResource(R.string.review_escalate), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Confirm by holding for [HOLD_MS] (a high-severity report, 04 §2.3 item 7); the fill shows progress and
+ * releasing early cancels. Screen readers get a plain click action (holding isn't possible there).
+ */
+@Composable
+private fun HoldButton(label: String, modifier: Modifier, onDone: () -> Unit) {
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(PRIMARY_TARGET)
+            .background(cs.primary, RoundedCornerShape(36.dp))
+            .semantics {
+                role = Role.Button
+                onClick(label) { onDone(); true }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    val run = scope.launch {
+                        progress.snapTo(0f)
+                        progress.animateTo(1f, tween(HOLD_MS.toInt(), easing = LinearEasing))
+                        onDone()
+                    }
+                    tryAwaitRelease()
+                    if (progress.value < 1f) {
+                        run.cancel()
+                        scope.launch { progress.animateTo(0f, tween(150)) }
+                    }
+                })
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        LinearProgressIndicator(
+            progress = { progress.value },
+            modifier = Modifier.fillMaxSize().padding(4.dp).background(cs.primary, RoundedCornerShape(32.dp)),
+            color = cs.onPrimary.copy(alpha = 0.3f),
+            trackColor = cs.primary,
+            drawStopIndicator = {},
+        )
+        Text(label, color = cs.onPrimary, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun TextEditDialog(
+    title: String,
+    initial: String,
+    evidence: Long?,
+    onPlayback: (PlaybackCommand) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(text, { text = it }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                evidence?.let { ms ->
+                    OutlinedButton(onClick = { onPlayback(PlaybackCommand.PlayFrom((ms - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }, modifier = Modifier.heightIn(min = SECONDARY_TARGET)) {
+                        Text("▶ " + stringResource(R.string.review_play))
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = { onSave(text) }, modifier = Modifier.heightIn(min = SECONDARY_TARGET)) { Text(stringResource(R.string.review_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = SECONDARY_TARGET)) { Text(stringResource(R.string.review_cancel)) } },
+    )
+}
+
+@Composable
+private fun SeverityDialog(current: Severity, onDismiss: () -> Unit, onPick: (Severity) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.review_severity)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ReviewModel.severityChoices(current).forEach { (s, allowed) ->
+                    val selected = s == current
+                    OutlinedButton(
+                        onClick = { onPick(s) },
+                        enabled = allowed,
+                        border = androidx.compose.foundation.BorderStroke(if (selected) 3.dp else 1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET),
+                    ) { Text((if (selected) "✓ " else "") + severityName(s)) }
+                }
+                if (current != Severity.INFO) Text(stringResource(R.string.review_lower_severity), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = SECONDARY_TARGET)) { Text(stringResource(R.string.review_cancel)) } },
+    )
+}
+
+/** Full-screen pin editor: drag to move, zoom with buttons, then use it or cancel (04 §2.3 item 3). */
+@Composable
+private fun PinEditor(start: LatLon, context: GeometryView, onCancel: () -> Unit, onUse: (LatLon) -> Unit, modifier: Modifier) {
+    var pin by remember { mutableStateOf(start) }
+    var zoom by remember { mutableDoubleStateOf(0.0) }
+    Column(modifier.fillMaxSize()) {
+        PinAdjustMap(pin, context, zoom, onMove = { pin = it }, modifier = Modifier.weight(1f).fillMaxWidth())
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.review_drag_hint), style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { zoom -= 1 }, modifier = Modifier.size(SECONDARY_TARGET), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    val d = stringResource(R.string.review_zoom_out)
+                    Text("−", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = d })
+                }
+                OutlinedButton(onClick = { zoom += 1 }, modifier = Modifier.size(SECONDARY_TARGET), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    val d = stringResource(R.string.review_zoom_in)
+                    Text("+", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = d })
+                }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f).heightIn(min = SECONDARY_TARGET)) { Text(stringResource(R.string.review_cancel)) }
+            }
+            Button(onClick = { onUse(pin) }, modifier = Modifier.fillMaxWidth().height(PRIMARY_TARGET).testTag(ReviewTags.USE_LOCATION)) {
+                Text(stringResource(R.string.review_use_location), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
