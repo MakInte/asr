@@ -58,7 +58,14 @@ data class ServerSession(
 @Serializable enum class ReceiptStatus { @SerialName("stored") STORED, @SerialName("duplicate") DUPLICATE }
 
 @Serializable
-data class ChunkReceipt(val status: ReceiptStatus, val seq: Int, val sha256: String, val receivedAt: String? = null)
+data class ChunkReceipt(
+    val status: ReceiptStatus,
+    val seq: Int,
+    val sha256: String,
+    val receivedAt: String? = null,
+    /** Stored as FVE1 ciphertext (T5.8); [sha256] is then over the ciphertext. */
+    val encrypted: Boolean = false,
+)
 
 @Serializable
 data class PartReceipt(val status: ReceiptStatus, val part: Int, val sha256: String, val receivedAt: String? = null)

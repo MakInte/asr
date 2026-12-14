@@ -194,14 +194,21 @@ class SessionUploader(
         private suspend fun uploadChunk(c: AudioChunkEntity, all: List<AudioChunkEntity>): SyncOutcome? {
             if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
             val name = c.flacPath ?: CHUNK_NAME.format(c.seq)
-            val bytes = store.readPackageFile(sid, name)
-            if (c.sha256 != null && sha256Hex(bytes) != c.sha256) {
-                return fail(current(), "local chunk ${c.seq} does not match its recorded digest", bug = true)
+            val hardened = store.encFor(sid) != null
+            val bytes = if (hardened) {
+                // FVE1 as stored (T5.8): the server's test decrypt checks it against the manifest's plaintext digest.
+                store.readPackageFileAsStored(sid, name) ?: return fail(current(), "local chunk ${c.seq} is missing", bug = true)
+            } else {
+                store.readPackageFile(sid, name).also { plain ->
+                    if (c.sha256 != null && sha256Hex(plain) != c.sha256) {
+                        return fail(current(), "local chunk ${c.seq} does not match its recorded digest", bug = true)
+                    }
+                }
             }
             val rate = open.audio?.sampleRate ?: SAMPLE_RATE
             val offsetMs = all.filter { it.seq < c.seq }.sumOf { it.frames } * 1000 / rate
             val durationMs = maxOf(1L, c.frames * 1000 / rate)
-            return when (val r = call { client.putChunk(id, c.seq, bytes, offsetMs, durationMs) }) {
+            return when (val r = call { client.putChunk(id, c.seq, bytes, offsetMs, durationMs, encrypted = hardened) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markChunkUploaded(id, c.seq); null }
                 is UploadResult.Conflict -> fail(current(), "409 ${r.problem?.code ?: "conflict"} on chunk ${c.seq}", bug = true)
                 is ApiFailure -> handle(UploadStep.CHUNK, r) { uploadChunk(c, all) }

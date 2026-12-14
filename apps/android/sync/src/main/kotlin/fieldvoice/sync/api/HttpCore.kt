@@ -38,6 +38,8 @@ annotation class ApiOperation(val id: String)
 internal val JSON = "application/json".toMediaType()
 internal val NDJSON = "application/x-ndjson".toMediaType()
 internal val FLAC = "audio/flac".toMediaType()
+/** A hardened chunk as the phone stores it (T5.8): FVE1 under the Session key. */
+internal val FVE1 = "application/vnd.fieldvoice.fve1".toMediaType()
 
 /** RFC 9530 `Repr-Digest` value for [bytes]: `sha-256=:<base64>:`. */
 fun reprDigest(bytes: ByteArray): String =

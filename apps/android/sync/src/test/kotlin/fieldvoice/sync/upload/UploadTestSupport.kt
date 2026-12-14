@@ -17,6 +17,7 @@ import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.core.model.session.TrailTier
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.core.security.FileCipher
 import fieldvoice.core.security.PlaintextFileCipher
 import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.SealResult
@@ -63,6 +64,8 @@ const val FRAMES = 480_000L
 fun sha256Hex(b: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 
 /** Wall clock the test moves by hand (leases are wall-clock, 08 §3.3). */
+const val FVE1_TYPE = "application/vnd.fieldvoice.fve1"
+
 class TestClock(start: Long = 1_800_000_000_000) : () -> Long {
     private val t = AtomicLong(start)
     override fun invoke(): Long = t.get()
@@ -74,8 +77,14 @@ class TestClock(start: Long = 1_800_000_000_000) : () -> Long {
  * cipher). [record] opens a Session the way `CaptureController` does (open.json, RECORDING row, chunk
  * files and rows); [seal] seals it with the real [Sealer] and records the seal in Room.
  */
-class Phone(val root: File = Files.createTempDirectory("fv-upload").toFile(), val clock: TestClock = TestClock()) : AutoCloseable {
-    val store = SessionFileStore(File(root, "pkg"), PlaintextFileCipher)
+class Phone(
+    val root: File = Files.createTempDirectory("fv-upload").toFile(),
+    val clock: TestClock = TestClock(),
+    cipher: FileCipher = PlaintextFileCipher,
+    /** Hardened Sessions (T5.7): the manifest `enc` the key provider would give. */
+    encFor: (SessionId) -> SessionManifest.Enc? = { null },
+) : AutoCloseable {
+    val store = SessionFileStore(File(root, "pkg"), cipher, encFor = encFor)
     val db: FieldVoiceDatabase = FieldVoiceDatabase.open(ApplicationProvider.getApplicationContext(), FrameworkSQLiteOpenHelperFactory(), File(root, "fv.db"))
     val repo = SessionRepository(db, clock, onIllegal = { error(it) })
     private val ids = UlidGenerator(System::currentTimeMillis)
@@ -202,6 +211,8 @@ class FakeApi : Dispatcher() {
     @Volatile var pollAfterS: Int = 10
     /** Device id → the FCM token it registered (T4.2). */
     val pushTokens = ConcurrentHashMap<String, String>()
+    /** Session → seqs that arrived as FVE1 ciphertext (T5.8). */
+    val encryptedChunks = ConcurrentHashMap<String, MutableSet<Int>>()
     /** "METHOD path" of every request, in arrival order. */
     val log = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -278,11 +289,13 @@ class FakeApi : Dispatcher() {
                 val sha = sha256Hex(body)
                 check(req.headers["Repr-Digest"] == "sha-256=:" + Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(body)) + ":")
                 val seq = seg[3].toInt()
+                val encrypted = req.headers["Content-Type"]?.startsWith(FVE1_TYPE) == true
+                if (encrypted) encryptedChunks.getOrPut(seg[1]) { ConcurrentHashMap.newKeySet() } += seq
                 val m = chunks.getOrPut(seg[1]) { ConcurrentHashMap() }
                 val prev = m.putIfAbsent(seq, sha)
                 when {
-                    prev == null -> json(201, """{"status":"stored","seq":$seq,"sha256":"$sha"}""")
-                    prev == sha -> json(200, """{"status":"duplicate","seq":$seq,"sha256":"$sha"}""")
+                    prev == null -> json(201, """{"status":"stored","seq":$seq,"sha256":"$sha","encrypted":$encrypted}""")
+                    prev == sha -> json(200, """{"status":"duplicate","seq":$seq,"sha256":"$sha","encrypted":$encrypted}""")
                     else -> json(409, problem(409, "chunk_digest_mismatch"))
                 }
             }

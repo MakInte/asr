@@ -31,15 +31,21 @@ class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSourc
         { ApiResult.Ok(core.decode(it, ServerSession.serializer()), it.code) },
     )
 
-    /** One FLAC chunk. Sends `Repr-Digest` over [flac] and the session-clock offset and duration. */
+    /**
+     * One chunk. Sends `Repr-Digest` over [body] and the session-clock offset and duration. [body] is the
+     * FLAC stream, or for a hardened Session ([encrypted], T5.8) the FVE1 file as stored, which the server
+     * decrypts and checks against the manifest's plaintext digest before it issues a receipt.
+     */
     @ApiOperation("putChunk")
-    fun putChunk(sid: String, seq: Int, flac: ByteArray, offsetMs: Long, durationMs: Long): UploadResult<ChunkReceipt> =
+    fun putChunk(
+        sid: String, seq: Int, body: ByteArray, offsetMs: Long, durationMs: Long, encrypted: Boolean = false,
+    ): UploadResult<ChunkReceipt> =
         upload(ChunkReceipt.serializer()) {
             url(core.url("sessions", sid, "chunks", seq.toString()))
-                .header("Repr-Digest", reprDigest(flac))
+                .header("Repr-Digest", reprDigest(body))
                 .header("X-Chunk-Offset-Ms", offsetMs.toString())
                 .header("X-Chunk-Duration-Ms", durationMs.toString())
-                .put(flac.toRequestBody(FLAC))
+                .put(body.toRequestBody(if (encrypted) FVE1 else FLAC))
         }
 
     /** Resume check: is chunk [seq] already stored? */

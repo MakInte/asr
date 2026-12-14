@@ -99,6 +99,15 @@ class SessionFileStore(
     }
 
     /**
+     * A package file's bytes as stored, still encrypted: a hardened Session's chunks upload this way
+     * (T5.8), so they need no key and go up while the device is locked. Null if the file is missing.
+     */
+    fun readPackageFileAsStored(id: SessionId, relativeName: String): ByteArray? {
+        require(!relativeName.startsWith("/") && ".." !in relativeName.split('/')) { "not a package path: $relativeName" }
+        return java.io.File(dir(id).root, relativeName).takeIf { it.isFile }?.readBytes()
+    }
+
+    /**
      * Attributes a Session recorded before enrolment (T2.5: `device_id`/`user_id` = [UNENROLLED]) to the
      * enrolled [userId] and [deviceId] (T2.6): rewrites `open.json` and, if sealed, `manifest.json`,
      * atomically, changing only fields that still say [UNENROLLED]. The manifest's file refs don't cover

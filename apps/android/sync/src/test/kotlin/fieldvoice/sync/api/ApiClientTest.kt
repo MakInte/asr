@@ -68,7 +68,7 @@ class ApiClientTest {
         respond(201, receipt("stored"))
         val flac = "fLaC fake chunk bytes".toByteArray()
 
-        val result = upload.putChunk(sid, seq = 3, flac = flac, offsetMs = 60_000, durationMs = 30_000)
+        val result = upload.putChunk(sid, seq = 3, body = flac, offsetMs = 60_000, durationMs = 30_000)
 
         assertIs<UploadResult.Stored<ChunkReceipt>>(result)
         assertEquals(3, result.receipt.seq)
