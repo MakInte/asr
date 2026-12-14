@@ -22,8 +22,13 @@ object OutboxKind {
     const val ESCALATE = "escalate"
     const val DISCARD = "discard"
 
-    /** `POST /reports/{rid}/revisions` with a `RevisionRequest` payload (the review screen's edits, T4.6). */
-    val REVISE: Set<String> = setOf("field", "pin", "words", "type", "severity")
+    // `POST /reports/{rid}/revisions` with a `RevisionRequest` payload: the review screen's edits (T4.6).
+    const val FIELD = "field"
+    const val PIN = "pin"
+    const val WORDS = "words"
+    const val TYPE = "type"
+    const val SEVERITY = "severity"
+    val REVISE: Set<String> = setOf(FIELD, PIN, WORDS, TYPE, SEVERITY)
 
     val CONFIRMATIONS: Set<String> = setOf(CONFIRM, ESCALATE, DISCARD)
 

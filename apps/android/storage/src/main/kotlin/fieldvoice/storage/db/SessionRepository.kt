@@ -5,6 +5,7 @@ import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionLifecycle
 import fieldvoice.core.model.session.SessionStatus
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 /** Fields set together with a status change (null = leave as is). */
 data class SessionPatch(
@@ -264,6 +265,16 @@ class SessionRepository(
 
     suspend fun pendingRevisions(): List<RevisionOutboxEntity> = db.revisions().pending()
 
+    /**
+     * A screen edit (T4.6) into the outbox. Unlike [submitRevision] it decides nothing: the report's
+     * status and review state stay. False if the same revision is already there.
+     */
+    suspend fun submitEdit(r: RevisionOutboxEntity): Boolean = db.revisions().enqueue(r) != -1L
+
+    /** A report with its outbox rows, for the review screen (T4.6): both change as edits are made and sent. */
+    fun observeReportWithRevisions(reportId: String): Flow<Pair<ReportEntity?, List<RevisionOutboxEntity>>> =
+        db.reports().observe(reportId).combine(db.revisions().observeForReport(reportId)) { r, rows -> r to rows }
+
     // ---- revision outbox (T4.5, 08 §6.5) -----------------------------------------------------------
 
     suspend fun revision(id: String): RevisionOutboxEntity? = db.revisions().get(id)
@@ -325,14 +336,15 @@ class SessionRepository(
 
     /**
      * The user keeps their revision [id] over the server's [theirs]: it is sent again on top of it, with
-     * the report's other unsent revisions, and the phone shows [mine] (its outcome) meanwhile.
+     * the report's other unsent revisions, and the phone shows [mine] (its outcome) meanwhile. An edit
+     * has no outcome ([mine] null): the phone's status and review state stay.
      */
-    suspend fun keepMine(id: String, theirs: ReportEntity, mine: ReportStatus): Boolean = db.withTransaction {
+    suspend fun keepMine(id: String, theirs: ReportEntity, mine: ReportStatus?): Boolean = db.withTransaction {
         val row = db.revisions().get(id)?.takeIf { it.status == OutboxStatus.CONFLICT } ?: return@withTransaction false
         db.revisions().settle(id, OutboxStatus.PENDING, null, null, null)
         db.revisions().rebase(row.reportId, row.baseVersion, theirs.version)
-        storeServerCopy(theirs, keepOutcome = false)
-        db.reports().resolve(row.reportId, mine, VoiceReviewState.DONE)
+        storeServerCopy(theirs, keepOutcome = mine == null)
+        if (mine != null) db.reports().resolve(row.reportId, mine, VoiceReviewState.DONE)
         true
     }
 

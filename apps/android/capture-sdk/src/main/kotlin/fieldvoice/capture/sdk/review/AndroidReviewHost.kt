@@ -15,9 +15,6 @@ import fieldvoice.storage.db.ReportEntity
 import fieldvoice.storage.db.ReportStatus
 import fieldvoice.storage.db.RevisionOutboxEntity
 import fieldvoice.storage.db.SessionRepository
-import fieldvoice.sync.api.ConfirmationAction
-import fieldvoice.sync.api.ConfirmationChannel
-import fieldvoice.sync.api.ConfirmationRequest
 import fieldvoice.sync.result.ReviewNotifier
 import fieldvoice.sync.review.OutboxKind
 import kotlinx.coroutines.runBlocking
@@ -120,29 +117,8 @@ internal class AndroidReviewHost(
     }
 
     companion object {
-        /**
-         * The outbox row for [r] (`RevisionSender` sends it): a 08 §6.5 confirmation. "Confirm and alert
-         * dispatch" is its own kind ([OutboxKind.ESCALATE]), sent as a confirm, expedited. A slot answer is
-         * never made here (slot answers are off in the service), so null.
-         */
-        fun outboxRow(r: Revision, nowUtcMs: Long): RevisionOutboxEntity? {
-            val (kind, request) = when (r) {
-                is Revision.Confirm -> (if (r.escalate) OutboxKind.ESCALATE else OutboxKind.CONFIRM) to
-                    ConfirmationRequest(ConfirmationAction.CONFIRM, if (r.implicit) ConfirmationChannel.AUTO else r.via.channel())
-                is Revision.Discard -> OutboxKind.DISCARD to ConfirmationRequest(ConfirmationAction.CANCEL, r.via.channel())
-                is Revision.SlotAudio -> return null
-            }
-            return RevisionOutboxEntity(
-                id = r.id.value, reportId = r.reportId.value, baseVersion = r.baseVersion, kind = kind,
-                payloadJson = FieldVoiceJson.encodeToString(ConfirmationRequest.serializer(), request),
-                createdUtcMs = nowUtcMs,
-            )
-        }
-
-        private fun Revision.Via.channel() = when (this) {
-            Revision.Via.VOICE -> ConfirmationChannel.VOICE
-            Revision.Via.SCREEN, Revision.Via.NOTIFICATION -> ConfirmationChannel.SCREEN
-        }
+        /** The outbox row for [r]; see [OutboxRows.of]. */
+        fun outboxRow(r: Revision, nowUtcMs: Long): RevisionOutboxEntity? = OutboxRows.of(r, nowUtcMs)
 
         /** A Room row as the coordinator's candidate; null when its stored JSON doesn't decode (logged by the caller). */
         fun candidate(e: ReportEntity): ReviewCandidate? = runCatching {

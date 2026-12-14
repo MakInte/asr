@@ -282,6 +282,9 @@ interface RevisionDao {
     @Query("UPDATE revision_outbox SET baseVersion = :to WHERE reportId = :reportId AND baseVersion = :from AND status IN ('PENDING','SENDING')")
     suspend fun rebase(reportId: String, from: Int, to: Int): Int
 
+    @Query("SELECT * FROM revision_outbox WHERE reportId = :reportId ORDER BY createdUtcMs, id")
+    fun observeForReport(reportId: String): Flow<List<RevisionOutboxEntity>>
+
     @Query("SELECT * FROM revision_outbox WHERE status = 'CONFLICT' ORDER BY createdUtcMs")
     fun observeConflicts(): Flow<List<RevisionOutboxEntity>>
 }

@@ -32,7 +32,12 @@ class ConflictResolver(
 
     suspend fun keepMine(revisionId: String): Boolean {
         val (row, theirs) = load(revisionId) ?: return false
-        val mine = if (row.kind == OutboxKind.DISCARD) ReportStatus.DISCARDED else ReportStatus.CONFIRMED
+        // An edit changes no outcome: the phone's status stays as it is.
+        val mine = when (row.kind) {
+            OutboxKind.DISCARD -> ReportStatus.DISCARDED
+            in OutboxKind.CONFIRMATIONS -> ReportStatus.CONFIRMED
+            else -> null
+        }
         return repo().keepMine(row.id, theirs, mine).also { if (it) sendRevisions() }
     }
 
@@ -50,7 +55,11 @@ class ConflictResolver(
 
     private suspend fun view(row: RevisionOutboxEntity): RevisionConflict? {
         val theirs = row.conflictJson?.let { decodeReport(it) } ?: return null
-        val mine = repo().report(row.reportId)?.let { decodeItem(it.payloadJson)?.report }
+        // "Yours" is the phone's copy with the worker's edits on it (they aren't in the stored copy).
+        val stored = repo().report(row.reportId)
+        val mine = stored?.let { s ->
+            decodeItem(s.payloadJson)?.let { LocalEdits.apply(it, LocalEdits.pending(repo().revisionsFor(s.reportId), s.version)).item.report }
+        }
         return RevisionConflict(row.id, row.reportId, row.kind, mine?.title ?: theirs.title, diffs(mine, theirs))
     }
 

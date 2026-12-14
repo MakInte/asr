@@ -108,4 +108,29 @@ class ConflictResolverTest {
         assertEquals("withdrawn", d.first().theirs)
         assertTrue(ConflictResolver.diffs(null, base).all { it.mine.isEmpty() })
     }
+
+    @Test fun `an edit's conflict shows the worker's edited value, and keep mine leaves the report for review`() = runBlocking {
+        val sid = phone.uploaded()
+        val rid = "rpt_${sid.lowercase()}"
+        val wire = FieldVoiceJson.decodeFromJsonElement(Report.serializer(), server.create(rid))
+        phone.repo.storeResult(sid, listOf(ResultFetcher.entity(ReviewItem(wire), sid, phone.clock())), urgentServer = false)
+        val payload = FieldVoiceJson.encodeToString(
+            fieldvoice.sync.api.RevisionRequest.serializer(),
+            fieldvoice.sync.api.RevisionRequest(listOf(fieldvoice.sync.api.RevisionOp.SetSeverity(Severity.CRITICAL))),
+        )
+        val row = RevisionOutboxEntity("01JREV00000000000000000002", rid, 1, OutboxKind.SEVERITY, payload, phone.clock())
+        assertTrue(phone.repo.submitEdit(row))
+        assertEquals(ReportStatus.NEEDS_REVIEW, phone.repo.report(rid)!!.status, "an edit decides nothing")
+        server.changeOnServer(rid, mapOf("severity" to JsonPrimitive("medium")))
+        assertEquals(1, sender.sendAll().conflicts)
+
+        assertEquals(listOf(ConflictDiff("/severity", "critical", "medium")), resolver.observe().first().single().diffs)
+        assertTrue(resolver.keepMine(row.id))
+        phone.repo.report(rid)!!.let {
+            assertEquals(ReportStatus.NEEDS_REVIEW, it.status)
+            assertEquals(2, it.version)
+        }
+        sender.sendAll()
+        assertEquals("critical", (server.reports.getValue(rid)["severity"] as JsonPrimitive).content)
+    }
 }
