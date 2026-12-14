@@ -4,6 +4,8 @@ package fieldvoice.capture.sdk.runtime
 
 import fieldvoice.capture.sdk.kws.KeywordListener
 import fieldvoice.capture.sdk.kws.toCaptureEvent
+import fieldvoice.capture.sdk.review.ReviewCandidate
+import fieldvoice.capture.sdk.review.ReviewCoordinator
 import fieldvoice.capture.sdk.session.ChunkAudioFinalizer
 import fieldvoice.capture.sdk.session.LocationTrailSlices
 import fieldvoice.capture.sdk.session.PartRelease
@@ -53,6 +55,8 @@ import fieldvoice.storage.SealResult
 import fieldvoice.storage.Sealer
 import fieldvoice.storage.SessionFileStore
 import fieldvoice.sync.upload.UploadScheduler
+import fieldvoice.wakeword.api.ListenEvent
+import fieldvoice.wakeword.api.VadTransition
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -88,6 +92,11 @@ import kotlinx.coroutines.flow.asStateFlow
  * `ReopenSession` re-attaches the log and keeps audio again from the frame the reducer names (the
  * old end, so the audio has no hole), with a new capability. Chunk numbering carries on.
  *
+ * Voice review (T4.4): with a [review] coordinator, each heartbeat ends with its turn (08 §6.1: it
+ * voices a report only in Idle, 2 s after the last speech). While its dialog runs it chooses the keyword
+ * set (`review`, `review_tts` while it talks) and takes the review commands the listener hears; a wake
+ * still goes to the reducer, and the new report interrupts the dialog.
+ *
  * Not built yet, so dropped here: earbud routing (`RouteMic` answers `RouteFailed`; T1.8).
  * `PersistSnapshot` goes to [snapshots] (T2.9). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
  */
@@ -116,6 +125,8 @@ class CaptureController(
     private val heartbeatEveryNs: Long = 60 * MonoNanos.PER_SECOND,
     /** The wake word and VAD (T3.2); null = buttons only. */
     listener: KeywordListener? = null,
+    /** Voice review (T4.4); null = screen review only. */
+    private val review: ReviewCoordinator? = null,
 ) {
     private var listener: KeywordListener? = listener
 
@@ -127,9 +138,13 @@ class CaptureController(
     private val _model = MutableStateFlow(CaptureModel())
     val model: StateFlow<CaptureModel> = _model.asStateFlow()
 
-    /** The keyword set the reducer asked for; [tick] listens with it. */
+    /** The keyword set the reducer asked for; [tick] listens with it, or with the review dialog's over `idle`. */
     var keywordSet: KeywordSetName = KeywordSetName.NONE
         private set
+
+    /** What the listener runs now: the review dialog's set while one runs in Idle, else the reducer's. */
+    val listeningSet: KeywordSetName
+        get() = if (keywordSet == KeywordSetName.IDLE) review?.keywordSet ?: keywordSet else keywordSet
 
     @Volatile private var router: EventRouter? = null
     private var shiftLog: JsonlEventLog? = null
@@ -243,6 +258,31 @@ class CaptureController(
             if (now - lastHeartbeat >= heartbeatEveryNs) heartbeat(now)
         }
         dispatch(CaptureEvent.Tick(clock.mono(), capture.ring.writePos()))
+        review?.let {
+            it.at(capture.ring.writePos())
+            it.tick(clock.mono(), _model.value)
+        }
+    }
+
+    // ---- voice review (T4.4) ---------------------------------------------------------------------
+
+    /** The reports waiting for review (Room's list, each time it changes). */
+    fun offerReviews(candidates: List<ReviewCandidate>) {
+        review?.offer(clock.mono(), candidates)
+    }
+
+    /** The TTS player finished a review line. */
+    fun reviewTtsDone(utteranceId: Long) {
+        val r = review ?: return
+        drainSignals()
+        listen() // what the mic heard up to the end of the line is judged with the line still playing
+        r.at(capture.ring.writePos())
+        r.ttsDone(clock.mono(), utteranceId, capture.ring.writePos())
+    }
+
+    /** The TTS player couldn't say a review line ([reason]: `focus_denied`, `tts_unavailable`, …). */
+    fun reviewTtsFailed(utteranceId: Long, reason: String) {
+        review?.ttsFailed(clock.mono(), utteranceId, reason)
     }
 
     // ---- effects -------------------------------------------------------------------------------
@@ -251,7 +291,10 @@ class CaptureController(
         try {
             when (e) {
                 is Effect.OpenShift -> openShift(e)
-                is Effect.CloseShift -> closeShift(e)
+                is Effect.CloseShift -> {
+                    review?.stop(clock.mono())
+                    closeShift(e)
+                }
                 // The service entered the foreground in onStartCommand, before this thread ran (F11).
                 is Effect.StartForeground -> pending.addLast(CaptureEvent.ServiceStarted(clock.mono(), e.mic, e.location))
                 Effect.StopForeground -> Unit // stopService() leaves the foreground too
@@ -551,7 +594,7 @@ class CaptureController(
     private fun listen() {
         val l = listener ?: return
         val heard = try {
-            l.pump(capture.ring, keywordSet)
+            l.pump(capture.ring, listeningSet)
         } catch (t: Throwable) {
             // Exceptions, and LinkageError: a missing or wrong-ABI sherpa-onnx library throws
             // UnsatisfiedLinkError on first load. Anything else (OOM, …) is not ours to swallow.
@@ -565,8 +608,14 @@ class CaptureController(
         if (heard.isEmpty()) return
         val now = clock.mono()
         val head = capture.ring.writePos()
-        heard.forEach { pending.addLast(it.toCaptureEvent(now, head)) }
-        if (!dispatching) dispatch(pending.removeFirst())
+        review?.at(head)
+        heard.forEach { ev ->
+            // Review commands go to the dialog while one runs; everything else (a wake, the VAD) to the reducer.
+            if (ev is ListenEvent.Keyword && review?.active == true && review.heard(now, ev.detection)) return@forEach
+            if (ev is ListenEvent.Vad && ev.transition is VadTransition.SpeechStart) review?.vadSpeechStart(now)
+            pending.addLast(ev.toCaptureEvent(now, head))
+        }
+        if (!dispatching && pending.isNotEmpty()) dispatch(pending.removeFirst())
     }
 
     /** Releases the listener's engines (the service's onDestroy). */
