@@ -15,3 +15,9 @@ dependencies {
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.junit)
 }
+
+// The hardened-mode test vector the server's decryptor is held to (T5.8) lives in /schemas/fixtures.
+val schemasDir = rootProject.layout.projectDirectory.dir("../../schemas")
+tasks.withType<Test>().configureEach {
+    systemProperty("fieldvoice.schemasDir", schemasDir.asFile.absolutePath)
+}
