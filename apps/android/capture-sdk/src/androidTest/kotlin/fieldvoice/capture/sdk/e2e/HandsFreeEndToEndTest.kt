@@ -210,7 +210,9 @@ class HandsFreeEndToEndTest {
     private val config by lazy { AuthConfig.forDevStack(origin) }
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val secrets by lazy { AndroidSecurity.create(app).secrets }
-    private val deviceKey by lazy { KeystoreDeviceKey(app) { enrolment.installId().toByteArray() } }
+    // Made by the sign-in flow with the server's attestation challenge (T5.3); the test APK is installed
+    // fresh each run, so there is no key from an earlier one.
+    private val deviceKey by lazy { KeystoreDeviceKey(app) }
     private val auth by lazy {
         // The realm requires DPoP-bound tokens for the phone client (T5.1).
         AuthManager(secrets, TokenEndpoint(http, config.endpoints, config.clientId, SenderConstraint.Dpop(DpopSigner(deviceKey))))

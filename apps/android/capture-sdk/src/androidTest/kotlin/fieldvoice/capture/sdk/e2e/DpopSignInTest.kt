@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeystoreDeviceKey
 import fieldvoice.sync.api.ApiFailure
+import fieldvoice.sync.api.DeviceRegistration
 import fieldvoice.sync.api.HeadChunkResult
 import fieldvoice.sync.auth.ApiClients
 import fieldvoice.sync.auth.AuthConfig
@@ -36,17 +37,20 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.Base64
+import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /**
- * T5.1 and T5.2: DPoP at the token endpoint and at the API, against the dev stack (the realm requires DPoP
- * for `fieldvoice-android`; the dev org requires it at the API).
+ * T5.1, T5.2 and T5.3: DPoP at the token endpoint and at the API, and key attestation at enrolment, against
+ * the dev stack (the realm requires DPoP for `fieldvoice-android`; the dev org requires it at the API; the
+ * dev API accepts the emulator's software attestation, FV_ATTESTATION_ALLOW_SOFTWARE).
  *
  * Signs in through the app's [SignInFlow] with proofs from a Keystore `K_dev` (enrolment is itself a DPoP
  * API call), then checks that both slots' access tokens carry `cnf.jkt` = the thumbprint of the key the
  * device registered, that a refresh keeps the binding, that both slots' API calls pass with proofs while the
- * same token sent as a bearer token is refused, and that the refresh token is useless with any other key. Logs how long each proof
+ * same token sent as a bearer token is refused, that a key attested with a challenge the server never issued
+ * can't enrol, and that the refresh token is useless with any other key. Logs how long each proof
  * signature took ("DpopSignIn" in logcat, tag System.out): 10 §13 wants TEE vs StrongBox numbers, so the
  * emulator's figure is only a placeholder for the [HW] one.
  *
@@ -68,8 +72,8 @@ class DpopSignInTest {
     private val secrets by lazy { AndroidSecurity.create(app).secrets }
     private val signNanos = CopyOnWriteArrayList<Long>()
 
-    private val deviceKey by lazy { KeystoreDeviceKey(app, alias = "fieldvoice.kdev.dpoptest") { enrolment.installId().toByteArray() } }
-    private val otherKey by lazy { KeystoreDeviceKey(app, alias = "fieldvoice.kdev.dpoptest.other") { ByteArray(16) } }
+    private val deviceKey by lazy { KeystoreDeviceKey(app, alias = "fieldvoice.kdev.dpoptest") }
+    private val otherKey by lazy { KeystoreDeviceKey(app, alias = "fieldvoice.kdev.dpoptest.other") }
     private val signer by lazy { DpopSigner(deviceKey, onSigned = { signNanos += it }) }
 
     private fun manager(s: DpopSigner) =
@@ -90,6 +94,8 @@ class DpopSignInTest {
         assumeTrue("no API at $origin: deploy/up.sh + adb reverse tcp:8088 tcp:8088", reachable("$origin/healthz"))
         auth.signOut(revoke = false)
         enrolment.forget()
+        deviceKey.delete() // the sign-in flow makes it with a fresh server challenge (T5.3)
+        otherKey.delete()
     }
 
     @After fun tearDown() {
@@ -103,6 +109,7 @@ class DpopSignInTest {
         val login = KeycloakLogin(config, args.getString("fvUser") ?: "worker", args.getString("fvDevPassword")!!)
         val flow = SignInFlow(auth, enrolment)
         var step = flow.start()
+        assertTrue("the flow made the device key, attested", deviceKey.exists() && deviceKey.attestationChain().isNotEmpty())
         repeat(4) {
             val b = step as? SignInFlow.Step.Browser ?: return@repeat
             step = flow.onBrowserResult(b, login.authorize(b.slot.scope, b.silent))
@@ -135,6 +142,17 @@ class DpopSignInTest {
             assertEquals(401, it.code)
             assertTrue(it.body.string().contains("\"invalid_token\""))
         }
+
+        // T5.3: a key whose attestation carries a challenge the server never issued doesn't enrol.
+        otherKey.create("not-from-the-server-0123456789".toByteArray())
+        val forged = clients.read.registerDevice(DeviceRegistration(
+            installId = UUID.randomUUID().toString(), platform = "android", manufacturer = Build.MANUFACTURER,
+            model = Build.MODEL, osSdk = Build.VERSION.SDK_INT, appVersion = "e2e-dpop",
+            publicKeySpki = Base64.getEncoder().encodeToString(otherKey.publicKeySpki()),
+            attestationChain = otherKey.attestationChain().map(Base64.getEncoder()::encodeToString),
+        ))
+        assertTrue("forged challenge: $forged", forged is ApiFailure.Http && forged.status == 403 &&
+            forged.problem?.code == "attestation_failed" && forged.problem?.reason == "challenge")
 
         // The stored refresh token is useless with another key: Keycloak refuses it and the slot is dropped.
         val thief = manager(DpopSigner(otherKey))

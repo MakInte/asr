@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -37,7 +38,8 @@ class SecretsAndDeviceKeyTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
     private val user = "instrumented_t25"
     private val dir = File(ctx.noBackupFilesDir, "t25-test")
-    private val deviceKey = KeystoreDeviceKey(ctx, alias = "fieldvoice.kdev.test") { "install-0123456789abcdef".toByteArray() }
+    private val deviceKey = KeystoreDeviceKey(ctx, alias = "fieldvoice.kdev.test")
+    private val challenge = ByteArray(41) { (it * 13 + 1).toByte() }
 
     @After
     fun tearDown() {
@@ -63,6 +65,10 @@ class SecretsAndDeviceKeyTest {
 
     @Test
     fun deviceKeySignsEs256AndMatchesItsAttestation() {
+        deviceKey.delete()
+        assertFalse(deviceKey.exists())
+        deviceKey.create(challenge)
+        assertTrue(deviceKey.exists())
         val spki = deviceKey.publicKeySpki()
         val pub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(spki))
         val data = "dpop-proof-input".toByteArray()
@@ -71,9 +77,15 @@ class SecretsAndDeviceKeyTest {
         val ok = Signature.getInstance("SHA256withECDSA").run { initVerify(pub); update(data); verify(der(sig)) }
         assertTrue(ok)
         assertTrue(spki.contentEquals(deviceKey.publicKeySpki())) // stable across calls
+        deviceKey.create(ByteArray(41)) // a second create keeps the key
+        assertTrue(spki.contentEquals(deviceKey.publicKeySpki()))
         deviceKey.attestationChain().firstOrNull()?.let { leaf ->
             val cert = java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(leaf.inputStream())
+                as java.security.cert.X509Certificate
             assertTrue(cert.publicKey.encoded.contentEquals(spki))
+            // The server's challenge is in the attestation extension (KeyDescription.attestationChallenge, T5.3).
+            val ext = cert.getExtensionValue("1.3.6.1.4.1.11129.2.1.17") ?: error("no attestation extension")
+            assertTrue("challenge in the attestation", ext.toList().windowed(challenge.size).any { it == challenge.toList() })
         }
     }
 }
