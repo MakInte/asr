@@ -280,6 +280,11 @@ class CaptureController(
         r.ttsDone(clock.mono(), utteranceId, capture.ring.writePos())
     }
 
+    /** The TTS player started the word at [charOffset] of a review line (`onRangeStart`): the echo guard's timing. */
+    fun reviewTtsProgress(utteranceId: Long, charOffset: Int) {
+        review?.ttsProgress(utteranceId, charOffset, capture.ring.writePos())
+    }
+
     /** The TTS player couldn't say a review line ([reason]: `focus_denied`, `tts_unavailable`, …). */
     fun reviewTtsFailed(utteranceId: Long, reason: String) {
         review?.ttsFailed(clock.mono(), utteranceId, reason)

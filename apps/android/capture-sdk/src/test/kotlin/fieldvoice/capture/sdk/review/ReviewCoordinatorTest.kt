@@ -128,6 +128,46 @@ class ReviewCoordinatorTest {
         assertIs<Revision.Confirm>(host.submitted.single())
     }
 
+    /** Word starts of the first line as the player reports them: each word [msPerWord] after the last, from 0. */
+    private fun progress(msPerWord: Long = 300) {
+        val u = host.said.first()
+        Regex("""\S+""").findAll(u.text).forEachIndexed { i, m -> c.ttsProgress(u.id, m.range.first, frame(i * msPerWord)) }
+    }
+    private fun wordMs(word: String, msPerWord: Long = 300): Long =
+        Regex("""\S+""").findAll(host.said.first().text).indexOfFirst { it.value.trimEnd(',', '.') == word } * msPerWord
+
+    @Test fun `with word timings, the phrase is the phone's only around where the phone says it`() {
+        c.offer(at(0), listOf(cand("A")))
+        tick(0)
+        progress()
+        val yes = wordMs("yes")
+        // The phone says "yes confirm" at `yes`..`yes`+600 ms; the spotter reports its echo up to ~0.5 s later.
+        assertTrue(heard(PilotKeywordSets.CONFIRM, yes + 900))
+        assertTrue(host.submitted.isEmpty(), "the phone's own \"yes confirm\"")
+        assertTrue(c.active)
+    }
+
+    @Test fun `with word timings, the worker saying the phrase over the summary is barge-in`() {
+        c.offer(at(0), listOf(cand("A")))
+        tick(0)
+        val u = host.said.first()
+        // The player has only reached "Oak" when the worker's "yes confirm" ends.
+        Regex("""\S+""").findAll(u.text).take(5).forEachIndexed { i, m -> c.ttsProgress(u.id, m.range.first, frame(i * 300L)) }
+        assertTrue(heard(PilotKeywordSets.CONFIRM, 1_400))
+        assertIs<Revision.Confirm>(host.submitted.single())
+        assertEquals("stop", host.calls[host.calls.indexOf("log:CONFIRM") + 1])
+    }
+
+    @Test fun `queued lines end together, so the dialog's timeouts start when the last one is done`() {
+        c.offer(at(0), listOf(cand("A", policy = ReviewPolicy.Implicit(undoSeconds = 5))))
+        tick(0)
+        heard(PilotKeywordSets.REPEAT, 500) // barge-in: cut, then the review line again
+        val lines = host.said.size
+        assertTrue(lines >= 2)
+        done(6_000)
+        assertEquals(KeywordSetName.REVIEW, c.keywordSet)
+    }
+
     @Test fun `silence never confirms, it re-prompts and then leaves it for the screen`() {
         c.offer(at(0), listOf(cand("A")))
         tick(0)

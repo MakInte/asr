@@ -38,9 +38,13 @@ data class Utterance(val id: Long, val text: String)
 
 /** What the coordinator asks of the service (T4.4). Called on the capture thread. */
 interface ReviewHost {
-    /** Say [u] after any earcon already queued; report the end with [ReviewCoordinator.ttsDone] or [ReviewCoordinator.ttsFailed]. */
+    /**
+     * Say [u] after whatever is queued (earcons included). Report each word as it starts with
+     * [ReviewCoordinator.ttsProgress] (Android's `onRangeStart`) if the engine says, and the end with
+     * [ReviewCoordinator.ttsDone] or [ReviewCoordinator.ttsFailed].
+     */
     fun speak(u: Utterance)
-    /** Barge-in: cut the utterance being spoken. No `ttsDone` follows for it. */
+    /** Barge-in: cut the line being spoken and drop the queued ones. No `ttsDone` follows for them. */
     fun stopSpeech()
     fun earcon(kind: EarconKind)
     /** The dialog's outcome for a report: to the revision outbox (T4.5). */
@@ -65,11 +69,11 @@ data class ReviewParams(
     /** "After 3 pending, say 'You have 3 reports…' and stop voicing until the queue shrinks." */
     val backlogAt: Int = 3,
     /**
-     * A keyword whose phrase the phone is saying, heard while it says it or up to this long after the
-     * line ends, is the phone's own voice: the spotter reports a phrase 68–507 ms after it ends (T3.3).
-     * A worker answering after the read-back ends later than that: their reply takes ≥ 0.6 s to say.
+     * A keyword whose phrase the phone is saying is its own voice when it is reported from the moment
+     * the phone starts the phrase until this long after it ends: the spotter reports a phrase 68–507 ms
+     * after it ends (T3.3), and word timings are a word or so off where the player gives none.
      */
-    val echoTailMs: Long = 600,
+    val echoTailMs: Long = 700,
 )
 
 /**
@@ -83,10 +87,13 @@ data class ReviewParams(
  * "You have N reports to review on your phone" once and voices only urgent ones until the queue shrinks.
  *
  * **Listening.** While a dialog runs, [keywordSet] puts the `review` set over the reducer's `idle`
- * one, and `review_tts` (thresholds +0.10) while a line plays. The phone's speaker reaches its own mic,
- * and its hints name the phrases ("say yes confirm…"), so a keyword whose phrase is in the line being
- * said is ignored while it plays and for [ReviewParams.echoTailMs] after, by audio frame ([ttsDone]
- * takes the ring position). Anything else heard during a line is barge-in.
+ * one, and `review_tts` (thresholds +0.10) while a line plays. Anything heard during a line is barge-in,
+ * except the phone's own voice: the speaker reaches its mic, and the hints name the phrases ("say yes
+ * confirm…"). **Echo guard:** a keyword whose phrase occurs in a line is ignored when it is reported
+ * between the moment the phone reached that occurrence and [ReviewParams.echoTailMs] after it finished
+ * it, by audio frame. Where the occurrence falls comes from [ttsProgress] (word starts); a player that
+ * gives none makes the whole line the span. So "yes confirm" said over the summary is a command, and
+ * the phone saying "say yes confirm" in the hint is not.
  *
  * One thread (the capture state thread); no clocks of its own: time comes in with each call.
  */
@@ -104,12 +111,17 @@ class ReviewCoordinator(
     private val attempts = HashMap<ReportId, Int>()
 
     private var nextUtterance = 1L
-    /** The line playing (null when silent) and the last one that ended, with its end frame. */
-    private var playing: Spoken? = null
-    private var lastSpoken: Spoken? = null
+    /** Lines given to the player and not finished, in order (the first is playing). */
+    private val lines = ArrayDeque<Line>()
+    /** Lines that ended, kept for the echo tail. */
+    private val ended = ArrayDeque<Line>()
     private var backlogSaid = false
 
-    private data class Spoken(val u: Utterance, val startFrame: Long, var endFrame: Long? = null, val dialog: Boolean)
+    /** One line and where the player was in it: (char offset, ring frame) marks; [endFrame] once done or cut. */
+    private class Line(val u: Utterance, val dialog: Boolean, val queuedFrame: Long) {
+        val marks = ArrayList<Pair<Int, Long>>()
+        var endFrame: Long? = null
+    }
 
     val active: Boolean get() = state != DialogState.Idle
 
@@ -120,7 +132,7 @@ class ReviewCoordinator(
     val keywordSet: KeywordSetName?
         get() = when {
             !active -> null
-            playing != null -> KeywordSetName.REVIEW_TTS
+            lines.isNotEmpty() -> KeywordSetName.REVIEW_TTS
             else -> KeywordSetName.REVIEW
         }
 
@@ -143,7 +155,7 @@ class ReviewCoordinator(
             interruption(model)?.let { reduce(DialogEvent.Interrupted(now, it)); return }
             reduce(DialogEvent.Tick(now))
         }
-        if (active || playing != null || !channelFree(now, model)) return
+        if (active || lines.isNotEmpty() || !channelFree(now, model)) return
         val waiting = pending.values.filter { it.subject.id !in finished }
             .sortedWith(compareByDescending<ReviewCandidate> { it.urgent }.thenByDescending { it.receivedUtcMs })
         if (waiting.size < params.backlogAt) backlogSaid = false
@@ -188,31 +200,44 @@ class ReviewCoordinator(
         if (active) reduce(DialogEvent.VadSpeechStart(now))
     }
 
-    /** The TTS player finished [utteranceId]; [frame] is the ring's write position then. */
+    /** The player started saying [utteranceId] from character [charOffset] (a word start) at ring [frame]. */
+    fun ttsProgress(utteranceId: Long, charOffset: Int, frame: FramePos) {
+        val l = lines.firstOrNull { it.u.id == utteranceId } ?: return
+        if (l.marks.lastOrNull()?.let { it.first >= charOffset } == true) return
+        l.marks += charOffset to frame.value
+    }
+
+    /**
+     * The player finished [utteranceId]; [frame] is the ring's write position then. The dialog hears
+     * `TtsDone` when the last queued line is done: its timeouts start when the phone stops talking.
+     */
     fun ttsDone(now: MonoNanos, utteranceId: Long, frame: FramePos) {
-        val p = playing ?: return
-        if (p.u.id != utteranceId) return
-        p.endFrame = frame.value
-        lastSpoken = p
-        playing = null
-        if (p.dialog) reduce(DialogEvent.TtsDone(now))
+        if (lines.none { it.u.id == utteranceId }) return
+        var dialogLine = false
+        while (true) {
+            val l = lines.removeFirst()
+            l.endFrame = frame.value
+            remember(l)
+            dialogLine = dialogLine || l.dialog
+            if (l.u.id == utteranceId) break
+        }
+        if (lines.isEmpty() && dialogLine) reduce(DialogEvent.TtsDone(now))
     }
 
     /** The line couldn't be said (no audio focus, no TTS engine): the dialog stops and the report comes back later. */
     fun ttsFailed(now: MonoNanos, utteranceId: Long, reason: String) {
-        val p = playing ?: return
-        if (p.u.id != utteranceId) return
-        playing = null
+        val l = lines.firstOrNull { it.u.id == utteranceId } ?: return
         host.telemetry("review_tts_failed", mapOf("reason" to reason))
-        if (p.dialog && active) reduce(DialogEvent.Interrupted(now, InterruptReason.FOCUS_LOST))
+        cutLines()
+        if (l.dialog && active) reduce(DialogEvent.Interrupted(now, InterruptReason.FOCUS_LOST))
     }
 
     /** The shift ends: stop talking; whatever is mid-dialog is voiced again next time. */
     fun stop(now: MonoNanos) {
         if (active) reduce(DialogEvent.Interrupted(now, InterruptReason.RECORD))
-        if (playing != null) {
+        if (lines.isNotEmpty()) {
             host.stopSpeech()
-            playing = null
+            cutLines()
         }
     }
 
@@ -242,13 +267,42 @@ class ReviewCoordinator(
         return env.lastSpeechEndAt?.let { now - it >= quietNs } ?: true
     }
 
+    /** The phone saying [det]'s phrase (see the class notes). */
     private fun echo(det: Detection): Boolean {
-        val phrase = normalize(det.keyword.phrase)
         val tail = params.echoTailMs * SAMPLE_RATE / 1_000
-        playing?.let { if (normalize(it.u.text).contains(phrase)) return true }
-        val last = lastSpoken ?: return false
-        val end = last.endFrame ?: return false
-        return det.endFrame.value in last.startFrame..(end + tail) && normalize(last.u.text).contains(phrase)
+        val at = det.endFrame.value
+        return (lines + ended).any { l ->
+            occurrences(l.u.text, det.keyword.phrase).any { (cs, ce) ->
+                if (l.marks.isEmpty()) {
+                    // No word timings: the whole line, from when it was queued to its end.
+                    at >= l.queuedFrame && l.endFrame.let { it == null || at <= it + tail }
+                } else {
+                    val s = frameAt(l, cs) ?: return@any false         // not reached yet: the worker said it
+                    val e = frameAt(l, ce)
+                    at >= s && (e == null || at <= e + tail)
+                }
+            }
+        }
+    }
+
+    /** Where the player was at character [c] of [l]: between its marks, or its end; null if not reached. */
+    private fun frameAt(l: Line, c: Int): Long? {
+        val pts = l.marks + listOfNotNull(l.endFrame?.let { l.u.text.length to it })
+        val after = pts.indexOfFirst { it.first >= c }
+        if (after < 0) return null
+        if (pts[after].first == c || after == 0) return pts[after].second
+        val (c0, f0) = pts[after - 1]
+        val (c1, f1) = pts[after]
+        return f0 + (f1 - f0) * (c - c0) / (c1 - c0)
+    }
+
+    private fun remember(l: Line) {
+        ended.addLast(l)
+        while (ended.size > KEPT_LINES) ended.removeFirst()
+    }
+
+    private fun cutLines() {
+        while (lines.isNotEmpty()) lines.removeFirst().also { it.endFrame = frameNow; remember(it) }
     }
 
     private var lastNow = MonoNanos(0)
@@ -263,10 +317,9 @@ class ReviewCoordinator(
     private fun run(e: DialogEffect) {
         when (e) {
             is DialogEffect.Speak -> say(Utterance(nextUtterance++, e.prompt.text()), dialog = true)
-            DialogEffect.StopSpeech -> if (playing != null) {
+            DialogEffect.StopSpeech -> if (lines.isNotEmpty()) {
                 host.stopSpeech()
-                playing?.let { it.endFrame = frameNow; lastSpoken = it }
-                playing = null
+                cutLines()
             }
             is DialogEffect.Earcon -> host.earcon(earcon(e.earcon))
             is DialogEffect.KeywordSet -> Unit // [keywordSet] follows the state
@@ -291,15 +344,13 @@ class ReviewCoordinator(
     }
 
     private fun say(u: Utterance, dialog: Boolean) {
-        // Lines queue in the player; the echo span starts at the first and ends at the last one's end.
-        val start = playing?.startFrame ?: frameNow
-        val text = playing?.let { "${it.u.text} ${u.text}" } ?: u.text
-        playing = Spoken(Utterance(u.id, text), start, dialog = dialog || playing?.dialog == true)
+        lines.addLast(Line(u, dialog, frameNow))
         host.speak(u)
     }
 
     companion object {
         private const val SAMPLE_RATE = 16_000L
+        private const val KEPT_LINES = 4
 
         fun backlogLine(n: Int) = "You have $n reports to review on your phone."
 
@@ -322,8 +373,15 @@ class ReviewCoordinator(
             DialogEarcon.SAVED_FOR_REVIEW -> EarconKind.SAVED
         }
 
-        /** Lower case, letters and apostrophes, single spaces: "Say yes confirm," holds "yes confirm". */
-        fun normalize(s: String): String =
-            " " + s.lowercase().replace('’', '\'').replace(Regex("[^a-z' ]"), " ").replace(Regex(" +"), " ").trim() + " "
+        /**
+         * Where [phrase] occurs in [text] as whole words, case and punctuation ignored ("Say yes confirm,"
+         * holds "yes confirm"): `[start, end)` character offsets into [text].
+         */
+        fun occurrences(text: String, phrase: String): List<Pair<Int, Int>> {
+            val words = phrase.lowercase().replace('’', '\'').split(Regex("[^a-z']+")).filter { it.isNotEmpty() }
+            if (words.isEmpty()) return emptyList()
+            val re = Regex("(?<![a-z'])" + words.joinToString("[^a-z']+") { Regex.escape(it) } + "(?![a-z'])")
+            return re.findAll(text.lowercase().replace('’', '\'')).map { it.range.first to it.range.last + 1 }.toList()
+        }
     }
 }
