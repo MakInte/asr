@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import fieldvoice.core.security.DatabaseKeyProvider
 import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.SecretStore
+import fieldvoice.core.security.UploadRecipient
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.io.File
 
@@ -46,20 +48,36 @@ class SqlCipherDatabaseKeyProvider(private val keys: KeyProvider) : DatabaseKeyP
 }
 
 /** What `CaptureSdk.configure` wires in (08 §10 `security-impl`). Keys live under `noBackupFilesDir`. */
-class AndroidSecurity private constructor(val keys: KeyProvider, wrapping: WrappingKey, root: File) {
+class AndroidSecurity private constructor(
+    val keys: KeyProvider,
+    /** Refresh tokens and enrolment ids (T2.5), each wrapped by the same K_wrap. */
+    val secrets: EncryptedSecretStore,
+    /** New Session keys are sealed to K_read and the org's upload key when one is pinned (T5.7). */
+    val hardened: Boolean,
+) {
     val fileCipher: FileCipher = StreamingFileCipher(keys)
     val database = SqlCipherDatabaseKeyProvider(keys)
 
-    /** Refresh tokens and enrolment ids (T2.5), each wrapped by the same K_wrap. */
-    val secrets = EncryptedSecretStore(File(root, "secrets"), wrapping)
-
     companion object {
-        /** Cheap: nothing touches the Keystore until the first file is opened. */
-        fun create(context: Context, user: String = KeystoreWrappingKey.DEFAULT_USER): AndroidSecurity {
+        /**
+         * Cheap: nothing touches the Keystore until the first file is opened. With [uploadKey] (the org key
+         * pinned in [secrets]) and API 35+, hardened mode is on (10 §4.3); otherwise every key is baseline.
+         */
+        fun create(
+            context: Context,
+            user: String = KeystoreWrappingKey.DEFAULT_USER,
+            uploadKey: ((SecretStore) -> UploadRecipient?)? = null,
+        ): AndroidSecurity {
             val app = context.applicationContext
             val root = File(app.noBackupFilesDir, "fieldvoice-keys")
             val wrapping = KeystoreWrappingKey(app, user)
-            return AndroidSecurity(TinkKeyProvider(root, wrapping, user), wrapping, root)
+            val secrets = EncryptedSecretStore(File(root, "secrets"), wrapping)
+            val hardened = if (uploadKey != null && KeystoreReadKey.supported) {
+                HardenedKeys(KeystoreReadKey(app, user)) { uploadKey(secrets) }
+            } else {
+                null
+            }
+            return AndroidSecurity(TinkKeyProvider(root, wrapping, user, hardened = hardened), secrets, hardened != null)
         }
     }
 }

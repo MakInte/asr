@@ -14,6 +14,8 @@ package fieldvoice.security
 value class KeyScope private constructor(val name: String) {
     override fun toString() = name
 
+    val isSession: Boolean get() = name.startsWith("session-")
+
     companion object {
         private const val PREFIX = "fv1|"
         private val NAME = Regex("[0-9A-Za-z_-]{1,64}")
