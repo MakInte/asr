@@ -30,6 +30,9 @@ x-api: &api
     FV_STUB_REPORTS: ${FV_STUB_REPORTS:-true}
     FV_STUB_FIXTURES_DIR: /src/schemas/fixtures/review-bundle
     FV_STUB_ROTATION: ${FV_STUB_ROTATION:-}   # e.g. hazard-urgent for the T4.7 scripted run; empty = all
+    # Hardened mode (T5.8): the test decrypt asks the unwrap service; the API holds no upload private key.
+    FV_UNWRAP_URL: http://unwrap:8100
+    FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
   restart: unless-stopped
 
 services:
@@ -93,9 +96,25 @@ services:
       db: { condition: service_healthy }
       migrate: { condition: service_completed_successfully }
       s3: { condition: service_started }
+      unwrap: { condition: service_started }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
       interval: 10s
+
+  # The KMS stand-in (T5.8): the only holder of upload private keys. Internal; Caddy never routes to it.
+  unwrap:
+    image: fieldvoice/api:${FV_VERSION:-dev}
+    depends_on:
+      migrate: { condition: service_completed_successfully }   # built and tagged by then
+    command: ["fieldvoice-unwrap", "serve"]
+    environment:
+      FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
+      FV_UNWRAP_KEYS_DIR: /keys
+    volumes: [unwrap-keys:/keys]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/healthz')"]
+      interval: 10s
+    restart: unless-stopped
 
   caddy:
     image: caddy:2.11.9
@@ -117,4 +136,4 @@ services:
     depends_on: [caddy]
     restart: unless-stopped
 
-volumes: { pg: {}, garage-meta: {}, garage-data: {}, caddy-data: {} }
+volumes: { pg: {}, garage-meta: {}, garage-data: {}, caddy-data: {}, unwrap-keys: {} }

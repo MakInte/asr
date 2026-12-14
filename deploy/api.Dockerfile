@@ -8,7 +8,8 @@ COPY services/api/pyproject.toml services/api/uv.lock /src/services/api/
 RUN uv sync --locked --no-dev --no-install-project
 COPY services/api /src/services/api
 COPY schemas/fixtures/review-bundle /src/schemas/fixtures/review-bundle
-RUN uv sync --locked --no-dev --no-editable && useradd --system --uid 10001 fv
+RUN uv sync --locked --no-dev --no-editable && useradd --system --uid 10001 fv \
+    && install -d -o fv -m 700 /keys   # the unwrap service's key volume (T5.8) takes this owner
 USER fv
 EXPOSE 8000
 CMD ["uvicorn", "fieldvoice_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", "--proxy-headers", "--forwarded-allow-ips", "*"]
