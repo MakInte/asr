@@ -11,14 +11,17 @@ class ListenTuningTest {
             """{"keywords": {"start.okay_field_voice": {"threshold": 0.4}, "continue.continue": {"boost": 3.0}},
                "vad": {"threshold": 0.6, "min_silence_ms": 500}, "gate": {"hangover_ms": 800, "enabled": false}}""",
         )
-        val sets = PilotKeywordSets.tuned(t)
+        val all = PilotKeywordSets.tuned(t)
+        // The playback variant adds the boost on top (KeywordsTest); the phrase sets carry the overrides as given.
+        val sets = all.filter { it.name != PilotKeywordSets.REVIEW_PLAYBACK }
+        assertEquals(0.5f, all.last().keywords.first { it.id == "start.okay_field_voice" }.threshold, 1e-6f)
         val byId = sets.flatMap { it.keywords }.associateBy { it.id }
         assertEquals(0.4f, byId.getValue("start.okay_field_voice").threshold)
         assertEquals(PilotKeywordSets.START.boost, byId.getValue("start.okay_field_voice").boost)
         assertEquals(3.0f, byId.getValue("continue.continue").boost)
         assertEquals(PilotKeywordSets.CONTINUE.threshold, byId.getValue("continue.continue").threshold)
         assertEquals(PilotKeywordSets.CANCEL, byId.getValue("cancel.cancel_recording"))
-        // START is in idle and closing: both copies change.
+        // START is in idle, closing and review: every copy changes.
         assertTrue(sets.filter { s -> s.keywords.any { it.id == "start.okay_field_voice" } }
             .all { s -> s.keywords.first { it.id == "start.okay_field_voice" }.threshold == 0.4f })
         assertEquals(VadConfig(threshold = 0.6f, minSilenceMs = 500), t.vad)

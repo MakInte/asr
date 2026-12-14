@@ -31,11 +31,14 @@ data class ListenTuning(
     val vad: VadConfig = VadConfig(),
     val gate: GateConfig = GateConfig(),
     /**
-     * Extra threshold while the app's own TTS or earcons play (08 §4.4 review set: +0.10 for
-     * barge-in). Passed to [WakeWordEngine.setThresholdBoost] by the caller.
+     * Extra threshold while the app's own read-back plays (08 §4.4 review set: +0.10 for barge-in).
+     * Built into the `review_tts` set ([PilotKeywordSets.reviewPlayback]) rather than through
+     * [WakeWordEngine.setThresholdBoost], which rebuilds every stream.
      */
     val playbackThresholdBoost: Float = 0.10f,
 ) {
+    init { require(playbackThresholdBoost in 0f..1f) { "playbackThresholdBoost $playbackThresholdBoost not in 0..1" } }
+
     /** [sets] with this tuning's overrides applied. Unknown keyword ids are rejected (a typo would silently do nothing). */
     fun apply(sets: List<KeywordSet>): List<KeywordSet> {
         val known = sets.flatMap { s -> s.keywords.map { it.id } }.toSet()

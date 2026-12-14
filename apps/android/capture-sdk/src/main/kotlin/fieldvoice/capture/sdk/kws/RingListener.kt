@@ -37,12 +37,15 @@ interface KeywordListener : AutoCloseable {
  *   switch mid-speech keeps listening (the wake phrase's tail isn't re-heard with the recording set).
  * - An overrun (this thread fell more than the ring behind) jumps the cursor; the spotter restarts at
  *   the new position by itself.
+ * - REVIEW ↔ REVIEW_TTS (the read-back's threshold boost, T4.4) waits while the spotter is being fed:
+ *   a set switch restarts the decoder, so switching mid-utterance would cut a "yes confirm" said
+ *   across the end of the read-back. It happens at the next quiet gap instead.
  *
  * One thread (the capture state thread). The block buffer is zeroed after every pump.
  */
 class RingListener(
     private val spotter: GatedSpotter,
-    sets: List<KeywordSet> = PilotKeywordSets.ALL,
+    sets: List<KeywordSet> = PilotKeywordSets.tuned(),
     private val blockFrames: Int = BLOCK_FRAMES,
 ) : KeywordListener {
     init {
@@ -74,7 +77,7 @@ class RingListener(
             cursor = c
             active = KeywordSetName.NONE
         }
-        if (set != active) {
+        if (set != active && !(boostOnly(active, set) && spotter.isOpen)) {
             spotter.activate(set.setName, c.position, c.epoch.index)
             active = set
         }
@@ -107,6 +110,11 @@ class RingListener(
         spotter.close()
     }
 
+    /** The set this listener runs now (NONE when stopped); may lag the requested one (see the class notes). */
+    val activeSet: KeywordSetName get() = active
+
+    private fun boostOnly(a: KeywordSetName, b: KeywordSetName) = a in REVIEW_SETS && b in REVIEW_SETS
+
     private fun stop() {
         cursor = null
         active = KeywordSetName.NONE
@@ -117,6 +125,7 @@ class RingListener(
         const val BLOCK_FRAMES = 640
 
         private val LISTENED = KeywordSetName.entries.filter { it != KeywordSetName.NONE }
+        private val REVIEW_SETS = setOf(KeywordSetName.REVIEW, KeywordSetName.REVIEW_TTS)
     }
 }
 
@@ -126,5 +135,7 @@ val KeywordSetName.setName: String
         KeywordSetName.IDLE -> PilotKeywordSets.IDLE.name
         KeywordSetName.RECORDING -> PilotKeywordSets.RECORDING.name
         KeywordSetName.CLOSING -> PilotKeywordSets.CLOSING.name
+        KeywordSetName.REVIEW -> PilotKeywordSets.REVIEW.name
+        KeywordSetName.REVIEW_TTS -> PilotKeywordSets.REVIEW_PLAYBACK
         KeywordSetName.NONE -> error("NONE is not a keyword set")
     }

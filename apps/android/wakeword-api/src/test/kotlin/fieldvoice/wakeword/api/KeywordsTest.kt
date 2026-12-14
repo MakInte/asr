@@ -13,6 +13,7 @@ class KeywordsTest {
         assertEquals(setOf(KeywordRole.END, KeywordRole.CANCEL, KeywordRole.URGENT_HINT), roles["recording"])
         assertEquals(setOf(KeywordRole.CONTINUE, KeywordRole.START, KeywordRole.CANCEL), roles["closing"])
         assertTrue(roles.getValue("review").containsAll(setOf(KeywordRole.CONFIRM, KeywordRole.CHANGE, KeywordRole.REPEAT)))
+        assertTrue(KeywordRole.START in roles.getValue("review"), "a wake ends the review dialog (08 §6.1)")
         assertTrue(PilotKeywordSets.keywords.all { it.locale == "en-US" }, "ADR-0001: English only")
         // T3.1: the ticket's roles each have a phrase; CHANGE covers the location slot.
         val all = PilotKeywordSets.keywords
@@ -28,6 +29,15 @@ class KeywordsTest {
             assertTrue(k.phrase.trim().split(' ').size >= 2, "${k.id}: '${k.phrase}' is a single word")
         }
         assertTrue(PilotKeywordSets.CANCEL.threshold > PilotKeywordSets.START.threshold, "CANCEL discards: stricter (08 §4.4)")
+    }
+
+    @Test fun `the playback variant is the review set with every threshold raised`() {
+        val tuned = PilotKeywordSets.tuned(ListenTuning(playbackThresholdBoost = 0.2f))
+        val review = tuned.first { it.name == "review" }
+        val playback = tuned.first { it.name == PilotKeywordSets.REVIEW_PLAYBACK }
+        assertEquals(review.keywords.map { it.id }, playback.keywords.map { it.id })
+        review.keywords.zip(playback.keywords).forEach { (a, b) -> assertEquals(minOf(1f, a.threshold + 0.2f), b.threshold, 1e-6f, a.id) }
+        assertEquals(PilotKeywordSets.ALL.map { it.name } + PilotKeywordSets.REVIEW_PLAYBACK, tuned.map { it.name })
     }
 
     @Test fun `bad configs are rejected`() {

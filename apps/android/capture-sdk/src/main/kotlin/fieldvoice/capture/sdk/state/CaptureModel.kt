@@ -334,7 +334,11 @@ sealed interface Effect {
     data object StopSelf : Effect
 }
 
-enum class KeywordSetName { IDLE, RECORDING, CLOSING, NONE }
+/**
+ * The keyword set the listener runs. The reducer asks for IDLE, RECORDING, CLOSING or NONE; the review
+ * coordinator (T4.4) puts REVIEW over IDLE while a review dialog runs, and REVIEW_TTS while its read-back plays.
+ */
+enum class KeywordSetName { IDLE, RECORDING, CLOSING, REVIEW, REVIEW_TTS, NONE }
 enum class SensingMode { OFF, IDLE, RECORDING, PAUSED }
 enum class NotifyKind { STARTING, LISTENING, RECORDING, PAUSED, STOPPING, COMPACT }
 enum class EarconKind {

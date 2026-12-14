@@ -71,13 +71,24 @@ object PilotKeywordSets {
     val IDLE = KeywordSet("idle", listOf(START))
     val RECORDING = KeywordSet("recording", listOf(STOP_RECORDING, FINISH_REPORT, CANCEL, THIS_IS_URGENT, URGENT_REPORT))
     val CLOSING = KeywordSet("closing", listOf(CONTINUE, START, CANCEL))
-    val REVIEW = KeywordSet("review", listOf(CONFIRM, THATS_CORRECT, CHANGE_LOCATION, WRONG_LOCATION, CANCEL, REPEAT, LATER, DETAILS))
+    /** The voice review dialog (T4.4). START too: a wake during the dialog ends it and starts a report (08 §6.1). */
+    val REVIEW = KeywordSet("review", listOf(START, CONFIRM, THATS_CORRECT, CHANGE_LOCATION, WRONG_LOCATION, CANCEL, REPEAT, LATER, DETAILS))
 
+    /** [REVIEW] while the phone's own voice plays: every threshold raised by [boost] (08 §4.4, §6.3 barge-in). */
+    fun reviewPlayback(review: KeywordSet = REVIEW, boost: Float = ListenTuning().playbackThresholdBoost): KeywordSet =
+        KeywordSet(REVIEW_PLAYBACK, review.keywords.map { it.copy(threshold = (it.threshold + boost).coerceIn(0f, 1f)) })
+
+    const val REVIEW_PLAYBACK = "review_tts"
+
+    /** The phrase sets (the playback variant is derived from [REVIEW]; [tuned] adds it). */
     val ALL: List<KeywordSet> = listOf(IDLE, RECORDING, CLOSING, REVIEW)
 
     /** Every distinct keyword across [ALL]. */
     val keywords: List<Keyword> get() = ALL.flatMap { it.keywords }.distinctBy { it.id }
 
-    /** [ALL] with [tuning]'s overrides. */
-    fun tuned(tuning: ListenTuning): List<KeywordSet> = tuning.apply(ALL)
+    /** [ALL] with [tuning]'s overrides, plus the review set's playback variant at its boost. */
+    fun tuned(tuning: ListenTuning = ListenTuning()): List<KeywordSet> {
+        val sets = tuning.apply(ALL)
+        return sets + reviewPlayback(sets.first { it.name == REVIEW.name }, tuning.playbackThresholdBoost)
+    }
 }

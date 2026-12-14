@@ -71,7 +71,7 @@ class RingListenerTest {
     }
 
     @Test fun `prepares every pilot set and starts at the ring head, hearing only new audio`() {
-        assertEquals(PilotKeywordSets.ALL.map { it.name }, engine.prepared.map { it.name })
+        assertEquals(PilotKeywordSets.tuned().map { it.name }, engine.prepared.map { it.name })
         write(3_000) // before listening: never heard
         assertTrue(listener.pump(ring, KeywordSetName.IDLE).isEmpty())
         assertEquals(listOf(Triple("idle", 3_000L, 0)), engine.activations)
@@ -135,6 +135,41 @@ class RingListenerTest {
         val head = ring.writePos().value
         assertEquals(head - 1, engine.fed.last().last, "caught up to the head")
         assertTrue(engine.fed.first().first > 0, "skipped what was overwritten")
+    }
+
+    /** Speech while [speaking]; reports the change at the next block's first frame. */
+    private class SwitchVad : VoiceActivityDetector {
+        override val id = "switch"; override val modelId = "switch"; override val windowFrames = 512
+        var speaking = false
+        private var reported = false
+        override fun accept(pcm: ShortArray, off: Int, frames: Int, firstFrame: FramePos): List<VadTransition> {
+            if (speaking == reported) return emptyList()
+            reported = speaking
+            return listOf(if (speaking) VadTransition.SpeechStart(firstFrame) else VadTransition.SpeechEnd(firstFrame))
+        }
+        override fun isSpeech() = speaking
+        override fun reset() { reported = false }
+        override fun close() {}
+    }
+
+    @Test fun `the read-back boost comes off only at a quiet gap, never mid-utterance (T4_4)`() {
+        val vad = SwitchVad()
+        val l = RingListener(GatedSpotter(engine, vad, GateConfig(hangoverMs = 100)))
+        l.pump(ring, KeywordSetName.REVIEW_TTS)
+        vad.speaking = true                              // the read-back, then the worker straight after it
+        write(4_000); l.pump(ring, KeywordSetName.REVIEW_TTS)
+        write(4_000); l.pump(ring, KeywordSetName.REVIEW) // the read-back ended: the gate is still open
+        assertEquals(KeywordSetName.REVIEW_TTS, l.activeSet)
+        vad.speaking = false
+        write(4_000); l.pump(ring, KeywordSetName.REVIEW) // the gate closes after the hangover
+        write(640); l.pump(ring, KeywordSetName.REVIEW)
+        assertEquals(KeywordSetName.REVIEW, l.activeSet)
+        assertEquals(listOf("review_tts", "review"), engine.activations.map { it.first })
+        // Leaving review (or any other switch) is immediate.
+        vad.speaking = true
+        write(640); l.pump(ring, KeywordSetName.REVIEW)
+        write(640); l.pump(ring, KeywordSetName.IDLE)
+        assertEquals(KeywordSetName.IDLE, l.activeSet)
     }
 
     @Test fun `refuses keyword sets that miss a listened set`() {
