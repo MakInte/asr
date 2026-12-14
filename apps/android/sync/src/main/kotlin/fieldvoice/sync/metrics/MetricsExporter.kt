@@ -52,7 +52,7 @@ class MetricsExporter(
         var sent = 0
         while (true) {
             val batch = store.oldest(batchSize)
-            if (batch.isEmpty()) return ExportOutcome.Done(sent)
+            if (batch.isEmpty()) return ExportOutcome.Done(sent).also { if (sent > 0) log("sent $sent") }
             val api = client() ?: return ExportOutcome.WaitForSignIn
             val body = OtlpMetrics.encode(batch.map { it.second }, resource, redactor).toString()
             when (val r = runInterruptible(Dispatchers.IO) { api.postMetrics(body) }) {

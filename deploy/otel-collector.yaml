@@ -17,6 +17,8 @@ processors:
 exporters:
   prometheus:
     endpoint: 0.0.0.0:8889
+    # Phones report rarely (a result, a shift end); keep a series on the page for a day, not the default 5 min.
+    metric_expiration: 24h
     # A Session's metrics stay without IDs: only the instruments' own attributes become labels.
     resource_to_telemetry_conversion: { enabled: false }
   debug:

@@ -80,7 +80,7 @@ class MetricsExportTest {
         api.failNext("/telemetry/metrics", 422, "schema_invalid_fields")
         assertEquals(ExportOutcome.Done(3), runBlocking { exporter().exportOnce() })
         assertEquals(0, runBlocking { phone.repo.metrics.count() })
-        assertTrue(logs.single().contains("422"))
+        assertTrue(logs.first().contains("422"))
         assertTrue(logs.none { it.contains("pole") })
     }
 

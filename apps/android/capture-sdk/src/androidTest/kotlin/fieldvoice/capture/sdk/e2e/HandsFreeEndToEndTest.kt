@@ -219,6 +219,17 @@ class HandsFreeEndToEndTest {
         assertEquals(ReviewState.CONFIRMED, onServer.reviewState)
         assertEquals(r.reportId, onServer.id)
 
+        // T5.18: the metrics' starting points, and the phone's measurements exported to the API (and on to the
+        // dev stack's collector, which tools/e2e-hands-free.sh reads afterwards).
+        val timed = runBlocking { repo.get(sid) }!!
+        assertTrue("seal time and end of speech recorded", timed.sealedUtcMs != null && timed.speechEndUtcMs != null)
+        waitFor(120_000, "the phone's metrics to be exported") {
+            events.any { it.first == "metrics_export" && it.second["detail"].toString().startsWith("sent") } &&
+                runBlocking { repo.metrics.count() } == 0
+        }
+        val latency = (System.currentTimeMillis() - timed.speechEndUtcMs!!) / 1000
+        mark("metrics exported (end of speech was ${latency}s ago)")
+
         // T5.7: with the org's upload key pinned on API 35+, the Session key was sealed to K_read and to it.
         val rt0 = CaptureSdk.runtime()
         val enc = rt0.store.readManifest(SessionId(sid))!!.enc
