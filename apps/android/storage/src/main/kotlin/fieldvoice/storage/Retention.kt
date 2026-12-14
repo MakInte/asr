@@ -34,7 +34,7 @@ data class RetentionReport(
  *
  * 1. TRASHED Sessions past their 24 h undo window → package deleted, data key shredded, row PURGED.
  * 2. DONE Sessions recorded more than [RetentionConfig.localAudioRetentionMs] ago → the same. Only DONE:
- *    the server's receipt is unsigned (ADR-0002), so an UPLOADED Session keeps its audio until the
+ *    deleting on the verified signed receipt (T5.4) is T5.5's crypto-shred, so an UPLOADED Session keeps its audio until the
  *    review settles it.
  * 3. Shift logs (they hold every `location` event of the shift) of shifts that ended more than
  *    [RetentionConfig.localTrailRetentionMs] ago → deleted and shredded; a log with no shift row counts

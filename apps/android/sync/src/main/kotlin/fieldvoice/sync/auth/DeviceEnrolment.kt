@@ -6,6 +6,7 @@ import fieldvoice.sync.api.ApiFailure
 import fieldvoice.sync.api.ApiResult
 import fieldvoice.sync.api.DeviceRegistration
 import fieldvoice.sync.api.ReadClient
+import fieldvoice.sync.trust.ReceiptKeyPins
 import java.io.IOException
 import java.util.Base64
 import java.util.UUID
@@ -41,6 +42,8 @@ class DeviceEnrolment(
     private val read: ReadClient,
     private val deviceKey: DeviceKey,
     private val info: DeviceInfo,
+    /** The org receipt key from the registration answer is pinned here (T5.4, 12 R4). */
+    private val pins: ReceiptKeyPins = ReceiptKeyPins(store),
 ) {
     /** Random per install; never derived from hardware ids. */
     @Synchronized
@@ -97,6 +100,8 @@ class DeviceEnrolment(
         }
         return when (val r = read.registerDevice(registration, idempotencyKey = registration.installId)) {
             is ApiResult.Ok -> try {
+                // The first enrolment pins the key; later ones never replace it (only an endorsed rotation does).
+                r.value.receiptKey?.let { pins.pinAtEnrolment(it) }
                 store.put(DEVICE_ID, r.value.deviceId)
                 store.put(DEVICE_SUBJECT, subject)
                 EnrolResult.Enrolled(r.value.deviceId)
@@ -120,10 +125,14 @@ class DeviceEnrolment(
         is ApiFailure.BadResponse -> EnrolResult.Retry("unexpected answer: ${r.message}")
     }
 
-    /** Forgets the server's device id (sign-out with purge). The install id stays: the server keys on it. */
+    /**
+     * Forgets the server's device id and the pinned receipt keys (sign-out with purge). The install id stays:
+     * the server keys on it.
+     */
     fun forget() {
         store.remove(DEVICE_ID)
         store.remove(DEVICE_SUBJECT)
+        pins.clear()
     }
 
     companion object {

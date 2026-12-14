@@ -21,6 +21,9 @@ import fieldvoice.sync.api.FinalizeRequest
 import fieldvoice.sync.api.FinalizeResponse
 import fieldvoice.sync.api.UploadClient
 import fieldvoice.sync.api.UploadResult
+import fieldvoice.sync.trust.ReceiptVerdict
+import fieldvoice.sync.trust.UploadTrust
+import fieldvoice.sync.trust.manifestSha256
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runInterruptible
@@ -46,8 +49,11 @@ data class UploadIdentity(val userId: String, val deviceId: String)
  *    ([liveEvents], `PUT partial-events`, T3.6 hazard fast path); then [SyncOutcome.MoreLater].
  * 5. Sealed: SEALED → UPLOADING; chunk rows reconciled with the manifest (recovered chunks); chunks;
  *    `events.jsonl` in line-aligned parts of at most [eventsPartBytes]; the trail slice as one trail
- *    batch keyed by the Session id; `POST finalize` with the sealed manifest. 200 → UPLOADED; 202 →
- *    the listed parts are sent again once, then retry. After the commit, [afterCommit] schedules the
+ *    batch keyed by the Session id; `POST finalize` with the sealed manifest and its signature by the device
+ *    key (T5.4). 200 with a receipt that [trust] verifies (the pinned org key, or one it endorsed) and that
+ *    names this manifest and its chunks → UPLOADED; a receipt that doesn't verify keeps the Session
+ *    UPLOADING and retries after [RECEIPT_RETRY_MS] (the server's finalize is idempotent and signs again).
+ *    202 → the listed parts are sent again once, then retry. After the commit, [afterCommit] schedules the
  *    result fetch (T4.2); a lost schedule is caught by the sweep (Sessions UPLOADED without a report).
  *
  * The upload-only client ([api]) is the only credential it holds (12 R5/R6). Blocking HTTP runs in
@@ -59,6 +65,8 @@ class SessionUploader(
     private val store: SessionFileStore,
     private val api: () -> UploadClient?,
     private val identity: () -> UploadIdentity?,
+    /** Signs manifests and verifies receipts (T5.4); null until the device key and a pinned key exist. */
+    private val trust: () -> UploadTrust?,
     private val log: (String) -> Unit = {},
     private val eventsPartBytes: Int = DEFAULT_EVENTS_PART_BYTES,
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
@@ -85,6 +93,7 @@ class SessionUploader(
     private inner class Run(private val id: String, private val owner: String) {
         private val sid = SessionId(id)
         private lateinit var client: UploadClient
+        private lateinit var signer: UploadTrust
         private lateinit var open: SessionOpen
         private var reopened = false
 
@@ -240,19 +249,38 @@ class SessionUploader(
 
         private suspend fun finalize(m: SessionManifest, parts: List<ByteArray>, resent: Boolean = false): SyncOutcome {
             if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
-            return when (val r = call { client.finalizeSession(id, FinalizeRequest(m, parts.size)) }) {
+            // Only the commit needs it: chunks go up before enrolment finishes pinning anything.
+            signer = trust() ?: return SyncOutcome.WaitForSignIn("no device key or pinned receipt key yet")
+            val jws = try {
+                signer.signManifest(m)
+            } catch (e: RuntimeException) { // the Keystore key is gone or unusable: nothing a retry fixes soon
+                return SyncOutcome.Retry(null, "signing the manifest: ${e.message}").also { repo.recordAttempt(id, it.reason) }
+            }
+            return when (val r = call { client.finalizeSession(id, FinalizeRequest(m, jws, parts.size)) }) {
                 is ApiResult.Ok -> finalized(m, parts, r.value, r.status, resent)
                 is ApiFailure -> handle(UploadStep.FINALIZE, r) { finalize(m, parts, resent) } ?: SyncOutcome.Retry(null, "finalize")
             }
         }
 
         private suspend fun finalized(m: SessionManifest, parts: List<ByteArray>, res: FinalizeResponse, status: Int, resent: Boolean): SyncOutcome {
-            val receipt = res.receipt
-            if (status == 200 && receipt != null) {
+            val unsigned = res.receipt
+            if (status == 200 && unsigned != null) {
+                val receipt = when (val v = signer.verifyReceipt(unsigned)) {
+                    is ReceiptVerdict.Verified -> v.receipt
+                    is ReceiptVerdict.Rejected -> {
+                        // Not the org's key: as good as no answer. Keep everything and ask again later.
+                        val reason = "finalize receipt rejected: ${v.reason}"
+                        log("$id: $reason")
+                        repo.recordAttempt(id, reason, nowUtcMs() + RECEIPT_RETRY_MS)
+                        return SyncOutcome.Retry(RECEIPT_RETRY_MS, reason)
+                    }
+                }
+                if (receipt.sessionId != id) return fail(SessionStatus.UPLOADING, "the signed receipt is for ${receipt.sessionId}", bug = true)
+                if (receipt.manifestSha256 != manifestSha256(m)) return fail(SessionStatus.UPLOADING, "the signed receipt names another manifest", bug = true)
                 val expected = m.audio.chunks.associate { it.seq to it.sha256 }
                 val got = receipt.chunks.associate { it.seq to it.sha256 }
                 if (expected != got) return fail(SessionStatus.UPLOADING, "receipt chunks differ from the manifest", bug = true)
-                // The receipt is unsigned (ADR-0002): local audio stays until retention (plan 13 §1).
+                // Verified (T5.4); deleting local audio because of it is T5.5's crypto-shred, not this.
                 val ok = repo.transition(
                     id, setOf(SessionStatus.UPLOADING), SessionStatus.UPLOADED,
                     SessionPatch(committedUtcMs = nowUtcMs()), leaseOwner = owner,
@@ -323,6 +351,8 @@ class SessionUploader(
     companion object {
         const val DEFAULT_EVENTS_PART_BYTES = 1 shl 20
         const val MISSING_PARTS_RETRY_MS = 30_000L
+        /** After a receipt that doesn't verify: long enough not to hammer, short enough to notice a fix. */
+        const val RECEIPT_RETRY_MS = 15 * 60_000L
         private const val SAMPLE_RATE = 16_000
         private const val CHUNK_NAME = "audio/%04d.flac"
         /** `session_file` names for what the server holds (T2.6). */

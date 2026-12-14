@@ -1,6 +1,9 @@
 package fieldvoice.sync.auth
 
 import fieldvoice.core.model.session.FieldVoiceJson
+import fieldvoice.sync.api.ReceiptKey
+import fieldvoice.sync.trust.OrgKeyFixture
+import fieldvoice.sync.trust.ReceiptKeyPins
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -133,5 +136,22 @@ class SignInFlowTest {
         assertEquals(false, r.canRetry)
         assertEquals("This phone didn't pass the security check (software). Ask your admin to allow install ${enrolment.installId()}.", r.message)
         assertEquals(null, enrolment.deviceId())
+    }
+
+    @Test fun `enrolment pins the org receipt key once and a later enrolment can't swap it`() {
+        val pins = ReceiptKeyPins(h.store)
+        val org = OrgKeyFixture()
+        fun withKey(k: OrgKeyFixture) = h.api.enqueue(json(200, """{"device_id":"dev-1","receipt_key":${FieldVoiceJson.encodeToString(ReceiptKey.serializer(), k.receiptKey)}}"""))
+        h.signIn(m)
+        withKey(org)
+        assertIs<SignInFlow.Step.Done>(flow.start())
+        assertEquals(listOf(org.kid), pins.pinned().map { it.kid })
+
+        withKey(OrgKeyFixture())
+        assertIs<EnrolResult.Enrolled>(enrolment.enrol("user-1"))
+        assertEquals(listOf(org.kid), pins.pinned().map { it.kid }, "a different key needs an endorsement")
+
+        enrolment.forget()
+        assertEquals(emptyList(), pins.pinned())
     }
 }

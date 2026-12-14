@@ -287,7 +287,7 @@ class SessionSyncWorkerTest {
     @Test fun `the in-service uploader takes urgent Sessions first and holds sign-in waits until credentials change`() = runBlocking {
         val client = java.util.concurrent.atomic.AtomicReference<fieldvoice.sync.api.UploadClient?>(null)
         val order = java.util.Collections.synchronizedList(mutableListOf<String>())
-        val uploader = fieldvoice.sync.upload.SessionUploader(phone.repo, phone.store, { client.get() }, { UploadIdentity(USER, DEVICE) })
+        val uploader = fieldvoice.sync.upload.SessionUploader(phone.repo, phone.store, { client.get() }, { UploadIdentity(USER, DEVICE) }, { fieldvoice.sync.trust.TestTrust.phone() })
         val n1 = phone.record(chunks = 1)
         val n2 = phone.record(chunks = 1)
         val u = phone.record(chunks = 1, urgent = true)

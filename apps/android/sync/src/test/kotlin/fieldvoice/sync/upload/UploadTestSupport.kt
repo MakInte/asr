@@ -2,6 +2,7 @@ package fieldvoice.sync.upload
 
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import fieldvoice.core.model.Jcs
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.UlidGenerator
 import fieldvoice.core.model.session.AudioSource
@@ -27,8 +28,18 @@ import fieldvoice.storage.db.SessionEntity
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.storage.db.ShiftEntity
 import fieldvoice.storage.db.ShiftStatus
+import fieldvoice.sync.api.ChunkDigest
+import fieldvoice.sync.api.FinalizeReceipt
+import fieldvoice.sync.api.SignedReceipt
 import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.trust.DeviceUploadTrust
+import fieldvoice.sync.trust.Jose
+import fieldvoice.sync.trust.OrgKeyFixture
+import fieldvoice.sync.trust.TestTrust
+import fieldvoice.sync.trust.UploadTrust
+import fieldvoice.sync.trust.jwkOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -158,7 +169,8 @@ class Phone(val root: File = Files.createTempDirectory("fv-upload").toFile(), va
     fun uploader(
         api: UploadClient?, identity: UploadIdentity? = UploadIdentity(USER, DEVICE), partBytes: Int = SessionUploader.DEFAULT_EVENTS_PART_BYTES,
         liveEvents: (String) -> ByteArray? = { null }, afterCommit: (String) -> Unit = {},
-    ) = SessionUploader(repo, store, { api }, { identity }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents, afterCommit = afterCommit)
+        trust: UploadTrust? = TestTrust.phone(),
+    ) = SessionUploader(repo, store, { api }, { identity }, { trust }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents, afterCommit = afterCommit)
 
     override fun close() {
         db.close()
@@ -192,6 +204,14 @@ class FakeApi : Dispatcher() {
     val log = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
     private val faults = CopyOnWriteArrayList<Pair<(RecordedRequest) -> Boolean, (RecordedRequest) -> MockResponse>>()
+    /** Signs receipts (T5.4); the phone's default pins [TestTrust.orgKey]. */
+    @Volatile var orgKey: OrgKeyFixture = TestTrust.orgKey
+    /** Sent with every receipt: the org's rotations, each signed by the key before. */
+    @Volatile var endorsements: List<String> = emptyList()
+    /** The enrolled device key the manifest signature must verify with, as the API checks it. */
+    @Volatile var deviceKey: java.security.PublicKey = TestTrust.deviceKey.pair.public
+    /** Overrides the signed receipt's payload (a server bug or a forgery). */
+    @Volatile var receiptPayload: ((SignedReceipt) -> SignedReceipt)? = null
     /** Called on every request before it is handled (e.g. to block a worker mid-upload). */
     @Volatile var onRequest: (RecordedRequest) -> Unit = {}
 
@@ -201,6 +221,15 @@ class FakeApi : Dispatcher() {
     }
 
     val base get() = server.url("/api/v1/")
+
+    /** The API's check (services/api `signing.verify_manifest`): a detached ES256 JWS by [deviceKey] over the JCS bytes. */
+    private fun manifestSigned(jws: String?, jcs: ByteArray): Boolean {
+        val parts = jws?.split('.') ?: return false
+        if (parts.size != 3 || parts[1].isNotEmpty()) return false
+        return runCatching {
+            Jose.verify("${parts[0]}.${Jose.b64(jcs)}.${parts[2]}", jwkOf(deviceKey), DeviceUploadTrust.MANIFEST_TYP)
+        }.isSuccess
+    }
 
     fun client(http: OkHttpClient = defaultHttp, token: () -> String? = { "upload-token" }) = UploadClient(base, http, { token() })
 
@@ -283,6 +312,10 @@ class FakeApi : Dispatcher() {
                 if (!opens.containsKey(sid)) return json(404, problem(404, "not_found"))
                 val root = FieldVoiceJson.parseToJsonElement(String(body)) as kotlinx.serialization.json.JsonObject
                 val m = FieldVoiceJson.decodeFromJsonElement(SessionManifest.serializer(), root["manifest"]!!)
+                val jcs = Jcs.canonicalize(root["manifest"]!!)
+                if (!manifestSigned(root["manifest_jws"]?.jsonPrimitive?.content, jcs)) {
+                    return json(422, problem(422, "manifest_signature_invalid"))
+                }
                 val eventsParts = root["events_parts"].toString().toInt()
                 val have = chunks[sid].orEmpty()
                 for (c in m.audio.chunks) if (have[c.seq] != null && have[c.seq] != c.sha256) return json(409, problem(409, "chunk_digest_mismatch"))
@@ -292,8 +325,10 @@ class FakeApi : Dispatcher() {
                     return json(202, """{"session":${session(sid, missing, missingParts)},"receipt":null}""")
                 }
                 finalized.merge(sid, 1, Int::plus)
-                val digests = m.audio.chunks.joinToString(",") { """{"seq":${it.seq},"sha256":"${have[it.seq]}"}""" }
-                json(200, """{"session":${session(sid)},"receipt":{"session_id":"$sid","chunks":[$digests],"manifest_sha256":"${"0".repeat(64)}","stored_at":"2026-12-11T00:00:00Z","jws":null}}""")
+                var fields = SignedReceipt(sid, m.audio.chunks.map { ChunkDigest(it.seq, have.getValue(it.seq)) }, sha256Hex(jcs), "2026-12-11T00:00:00Z")
+                val jws = orgKey.signReceipt(receiptPayload?.invoke(fields) ?: fields)
+                val receipt = FinalizeReceipt(fields.sessionId, fields.chunks, fields.manifestSha256, fields.storedAt, jws, endorsements)
+                json(200, """{"session":${session(sid)},"receipt":${FieldVoiceJson.encodeToString(FinalizeReceipt.serializer(), receipt)}}""")
             }
             seg.size == 3 && seg[0] == "sessions" && seg[2] == "result" && req.method == "GET" ->
                 json(200, results[seg[1]] ?: """{"session":{"id":"${seg[1]}","state":"queued","poll_after_s":$pollAfterS},"reports":[]}""")

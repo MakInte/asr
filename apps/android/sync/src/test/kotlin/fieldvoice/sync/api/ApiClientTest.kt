@@ -192,26 +192,28 @@ class ApiClientTest {
         }
     }
 
-    @Test fun `finalize surfaces 202 missing parts and the unsigned receipt`() {
+    @Test fun `finalize sends the manifest signature and surfaces 202 missing parts and the signed receipt`() {
         val session = """{"id":"$sid","state":"receiving","device_id":"d","user_id":"u","missing":[2]}"""
         respond(202, """{"session":$session,"receipt":null}""")
         val manifestJson = exampleSession.resolve("manifest.json").readText()
-        val request = FinalizeRequest(FieldVoiceJson.decodeFromString(SessionManifest.serializer(), manifestJson), eventsParts = 1)
+        val request = FinalizeRequest(FieldVoiceJson.decodeFromString(SessionManifest.serializer(), manifestJson), manifestJws = "aGVhZGVy..c2ln", eventsParts = 1)
         val partial = upload.finalizeSession(sid, request)
         assertIs<ApiResult.Ok<FinalizeResponse>>(partial)
         assertEquals(202, partial.status)
         assertEquals(listOf(2), partial.value.session.missing)
         assertNull(partial.value.receipt)
         val sent = Json.parseToJsonElement(taken().body!!.utf8()).jsonObject
-        assertEquals(setOf("manifest", "events_parts"), sent.keys)
+        assertEquals(setOf("manifest", "manifest_jws", "events_parts"), sent.keys)
+        assertEquals("aGVhZGVy..c2ln", sent["manifest_jws"]!!.jsonPrimitive.content)
         assertEquals(Json.parseToJsonElement(manifestJson), sent["manifest"])
 
-        val receipt = """{"session_id":"$sid","chunks":[{"seq":1,"sha256":"${"a".repeat(64)}"}],"manifest_sha256":"${"c".repeat(64)}","stored_at":"2026-12-10T12:00:00Z","jws":null}"""
+        val receipt = """{"session_id":"$sid","chunks":[{"seq":1,"sha256":"${"a".repeat(64)}"}],"manifest_sha256":"${"c".repeat(64)}","stored_at":"2026-12-10T12:00:00Z","jws":"h.p.s","endorsements":["e.f.g"]}"""
         respond(200, """{"session":${session.replace("\"missing\":[2]", "\"missing\":[]")},"receipt":$receipt}""")
         val done = upload.finalizeSession(sid, request)
         assertIs<ApiResult.Ok<FinalizeResponse>>(done)
         assertEquals(200, done.status)
-        assertNull(done.value.receipt!!.jws, "receipts are unsigned until pilot hardening (ADR-0002)")
+        assertEquals("h.p.s", done.value.receipt!!.jws)
+        assertEquals(listOf("e.f.g"), done.value.receipt!!.endorsements)
     }
 
     // ---- read side ----------------------------------------------------------------------------------

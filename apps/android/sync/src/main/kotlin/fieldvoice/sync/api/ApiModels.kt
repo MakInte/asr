@@ -3,6 +3,7 @@ package fieldvoice.sync.api
 import fieldvoice.core.model.review.GeoPoint
 import fieldvoice.core.model.review.Severity
 import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.sync.trust.EcJwk
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -71,16 +72,21 @@ data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val poin
 
 @Serializable data class ChunkDigest(val seq: Int, val sha256: String)
 
-/** The sealed manifest; the expected chunk set is `manifest.audio.chunks`. */
+/**
+ * The sealed manifest, its signature by the device key (T5.4: a detached ES256 JWS over the manifest's JCS
+ * bytes, [fieldvoice.sync.trust.UploadTrust.signManifest]); the expected chunk set is `manifest.audio.chunks`.
+ */
 @Serializable
-data class FinalizeRequest(val manifest: SessionManifest, val eventsParts: Int)
+data class FinalizeRequest(val manifest: SessionManifest, val manifestJws: String, val eventsParts: Int)
 
 @Serializable
 data class FinalizeResponse(val session: ServerSession, val receipt: FinalizeReceipt? = null)
 
 /**
- * 12 R4 receipt. **Unsigned in v1** (ADR-0002): [jws] is null, so it is not a licence to delete local audio.
- * [manifestSha256] is over the manifest's RFC 8785 (JCS) form.
+ * 12 R4 receipt (T5.4). [jws] is the org receipt key's signature over the other four fields; only its
+ * verified payload counts ([fieldvoice.sync.trust.UploadTrust.verifyReceipt]), never the unsigned copies
+ * here. [endorsements] are the org's key rotations, each signed by the key before. [manifestSha256] is over
+ * the manifest's RFC 8785 (JCS) form.
  */
 @Serializable
 data class FinalizeReceipt(
@@ -89,7 +95,15 @@ data class FinalizeReceipt(
     val manifestSha256: String,
     val storedAt: String,
     val jws: String? = null,
+    val endorsements: List<String> = emptyList(),
 )
+
+/** What a receipt's JWS signs (its payload). */
+@Serializable
+data class SignedReceipt(val sessionId: String, val chunks: List<ChunkDigest>, val manifestSha256: String, val storedAt: String)
+
+/** The org's receipt-signing key, pinned at enrolment (T5.4). [kid] is [jwk]'s RFC 7638 thumbprint. */
+@Serializable data class ReceiptKey(val kid: String, val jwk: EcJwk)
 
 @Serializable
 data class DeviceRegistration(
@@ -105,7 +119,7 @@ data class DeviceRegistration(
     val fcmToken: String? = null,
 )
 
-@Serializable data class Device(val deviceId: String, val enrolledAt: String? = null)
+@Serializable data class Device(val deviceId: String, val enrolledAt: String? = null, val receiptKey: ReceiptKey? = null)
 
 /** `GET /devices/attestation-challenge` (T5.3): [challenge] is base64url without padding. */
 @Serializable data class AttestationChallenge(val challenge: String, val expiresIn: Int)

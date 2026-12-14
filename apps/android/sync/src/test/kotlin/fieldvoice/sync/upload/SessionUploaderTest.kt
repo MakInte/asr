@@ -13,6 +13,8 @@ import fieldvoice.sync.auth.UPLOAD_SCOPE
 import fieldvoice.sync.auth.json
 import fieldvoice.sync.auth.next
 import fieldvoice.sync.auth.tokenJson
+import fieldvoice.sync.trust.OrgKeyFixture
+import fieldvoice.sync.trust.TestTrust
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
@@ -68,7 +70,7 @@ class SessionUploaderTest {
         // The events part is the whole events.jsonl, byte for byte; the trail batch has the slice's points.
         assertTrue(api.parts[sid]!![1]!!.contentEquals(phone.store.readPackageFile(SessionId(sid), "events.jsonl")))
         assertEquals(m.files.trail!!.sha256, api.trail["$DEVICE/$sid"])
-        // Package files stay on the phone (unsigned receipt, plan 13 §1).
+        // Package files stay on the phone: deleting after a verified receipt is T5.5.
         assertTrue(phone.store.dir(SessionId(sid)).manifest.exists())
 
         // A repeat is a no-op.
@@ -337,5 +339,57 @@ class SessionUploaderTest {
         assertEquals(emptyList(), SessionUploader.splitLines(ByteArray(0), 10))
         val noTrailingNewline = "aaaa\nbbbbbbbb".toByteArray()
         assertEquals(listOf(5, 8), SessionUploader.splitLines(noTrailingNewline, 10).map { it.size })
+    }
+
+    // ---- T5.4: signed manifest, signed receipt ----------------------------------------------------
+
+    @Test fun `a receipt signed by another key is rejected, the Session stays UPLOADING and asks again later`() {
+        val sid = phone.record(chunks = 1).also { phone.seal(it) }
+        api.orgKey = OrgKeyFixture() // not the key the phone pinned
+        val out = sync(phone.uploader(api.client()), sid)
+        assertIs<SyncOutcome.Retry>(out)
+        assertEquals(SessionUploader.RECEIPT_RETRY_MS, out.afterMs)
+        assertTrue("receipt rejected" in out.reason, out.reason)
+        assertEquals(SessionStatus.UPLOADING, phone.row(sid).status)
+        assertEquals(1, api.finalized[sid])
+
+        api.orgKey = TestTrust.orgKey // the right key again: the idempotent finalize signs a good receipt
+        assertEquals(SyncOutcome.Done, sync(phone.uploader(api.client()), sid))
+        assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
+    }
+
+    @Test fun `a rotated org key is accepted through its endorsement`() {
+        val sid = phone.record(chunks = 1).also { phone.seal(it) }
+        val next = OrgKeyFixture()
+        api.endorsements = listOf(TestTrust.orgKey.endorse(next, 2))
+        api.orgKey = next
+        val pins = TestTrust.pinned()
+        assertEquals(SyncOutcome.Done, sync(phone.uploader(api.client(), trust = TestTrust.phone(pins)), sid))
+        assertEquals(listOf(TestTrust.orgKey.kid, next.kid), pins.pinned().map { it.kid })
+    }
+
+    @Test fun `a validly signed receipt for another manifest is a bug, not an ack`() {
+        val sid = phone.record(chunks = 1).also { phone.seal(it) }
+        api.receiptPayload = { it.copy(manifestSha256 = "0".repeat(64)) }
+        val out = sync(phone.uploader(api.client()), sid)
+        assertIs<SyncOutcome.Failed>(out)
+        assertTrue("another manifest" in out.reason, out.reason)
+        assertEquals(SessionStatus.FAILED, phone.row(sid).status)
+    }
+
+    @Test fun `the manifest is signed with the device key the server enrolled`() {
+        val sid = phone.record(chunks = 1).also { phone.seal(it) }
+        api.deviceKey = fieldvoice.sync.auth.SoftDeviceKey().pair.public // the server holds another key for this device
+        val out = sync(phone.uploader(api.client()), sid)
+        assertIs<SyncOutcome.Failed>(out)
+        assertTrue("422 manifest_signature_invalid" in out.reason, out.reason)
+    }
+
+    @Test fun `without a device key or pinned receipt key, chunks still go up and the commit waits`() {
+        val sid = phone.record(chunks = 1).also { phone.seal(it) }
+        assertIs<SyncOutcome.WaitForSignIn>(sync(phone.uploader(api.client(), trust = null), sid))
+        assertEquals(listOf("PUT /sessions/$sid", "PUT /sessions/$sid/chunks/1"), api.log.take(2))
+        assertTrue(api.log.none { it.endsWith("/finalize") })
+        assertEquals(SessionStatus.UPLOADING, phone.row(sid).status)
     }
 }
