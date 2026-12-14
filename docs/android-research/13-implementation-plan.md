@@ -251,6 +251,7 @@ Write the decisions back into this plan.
 **T4.4 TTS read-back.** deps: T4.3.
 - Does: en-US TTS of `spokenSummary`; barge-in; only while the FGS is running.
 - Test: the fixture case for TTS audio mixed into the mic.
+- Done (see 13-progress): `ReviewCoordinator` (08 §6.1 channel rules, the dialog's runner) and the read-back on Android TTS, only while the capture FGS runs. Barge-in uses the review keyword set boosted by +0.10 while a line plays, AEC on the recorder, and an echo guard that ignores a phrase only while the phone itself is saying it (word timings from `onRangeStart`). Outcomes go to Room's revision outbox for T4.5. Three replay cases mix the read-back into the mic: barge-in, echo that must not count, and a wake over the read-back. **Deviations:** the hint names the real phrases ("yes confirm", "change location", "cancel recording"); "change" goes to the screen (no slot-answer recording yet); escalation is its own outbox kind until the API has a field for it. Without AEC, recall over the read-back is poor (measured); on-device AEC is unverified.
 
 **T4.5 Revision outbox.** deps: T4.3.
 - Does: `ReviewRepository.submit` writes to the outbox; `RevisionOutboxWorker` sends in order; a 409 rebases automatically or shows the conflict UI (08 §6.5).
