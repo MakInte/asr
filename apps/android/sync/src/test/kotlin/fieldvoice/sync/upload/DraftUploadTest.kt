@@ -101,6 +101,15 @@ class DraftUploadTest {
         assertNull(api.drafts[sid])
     }
 
+    @Test fun `a server without the draft route still commits the report`() {
+        val sid = sealed()
+        attach(sid)
+        api.fault({ it.url.encodedPath.endsWith("/draft") }) { FakeApi.json(404, """{"detail":"Not Found"}""") }
+        assertEquals(SyncOutcome.Done, sync(sid))
+        assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
+        assertEquals(1, api.log.count { it == "PUT /sessions/$sid" }, "no re-open for the draft")
+    }
+
     @Test fun `a transient failure on the draft retries it before finalize`() {
         val sid = sealed()
         attach(sid)

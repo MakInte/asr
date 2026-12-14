@@ -277,7 +277,9 @@ class SessionUploader(
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, DRAFT_NAME, sha, bytes.size.toLong()); null }
                 is UploadResult.Conflict -> { log("$id: draft refused (409 ${r.problem?.code ?: "conflict"})"); null }
                 is ApiFailure -> when (RetryTable.decide(UploadStep.DRAFT, r)) {
-                    is RetryDecision.Retry, RetryDecision.SignIn, RetryDecision.Reopen -> handle(UploadStep.DRAFT, r) { uploadDraft(m) }
+                    is RetryDecision.Retry, RetryDecision.SignIn -> handle(UploadStep.DRAFT, r) { null }
+                    // 404 too: a server without the route (older than T5.17) must not fail the report; a
+                    // Session the server really lost is re-opened by finalize.
                     else -> { log("$id: draft refused (${describe(r)})"); null }
                 }
             }
