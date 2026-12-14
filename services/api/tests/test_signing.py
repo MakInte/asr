@@ -163,3 +163,57 @@ def test_receipt_keys_are_derived_and_a_changed_secret_fails_loudly():
     assert ReceiptKeys("s1").key("org", 1, kid).kid == kid
     with pytest.raises(RuntimeError, match="FV_RECEIPT_KEY_SECRET"):
         ReceiptKeys("s2").key("org", 1, kid)
+
+
+# ---- upload key (T5.7) ---------------------------------------------------------------------------
+
+def test_no_upload_key_until_the_admin_makes_one(pg, client, tmp_path):
+    from cryptography.hazmat.primitives import serialization
+
+    from fieldvoice_api.signing import HPKE_ALG, UPLOAD_KEY_TYP
+
+    admin.seed_org("org-u", "Org U", "kc-org-u", url=pg["migrate"])
+    early = Caller(client, "U")
+    early.enrol()
+    assert early.upload_key is None  # baseline: hardened mode stays off
+
+    pem = tmp_path / "upload.pem"
+    kid = admin.create_upload_key("org-u", str(pem), url=pg["migrate"])
+    assert pem.stat().st_mode & 0o777 == 0o600
+    priv = serialization.load_pem_private_key(pem.read_bytes(), None)
+
+    early.enrol()  # a check-in picks it up
+    up = early.upload_key
+    assert up["kid"] == kid == jwk_thumbprint(up["jwk"]) and up["alg"] == HPKE_ALG
+    assert up["jwk"] == jwk_of(priv.public_key())  # the file holds its private half
+    header, body = verify_jws(public_key_of(early.receipt_key["jwk"]), up["jws"], UPLOAD_KEY_TYP)
+    assert header["kid"] == early.receipt_key["kid"]
+    assert json.loads(body) == {"org_id": json.loads(body)["org_id"], "kid": kid, "jwk": up["jwk"], "alg": HPKE_ALG}
+
+    other = Caller(client, "B")
+    other.enrol()
+    assert other.upload_key is None or other.upload_key["kid"] != kid  # another org's key never leaks
+
+    kid2 = admin.create_upload_key("org-u", str(tmp_path / "upload2.pem"), url=pg["migrate"])
+    early.enrol()
+    assert early.upload_key["kid"] == kid2 != kid  # the newest one
+    with pytest.raises(FileExistsError):
+        admin.create_upload_key("org-u", str(pem), url=pg["migrate"])  # never overwrites a private key
+
+
+def test_upload_key_signed_after_a_receipt_key_rotation_walks_from_the_pin(pg, client, tmp_path):
+    from fieldvoice_api.signing import UPLOAD_KEY_TYP
+
+    admin.seed_org("org-v", "Org V", "kc-org-v", url=pg["migrate"])
+    phone = Caller(client, "V")
+    phone.enrol()
+    pinned = phone.receipt_key
+    admin.rotate_receipt_key("org-v", RECEIPT_SECRET, url=pg["migrate"])
+    admin.create_upload_key("org-v", str(tmp_path / "v.pem"), url=pg["migrate"])
+    phone.enrol()
+    up = phone.upload_key
+    with pytest.raises(SignatureError):
+        verify_jws(public_key_of(pinned["jwk"]), up["jws"], UPLOAD_KEY_TYP)  # signed by the new receipt key
+    (e,) = up["endorsements"]
+    _, body = verify_jws(public_key_of(pinned["jwk"]), e, ENDORSEMENT_TYP)
+    verify_jws(public_key_of(json.loads(body)["jwk"]), up["jws"], UPLOAD_KEY_TYP)  # reachable from the pin

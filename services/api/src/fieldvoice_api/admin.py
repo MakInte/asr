@@ -8,6 +8,8 @@
                                                  attestation (T5.3, 10 §6.5); logged with $USER
   fieldvoice-admin rotate-receipt-key SLUG       the org's next receipt-signing key, endorsed by the
                                                  current one (T5.4); needs FV_RECEIPT_KEY_SECRET
+  fieldvoice-admin create-upload-key SLUG PEM    the org's next upload key (T5.7); the private key goes
+                                                 to the new file PEM (mode 0600), never the database
 """
 
 from __future__ import annotations
@@ -103,6 +105,39 @@ def rotate_receipt_key(slug: str, secret: str | None = None, url: str | None = N
         return kid
 
 
+def create_upload_key(slug: str, pem_out: str, url: str | None = None) -> str:
+    """Makes the org's next upload key (hardened mode, T5.7) and returns its kid. The private half is
+    written to [pem_out], which must not exist, for the unwrap service (T5.8); only the public half is
+    stored. Phones that enrol or check in afterwards seal new Sessions to it."""
+    import json
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from .dpop import jwk_thumbprint
+    from .signing import jwk_of
+
+    priv = ec.generate_private_key(ec.SECP256R1())
+    jwk = jwk_of(priv.public_key())
+    kid = jwk_thumbprint(jwk)
+    pem = priv.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                             serialization.NoEncryption())
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"]) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,)).fetchone()
+        if org is None:
+            raise SystemExit(f"no org {slug!r}")
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('upload_key:' || %s))", (str(org[0]),))
+        fd = os.open(pem_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)  # before the row: no orphan key
+        with os.fdopen(fd, "wb") as f:
+            f.write(pem)
+        conn.execute(
+            """INSERT INTO app.upload_key (org_id, version, kid, jwk)
+               SELECT %s, coalesce(max(version), 0) + 1, %s, %s FROM app.upload_key WHERE org_id = %s""",
+            (org[0], kid, json.dumps(jwk), org[0]))
+        return kid
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["migrate"]:
@@ -115,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
         allow_unattested(args[1], args[2], " ".join(args[3:]))
     elif args[:1] == ["rotate-receipt-key"] and len(args) == 2:
         print(rotate_receipt_key(args[1]))
+    elif args[:1] == ["create-upload-key"] and len(args) == 3:
+        print(create_upload_key(args[1], args[2]))
     else:
         print(__doc__, file=sys.stderr)
         return 2

@@ -42,6 +42,8 @@ from .dpop import b64u, jwk_thumbprint
 MANIFEST_TYP = "fv-manifest+jws"
 RECEIPT_TYP = "fv-receipt+jws"
 ENDORSEMENT_TYP = "fv-receipt-key+jws"
+UPLOAD_KEY_TYP = "fv-upload-key+jws"
+HPKE_ALG = "HPKE-Base-P256-SHA256-AES256GCM"
 _N = int("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)  # P-256 group order
 
 
@@ -168,6 +170,12 @@ class OrgKey:
 
     def sign_receipt(self, fields: dict[str, Any]) -> str:
         return sign_jws(self.private, {"typ": RECEIPT_TYP, "kid": self.kid}, jcs(fields))
+
+    def sign_upload_key(self, kid: str, jwk: dict[str, str]) -> str:
+        """The org's word that [jwk] is its upload key (T5.7): the phone trusts an upload key only through
+        the receipt key it pinned, so a rotation of either is a signed update."""
+        return sign_jws(self.private, {"typ": UPLOAD_KEY_TYP, "kid": self.kid},
+                        jcs({"org_id": self.org_id, "kid": kid, "jwk": jwk, "alg": HPKE_ALG}))
 
 
 class ReceiptKeys:

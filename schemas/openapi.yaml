@@ -803,6 +803,21 @@ components:
           properties:
             kid: { type: string }
             jwk: { $ref: '#/components/schemas/EcJwk' }
+        upload_key:
+          description: |
+            The org's current upload key, when it has one (hardened mode, T5.7, 10 §4.3, 12 R3). An API 35+
+            phone seals each new Session's data key to it (the manifest's `enc`). `jws` is a compact ES256 JWS,
+            `typ` `fv-upload-key+jws`, by the org's receipt key over the JCS of `{org_id, kid, jwk, alg}`;
+            `endorsements` lead from older receipt keys to the signer, as on a receipt. The phone takes the key
+            only if that signature verifies through the receipt key it pinned.
+          type: object
+          required: [kid, jwk, alg, jws, endorsements]
+          properties:
+            kid: { type: string }
+            jwk: { $ref: '#/components/schemas/EcJwk' }
+            alg: { const: HPKE-Base-P256-SHA256-AES256GCM }
+            jws: { type: string }
+            endorsements: { type: array, items: { type: string } }
 
     EcJwk:
       type: object

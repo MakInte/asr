@@ -9,6 +9,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
+from fieldvoice_api import admin
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.db import SET_CTX_SQL
 from fieldvoice_api.main import create_app
@@ -35,10 +36,13 @@ def tx(conn, org=None, user=None, roles=("supervisor",)):
 
 
 @pytest.fixture(scope="module")
-def seeded(client, stub_client, pg):
-    """At least one row in every tenant table for both orgs, written through the API."""
+def seeded(client, stub_client, pg, tmp_path_factory):
+    """At least one row in every tenant table for both orgs, written through the API (the upload key, which
+    the API only reads, through the admin CLI)."""
     out = {}
+    keys = tmp_path_factory.mktemp("upload-keys")
     for org in ("A", "B"):
+        admin.create_upload_key(f"org-{org.lower()}", str(keys / f"{org}.pem"), url=pg["migrate"])
         c = Caller(client, org=org)
         device = c.enrol()
         sid, _, _ = open_session(c, device=device)

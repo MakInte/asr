@@ -141,7 +141,8 @@ def jwks() -> dict:
 
 ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-b"}},
               "C": {"org-c": {"id": "kc-org-c"}},
-              "R": {"org-r": {"id": "kc-org-r"}}}  # seeded by test_signing, which rotates its receipt key
+              "R": {"org-r": {"id": "kc-org-r"}},  # seeded by test_signing, which rotates its receipt key
+              "U": {"org-u": {"id": "kc-org-u"}}, "V": {"org-v": {"id": "kc-org-v"}}}  # test_signing's upload keys
 
 
 def mint(sub: str, org: str | None = "A", scopes: str = "openid read upload", roles=("field_worker",),
@@ -164,6 +165,7 @@ class Caller:
         self.upload = {"Authorization": f"Bearer {mint(self.sub, org, 'upload', roles)}"}
         self.key = DpopKey()  # the device key its devices enrol with; it signs their manifests (T5.4)
         self.receipt_key: dict | None = None
+        self.upload_key: dict | None = None
 
     def enrol(self) -> str:
         body = registration()
@@ -171,6 +173,7 @@ class Caller:
         r = self.client.post("/api/v1/devices", headers=self.read, json=body)
         assert r.status_code == 201, r.text
         self.receipt_key = r.json()["receipt_key"]
+        self.upload_key = r.json().get("upload_key")
         return r.json()["device_id"]
 
     def sign(self, manifest: dict) -> str:
@@ -238,6 +241,7 @@ class DpopCaller(Caller):
         r = self.call("POST", "/api/v1/devices", json=body)
         assert r.status_code == 201, r.text
         self.receipt_key = r.json()["receipt_key"]
+        self.upload_key = r.json().get("upload_key")
         return r.json()["device_id"]
 
 

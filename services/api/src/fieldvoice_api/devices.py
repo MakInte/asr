@@ -24,6 +24,7 @@ from .digest import parse_repr_digest
 from .dpop import b64u
 from .problems import ApiError, not_found, unavailable
 from .sessions import ULID_RE, iso, ndjson_lines, read_body, read_json, require_media_type, validation_errors
+from .signing import HPKE_ALG
 
 log = logging.getLogger(__name__)
 router = APIRouter(tags=["devices"])
@@ -49,9 +50,18 @@ class PushTokenRequest(BaseModel):
 
 
 async def device_view(conn, request: Request, p: Principal, row) -> dict:
-    """With the org's current receipt key, which the phone pins (T5.4, 12 R4)."""
-    key = await request.app.state.receipt_keys.current(conn, p.org_id)
-    return {"device_id": str(row["id"]), "enrolled_at": iso(row["enrolled_at"]), "receipt_key": key.public()}
+    """With the org's current receipt key, which the phone pins (T5.4, 12 R4), and its current upload key if
+    it has one, signed by that receipt key (T5.7): with it, an API 35+ phone turns hardened mode on."""
+    keys = request.app.state.receipt_keys
+    key = await keys.current(conn, p.org_id)
+    view = {"device_id": str(row["id"]), "enrolled_at": iso(row["enrolled_at"]), "receipt_key": key.public()}
+    up = await (await conn.execute(
+        "SELECT kid, jwk FROM app.upload_key ORDER BY version DESC LIMIT 1")).fetchone()  # RLS: the caller's org
+    if up is not None:
+        view["upload_key"] = {"kid": up["kid"], "jwk": up["jwk"], "alg": HPKE_ALG,
+                              "jws": key.sign_upload_key(up["kid"], up["jwk"]),
+                              "endorsements": await keys.endorsements(conn)}
+    return view
 
 
 def check_dpop_key(p: Principal, jkt: str | None) -> None:
