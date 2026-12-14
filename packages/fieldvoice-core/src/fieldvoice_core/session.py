@@ -474,6 +474,23 @@ class SessionManifest(_Open):
             raise ValueError("a slot_answer needs parent_report_id and slot")
 
 
+def speech_end_utc_ms(m: SessionManifest) -> int:
+    """When the speaker stopped, on the phone's wall clock (T5.18, 07 §7): the start of the end phrase, or
+    the end of the recording when there is none. The phone and the server compute the same value from the
+    manifest, so the latency each side reports (end of speech → draft report) starts at the same instant.
+
+    The audio timeline is the clock: ``start.frame`` is the trigger, read at ``created_utc_ms`` (to within
+    the few milliseconds the open takes). When the recorder restarted during the Session the frames of the
+    two epochs don't compare, and the mono clock span stands in, less the end phrase.
+    """
+    rate, end = m.audio.sample_rate, m.end
+    stop = end.frame if end.speech_end_frame is None else min(end.speech_end_frame, end.frame)
+    if end.epoch == m.start.epoch:
+        return m.created_utc_ms + max(0, stop - m.start.frame) * 1000 // rate
+    span_ms = max(0, (end.mono_ns - m.start.mono_ns) // 1_000_000)
+    tail_ms = max(0, end.frame - stop) * 1000 // rate
+    return m.created_utc_ms + max(0, span_ms - tail_ms)
+
 # ---- draft.json -------------------------------------------------------------------------------
 
 

@@ -17,7 +17,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
 from fieldvoice_core.review import ReviewBundle
-from fieldvoice_core.session import EVENT_TYPES, DraftTranscript, Event, SessionManifest, SessionOpen, TrailPoint, dump, open_conflicts, parse_event
+from fieldvoice_core.session import EVENT_TYPES, DraftTranscript, Event, SessionManifest, SessionOpen, TrailPoint, dump, open_conflicts, parse_event, speech_end_utc_ms
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "schemas"
 SESSIONS = sorted((SCHEMAS / "examples").glob("session-*"))
@@ -154,3 +154,27 @@ def test_draft_rejects_what_the_schema_rejects():
         with pytest.raises(ValidationError):
             DraftTranscript.model_validate(bad)
         assert list(validator("draft-transcript").iter_errors(bad))
+
+
+SPEECH_END_EXAMPLE_UTC_MS = 1765390044500  # Kotlin's SessionTimingTest checks the same value
+
+
+def test_speech_end_of_the_example_manifest():
+    """T5.18: created + (end phrase start − trigger frame) at 16 kHz = + 712 000 frames = + 44.5 s."""
+    m = SessionManifest.model_validate(json.loads((SESSIONS[0] / "manifest.json").read_text()))
+    assert speech_end_utc_ms(m) == SPEECH_END_EXAMPLE_UTC_MS
+
+
+@pytest.mark.parametrize("end_patch, expected", [
+    ({"speech_end_frame": None}, 1765390046100),                  # no end phrase: the end of the recording
+    ({"speech_end_frame": 1940800 + 16000}, 1765390046100),       # a phrase after the end: the end
+    ({"speech_end_frame": 0}, 1765390000000),                     # never before the trigger
+    # Another epoch: the mono span (46.1 s) less the end phrase (1.6 s).
+    ({"epoch": 1, "mono_ns": 81234567890123 + 46_100_000_000}, 1765390044500),
+    ({"epoch": 1, "mono_ns": 81234567890123 - 5}, 1765390000000),  # an end before the start: no span
+])
+def test_speech_end_edges(end_patch, expected):
+    raw = json.loads((SESSIONS[0] / "manifest.json").read_text())
+    raw["end"].update(end_patch)
+    raw["end"] = {k: v for k, v in raw["end"].items() if v is not None}
+    assert speech_end_utc_ms(SessionManifest.model_validate(raw)) == expected
