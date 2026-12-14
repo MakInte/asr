@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.system.Os
 import android.system.OsConstants
+import androidx.annotation.VisibleForTesting
 import androidx.work.WorkManager
 import fieldvoice.capture.sdk.bench.BenchConfig
 import fieldvoice.capture.sdk.export.DiagnosticsExport
@@ -34,6 +35,8 @@ import fieldvoice.capture.sdk.trigger.TriggerPolicy
 import fieldvoice.capture.sdk.trigger.TriggerRoute
 import fieldvoice.capture.sdk.work.MaintenanceWork
 import fieldvoice.context.sensors.trail.LocationTrail
+import fieldvoice.core.audio.AudioCapture
+import fieldvoice.core.audio.AudioSignal
 import fieldvoice.core.audio.android.AndroidMonoClock
 import fieldvoice.core.model.MonoClock
 import fieldvoice.core.model.session.SessionManifest
@@ -294,6 +297,12 @@ object CaptureSdk {
     }
 
     @Volatile private var runtime: Runtime? = null
+
+    /**
+     * Device tests only (T4.7's scripted run): the microphone the next shift's service opens instead of
+     * `AudioRecord`, given the runtime clock and the controller's signal sink. Null in the app.
+     */
+    @VisibleForTesting @Volatile internal var micForTests: ((MonoClock, (AudioSignal) -> Unit) -> AudioCapture)? = null
     @Volatile private var service: CaptureService? = null
 
     private val _shift = MutableStateFlow(ShiftUiState())

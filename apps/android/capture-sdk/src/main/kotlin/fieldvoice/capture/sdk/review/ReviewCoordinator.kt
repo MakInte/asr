@@ -221,7 +221,11 @@ class ReviewCoordinator(
             dialogLine = dialogLine || l.dialog
             if (l.u.id == utteranceId) break
         }
-        if (lines.isEmpty() && dialogLine) reduce(DialogEvent.TtsDone(now))
+        if (lines.isEmpty() && dialogLine) {
+            reduce(DialogEvent.TtsDone(now))
+            // The phone stopped talking; `state` is what it waits for now (an answer, the undo window …).
+            host.telemetry("review_prompt_done", mapOf("state" to state.javaClass.simpleName))
+        }
     }
 
     /** The line couldn't be said (no audio focus, no TTS engine): the dialog stops and the report comes back later. */

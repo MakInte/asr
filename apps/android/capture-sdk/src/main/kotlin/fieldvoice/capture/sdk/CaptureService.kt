@@ -25,6 +25,7 @@ import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureReducer
 import fieldvoice.capture.sdk.state.CaptureState
 import fieldvoice.capture.sdk.state.Effect
+import fieldvoice.core.audio.AudioCapture
 import fieldvoice.core.audio.android.AndroidAudioCapture
 import fieldvoice.core.audio.android.MediaCodecFlacEncoder
 import fieldvoice.core.audio.flac.FlacSelfTest
@@ -67,7 +68,7 @@ import java.util.concurrent.TimeUnit
 class CaptureService : Service(), CaptureHost {
     private lateinit var executor: ScheduledExecutorService
     private lateinit var controller: CaptureController
-    private lateinit var capture: AndroidAudioCapture
+    private lateinit var capture: AudioCapture
     private lateinit var notifications: CaptureNotifications
     private var wakeLock: PowerManager.WakeLock? = null
     /** Only when `CaptureSdkConfig.mediaButtonTrigger` is on (off by default, 10 §3 T3). */
@@ -120,7 +121,8 @@ class CaptureService : Service(), CaptureHost {
             }
         }
         val signals = SignalQueue()
-        capture = AndroidAudioCapture(this, rt.clock, onSignal = signals::offer)
+        capture = CaptureSdk.micForTests?.invoke(rt.clock, signals::offer)
+            ?: AndroidAudioCapture(this, rt.clock, onSignal = signals::offer)
         val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p -> controller.onTrailPoint(p) }
         val review = voiceReview(rt)
         controller = CaptureController(
@@ -233,7 +235,7 @@ class CaptureService : Service(), CaptureHost {
             // A report left for the screen is announced even in a shift: the worker was told "on your phone".
             notifier = AndroidReviewNotifier(this) { false },
             post = ::post,
-            echoCanceler = { on -> capture.echoCanceler(on) },
+            echoCanceler = { on -> (capture as? AndroidAudioCapture)?.echoCanceler(on) ?: false },
             shiftLog = { controller.logReviewEvent(it) },
             telemetryOut = rt.config.telemetry,
             sendRevisions = { expedited -> rt.uploads.outbox.kick(expedited) },
