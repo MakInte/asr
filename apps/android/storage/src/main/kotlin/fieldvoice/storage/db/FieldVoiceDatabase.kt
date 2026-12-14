@@ -1,6 +1,7 @@
 package fieldvoice.storage.db
 
 import android.content.Context
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -24,6 +25,9 @@ import java.io.File
         TrailPointEntity::class, ReportEntity::class, RevisionOutboxEntity::class, DraftTranscriptEntity::class,
         PushTokenEntity::class,
     ],
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2), // revision_outbox.conflictJson (T4.5)
+    ],
 )
 abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun sessions(): SessionDao
@@ -37,7 +41,7 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun pushTokens(): PushTokenDao
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         const val NAME = "fieldvoice.db"
 
         /** Hand-written migrations, in order. Auto-migrations are declared on [Database]. */

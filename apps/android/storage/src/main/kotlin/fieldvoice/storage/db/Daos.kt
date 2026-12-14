@@ -256,6 +256,34 @@ interface RevisionDao {
 
     @Query("UPDATE revision_outbox SET status = :st, attempts = attempts + 1, lastError = :err, resultVersion = :v WHERE id = :id")
     suspend fun update(id: String, st: OutboxStatus, err: String?, v: Int?): Int
+
+    @Query("SELECT * FROM revision_outbox WHERE id = :id")
+    suspend fun get(id: String): RevisionOutboxEntity?
+
+    /** A report's revisions in the order they were made (the outbox is FIFO per report, 08 §6.5). */
+    @Query("SELECT * FROM revision_outbox WHERE reportId = :reportId ORDER BY createdUtcMs, id")
+    suspend fun forReport(reportId: String): List<RevisionOutboxEntity>
+
+    /** Not yet settled with the server: still to send, or waiting for the user after a conflict. */
+    @Query("SELECT COUNT(*) FROM revision_outbox WHERE reportId = :reportId AND status IN ('PENDING','SENDING','CONFLICT')")
+    suspend fun unsent(reportId: String): Int
+
+    @Query("UPDATE revision_outbox SET status = 'SENDING', attempts = attempts + 1 WHERE id = :id AND status IN ('PENDING','SENDING')")
+    suspend fun markSending(id: String): Int
+
+    /** Back to PENDING after a transient failure (the attempt was already counted). */
+    @Query("UPDATE revision_outbox SET status = 'PENDING', lastError = :err WHERE id = :id AND status = 'SENDING'")
+    suspend fun retryLater(id: String, err: String?): Int
+
+    @Query("UPDATE revision_outbox SET status = :st, lastError = :err, resultVersion = :v, conflictJson = :conflict WHERE id = :id")
+    suspend fun settle(id: String, st: OutboxStatus, err: String?, v: Int?, conflict: String?): Int
+
+    /** Unsent revisions of [reportId] made against [from] now go against [to] (a rebase, 08 §6.5). */
+    @Query("UPDATE revision_outbox SET baseVersion = :to WHERE reportId = :reportId AND baseVersion = :from AND status IN ('PENDING','SENDING')")
+    suspend fun rebase(reportId: String, from: Int, to: Int): Int
+
+    @Query("SELECT * FROM revision_outbox WHERE status = 'CONFLICT' ORDER BY createdUtcMs")
+    fun observeConflicts(): Flow<List<RevisionOutboxEntity>>
 }
 
 @Dao

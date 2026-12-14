@@ -169,6 +169,8 @@ data class RevisionOutboxEntity(
     val attempts: Int = 0,
     val lastError: String? = null,
     val resultVersion: Int? = null,
+    /** CONFLICT only: the server's current report (its JSON) that this revision didn't rebase onto (T4.5, v2). */
+    val conflictJson: String? = null,
 )
 
 @Entity(tableName = "draft_transcript")

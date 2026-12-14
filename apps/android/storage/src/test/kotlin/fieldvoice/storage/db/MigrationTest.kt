@@ -19,8 +19,8 @@ import kotlin.test.assertTrue
 /**
  * 08 §3.4 migration harness: every path from version 1 to [FieldVoiceDatabase.VERSION], with a row
  * in every [SessionStatus] seeded at the start version, validated against the exported schema, then
- * checked that the CAS rules still hold on the migrated rows. With only version 1 this proves the
- * harness, the exported schema and the seed SQL; each new version adds itself here automatically.
+ * checked that the CAS rules still hold on the migrated rows. Version 2 (T4.5) adds
+ * `revision_outbox.conflictJson` by auto-migration; each new version adds itself here automatically.
  * The same harness over SQLCipher runs as an instrumented test (`androidTest/.../SqlCipherRoomTest`).
  */
 @RunWith(AndroidJUnit4::class)

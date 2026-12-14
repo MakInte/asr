@@ -278,6 +278,100 @@ class SessionRepositoryTest {
         assertEquals(setOf(a.id), queue())
     }
 
+    private suspend fun reviewed(kind: String = "confirm", status: ReportStatus = ReportStatus.CONFIRMED, id: String = "01J0000000000000000000REV1"): Pair<SessionEntity, RevisionOutboxEntity> {
+        val s = uploaded()
+        repo.storeResult(s.id, listOf(fetched(s.id)), urgentServer = false)
+        val rev = RevisionOutboxEntity(id, "rpt_${s.id}", 1, kind, "{}", clock())
+        assertTrue(repo.submitRevision(rev, status))
+        return s to rev
+    }
+
+    @Test fun `an ack (T4_5) stores the server's copy and finishes the Session once nothing is unsent`() = runBlocking {
+        val (s, rev) = reviewed()
+        val later = RevisionOutboxEntity("01J0000000000000000000REV2", rev.reportId, 1, "pin", "{}", clock() + 1)
+        assertTrue(repo.submitRevision(later, ReportStatus.CONFIRMED))
+
+        assertTrue(repo.revisionSending(rev.id))
+        assertEquals(OutboxStatus.SENDING, repo.revision(rev.id)!!.status)
+        assertTrue(repo.revisionAcked(rev.id, 2, fetched(s.id, v = 2).copy(status = ReportStatus.NEEDS_REVIEW, payloadJson = "{\"v\":2}")))
+        repo.report(rev.reportId)!!.let {
+            assertEquals(2, it.version)
+            assertEquals("{\"v\":2}", it.payloadJson)
+            assertEquals(ReportStatus.CONFIRMED, it.status, "another revision is unsent: the phone's outcome stays")
+            assertEquals(VoiceReviewState.DONE, it.reviewState)
+        }
+        assertEquals(RESULT_READY, repo.get(s.id)!!.status)
+
+        assertTrue(repo.revisionAcked(later.id, 3, fetched(s.id, v = 3).copy(status = ReportStatus.CONFIRMED)))
+        assertEquals(DONE, repo.get(s.id)!!.status)
+        assertEquals(listOf(2, 3), repo.revisionsFor(rev.reportId).map { it.resultVersion })
+        assertTrue(repo.pendingRevisions().isEmpty())
+        assertTrue(illegal.isEmpty(), "$illegal")
+    }
+
+    @Test fun `a fetch doesn't overwrite a report whose revisions are unsent`() = runBlocking {
+        val (s, rev) = reviewed()
+        repo.storeResult(s.id, listOf(fetched(s.id, v = 2)), urgentServer = false)
+        repo.report(rev.reportId)!!.let {
+            assertEquals(1, it.version)
+            assertEquals(ReportStatus.CONFIRMED, it.status)
+        }
+        assertTrue(repo.revisionSending(rev.id))
+        assertTrue(repo.revisionRetryLater(rev.id, "network"))
+        assertEquals(OutboxStatus.PENDING, repo.revision(rev.id)!!.status)
+        assertEquals(1, repo.revision(rev.id)!!.attempts)
+        assertTrue(repo.revisionFailed(rev.id, "http 404"))
+        assertTrue(repo.storeReport(fetched(s.id, v = 2)), "nothing unsent any more")
+    }
+
+    @Test fun `a rebase moves the unsent revisions on to the server's version and keeps the outcome`() = runBlocking {
+        val (s, rev) = reviewed(kind = "discard", status = ReportStatus.DISCARDED)
+        assertEquals(1, repo.revisionRebased(rev.reportId, 1, fetched(s.id, v = 4)))
+        assertEquals(4, repo.revision(rev.id)!!.baseVersion)
+        repo.report(rev.reportId)!!.let {
+            assertEquals(4, it.version)
+            assertEquals(ReportStatus.DISCARDED, it.status)
+        }
+    }
+
+    @Test fun `a conflict waits for the user, who keeps theirs or takes the server's`() = runBlocking {
+        val (s, rev) = reviewed()
+        assertTrue(repo.revisionConflict(rev.id, "{\"theirs\":5}"))
+        assertEquals(listOf(rev.id), repo.observeRevisionConflicts().first().map { it.id })
+        repo.revision(rev.id)!!.let {
+            assertEquals(OutboxStatus.CONFLICT, it.status)
+            assertEquals("{\"theirs\":5}", it.conflictJson)
+        }
+        repo.report(rev.reportId)!!.let {
+            assertEquals(ReportStatus.NEEDS_REVIEW, it.status)
+            assertEquals(VoiceReviewState.DEFERRED, it.reviewState, "on the screen, never read out again")
+        }
+        assertTrue(repo.observeVoiceQueue().first().isEmpty())
+        assertTrue(repo.pendingRevisions().isEmpty(), "a conflict isn't sent")
+
+        assertTrue(repo.keepMine(rev.id, fetched(s.id, v = 5), ReportStatus.CONFIRMED))
+        repo.revision(rev.id)!!.let {
+            assertEquals(OutboxStatus.PENDING, it.status)
+            assertEquals(5, it.baseVersion)
+            assertNull(it.conflictJson)
+        }
+        assertEquals(ReportStatus.CONFIRMED, repo.report(rev.reportId)!!.status)
+        assertFalse(repo.keepMine(rev.id, fetched(s.id, v = 5), ReportStatus.CONFIRMED), "only a conflict")
+
+        val later = RevisionOutboxEntity("01J0000000000000000000REV3", rev.reportId, 5, "pin", "{}", clock() + 1)
+        assertTrue(repo.submitRevision(later, ReportStatus.CONFIRMED))
+        assertTrue(repo.revisionConflict(rev.id, "{}"))
+        assertTrue(repo.takeTheirs(rev.id, fetched(s.id, v = 6).copy(status = ReportStatus.CONFIRMED)))
+        assertEquals(listOf(OutboxStatus.FAILED, OutboxStatus.FAILED), repo.revisionsFor(rev.reportId).map { it.status })
+        repo.report(rev.reportId)!!.let {
+            assertEquals(6, it.version)
+            assertEquals(ReportStatus.CONFIRMED, it.status)
+            assertEquals(VoiceReviewState.DONE, it.reviewState)
+        }
+        assertEquals(DONE, repo.get(s.id)!!.status)
+        assertTrue(illegal.isEmpty(), "$illegal")
+    }
+
     @Test fun `storeResult stores the report and moves the Session to RESULT_READY once`() = runBlocking {
         val s = uploaded()
         val first = repo.storeResult(s.id, listOf(fetched(s.id)), urgentServer = true)

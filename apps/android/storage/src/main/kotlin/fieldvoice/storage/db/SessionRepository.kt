@@ -213,9 +213,14 @@ class SessionRepository(
     /** Stores a fetched report unless the same or a newer version is already stored (08 §3.3 ReportDao note). */
     suspend fun storeReport(r: ReportEntity): Boolean = db.withTransaction { storeReportLocked(r) != ReportWrite.KEPT }
 
+    /**
+     * A fetched report is not stored over one whose revisions aren't settled with the server yet: the
+     * phone's outcome stands, and the outbox stores the server's copy as it sends them (T4.5).
+     */
     private suspend fun storeReportLocked(r: ReportEntity): ReportWrite {
         val stored = db.reports().get(r.reportId)
         if (stored != null && stored.version >= r.version) return ReportWrite.KEPT
+        if (stored != null && db.revisions().unsent(r.reportId) > 0) return ReportWrite.KEPT
         db.reports().upsert(
             if (stored != null) {
                 r.copy(
@@ -258,6 +263,114 @@ class SessionRepository(
     }
 
     suspend fun pendingRevisions(): List<RevisionOutboxEntity> = db.revisions().pending()
+
+    // ---- revision outbox (T4.5, 08 §6.5) -----------------------------------------------------------
+
+    suspend fun revision(id: String): RevisionOutboxEntity? = db.revisions().get(id)
+
+    /** A report's revisions, oldest first, in every status. */
+    suspend fun revisionsFor(reportId: String): List<RevisionOutboxEntity> = db.revisions().forReport(reportId)
+
+    /** About to send: SENDING, one more attempt. A SENDING row after a crash is sent again under the same key. */
+    suspend fun revisionSending(id: String): Boolean = db.revisions().markSending(id) == 1
+
+    /** Not sent for now (network, 5xx, sign-in): PENDING again with the reason. */
+    suspend fun revisionRetryLater(id: String, error: String?): Boolean = db.revisions().retryLater(id, error?.take(500)) == 1
+
+    /** The server refused it for good (a bug or a report that is gone): FAILED, never sent again. */
+    suspend fun revisionFailed(id: String, error: String): Boolean =
+        db.revisions().settle(id, OutboxStatus.FAILED, error.take(500), null, null) == 1
+
+    /**
+     * The server applied revision [id] (or already had it): ACKED at [version]. [report] is the server's
+     * copy after it, stored over the phone's unless the phone holds a newer one; while other revisions of
+     * the report are unsent the phone's outcome (status) stays. With none left and the report no longer
+     * waiting for review, its Session is DONE.
+     */
+    suspend fun revisionAcked(id: String, version: Int, report: ReportEntity?): Boolean = db.withTransaction {
+        val row = db.revisions().get(id) ?: return@withTransaction false
+        db.revisions().settle(id, OutboxStatus.ACKED, null, version, null)
+        val unsent = db.revisions().unsent(row.reportId)
+        if (report != null) storeServerCopy(report, keepOutcome = unsent > 0)
+        val stored = db.reports().get(row.reportId)
+        if (unsent == 0 && stored != null && stored.status != ReportStatus.NEEDS_REVIEW) {
+            transition(stored.sessionId, setOf(SessionStatus.RESULT_READY, SessionStatus.REVIEWING), SessionStatus.DONE)
+        }
+        true
+    }
+
+    /**
+     * A 412 the outbox can rebase (08 §6.5): the server's [current] copy is stored keeping the phone's
+     * outcome, and the report's unsent revisions made against [from] now go against `current.version`.
+     */
+    suspend fun revisionRebased(reportId: String, from: Int, current: ReportEntity): Int = db.withTransaction {
+        require(current.reportId == reportId) { "report ${current.reportId} for $reportId" }
+        storeServerCopy(current, keepOutcome = true)
+        db.revisions().rebase(reportId, from, current.version)
+    }
+
+    /**
+     * A 412 the outbox can't rebase: the server changed what revision [id] is about. It waits as
+     * CONFLICT with the server's report ([theirsJson]) until the user picks ([keepMine] or [takeTheirs]);
+     * the report's later revisions wait behind it. The report goes back to review, on the screen.
+     */
+    suspend fun revisionConflict(id: String, theirsJson: String): Boolean = db.withTransaction {
+        val row = db.revisions().get(id) ?: return@withTransaction false
+        db.revisions().settle(id, OutboxStatus.CONFLICT, "the report changed on the server", null, theirsJson)
+        db.reports().resolve(row.reportId, ReportStatus.NEEDS_REVIEW, VoiceReviewState.DEFERRED)
+        true
+    }
+
+    fun observeRevisionConflicts(): Flow<List<RevisionOutboxEntity>> = db.revisions().observeConflicts()
+
+    /**
+     * The user keeps their revision [id] over the server's [theirs]: it is sent again on top of it, with
+     * the report's other unsent revisions, and the phone shows [mine] (its outcome) meanwhile.
+     */
+    suspend fun keepMine(id: String, theirs: ReportEntity, mine: ReportStatus): Boolean = db.withTransaction {
+        val row = db.revisions().get(id)?.takeIf { it.status == OutboxStatus.CONFLICT } ?: return@withTransaction false
+        db.revisions().settle(id, OutboxStatus.PENDING, null, null, null)
+        db.revisions().rebase(row.reportId, row.baseVersion, theirs.version)
+        storeServerCopy(theirs, keepOutcome = false)
+        db.reports().resolve(row.reportId, mine, VoiceReviewState.DONE)
+        true
+    }
+
+    /**
+     * The user takes the server's [theirs]: revision [id] and the report's other unsent revisions are
+     * dropped (FAILED), and the server's copy is stored as it is. A report that still waits for review
+     * stays on the screen (DEFERRED), never read out again.
+     */
+    suspend fun takeTheirs(id: String, theirs: ReportEntity): Boolean = db.withTransaction {
+        val row = db.revisions().get(id)?.takeIf { it.status == OutboxStatus.CONFLICT } ?: return@withTransaction false
+        db.revisions().forReport(row.reportId)
+            .filter { it.status in setOf(OutboxStatus.PENDING, OutboxStatus.SENDING, OutboxStatus.CONFLICT) }
+            .forEach { db.revisions().settle(it.id, OutboxStatus.FAILED, DROPPED_FOR_SERVER, null, null) }
+        storeServerCopy(theirs, keepOutcome = false)
+        val review = if (theirs.status == ReportStatus.NEEDS_REVIEW) VoiceReviewState.DEFERRED else VoiceReviewState.DONE
+        db.reports().resolve(row.reportId, theirs.status, review)
+        if (theirs.status != ReportStatus.NEEDS_REVIEW) {
+            transition(theirs.sessionId, setOf(SessionStatus.RESULT_READY, SessionStatus.REVIEWING), SessionStatus.DONE)
+        }
+        true
+    }
+
+    /** The server's copy of a report, unless the phone has a newer one; [keepOutcome] keeps the phone's status. */
+    private suspend fun storeServerCopy(r: ReportEntity, keepOutcome: Boolean) {
+        val stored = db.reports().get(r.reportId)
+        if (stored != null && stored.version > r.version) return
+        db.reports().upsert(
+            if (stored == null) {
+                r
+            } else {
+                r.copy(
+                    status = if (keepOutcome) stored.status else r.status, sessionId = stored.sessionId,
+                    reviewState = stored.reviewState, reviewAttempts = stored.reviewAttempts,
+                    reviewDeadlineUtcMs = stored.reviewDeadlineUtcMs, fetchedUtcMs = stored.fetchedUtcMs,
+                )
+            },
+        )
+    }
 
     /**
      * A processed result arrived for Session [id] (T4.2, 08 §3.5 `FetchResultWorker`), stored atomically:
@@ -307,5 +420,8 @@ class SessionRepository(
         val FETCHABLE: Set<SessionStatus> = setOf(SessionStatus.UPLOADED, SessionStatus.RESULT_READY, SessionStatus.REVIEWING)
         const val LEASE_TTL_MS: Long = 2 * 60_000L
         const val TRASH_RETENTION_MS: Long = 24 * 60 * 60_000L
+
+        /** `lastError` of a revision the user dropped for the server's version. */
+        const val DROPPED_FOR_SERVER = "dropped: the user kept the server's version"
     }
 }
