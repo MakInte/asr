@@ -118,9 +118,10 @@ async def register_device(request: Request, p: Principal = Depends(require(READ,
         if row is None:  # a concurrent registration of this install won
             row = await existing_device(conn, reg.install_id)
         else:
-            check_dpop_key(p, row["jkt"])  # raising here rolls the insert back
+            # Raising in either rolls the insert back, and with it the override's use.
             if status == "override":
-                await use_override(conn, reg.install_id, row["id"], verdict)  # or raises, rolling back
+                await use_override(conn, reg.install_id, row["id"], verdict)
+            check_dpop_key(p, row["jkt"])
             return JSONResponse(device_view(row), status_code=201)
     return confirm_existing(p, row)
 

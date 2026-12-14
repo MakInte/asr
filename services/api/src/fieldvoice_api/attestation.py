@@ -420,8 +420,9 @@ class Attestor:
         if kd.origin != ORIGIN_GENERATED:
             return _fail("not_generated", "the key wasn't generated in the Keystore", **facts)
         if kd.app_id is None or not self._app_ok(kd.app_id):
-            return _fail("wrong_app", f"attested app {facts['packages'] or 'none'} isn't a configured package "
-                         "with its signing digest", **facts)
+            signers = list(kd.app_id.digests) if kd.app_id else []
+            return _fail("wrong_app", f"attested app {facts['packages'] or 'none'} signed by {signers or 'nobody'} "
+                         "isn't a configured package:digest (FV_ATTESTATION_APPS)", **facts)
 
         dev = False
         if root != "google":
