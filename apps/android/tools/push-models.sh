@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the wake-word models (tools/fetch-models.sh output) into a DEBUG build's no-backup dir on a
+# Copies the wake-word and draft STT models (tools/fetch-models.sh output) into a DEBUG build's no-backup dir on a
 # device or emulator, where the capture SDK looks for them (T3.2, capture-sdk Listening). Release
 # builds can't be reached this way (run-as needs a debuggable app); how models ship to the pilot is
 # an open M5 item. The app reads the models once per process: the script force-stops it.
@@ -8,9 +8,12 @@
 # ANDROID_SERIAL picks the device when several are attached.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# --stage-stt: only copy the draft STT model to /data/local/tmp/fieldvoice-stt for capture-sdk's DraftSttOnDeviceTest
+# (T5.16), which loads it from there; remove it with `adb shell rm -rf /data/local/tmp/fieldvoice-stt`.
 pkg="${1:-fieldvoice.app.fieldcrew}"
 adb="${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}"
 kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+stt=sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8
 
 files=(
   "kws/$kws/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
@@ -19,7 +22,23 @@ files=(
   "kws/$kws/tokens.txt"
   "kws/$kws/keywords-empty.txt"
   "vad/silero_vad.onnx"
+  # Draft STT (T5.16): optional; without it the app makes no on-device draft.
+  "stt/$stt/encoder.int8.onnx"
+  "stt/$stt/decoder.int8.onnx"
+  "stt/$stt/joiner.int8.onnx"
+  "stt/$stt/tokens.txt"
 )
+if [ "$pkg" = "--stage-stt" ]; then
+  "$adb" shell rm -rf /data/local/tmp/fieldvoice-stt
+  "$adb" shell mkdir -p "/data/local/tmp/fieldvoice-stt/stt/$stt"
+  for f in encoder.int8.onnx decoder.int8.onnx joiner.int8.onnx tokens.txt; do
+    [ -f "models/stt/$stt/$f" ] || { echo "missing models/stt/$stt/$f: run tools/fetch-models.sh first" >&2; exit 1; }
+    "$adb" push -q "models/stt/$stt/$f" "/data/local/tmp/fieldvoice-stt/stt/$stt/$f" >/dev/null
+  done
+  "$adb" shell chmod -R a+rX /data/local/tmp/fieldvoice-stt
+  echo "draft STT model staged in /data/local/tmp/fieldvoice-stt"
+  exit 0
+fi
 for f in "${files[@]}"; do
   [ -f "models/$f" ] || { echo "missing models/$f: run tools/fetch-models.sh first" >&2; exit 1; }
 done

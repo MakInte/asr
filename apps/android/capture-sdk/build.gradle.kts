@@ -139,6 +139,13 @@ val syncKwsTestAssets = tasks.register<Sync>("syncKwsTestAssets") {
         if (replayClipFiles.isEmpty()) exclude("**")
         into("replay/clips")
     }
+    // Draft STT (T5.16, stt/DraftSttOnDeviceTest): a few speech clips and their reference lines. The 137 MB model is
+    // not in the APK (an emulator's /data can't hold it twice); `tools/push-models.sh --stage-stt` puts it on the device.
+    from(replayClips.dir("neg")) {
+        for ((n, voice) in listOf(1 to "samantha", 5 to "eddy", 10 to "reed", 13 to "samantha")) include("%02d__%s.wav".format(n, voice))
+        into("stt-clips")
+    }
+    from(repoRoot.file("evals/wakeword/neg_lines.txt")) { rename { "stt-clips-references.txt" } }
     into(kwsTestAssets)
 }
 android.sourceSets.getByName("androidTest").assets.srcDir(kwsTestAssets.get().asFile)
