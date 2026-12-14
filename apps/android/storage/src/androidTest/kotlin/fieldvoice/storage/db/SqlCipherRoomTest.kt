@@ -92,6 +92,23 @@ class SqlCipherRoomTest {
         assertFalse(String(dbFile.readBytes().copyOf(16), Charsets.US_ASCII).startsWith("SQLite format 3"))
     }
 
+    /** T5.5 (10 §4.10 step 4) on SQLCipher: `secure_delete` is on at open, and the WAL checkpoint truncates. */
+    @Test fun secureDeleteAndWalCheckpointOverSqlCipher() = runBlocking {
+        val db = FieldVoiceDatabase.open(ctx, factory(), dbFile)
+        try {
+            val sql = db.openHelper.writableDatabase
+            assertEquals(1, sql.query("PRAGMA secure_delete").use { it.moveToFirst(); it.getInt(0) })
+            val repo = SessionRepository(db)
+            db.drafts().upsert(DraftTranscriptEntity("01JF0000000000000000000000", "e", "m", "words", "[]", 1))
+            assertEquals(1, repo.deleteDraft("01JF0000000000000000000000"))
+            assertTrue(repo.checkpoint())
+            val wal = File(dbFile.path + "-wal")
+            assertTrue(!wal.exists() || wal.length() == 0L, "WAL ${wal.length()} bytes")
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun migrationHarnessOverSqlCipher() {
         val helper = MigrationTestHelper(
             InstrumentationRegistry.getInstrumentation(), FieldVoiceDatabase::class.java, emptyList(), factory(),

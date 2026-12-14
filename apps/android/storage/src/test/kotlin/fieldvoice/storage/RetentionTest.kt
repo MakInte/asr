@@ -4,7 +4,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.ShiftId
 import fieldvoice.core.model.session.SessionStatus
+import com.google.crypto.tink.Aead
+import com.google.crypto.tink.KeysetHandle
+import com.google.crypto.tink.RegistryConfiguration
+import com.google.crypto.tink.aead.AeadConfig
+import com.google.crypto.tink.aead.PredefinedAeadParameters
 import fieldvoice.core.security.PlaintextFileCipher
+import fieldvoice.security.KeyScope
+import fieldvoice.security.StreamingFileCipher
+import fieldvoice.security.TinkKeyProvider
+import fieldvoice.security.WrappingKey
 import fieldvoice.storage.RetentionConfig.Companion.DAY_MS
 import fieldvoice.storage.RetentionConfig.Companion.HOUR_MS
 import fieldvoice.storage.db.DbTestSupport
@@ -168,6 +177,33 @@ class RetentionTest {
     @Test fun `the retention after ack is capped at 7 days`() {
         RetentionConfig(afterAckMs = 7 * DAY_MS)
         assertFailsWith<IllegalArgumentException> { RetentionConfig(afterAckMs = 7 * DAY_MS + 1) }
+    }
+
+    @Test fun `a copy of the package left behind on flash is unreadable once the data key is gone`() = runBlocking {
+        val wrap = object : WrappingKey {
+            private val aead: Aead by lazy {
+                AeadConfig.register()
+                KeysetHandle.generateNew(PredefinedAeadParameters.AES256_GCM, RegistryConfiguration.get())
+                    .getPrimitive(RegistryConfiguration.get(), Aead::class.java)
+            }
+            override fun aead(create: Boolean) = aead
+            override fun delete() = Unit
+        }
+        val keys = TinkKeyProvider(File(tmp.root, "keys"), wrap)
+        val sealed = SessionFileStore(File(tmp.root, "enc"), StreamingFileCipher(keys))
+        sealed.create(sampleOpen())
+        db.sessions().insert(DbTestSupport.session(shift.id, id = SID, status = SessionStatus.DONE).copy(ackedUtcMs = clock(), receiptJws = RECEIPT))
+        // What overwriting can't remove on flash: an old copy of the ciphertext.
+        val remnant = File(tmp.root, "remnant").also { sealed.dir(SessionId(SID)).root.copyRecursively(it) }
+
+        val r = Retention(repo, sealed, clock, shredSession = { keys.deleteKey(KeyScope.session(it.value)) }).run()
+        assertEquals(listOf(SID), r.ackedShredded)
+        assertFalse(sealed.dir(SessionId(SID)).root.exists())
+
+        remnant.copyRecursively(sealed.dir(SessionId(SID)).root)
+        val fresh = SessionFileStore(File(tmp.root, "enc"), StreamingFileCipher(TinkKeyProvider(File(tmp.root, "keys"), wrap)))
+        assertFailsWith<java.io.IOException> { fresh.readOpen(SessionId(SID)) }
+        Unit
     }
 
     @Test fun `secure_delete is on and the WAL is checkpointed`() = runBlocking {

@@ -25,8 +25,9 @@ class SweepWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 }
 
 /**
- * `RetentionWorker`, daily, battery not low (08 §3.5): PCM parts covered by a manifest, trash after 24 h,
- * DONE audio after 7 days, shift logs (location) 12 h after the shift ended, 30-day tombstones.
+ * `RetentionWorker`, every 6 h, battery not low (08 §3.5): PCM parts covered by a manifest, trash after 24 h,
+ * acked audio once DONE or 24 h after its verified receipt (T5.5), shift logs (location) 12 h after the
+ * shift ended, 30-day tombstones. 6 h rather than daily, so a 24 h window doesn't stretch to nearly 48 h.
  */
 class RetentionWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -35,7 +36,10 @@ class RetentionWorker(context: Context, params: WorkerParameters) : CoroutineWor
     }
 }
 
-/** The periodic work of 08 §3.5's table: `sweep` 15 min and `retention` 24 h, both unique with `KEEP`. */
+/**
+ * The periodic work of 08 §3.5's table: `sweep` 15 min (`KEEP`) and `retention` 6 h (`UPDATE`, so an install
+ * scheduled at the old 24 h period picks up the new one without losing its place).
+ */
 object MaintenanceWork {
     const val SWEEP = "sweep"
     const val RETENTION = "retention"
@@ -43,8 +47,8 @@ object MaintenanceWork {
     fun schedule(context: Context, wm: WorkManager = WorkManager.getInstance(context)) {
         wm.enqueueUniquePeriodicWork(SWEEP, ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<SweepWorker>(15, TimeUnit.MINUTES).build())
         wm.enqueueUniquePeriodicWork(
-            RETENTION, ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<RetentionWorker>(24, TimeUnit.HOURS)
+            RETENTION, ExistingPeriodicWorkPolicy.UPDATE,
+            PeriodicWorkRequestBuilder<RetentionWorker>(6, TimeUnit.HOURS)
                 .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
                 .build(),
         )

@@ -16,6 +16,7 @@ import fieldvoice.capture.sdk.EnrolledIdentity
 import fieldvoice.capture.sdk.UiPhase
 import fieldvoice.capture.sdk.kws.Listening
 import fieldvoice.capture.sdk.replay.ClipSource
+import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.review.ReviewState
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionManifest
@@ -23,6 +24,7 @@ import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.telemetry.Telemetry
 import fieldvoice.security.AndroidSecurity
+import fieldvoice.security.KeyScope
 import fieldvoice.security.KeystoreDeviceKey
 import fieldvoice.storage.db.ChunkStatus
 import fieldvoice.storage.db.FieldVoiceDatabase
@@ -69,7 +71,8 @@ import java.util.concurrent.TimeUnit
  * wake ("okay field voice") → "this is urgent" → ~35 s of report → "stop recording" → a chunk uploads
  * while it still records (urgent) → sealed, uploaded, finalized → the stub's `hazard-urgent` result is
  * fetched → the phone reads it back → the worker says "yes confirm" once the phone stops talking → the
- * outbox sends the confirm → the server's report is confirmed and the Session is `DONE`.
+ * outbox sends the confirm → the server's report is confirmed and the Session is `DONE` → retention
+ * crypto-shreds it on the verified receipt (T5.5): data key, package and row, and a leftover copy is unreadable.
  *
  * Run with `tools/e2e/run.sh`: it brings the stack up, sets up `adb reverse`, and passes the dev
  * password (`fvDevPassword`). Without the password or the stack the test skips with the reason. It
@@ -206,6 +209,26 @@ class HandsFreeEndToEndTest {
         val onServer = (bundle as ApiResult.Ok).value.reports.single()
         assertEquals(ReviewState.CONFIRMED, onServer.reviewState)
         assertEquals(r.reportId, onServer.id)
+
+        // T5.5: the verified receipt acked the Session; with the report settled, retention crypto-shreds it.
+        val acked = runBlocking { repo.get(sid) }!!
+        assertTrue("acked by a verified receipt", acked.ackedUtcMs != null && acked.receiptJws != null)
+        val rt = CaptureSdk.runtime()
+        val pkg = rt.store.dir(SessionId(sid)).root
+        val remnant = File(root, "remnant-$sid").apply { deleteRecursively() }
+        pkg.copyRecursively(remnant) // what flash may keep after a delete: the ciphertext
+        assertTrue("the data key exists before retention", rt.security.keys.streamingKey(KeyScope.session(sid), create = false) != null)
+        val shred = runBlocking { CaptureSdk.runRetention() }!!
+        assertEquals(listOf(sid), shred.ackedShredded)
+        assertEquals(SessionStatus.PURGED, runBlocking { repo.get(sid) }!!.status)
+        assertTrue("package deleted", !pkg.exists())
+        assertTrue("data key deleted", rt.security.keys.streamingKey(KeyScope.session(sid), create = false) == null)
+        remnant.copyRecursively(pkg)
+        val read = runCatching { rt.store.readOpen(SessionId(sid)) }
+        pkg.deleteRecursively()
+        remnant.deleteRecursively()
+        assertTrue("the leftover ciphertext is unreadable: $read", read.exceptionOrNull() is java.io.IOException)
+        mark("session crypto-shredded")
     }
 
     // ---- sign-in -----------------------------------------------------------------------------------

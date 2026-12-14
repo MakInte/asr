@@ -455,9 +455,10 @@ object CaptureSdk {
     }
 
     /**
-     * `RetentionWorker` (08 §3.5, daily): PCM parts covered by a sealed manifest, trash past 24 h, DONE
-     * audio past 7 days, shift logs (with their location events) 12 h after the shift ended, old tombstones.
-     * Purged Sessions and shift logs are crypto-shredded (10 §4.1).
+     * `RetentionWorker` (08 §3.5, every 6 h): PCM parts covered by a sealed manifest, trash past 24 h, acked
+     * Sessions (verified receipt) once DONE or 24 h after the receipt (T5.5, 10 §4.10), shift logs (with
+     * their location events) 12 h after the shift ended, old tombstones. Purged Sessions and shift logs are
+     * crypto-shredded (10 §4.1): the data key first, then the files. Un-acked Sessions are never deleted here.
      */
     internal suspend fun runRetention(): RetentionReport? {
         val rt = runtime ?: return null
@@ -472,11 +473,11 @@ object CaptureSdk {
         rt.config.telemetry.event(
             "retention",
             mapOf(
-                "parts" to parts, "trash_purged" to report.trashPurged.size, "audio_purged" to report.audioPurged.size,
+                "parts" to parts, "trash_purged" to report.trashPurged.size, "acked_shredded" to report.ackedShredded.size,
                 "shift_logs_deleted" to report.shiftLogsDeleted.size, "tombstones_deleted" to report.tombstonesDeleted,
             ),
         )
-        if (report.trashPurged.isNotEmpty() || report.audioPurged.isNotEmpty()) refreshSessions()
+        if (report.trashPurged.isNotEmpty() || report.ackedShredded.isNotEmpty()) refreshSessions()
         return report
     }
 
