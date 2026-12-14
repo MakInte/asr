@@ -25,7 +25,7 @@ fun interface TokenSource {
     @Throws(IOException::class)
     fun bearer(): String?
 
-    /** [request] with [token] attached. Default `Authorization: Bearer`; DPoP (M5) overrides it. */
+    /** [request] with [token] attached. Default `Authorization: Bearer`; `AuthManager.tokenSource` uses its `SenderConstraint` (DPoP, T5.2). */
     fun authorize(request: Request, token: String): Request =
         request.newBuilder().header("Authorization", "Bearer $token").build()
 }
