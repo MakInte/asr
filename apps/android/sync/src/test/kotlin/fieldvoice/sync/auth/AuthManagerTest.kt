@@ -1,5 +1,6 @@
 package fieldvoice.sync.auth
 
+import fieldvoice.core.security.ServerContact
 import fieldvoice.sync.api.ApiFailure
 import fieldvoice.sync.api.ApiResult
 import fieldvoice.sync.api.UploadResult
@@ -216,5 +217,44 @@ class AuthManagerTest {
         val read = ApiClients(h.config, h.http, m).read.getSession(sid)
         assertEquals(ApiFailure.NoCredential, read)
         assertIs<ApiResult<*>>(read)
+    }
+
+    private class Contacts : ServerContact {
+        val seen = mutableListOf<Long>()
+        override fun lastUtcMs() = seen.lastOrNull()
+        override fun record(utcMs: Long) { seen += utcMs }
+    }
+
+    @Test fun `only accepted authenticated calls count as server contact (T5_6)`() {
+        val m = h.manager()
+        h.signIn(m)
+        val contact = Contacts()
+        val clients = ApiClients(h.config, h.http, m, contact) { h.now }
+
+        // Unauthenticated: the attestation challenge proves nothing about this device.
+        h.api.enqueue(json(200, """{"challenge":"AAAA","expires_at":"2026-12-14T00:00:00Z"}"""))
+        clients.read.attestationChallenge()
+        // Refused: an error from the server isn't acceptance.
+        h.api.enqueue(json(403, """{"type":"t","title":"forbidden","status":403,"code":"device_revoked"}"""))
+        clients.read.getSession(sid)
+        h.api.enqueue(json(500, "{}"))
+        clients.upload.putChunk(sid, 1, byteArrayOf(1), 0, 1)
+        assertEquals(emptyList(), contact.seen)
+
+        // Accepted with the upload slot's token, then the read slot's.
+        h.now += 10_000L
+        h.api.enqueue(json(201, """{"status":"stored","seq":1,"sha256":"00"}"""))
+        assertIs<UploadResult.Stored<*>>(clients.upload.putChunk(sid, 1, byteArrayOf(1), 0, 1))
+        val acceptedAt = h.now; h.now += 10_000L
+        h.api.enqueue(json(404, "{}"))
+        clients.read.getSession(sid)
+        assertEquals(listOf(acceptedAt), contact.seen)
+    }
+
+    @Test fun `no contact log, no interceptor`() {
+        val m = h.manager()
+        h.signIn(m)
+        h.api.enqueue(json(201, """{"status":"stored","seq":1,"sha256":"00"}"""))
+        assertIs<UploadResult.Stored<*>>(ApiClients(h.config, h.http, m).upload.putChunk(sid, 1, byteArrayOf(1), 0, 1))
     }
 }
