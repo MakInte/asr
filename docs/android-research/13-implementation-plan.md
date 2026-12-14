@@ -246,6 +246,7 @@ Write the decisions back into this plan.
 **T4.3 Voice review dialog.** deps: T4.2, T3.1.
 - Does: the pure dialog state machine from 08 §6.2 in `core-model`; the review policies Implicit (with an undo window), Explicit, AskSlot, ScreenOnly and Answer; "confirm", "change location" and "cancel"; and **never confirm silence** (invariant 5).
 - Test: table-driven tests plus property tests.
+- Done (see 13-progress): `ReviewDialog` in `core-model` (`fieldvoice.core.model.review`) implements every 08 §6.2 row as a pure reducer with typed prompts and `Revision` effects; timeouts and the undo window start when TTS finishes. The read-back is the server's `spokenSummary` plus a short command hint. Table tests cover each of the 21 rows (the coverage test reads the table from 08), and property tests check that no confirm comes without a CONFIRM command or an expired undo window, and no discard without CANCEL. Not done: the `ReviewCoordinator` that decides when to voice a report and runs the effects (with T4.4).
 
 **T4.4 TTS read-back.** deps: T4.3.
 - Does: en-US TTS of `spokenSummary`; barge-in; only while the FGS is running.
