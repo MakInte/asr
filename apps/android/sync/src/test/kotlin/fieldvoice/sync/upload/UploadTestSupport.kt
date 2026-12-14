@@ -19,6 +19,7 @@ import fieldvoice.core.model.session.TrailTier
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.FileCipher
 import fieldvoice.core.security.PlaintextFileCipher
+import fieldvoice.core.telemetry.Metrics
 import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.SealResult
 import fieldvoice.storage.Sealer
@@ -178,8 +179,8 @@ class Phone(
     fun uploader(
         api: UploadClient?, identity: UploadIdentity? = UploadIdentity(USER, DEVICE), partBytes: Int = SessionUploader.DEFAULT_EVENTS_PART_BYTES,
         liveEvents: (String) -> ByteArray? = { null }, afterCommit: (String) -> Unit = {},
-        trust: UploadTrust? = TestTrust.phone(),
-    ) = SessionUploader(repo, store, { api }, { identity }, { trust }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents, afterCommit = afterCommit)
+        trust: UploadTrust? = TestTrust.phone(), metrics: Metrics = Metrics.NONE,
+    ) = SessionUploader(repo, store, { api }, { identity }, { trust }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents, afterCommit = afterCommit, metrics = metrics)
 
     override fun close() {
         db.close()
@@ -217,6 +218,8 @@ class FakeApi : Dispatcher() {
     val manifests = ConcurrentHashMap<String, SessionManifest>()
     /** Session → seqs that arrived as FVE1 ciphertext (T5.8). */
     val encryptedChunks = ConcurrentHashMap<String, MutableSet<Int>>()
+    /** Every phone metrics batch (T5.18), as sent. */
+    val metricBatches = CopyOnWriteArrayList<String>()
     /** "METHOD path" of every request, in arrival order. */
     val log = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -370,6 +373,11 @@ class FakeApi : Dispatcher() {
                 val token = (FieldVoiceJson.parseToJsonElement(String(body)) as kotlinx.serialization.json.JsonObject)["fcm_token"]
                 pushTokens[seg[1]] = (token as kotlinx.serialization.json.JsonPrimitive).content
                 MockResponse.Builder().code(204).build()
+            }
+            seg.size == 2 && seg[0] == "telemetry" && seg[1] == "metrics" && req.method == "POST" -> {
+                check(req.headers["Content-Type"]?.startsWith("application/json") == true)
+                metricBatches += String(body)
+                json(202, """{"points":${Regex("\"count\"").findAll(String(body)).count()},"forwarded":true}""")
             }
             else -> json(404, problem(404, "not_found"))
         }

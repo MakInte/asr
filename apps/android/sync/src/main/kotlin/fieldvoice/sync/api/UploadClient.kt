@@ -114,6 +114,17 @@ class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSourc
         }
     }
 
+    /**
+     * A batch of the phone's metrics as OTLP/JSON (T5.18, phone-metrics.schema.json). 202 with the point
+     * count; 422 if the API refuses its shape, 503 while the collector is down.
+     */
+    @ApiOperation("postMetrics")
+    fun postMetrics(otlpJson: String): ApiResult<MetricsReceipt> = core.exchange(
+        { url(core.url("telemetry", "metrics")).post(otlpJson.toRequestBody(JSON)) },
+        { it },
+        { ApiResult.Ok(core.decode(it, MetricsReceipt.serializer()), it.code) },
+    )
+
     private fun <R> upload(serializer: KSerializer<R>, build: Request.Builder.() -> Unit): UploadResult<R> =
         core.exchange(
             build,

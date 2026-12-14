@@ -7,6 +7,9 @@ import fieldvoice.core.model.review.ReviewItem
 import fieldvoice.core.model.review.ReviewPolicy
 import fieldvoice.core.model.review.ReviewState
 import fieldvoice.core.model.session.FieldVoiceJson
+import fieldvoice.core.telemetry.MetricAttr
+import fieldvoice.core.telemetry.Metrics
+import fieldvoice.core.telemetry.PhoneMetric
 import fieldvoice.storage.db.ReportEntity
 import fieldvoice.storage.db.ReportStatus
 import fieldvoice.storage.db.SessionRepository
@@ -51,6 +54,8 @@ class ResultFetcher(
     private val client: () -> ReadClient?,
     private val log: (String) -> Unit = {},
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
+    /** The phone's metrics (T5.18): end of speech → the result stored here, once per Session. */
+    private val metrics: Metrics = Metrics.NONE,
 ) {
     suspend fun fetchOnce(sid: String): FetchOutcome {
         val row = repo.get(sid) ?: return FetchOutcome.Gone("no such Session on the phone")
@@ -65,7 +70,7 @@ class ResultFetcher(
     private suspend fun received(sid: String, bundle: ReviewBundle, urgentHint: Boolean): FetchOutcome {
         if (bundle.session.id != sid) return FetchOutcome.Retry(BAD_RESPONSE_RETRY_MS, "result for ${bundle.session.id}, asked for $sid")
         return when (bundle.session.state) {
-            ProcessingState.PROCESSED -> store(sid, bundle, urgentHint)
+            ProcessingState.PROCESSED -> store(sid, bundle, urgentHint).also { if (it is FetchOutcome.Stored && it.result.resultReady) latency(sid) }
             ProcessingState.FAILED -> FetchOutcome.Gone("the server failed to process it").also { log("$sid: processing failed on the server") }
             else -> FetchOutcome.NotReady(((bundle.session.pollAfterS ?: DEFAULT_POLL_S).coerceAtLeast(1)) * 1000L)
         }
@@ -78,6 +83,15 @@ class ResultFetcher(
         val stored = repo.storeResult(sid, listOfNotNull(entity), urgentServer = report?.urgent == true && !urgentHint)
         val needReview = if (entity != null && entity.status == ReportStatus.NEEDS_REVIEW && entity.reportId in stored.newReports) listOf(entity.reportId) else emptyList()
         return FetchOutcome.Stored(stored, needReview)
+    }
+
+    /** 07 §7: end of speech (the manifest's, as the server computes it) → the result on the phone. */
+    private suspend fun latency(sid: String) {
+        val row = repo.get(sid) ?: return
+        val end = row.speechEndUtcMs ?: return
+        runCatching {
+            metrics.record(PhoneMetric.SPEECH_END_TO_REPORT, (nowUtcMs() - end).toDouble(), mapOf(MetricAttr.URGENT to row.urgentHint))
+        }.onFailure { log("$sid: recording the latency failed: $it") }
     }
 
     private fun failed(sid: String, f: ApiFailure): FetchOutcome = when (f) {

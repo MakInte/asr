@@ -78,6 +78,10 @@ data class PartialEventsReceipt(val status: String, val events: Int, val sha256:
 @Serializable
 data class DraftReceipt(val status: ReceiptStatus, val sha256: String, val words: Int, val receivedAt: String? = null)
 
+/** `postMetrics` (T5.18): how many histogram points the API took; `forwarded` false when it has no collector. */
+@Serializable
+data class MetricsReceipt(val points: Int, val forwarded: Boolean)
+
 @Serializable
 data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val points: Int)
 

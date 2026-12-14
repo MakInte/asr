@@ -7,6 +7,9 @@ import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.core.model.session.TrailPoint
+import fieldvoice.core.telemetry.MetricAttr
+import fieldvoice.core.telemetry.Metrics
+import fieldvoice.core.telemetry.PhoneMetric
 import fieldvoice.storage.PackageFiles
 import fieldvoice.storage.SessionFileStore
 import fieldvoice.storage.db.AudioChunkEntity
@@ -75,6 +78,8 @@ class SessionUploader(
     private val liveEvents: (String) -> ByteArray? = { null },
     /** The Session is UPLOADED (committed): schedule its result fetch (T4.2, 08 §3.5 step 6). */
     private val afterCommit: (String) -> Unit = {},
+    /** The phone's metrics (T5.18): the queue lag of each committed Session. */
+    private val metrics: Metrics = Metrics.NONE,
 ) {
     suspend fun syncOnce(id: String, owner: String): SyncOutcome {
         if (!repo.acquireLease(id, owner)) {
@@ -326,6 +331,7 @@ class SessionUploader(
                     SessionPatch(committedUtcMs = now, ackedUtcMs = now, receiptJws = checkNotNull(unsigned.jws)), leaseOwner = owner,
                 )
                 if (ok) runCatching { afterCommit(id) }.onFailure { log("$id: scheduling the result fetch failed: $it") }
+                if (ok) queueLag(id, now)
                 return if (ok) SyncOutcome.Done else SyncOutcome.Leased
             }
             // 202: the server lacks parts we believed stored. Send exactly those again, once.
@@ -388,6 +394,15 @@ class SessionUploader(
         private suspend fun <T> call(block: () -> T): T = runInterruptible(Dispatchers.IO) { block() }
     }
 
+
+    /** Sealed → committed (07 §7 queue lag). A row sealed before T5.18 has no seal time: nothing to measure. */
+    private suspend fun queueLag(id: String, committedUtcMs: Long) {
+        val row = repo.get(id) ?: return
+        val sealed = row.sealedUtcMs ?: return
+        runCatching {
+            metrics.record(PhoneMetric.UPLOAD_QUEUE_LAG, (committedUtcMs - sealed).toDouble(), mapOf(MetricAttr.URGENT to row.urgentHint))
+        }.onFailure { log("$id: recording the queue lag failed: $it") }
+    }
     companion object {
         const val DEFAULT_EVENTS_PART_BYTES = 1 shl 20
         const val MISSING_PARTS_RETRY_MS = 30_000L
