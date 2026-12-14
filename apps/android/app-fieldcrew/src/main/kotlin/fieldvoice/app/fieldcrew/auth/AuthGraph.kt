@@ -16,6 +16,9 @@ import fieldvoice.sync.auth.DpopSigner
 import fieldvoice.sync.auth.SenderConstraint
 import fieldvoice.sync.auth.SignInFlow
 import fieldvoice.sync.auth.TokenEndpoint
+import fieldvoice.sync.trust.DeviceUploadTrust
+import fieldvoice.sync.trust.ReceiptKeyPins
+import fieldvoice.sync.trust.UploadTrust
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -51,10 +54,14 @@ class AuthGraph private constructor(context: Context) {
     )
     val clients = ApiClients(config, http, auth)
 
+    /** The org receipt key pinned at enrolment, and those it endorsed since (T5.4). */
+    private val receiptPins = ReceiptKeyPins(secrets)
+
     val enrolment: DeviceEnrolment = DeviceEnrolment(
         store = secrets,
         read = clients.read,
         deviceKey = deviceKey,
+        pins = receiptPins,
         info = DeviceInfo(
             manufacturer = Build.MANUFACTURER,
             model = Build.MODEL,
@@ -64,6 +71,10 @@ class AuthGraph private constructor(context: Context) {
     )
 
     fun signInFlow() = SignInFlow(auth, enrolment)
+
+    /** For `CaptureSdkConfig.uploadTrust`: null until the device key exists and a receipt key is pinned. */
+    fun uploadTrust(): UploadTrust? =
+        if (deviceKey.exists() && receiptPins.pinned().isNotEmpty()) DeviceUploadTrust(deviceKey, receiptPins) else null
 
     /** For `CaptureSdkConfig.enrolment`: the signed-in user and server device id, if both exist. */
     fun enrolledIdentity(): EnrolledIdentity? {

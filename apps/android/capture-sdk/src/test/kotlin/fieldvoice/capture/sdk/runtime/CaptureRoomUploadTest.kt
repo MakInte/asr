@@ -12,6 +12,7 @@ import fieldvoice.context.sensors.trail.TrailConfig.Companion.MINUTE
 import fieldvoice.core.audio.fixture.FixtureAudioCapture
 import fieldvoice.core.audio.fixture.TestAudio
 import fieldvoice.core.audio.flac.JvmFlacEncoder
+import fieldvoice.core.model.Jcs
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.UlidGenerator
 import fieldvoice.core.model.VirtualClock
@@ -22,6 +23,8 @@ import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.core.security.DeviceKey
+import fieldvoice.core.security.MemorySecretStore
 import fieldvoice.core.security.PlaintextFileCipher
 import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.SessionFileStore
@@ -29,13 +32,28 @@ import fieldvoice.storage.db.ChunkStatus
 import fieldvoice.storage.db.FieldVoiceDatabase
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.storage.db.ShiftStatus
+import fieldvoice.sync.api.ChunkDigest
+import fieldvoice.sync.api.FinalizeReceipt
+import fieldvoice.sync.api.ReceiptKey
+import fieldvoice.sync.api.SignedReceipt
 import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.trust.DeviceUploadTrust
+import fieldvoice.sync.trust.EcJwk
+import fieldvoice.sync.trust.Jose
+import fieldvoice.sync.trust.ReceiptKeyPins
+import fieldvoice.sync.trust.UploadTrust
 import fieldvoice.sync.upload.LeaseOwners
 import fieldvoice.sync.upload.SessionUploader
 import fieldvoice.sync.upload.SyncOutcome
 import fieldvoice.sync.upload.UploadIdentity
 import fieldvoice.sync.upload.UploadScheduler
+import kotlin.random.Random
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
@@ -48,12 +66,12 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.Signature
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.random.Random
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 private const val BOOT = 4
 private const val DEVICE = "0e0c0d6a-4a40-4d3a-9b1c-2a3f8f1f6d11"
@@ -184,7 +202,7 @@ class CaptureRoomUploadTest {
 
         // The uploader reads exactly these rows. The Session was recorded unenrolled: it is adopted first.
         AcceptingServer().use { server ->
-            val uploader = SessionUploader(repo, store, { server.client() }, { UploadIdentity("user-1", DEVICE) })
+            val uploader = SessionUploader(repo, store, { server.client() }, { UploadIdentity("user-1", DEVICE) }, { server.trust() })
             assertEquals(SyncOutcome.Done, runBlocking { uploader.syncOnce(rec.session.value, LeaseOwners.WORKER) })
             assertEquals(SessionStatus.UPLOADED, row(rec.session).status)
             assertEquals((1..m.audio.chunks.size).toList(), server.chunks)
@@ -221,7 +239,26 @@ class CaptureRoomUploadTest {
         val chunks = CopyOnWriteArrayList<Int>()
         @Volatile var openedDevice: String? = null
 
+        // T5.4: an org key that signs receipts, pinned by [trust], and a device key that signs manifests.
+        private fun p256() = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+        private fun es256(pair: java.security.KeyPair, data: ByteArray) =
+            Signature.getInstance("SHA256withECDSAinP1363Format").run { initSign(pair.private); update(data); sign() }
+        private val org = p256()
+        private val orgJwk = (org.public as ECPublicKey).w.let { w ->
+            fun c(v: java.math.BigInteger) = Jose.b64(v.toByteArray().dropWhile { it == 0.toByte() }.toByteArray().let { ByteArray(32 - it.size) + it })
+            EcJwk(x = c(w.affineX), y = c(w.affineY))
+        }
+        private val device = p256()
+        private val deviceKey = object : DeviceKey {
+            override fun publicKeySpki(): ByteArray = device.public.encoded
+            override fun attestationChain(): List<ByteArray> = emptyList()
+            override fun signEs256(data: ByteArray): ByteArray = es256(device, data)
+        }
+
         fun client() = UploadClient(server.url("/api/v1/"), OkHttpClient(), { "t" })
+
+        fun trust(): UploadTrust =
+            DeviceUploadTrust(deviceKey, ReceiptKeyPins(MemorySecretStore()).also { it.pinAtEnrolment(ReceiptKey(orgJwk.thumbprint(), orgJwk)) })
 
         override fun dispatch(request: RecordedRequest): MockResponse {
             val seg = request.url.pathSegments.drop(2)
@@ -241,12 +278,13 @@ class CaptureRoomUploadTest {
                 seg.getOrNull(2) == "events" -> ok(201, """{"status":"stored","part":${seg[3]},"sha256":"${"0".repeat(64)}"}""")
                 seg.getOrNull(2) == "trail" -> ok(201, """{"status":"stored","batch_id":"${seg[3]}","points":1}""")
                 seg.getOrNull(2) == "finalize" -> {
-                    val m = FieldVoiceJson.decodeFromJsonElement(
-                        SessionManifest.serializer(),
-                        (FieldVoiceJson.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject)["manifest"]!!,
-                    )
-                    val digests = m.audio.chunks.joinToString(",") { """{"seq":${it.seq},"sha256":"${it.sha256}"}""" }
-                    ok(200, """{"session":$session,"receipt":{"session_id":"${m.sessionId}","chunks":[$digests],"manifest_sha256":"${"0".repeat(64)}","stored_at":"2026-12-11T00:00:00Z"}}""")
+                    val manifest = (FieldVoiceJson.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject)["manifest"]!!
+                    val m = FieldVoiceJson.decodeFromJsonElement(SessionManifest.serializer(), manifest)
+                    val fields = SignedReceipt(m.sessionId, m.audio.chunks.map { ChunkDigest(it.seq, it.sha256) }, sha(Jcs.canonicalize(manifest)), "2026-12-11T00:00:00Z")
+                    val header = buildJsonObject { put("alg", "ES256"); put("typ", DeviceUploadTrust.RECEIPT_TYP); put("kid", orgJwk.thumbprint()) }
+                    val jws = Jose.sign(header, Jcs.canonicalize(FieldVoiceJson.encodeToJsonElement(SignedReceipt.serializer(), fields)), false) { es256(org, it) }
+                    val receipt = FinalizeReceipt(fields.sessionId, fields.chunks, fields.manifestSha256, fields.storedAt, jws)
+                    ok(200, """{"session":$session,"receipt":${FieldVoiceJson.encodeToString(FinalizeReceipt.serializer(), receipt)}}""")
                 }
                 else -> ok(404, """{"type":"about:blank","title":"nf","status":404,"code":"not_found"}""")
             }

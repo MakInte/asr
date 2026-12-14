@@ -55,6 +55,7 @@ import fieldvoice.storage.db.FieldVoiceDatabase
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.trust.UploadTrust
 import fieldvoice.sync.result.AndroidReviewNotifier
 import fieldvoice.sync.result.PushHandler
 import fieldvoice.sync.result.PushTokenRegistrar
@@ -136,6 +137,11 @@ data class CaptureSdkConfig(
      * up. It is the only credential the uploader sees; Sessions wait on the phone until it exists.
      */
     val uploadClient: () -> UploadClient? = { null },
+    /**
+     * Signs each sealed manifest with the device key and verifies the server's signed receipt against the
+     * pinned org key (T5.4). Null until both exist; a sealed Session then waits before its commit.
+     */
+    val uploadTrust: () -> UploadTrust? = { null },
     /**
      * The read API client (T2.5 `ApiClients.read`), or null while signed out. Only the result fetch and the
      * push-token registration use it (T4.2), on their own workers; the capture service and the uploader
@@ -260,6 +266,7 @@ object CaptureSdk {
         val uploader: SessionUploader by lazy {
             SessionUploader(
                 repo, store, config.uploadClient,
+                trust = config.uploadTrust,
                 identity = { runCatching { config.enrolment() }.getOrNull()?.let { UploadIdentity(it.userId, it.deviceId) } },
                 log = { config.telemetry.event("uploader", mapOf("detail" to it)) },
                 // An urgent Session's events while it records (T3.6): only the running service has them.

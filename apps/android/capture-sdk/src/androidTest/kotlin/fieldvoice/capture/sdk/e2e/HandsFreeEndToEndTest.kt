@@ -40,6 +40,8 @@ import fieldvoice.sync.auth.DpopSigner
 import fieldvoice.sync.auth.SenderConstraint
 import fieldvoice.sync.auth.SignInFlow
 import fieldvoice.sync.auth.TokenEndpoint
+import fieldvoice.sync.trust.DeviceUploadTrust
+import fieldvoice.sync.trust.ReceiptKeyPins
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -111,6 +113,7 @@ class HandsFreeEndToEndTest {
                 consentNoticeVersion = "test-notice",
                 enrolment = { identity },
                 uploadClient = { clients.upload },
+                uploadTrust = { DeviceUploadTrust(deviceKey, pins) },
                 readClient = { clients.read },
                 telemetry = recorder,
             ),
@@ -218,10 +221,12 @@ class HandsFreeEndToEndTest {
         AuthManager(secrets, TokenEndpoint(http, config.endpoints, config.clientId, SenderConstraint.Dpop(DpopSigner(deviceKey))))
     }
     private val clients by lazy { ApiClients(config, http, auth) }
+    // The org receipt key from enrolment (T5.4): the uploader accepts only receipts it signed.
+    private val pins by lazy { ReceiptKeyPins(secrets) }
     private val enrolment: DeviceEnrolment by lazy {
         DeviceEnrolment(
             store = secrets, read = clients.read,
-            deviceKey = deviceKey,
+            deviceKey = deviceKey, pins = pins,
             info = DeviceInfo(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT, "e2e"),
         )
     }

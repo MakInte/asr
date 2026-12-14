@@ -306,10 +306,10 @@ class FaultMatrixTest {
         // Airplane mode at first: the queued upload waits (retry), then completes once online.
         val offline = SessionUploader(repo, SessionFileStore(pkgDir, PlaintextFileCipher), {
             UploadClient(okhttp3.HttpUrl.Builder().scheme("http").host("127.0.0.1").port(9).addPathSegments("api/v1/").build(), OkHttpClient(), { "t" })
-        }, { UploadIdentity("user-1", "dev-1") })
+        }, { UploadIdentity("user-1", "dev-1") }, { null })
         assertIs<SyncOutcome.Retry>(runBlocking { offline.syncOnce(rec.session.value, LeaseOwners.WORKER) })
         CaptureRoomUploadTest.AcceptingServer().use { server ->
-            val up = SessionUploader(repo, SessionFileStore(pkgDir, PlaintextFileCipher), { server.client() }, { UploadIdentity("user-1", "dev-1") })
+            val up = SessionUploader(repo, SessionFileStore(pkgDir, PlaintextFileCipher), { server.client() }, { UploadIdentity("user-1", "dev-1") }, { server.trust() })
             for (id in listOf(done, rec.session)) {
                 assertEquals(SyncOutcome.Done, runBlocking { up.syncOnce(id.value, LeaseOwners.WORKER) })
                 assertEquals(SessionStatus.UPLOADED, row(id).status)
