@@ -34,6 +34,7 @@ tags:
   - name: sessions
   - name: devices
   - name: reports
+  - name: telemetry
 
 paths:
   /sessions/{sid}:
@@ -593,6 +594,43 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '428': { $ref: '#/components/responses/Problem' }
 
+  /telemetry/metrics:
+    post:
+      operationId: postMetrics
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [telemetry]
+      summary: The phone's metrics, passed on to the OpenTelemetry collector
+      description: |
+        Plan T5.18 (07 §7). A batch of the phone's measurements (end of speech → result, upload queue lag,
+        battery per shift) in the OTLP/HTTP JSON encoding, cut down to phone-metrics.schema.json: a closed
+        list of metric names and units, boolean attributes only, and a resource that names the app version
+        and Android level but never the phone or its user. Anything else is 422 `schema_invalid_fields`, so
+        nothing the phone heard or where it was can reach the metrics store. A valid batch is sent on to
+        the collector unchanged and answered 202; without a collector configured it is accepted and dropped
+        (`forwarded: false`), so phones don't hoard it. 503 when the collector is down: the phone keeps the
+        batch and retries. Not idempotent: a retried batch the collector already took counts twice, which a
+        latency histogram tolerates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './phone-metrics.schema.json'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricsReceipt' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -794,6 +832,13 @@ components:
         sha256: { $ref: '#/components/schemas/Sha256Hex' }
         words: { type: integer, minimum: 0 }
         received_at: { type: string, format: date-time }
+
+    MetricsReceipt:
+      type: object
+      required: [points, forwarded]
+      properties:
+        points: { type: integer, minimum: 1, description: histogram data points in the batch }
+        forwarded: { type: boolean, description: false when no collector is configured and the batch was dropped }
 
     FinalizeRequest:
       type: object

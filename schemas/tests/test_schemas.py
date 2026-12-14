@@ -22,7 +22,8 @@ def validator(name: str) -> Draft202012Validator:
     return Draft202012Validator(schema)
 
 
-SCHEMAS = ["session-event", "session-manifest", "session-open", "trail-point", "review-bundle", "draft-transcript"]
+SCHEMAS = ["session-event", "session-manifest", "session-open", "trail-point", "review-bundle", "draft-transcript",
+           "phone-metrics"]
 
 
 @pytest.mark.parametrize("name", SCHEMAS)
@@ -203,3 +204,54 @@ def test_bad_draft_fails(mutate):
     d = example_draft()
     mutate(d)
     assert not validator("draft-transcript").is_valid(d)
+
+
+# ---- phone metrics (T5.18) --------------------------------------------------------------------
+
+PHONE_METRICS = json.loads((EXAMPLES / "phone-metrics.json").read_text())
+
+
+def test_phone_metrics_example_validates():
+    validator("phone-metrics").validate(PHONE_METRICS)
+    names = [m["name"] for m in PHONE_METRICS["resourceMetrics"][0]["scopeMetrics"][0]["metrics"]]
+    assert names == ["fv.phone.speech_end_to_report", "fv.phone.upload_queue_lag", "fv.phone.shift_battery_used",
+                     "fv.phone.shift_duration"], "the example shows every metric the schema allows"
+
+
+def _metric(m: dict, name: str) -> dict:
+    return next(x for x in m["resourceMetrics"][0]["scopeMetrics"][0]["metrics"] if x["name"] == name)
+
+
+def _first_point(m: dict, name: str = "fv.phone.speech_end_to_report") -> dict:
+    return _metric(m, name)["histogram"]["dataPoints"][0]
+
+
+@pytest.mark.parametrize("mutate", [
+    # Content has nowhere to go: no free-text attribute, no unknown key, no string value.
+    lambda m: _first_point(m)["attributes"].append({"key": "transcript", "value": {"stringValue": "pole down"}}),
+    lambda m: _first_point(m).__setitem__("attributes", [{"key": "urgent", "value": {"stringValue": "true"}}]),
+    lambda m: _first_point(m).__setitem__("attributes", [{"key": "session_id", "value": {"boolValue": True}}]),
+    lambda m: _first_point(m, "fv.phone.shift_duration")["attributes"].append(
+        {"key": "urgent", "value": {"boolValue": True}}),
+    lambda m: _first_point(m, "fv.phone.shift_battery_used").__setitem__(
+        "attributes", [{"key": "urgent", "value": {"boolValue": True}}]),
+    lambda m: _first_point(m).__setitem__("exemplars", [{"asDouble": 1.0}]),
+    # A closed list of metrics, each with its unit.
+    lambda m: _metric(m, "fv.phone.upload_queue_lag").__setitem__("name", "fv.phone.where_i_was"),
+    lambda m: _metric(m, "fv.phone.upload_queue_lag").__setitem__("unit", "s"),
+    lambda m: _metric(m, "fv.phone.upload_queue_lag").__setitem__("description", "free text"),
+    lambda m: _metric(m, "fv.phone.upload_queue_lag")["histogram"].__setitem__("aggregationTemporality", 2),
+    lambda m: _metric(m, "fv.phone.upload_queue_lag").update(gauge={"dataPoints": []}),
+    # Resource: no identity of the phone or its user.
+    lambda m: m["resourceMetrics"][0]["resource"]["attributes"].append(
+        {"key": "device.id", "value": {"stringValue": "abc"}}),
+    lambda m: m["resourceMetrics"][0]["resource"]["attributes"][1]["value"].__setitem__(
+        "stringValue", "0.1.0 built by Sam"),
+    lambda m: m["resourceMetrics"][0]["resource"]["attributes"][0]["value"].__setitem__("stringValue", "other-app"),
+    lambda m: _first_point(m).__setitem__("count", 2),
+    lambda m: _first_point(m).__setitem__("sum", -1),
+])
+def test_bad_phone_metrics_fail(mutate):
+    bad = copy.deepcopy(PHONE_METRICS)
+    mutate(bad)
+    assert list(validator("phone-metrics").iter_errors(bad)), "should be invalid"

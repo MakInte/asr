@@ -43,12 +43,13 @@ EXPECTED = {
     ("put", "/devices/{id}/push-token"): "putPushToken",
     ("post", "/reports/{rid}/confirmations"): "confirmReport",
     ("post", "/reports/{rid}/revisions"): "reviseReport",
+    ("post", "/telemetry/metrics"): "postMetrics",  # the phone's metrics, content-free (T5.18)
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
-# T3.6 and T5.17).
+# T3.6 and T5.17; and the phone's metrics, write-only and closed to content, sent by the uploader's worker, T5.18).
 UPLOAD_ONLY_ALLOWED = {"putSession", "putChunk", "headChunk", "putEvents", "putPartialEvents", "putDraft",
-                       "finalizeSession", "putTrailBatch"}
+                       "finalizeSession", "putTrailBatch", "postMetrics"}
 
 
 def test_operation_set_is_the_minimum_slice():
