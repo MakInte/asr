@@ -45,6 +45,7 @@ import fieldvoice.sync.auth.SignInFlow
 import fieldvoice.sync.auth.TokenEndpoint
 import fieldvoice.sync.trust.DeviceUploadTrust
 import fieldvoice.sync.trust.ReceiptKeyPins
+import fieldvoice.sync.trust.UploadKeyPins
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -217,6 +218,19 @@ class HandsFreeEndToEndTest {
         val onServer = (bundle as ApiResult.Ok).value.reports.single()
         assertEquals(ReviewState.CONFIRMED, onServer.reviewState)
         assertEquals(r.reportId, onServer.id)
+
+        // T5.7: with the org's upload key pinned on API 35+, the Session key was sealed to K_read and to it.
+        val rt0 = CaptureSdk.runtime()
+        val enc = rt0.store.readManifest(SessionId(sid))!!.enc
+        val upload = UploadKeyPins(secrets, pins).current()
+        if (upload != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            assertEquals("manifest enc names the pinned upload key", upload.kid, enc?.kid)
+            assertEquals(enc, rt0.security.keys.uploadWrap(KeyScope.session(sid)))
+            mark("hardened: Session key sealed to K_read and upload key ${upload.kid.take(8)}")
+        } else {
+            assertEquals(null, enc)
+            mark("baseline: no upload key pinned")
+        }
 
         // T5.5: the verified receipt acked the Session; with the report settled, retention crypto-shreds it.
         val acked = runBlocking { repo.get(sid) }!!

@@ -36,6 +36,8 @@ Enrolment checks the device key's attestation (T5.3). The phone fetches a challe
 
 Finalize is signed both ways (T5.4). The phone sends `manifest_jws`, its device key's signature over the manifest's RFC 8785 (JCS) bytes, and the api refuses a manifest the session's device didn't sign (422 `manifest_signature_invalid`). The api signs each finalize receipt with the org's receipt key, derived from `FV_RECEIPT_KEY_SECRET`; the phone pins that key at enrolment and accepts no receipt signed by another. Never change the secret: every pinned phone would reject the receipts (the api refuses to sign with a key that no longer matches the stored kid). To rotate, run `fieldvoice-admin rotate-receipt-key dev-org` in the `api` container: the new key is endorsed by the old one, and phones follow the endorsement. An `.env` from before T5.4 lacks the secret: add `FV_RECEIPT_KEY_SECRET=$(openssl rand -hex 32)`.
 
+Hardened mode (T5.7) is off until the org has an upload key. `fieldvoice-admin create-upload-key dev-org /tmp/dev-org-upload-key.pem` (in the `api` container) makes one: its public half goes into `app.upload_key`, its private half only into that new file (mode 0600; it never overwrites one). Each later enrolment or check-in returns the newest key signed by the org's receipt key, and an API 35+ phone then seals each new Session's data key to its own `K_read` and to that key (the manifest's `enc`). Nothing reads the private key yet: T5.8 adds the unwrap. On the dev stack the file lives in the container's `/tmp`, so a recreated container loses it; make a new key then (phones take it at their next check-in).
+
 `postgis/postgis` publishes amd64 images only; on Apple silicon `db` runs emulated (`platform: linux/amd64`).
 
 ## Environment (`deploy/.env`)
