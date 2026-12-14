@@ -5,6 +5,20 @@ cd "$(dirname "$0")"
 [[ -e .env ]] && { echo "deploy/.env exists; delete it first to regenerate" >&2; exit 1; }
 hex() { openssl rand -hex "$1"; }
 pw() { openssl rand -base64 24 | tr -d '/+=' ; }
+# The keystore Gradle signs debug builds with: ANDROID_USER_HOME, else the XDG location, else ~/.android.
+debug_digest() {
+  local ks
+  for ks in "${ANDROID_USER_HOME:+$ANDROID_USER_HOME/debug.keystore}" "${XDG_CONFIG_HOME:-$HOME/.config}/.android/debug.keystore" \
+            "$HOME/.android/debug.keystore"; do
+    [[ -n "$ks" && -f "$ks" ]] || continue
+    keytool -list -v -keystore "$ks" -storepass android 2>/dev/null | awk '/SHA256:/ {gsub(":", "", $2); print tolower($2); exit}'
+    return
+  done
+}
+digest=$(command -v keytool >/dev/null && debug_digest || true)
+apps=""
+[[ -n "$digest" ]] && apps="fieldvoice.app.fieldcrew:$digest,fieldvoice.capture.sdk.test:$digest"
+[[ -z "$apps" ]] && echo "no keytool or debug keystore: set FV_ATTESTATION_APPS in deploy/.env by hand" >&2
 umask 077
 sed -e "s|^FV_DB_SUPERUSER_PASSWORD=.*|FV_DB_SUPERUSER_PASSWORD=$(pw)|" \
     -e "s|^FV_DB_MIGRATE_PASSWORD=.*|FV_DB_MIGRATE_PASSWORD=$(pw)|" \
@@ -13,6 +27,7 @@ sed -e "s|^FV_DB_SUPERUSER_PASSWORD=.*|FV_DB_SUPERUSER_PASSWORD=$(pw)|" \
     -e "s|^KC_ADMIN_PASSWORD=.*|KC_ADMIN_PASSWORD=$(pw)|" \
     -e "s|^FV_DEV_PASSWORD=.*|FV_DEV_PASSWORD=$(pw)|" \
     -e "s|^FV_DPOP_NONCE_SECRET=.*|FV_DPOP_NONCE_SECRET=$(hex 32)|" \
+    -e "s|^FV_ATTESTATION_APPS=.*|FV_ATTESTATION_APPS=$apps|" \
     -e "s|^GARAGE_RPC_SECRET=.*|GARAGE_RPC_SECRET=$(hex 32)|" \
     -e "s|^GARAGE_ADMIN_TOKEN=.*|GARAGE_ADMIN_TOKEN=$(pw)|" \
     -e "s|^FV_S3_ACCESS_KEY_ID=.*|FV_S3_ACCESS_KEY_ID=GK$(hex 12)|" \

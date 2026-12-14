@@ -16,6 +16,9 @@ x-api: &api
     FV_OIDC_AUDIENCE: fieldvoice-api
     FV_PUBLIC_URL: ${FV_PUBLIC_URL:?}          # the origin phones call: DPoP proofs name it in `htu` (T5.2)
     FV_DPOP_NONCE_SECRET: ${FV_DPOP_NONCE_SECRET:?}   # shared by both uvicorn workers, or their nonces clash
+    # Key attestation at enrolment (T5.3): the debug-signed apps, and the emulator's software attestation.
+    FV_ATTESTATION_APPS: ${FV_ATTESTATION_APPS:?}
+    FV_ATTESTATION_ALLOW_SOFTWARE: ${FV_ATTESTATION_ALLOW_SOFTWARE:-true}
     FV_STORE: s3
     FV_S3_ENDPOINT: http://s3:3900
     FV_S3_REGION: garage
