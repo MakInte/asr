@@ -47,7 +47,8 @@ data class UploadIdentity(val userId: String, val deviceId: String)
  * 5. Sealed: SEALED → UPLOADING; chunk rows reconciled with the manifest (recovered chunks); chunks;
  *    `events.jsonl` in line-aligned parts of at most [eventsPartBytes]; the trail slice as one trail
  *    batch keyed by the Session id; `POST finalize` with the sealed manifest. 200 → UPLOADED; 202 →
- *    the listed parts are sent again once, then retry.
+ *    the listed parts are sent again once, then retry. After the commit, [afterCommit] schedules the
+ *    result fetch (T4.2); a lost schedule is caught by the sweep (Sessions UPLOADED without a report).
  *
  * The upload-only client ([api]) is the only credential it holds (12 R5/R6). Blocking HTTP runs in
  * [runInterruptible], so cancelling the caller (a worker stopped for quota) interrupts the call; the lease
@@ -63,6 +64,8 @@ class SessionUploader(
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
     /** The capture service's in-memory copy of an open Session's events (T3.6); null when not recording here. */
     private val liveEvents: (String) -> ByteArray? = { null },
+    /** The Session is UPLOADED (committed): schedule its result fetch (T4.2, 08 §3.5 step 6). */
+    private val afterCommit: (String) -> Unit = {},
 ) {
     suspend fun syncOnce(id: String, owner: String): SyncOutcome {
         if (!repo.acquireLease(id, owner)) {
@@ -254,6 +257,7 @@ class SessionUploader(
                     id, setOf(SessionStatus.UPLOADING), SessionStatus.UPLOADED,
                     SessionPatch(committedUtcMs = nowUtcMs()), leaseOwner = owner,
                 )
+                if (ok) runCatching { afterCommit(id) }.onFailure { log("$id: scheduling the result fetch failed: $it") }
                 return if (ok) SyncOutcome.Done else SyncOutcome.Leased
             }
             // 202: the server lacks parts we believed stored. Send exactly those again, once.

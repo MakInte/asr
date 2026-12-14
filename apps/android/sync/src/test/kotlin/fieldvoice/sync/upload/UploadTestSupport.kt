@@ -144,10 +144,21 @@ class Phone(val root: File = Files.createTempDirectory("fv-upload").toFile(), va
 
     fun row(sid: String): SessionEntity = runBlocking { repo.get(sid)!! }
 
+    /** A Session the server has committed (UPLOADED), as after [SessionUploader]'s finalize, without the HTTP. */
+    fun uploaded(urgent: Boolean = false): String {
+        val sid = record(chunks = 1, urgent = urgent)
+        seal(sid)
+        runBlocking {
+            check(repo.transition(sid, setOf(SessionStatus.SEALED), SessionStatus.UPLOADING))
+            check(repo.transition(sid, setOf(SessionStatus.UPLOADING), SessionStatus.UPLOADED))
+        }
+        return sid
+    }
+
     fun uploader(
         api: UploadClient?, identity: UploadIdentity? = UploadIdentity(USER, DEVICE), partBytes: Int = SessionUploader.DEFAULT_EVENTS_PART_BYTES,
-        liveEvents: (String) -> ByteArray? = { null },
-    ) = SessionUploader(repo, store, { api }, { identity }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents)
+        liveEvents: (String) -> ByteArray? = { null }, afterCommit: (String) -> Unit = {},
+    ) = SessionUploader(repo, store, { api }, { identity }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents, afterCommit = afterCommit)
 
     override fun close() {
         db.close()
@@ -171,6 +182,12 @@ class FakeApi : Dispatcher() {
     val urgentOpens = ConcurrentHashMap<String, Boolean>()
     /** Session → the last partial copy of its events (T3.6). */
     val partials = ConcurrentHashMap<String, ByteArray>()
+    /** Session → its review bundle JSON once "processed" (T4.2); absent = not ready yet. */
+    val results = ConcurrentHashMap<String, String>()
+    /** `poll_after_s` of a not-ready bundle. */
+    @Volatile var pollAfterS: Int = 10
+    /** Device id → the FCM token it registered (T4.2). */
+    val pushTokens = ConcurrentHashMap<String, String>()
     /** "METHOD path" of every request, in arrival order. */
     val log = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -278,9 +295,20 @@ class FakeApi : Dispatcher() {
                 val digests = m.audio.chunks.joinToString(",") { """{"seq":${it.seq},"sha256":"${have[it.seq]}"}""" }
                 json(200, """{"session":${session(sid)},"receipt":{"session_id":"$sid","chunks":[$digests],"manifest_sha256":"${"0".repeat(64)}","stored_at":"2026-12-11T00:00:00Z","jws":null}}""")
             }
+            seg.size == 3 && seg[0] == "sessions" && seg[2] == "result" && req.method == "GET" ->
+                json(200, results[seg[1]] ?: """{"session":{"id":"${seg[1]}","state":"queued","poll_after_s":$pollAfterS},"reports":[]}""")
+            seg.size == 3 && seg[0] == "devices" && seg[2] == "push-token" && req.method == "PUT" -> {
+                val token = (FieldVoiceJson.parseToJsonElement(String(body)) as kotlinx.serialization.json.JsonObject)["fcm_token"]
+                pushTokens[seg[1]] = (token as kotlinx.serialization.json.JsonPrimitive).content
+                MockResponse.Builder().code(204).build()
+            }
             else -> json(404, problem(404, "not_found"))
         }
     }
+
+    /** The read-slot client (results, push token). */
+    fun readClient(http: OkHttpClient = defaultHttp, token: () -> String? = { "read-token" }) =
+        fieldvoice.sync.api.ReadClient(base, http, { token() })
 
     private fun session(sid: String, missing: List<Int> = emptyList(), missingParts: List<Int> = emptyList()) =
         """{"id":"$sid","state":"receiving","device_id":"$DEVICE","user_id":"$USER","missing":$missing,"missing_event_parts":$missingParts}"""
