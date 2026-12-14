@@ -260,6 +260,7 @@ Write the decisions back into this plan.
 **T4.6 Screen review.** deps: T4.5.
 - Does: a Compose review screen (04 §2.3) with slot chips, evidence playback using word timestamps (`PlaybackController`), and a MapLibre Native map drawing pin, 68/95 % clouds, a corridor, candidates and unresolved, following 04 §3.3. Drag the pin to change the location. Also the queue screen and batch review (04 §2.4).
 - Test: screenshot tests for every geometry fixture at 1× and 2× font scale, light, dark and high contrast; 72 dp targets.
+- Done (see 13-progress): the review screen (slot chips, word-timed playback, edits to the outbox shown over the stored copy), the map, the queue with batch confirm and "Review all", and 30 Roborazzi screenshots plus 72 dp target checks. **Deviations:** geometry is drawn in Compose over a MapLibre basemap, not as MapLibre layers; no tile style is configured yet (`-Pfieldvoice.mapStyleUrl`); "re-speak only that field" and changing the type aren't offered; no in-vehicle mode; "Send over mobile data" turns Wi-Fi-only off.
 
 **T4.7 Hands-free end-to-end against the stub.** deps: T4.4, T4.6, T3.6.
 - Done when: a scripted run (speaker → emulator mic, or a fixture injection) shows a wake → hazard report → urgent chunk upload → stub result → spoken summary → "confirm" → `DONE`, with no touch input.
