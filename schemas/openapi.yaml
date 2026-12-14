@@ -319,6 +319,26 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /devices/attestation-challenge:
+    get:
+      operationId: getAttestationChallenge
+      security: []
+      tags: [devices]
+      summary: A key-attestation challenge for a new device key
+      description: |
+        Unauthenticated (T5.3, 10 §6.1 step 1): the phone fetches it before it makes its device key, because
+        that key signs the DPoP proof of its first token request. Pass the decoded bytes to
+        `setAttestationChallenge`; `registerDevice` accepts the resulting `attestation_chain` until
+        `expires_in` seconds after issue. Stateless, not single-use.
+      responses:
+        '200':
+          description: A challenge
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttestationChallenge' }
+
   /devices:
     post:
       operationId: registerDevice
@@ -326,7 +346,15 @@ paths:
         - oidc: [read]
       tags: [devices]
       summary: Enrol this app install
-      description: Idempotent on `install_id` (and `Idempotency-Key`). A known `install_id` returns 200.
+      description: |
+        Idempotent on `install_id` (and `Idempotency-Key`). A known `install_id` returns 200.
+
+        A new install's `attestation_chain` (T5.3) must verify: Google root, not revoked, a challenge from
+        `getAttestationChallenge`, the key in `public_key_spki`, hardware-backed, a locked and verified boot,
+        and a configured package and signing digest. Otherwise 403 `attestation_failed` with `reason`
+        (missing, bad_chain, expired, revoked, challenge, key_mismatch, not_generated, wrong_app,
+        untrusted_root, software, boot_state) and `install_id`, unless an admin allowed that install with
+        `fieldvoice-admin allow-unattested`. 503 when Google's revocation list can't be had.
       parameters:
         - $ref: '#/components/parameters/IdemKey'
       requestBody:
@@ -592,6 +620,14 @@ components:
       type: string
       pattern: '^sha-256=:[A-Za-z0-9+/]{43}=:$'
 
+    AttestationChallenge:
+      type: object
+      additionalProperties: false
+      required: [challenge, expires_in]
+      properties:
+        challenge: { type: string, pattern: '^[A-Za-z0-9_-]{16,171}$', description: base64url, no padding }
+        expires_in: { type: integer, minimum: 1 }
+
     Problem:
       type: object
       required: [type, title, status, code]
@@ -609,7 +645,8 @@ components:
             invalid_transition, version_conflict, payload_too_large, unsupported_media_type,
             digest_mismatch, idempotency_key_reused, incomplete_session, schema_invalid_fields,
             precondition_required, rate_limited, dependency_unavailable; DPoP (T5.2): use_dpop_nonce,
-            invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch.
+            invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch;
+            attestation (T5.3): attestation_failed.
             Clients must accept unknown codes.
         request_id: { type: string }
         errors:
@@ -731,6 +768,8 @@ components:
         public_key_spki: { type: string, contentEncoding: base64 }
         attestation_chain:
           type: array
+          maxItems: 10
+          description: The device key's Keystore certificate chain, leaf first, DER in base64 (T5.3).
           items: { type: string, contentEncoding: base64 }
         fcm_token: { type: string }
 

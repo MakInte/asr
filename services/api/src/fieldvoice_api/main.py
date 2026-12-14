@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import devices, reports, sessions
+from .attestation import Attestor, Challenges, RevocationList, parse_apps
 from .auth import JwksKeySource, KeySource, Verifier
 from .db import Database
 from .dpop import DpopChecker
@@ -33,7 +34,8 @@ def make_store(s: Settings) -> ObjectStore:
 
 
 def create_app(settings: Settings | None = None, *, store: ObjectStore | None = None,
-               keys: KeySource | None = None, push: PushSender | None = None) -> FastAPI:
+               keys: KeySource | None = None, push: PushSender | None = None,
+               attestor: Attestor | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -55,6 +57,11 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
         iat_window=settings.dpop_iat_window_s, nonce_ttl=settings.dpop_nonce_ttl_s,
         require_nonce=settings.dpop_require_nonce,
         nonce_secret=settings.dpop_nonce_secret.encode() if settings.dpop_nonce_secret else None)
+    app.state.attestor = attestor or Attestor(
+        challenges=Challenges(settings.dpop_nonce_secret.encode() if settings.dpop_nonce_secret else None,
+                              settings.attestation_challenge_ttl_s),
+        status=RevocationList(settings.attestation_status_url), apps=parse_apps(settings.attestation_apps),
+        allow_software=settings.attestation_allow_software)
     app.state.verifier = Verifier(keys or JwksKeySource(settings.jwks_url), issuer=settings.oidc_issuer,
                                   audience=settings.oidc_audience, algorithms=settings.oidc_algorithms,
                                   dpop=app.state.dpop)

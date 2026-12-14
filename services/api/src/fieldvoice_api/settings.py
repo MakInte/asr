@@ -35,6 +35,16 @@ class Settings(BaseSettings):
     dpop_require_nonce: bool = True
     dpop_nonce_secret: str | None = None
 
+    # Key attestation at enrolment (T5.3). Required: an enrolment without a valid attestation is refused
+    # unless an admin override exists (`fieldvoice-admin allow-unattested`). `attestation_apps` is
+    # `package:sha256-of-signing-cert[,…]`, set per environment. `allow_software` is for development only:
+    # it accepts the emulator's software attestation. Challenges are keyed from `dpop_nonce_secret`.
+    attestation_required: bool = True
+    attestation_allow_software: bool = False
+    attestation_apps: str = ""
+    attestation_challenge_ttl_s: int = 86400
+    attestation_status_url: str = "https://android.googleapis.com/attestation/status"
+
     # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
     store: Literal["s3", "file"] = "s3"
     s3_endpoint: str | None = None

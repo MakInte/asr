@@ -44,8 +44,8 @@ def app_operations() -> dict[str, tuple[str, str, frozenset[str]]]:
         if path in PUBLIC_ROUTES:
             continue
         scopes = [getattr(d.call, "accepted_scopes", None) for d in route.dependant.dependencies]
-        scopes = [s for s in scopes if s is not None]
-        assert len(scopes) == 1, f"{route.path}: every non-public route needs exactly one require(...)"
+        scopes = [s for s in scopes if s is not None] or [frozenset()]  # no require(): `security: []`
+        assert len(scopes) == 1, f"{route.path}: a route has at most one require(...)"
         for method in route.methods:
             out[route.operation_id] = (method, path, scopes[0])
     return out
@@ -58,3 +58,8 @@ def test_app_implements_every_operation_with_the_declared_scopes():
 def test_only_health_routes_are_public():
     paths = {path for path, _ in all_routes()}
     assert paths - {p for _, p, _ in spec_operations().values()} == PUBLIC_ROUTES
+
+
+def test_the_attestation_challenge_is_the_only_unauthenticated_operation():
+    # The phone fetches it before it has a key or a token (T5.3).
+    assert [op for op, (_, _, scopes) in spec_operations().items() if not scopes] == ["getAttestationChallenge"]

@@ -275,7 +275,8 @@ def events_ndjson() -> bytes:
 
 def make_settings(pg, **kw) -> Settings:
     return Settings(database_url=pg["app"], oidc_issuer=ISSUER, oidc_audience=AUDIENCE, store="file",
-                    urgent_hints_per_device_per_hour=URGENT_LIMIT, **{"dpop_nonce_secret": NONCE_SECRET, **kw})
+                    urgent_hints_per_device_per_hour=URGENT_LIMIT,
+                    **{"dpop_nonce_secret": NONCE_SECRET, "attestation_required": False, **kw})
 
 
 @pytest.fixture(scope="session")

@@ -329,8 +329,10 @@ UPLOAD_SLOT_SCOPES = ("upload", "offline_access upload organization")
 DOWNSCOPED_ONLY = "organization"
 
 # Every operation whose OpenAPI `security` does not list `upload` is a read endpoint. Derived from the spec,
-# so a new read operation is covered without editing this test.
-READ_ONLY_OPERATIONS = {op: (m, p) for op, (m, p, scopes) in spec_operations().items() if "upload" not in scopes}
+# so a new read operation is covered without editing this test. Unauthenticated ones (`security: []`, only
+# the attestation challenge, T5.3) need no token at all.
+AUTHENTICATED = {op: v for op, v in spec_operations().items() if v[2]}
+READ_ONLY_OPERATIONS = {op: (m, p) for op, (m, p, scopes) in AUTHENTICATED.items() if "upload" not in scopes}
 READ_BODIES = {
     "registerDevice": lambda: registration(),
     "putPushToken": lambda: {"fcm_token": "t"},
@@ -367,7 +369,7 @@ def test_a_token_without_read_or_upload_is_rejected_everywhere(worker):
     device = worker.enrol()
     sid, _, _ = open_session(worker, device=device)
     downscoped = {"Authorization": f"Bearer {mint(worker.sub, 'A', DOWNSCOPED_ONLY)}"}
-    for op, (method, template, _) in spec_operations().items():
+    for op, (method, template, _) in AUTHENTICATED.items():
         r = worker.client.request(method, concrete(template, sid, device), headers=downscoped)
         assert r.status_code == 403, op
         if method != "HEAD":

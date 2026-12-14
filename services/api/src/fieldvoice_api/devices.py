@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import hashlib
+import logging
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -14,13 +16,16 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.session import TrailPoint, dump
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from .attestation import StatusUnavailable, Verdict
 from .auth import READ, UPLOAD
 from .db import Database, Principal
 from .deps import db, require
 from .digest import parse_repr_digest
-from .problems import ApiError, not_found
+from .dpop import b64u
+from .problems import ApiError, not_found, unavailable
 from .sessions import ULID_RE, iso, ndjson_lines, read_body, read_json, require_media_type, validation_errors
 
+log = logging.getLogger(__name__)
 router = APIRouter(tags=["devices"])
 DeviceId = Annotated[str, Path(min_length=1, max_length=64)]
 
@@ -54,6 +59,22 @@ def check_dpop_key(p: Principal, jkt: str | None) -> None:
         raise ApiError(403, "device_key_mismatch", "public_key_spki is not the key that signed the DPoP proof")
 
 
+@router.get("/devices/attestation-challenge", operation_id="getAttestationChallenge")
+async def attestation_challenge(request: Request):
+    """Unauthenticated: the phone makes its device key before it signs in (the key signs the token request's
+    DPoP proof), so it fetches the challenge first (10 §6.1 step 1). Stateless and cheap."""
+    att = request.app.state.attestor
+    return JSONResponse({"challenge": b64u(att.challenges.issue()), "expires_in": att.challenges.ttl},
+                        headers={"Cache-Control": "no-store"})
+
+
+def attestation_refused(v: Verdict, install_id: str) -> ApiError:
+    return ApiError(403, "attestation_failed",
+                    f"key attestation failed ({v.code}): {v.detail}. An admin can allow this install once with "
+                    f"`fieldvoice-admin allow-unattested <org> {install_id} <reason>`.",
+                    extra={"reason": v.code, "install_id": install_id})
+
+
 @router.post("/devices", operation_id="registerDevice")
 async def register_device(request: Request, p: Principal = Depends(require(READ, enrolment=True)),
                           database: Database = Depends(db),
@@ -67,27 +88,68 @@ async def register_device(request: Request, p: Principal = Depends(require(READ,
         spki = base64.b64decode(reg.public_key_spki, validate=True)
     except (binascii.Error, ValueError) as e:
         raise ApiError(422, "schema_invalid_fields", "public_key_spki must be base64") from e
-    attestation = psycopg.types.json.Jsonb({"chain": reg.attestation_chain}) if reg.attestation_chain else None
-    async with database.as_principal(p, request.state.request_id) as conn:
+    rid = request.state.request_id
+    async with database.as_principal(p, rid) as conn:
+        row = await existing_device(conn, reg.install_id)
+    if row is not None:  # a repeat: the attestation was judged when the row was made
+        return confirm_existing(p, row)
+
+    # Attestation (T5.3) before the transaction: it may fetch Google's revocation list.
+    settings = request.app.state.settings
+    try:
+        verdict: Verdict = await asyncio.to_thread(request.app.state.attestor.verify, reg.attestation_chain, spki)
+    except StatusUnavailable as e:
+        raise unavailable(str(e)) from e
+    if verdict.ok:
+        status = "dev" if verdict.dev_flag else "verified"
+    else:
+        status = "override" if settings.attestation_required else "failed"
+    attestation = {"chain": reg.attestation_chain, "verdict": verdict.summary()} if reg.attestation_chain else \
+        {"verdict": verdict.summary()}
+
+    async with database.as_principal(p, rid) as conn:
         row = await (await conn.execute(
             """INSERT INTO app.device (org_id, user_id, install_id, platform, manufacturer, model, os_sdk,
-                   app_version, public_key, attestation, push_token)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   app_version, public_key, attestation, attestation_status, push_token)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                ON CONFLICT (org_id, install_id) DO NOTHING RETURNING id, enrolled_at, jkt""",
             (p.org_id, p.user_id, reg.install_id, reg.platform, reg.manufacturer, reg.model, reg.os_sdk,
-             reg.app_version, spki, attestation, reg.fcm_token))).fetchone()
-        if row is not None:
+             reg.app_version, spki, psycopg.types.json.Jsonb(attestation), status, reg.fcm_token))).fetchone()
+        if row is None:  # a concurrent registration of this install won
+            row = await existing_device(conn, reg.install_id)
+        else:
             check_dpop_key(p, row["jkt"])  # raising here rolls the insert back
+            if status == "override":
+                await use_override(conn, reg.install_id, row["id"], verdict)  # or raises, rolling back
             return JSONResponse(device_view(row), status_code=201)
-        row = await (await conn.execute(
-            "SELECT id, user_id, enrolled_at, revoked_at, jkt FROM app.device WHERE install_id = %s",
-            (reg.install_id,))).fetchone()
+    return confirm_existing(p, row)
+
+
+async def existing_device(conn, install_id: str):
+    return await (await conn.execute(
+        "SELECT id, user_id, enrolled_at, revoked_at, jkt FROM app.device WHERE install_id = %s",
+        (install_id,))).fetchone()
+
+
+def confirm_existing(p: Principal, row) -> JSONResponse:
     if row["user_id"] != p.user_id:
         raise ApiError(403, "device_not_owned", "this install is enrolled to another user")
     if row["revoked_at"] is not None:
         raise ApiError(403, "device_revoked", "this install was revoked; reinstall to enrol again")
     check_dpop_key(p, row["jkt"])
     return JSONResponse(device_view(row), status_code=200)
+
+
+async def use_override(conn, install_id: str, device_id: UUID, verdict: Verdict) -> None:
+    """10 §6.5: no valid attestation, so the enrolment needs an unused admin override for this install."""
+    o = await (await conn.execute(
+        """UPDATE app.attestation_override SET used_at = now(), device_id = %s
+           WHERE install_id = %s AND used_at IS NULL RETURNING reason, granted_by""",
+        (device_id, install_id))).fetchone()
+    if o is None:
+        raise attestation_refused(verdict, install_id)
+    log.warning("device %s enrolled without a valid attestation (%s: %s) under the override by %s: %s",
+                device_id, verdict.code, verdict.detail, o["granted_by"], o["reason"])
 
 
 async def own_device_or_404(conn, p: Principal, device_id: str) -> UUID:
