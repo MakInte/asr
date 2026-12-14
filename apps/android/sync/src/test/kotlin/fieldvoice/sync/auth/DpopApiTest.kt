@@ -23,7 +23,8 @@ class DpopApiTest {
     private val h = AuthHarness()
     private val signer = DpopSigner(SoftDeviceKey(), clock = { h.now })
     private val dpop = SenderConstraint.Dpop(signer)
-    private val m = AuthManager(h.store, TokenEndpoint(h.http, h.config.endpoints, h.config.clientId, dpop), dpop,
+    // No constraint passed: AuthManager takes the endpoint's, so API calls can't silently stay Bearer.
+    private val m = AuthManager(h.store, TokenEndpoint(h.http, h.config.endpoints, h.config.clientId, dpop),
         clock = { h.now }, onSignInRequired = { h.notices += it })
     private val clients = ApiClients(h.config, h.http, m)
     private val sid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"

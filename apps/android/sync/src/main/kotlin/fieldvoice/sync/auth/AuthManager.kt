@@ -51,7 +51,8 @@ sealed interface SignInOutcome {
 class AuthManager(
     private val store: SecretStore,
     private val endpoint: TokenEndpoint,
-    val constraint: SenderConstraint = SenderConstraint.Bearer,
+    /** How tokens are presented. Defaults to the token endpoint's, so DPoP is configured in one place. */
+    val constraint: SenderConstraint = endpoint.constraint,
     private val clock: () -> Long = System::currentTimeMillis,
     private val skewMs: Long = 60_000,
     private val onSignInRequired: (AuthState.SignInRequired) -> Unit = {},

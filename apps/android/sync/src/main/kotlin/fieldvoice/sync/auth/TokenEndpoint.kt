@@ -42,7 +42,7 @@ class TokenEndpoint(
     private val http: OkHttpClient,
     private val endpoints: OidcEndpoints,
     private val clientId: String,
-    private val constraint: SenderConstraint = SenderConstraint.Bearer,
+    val constraint: SenderConstraint = SenderConstraint.Bearer,
 ) {
     /** Authorization code + PKCE verifier → tokens (RFC 7636 §4.5). */
     fun exchangeCode(code: String, codeVerifier: String, redirectUri: String): TokenResult = post(
