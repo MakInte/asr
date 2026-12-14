@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import struct
 from dataclasses import dataclass
 
@@ -222,3 +223,30 @@ def decrypt_fve1(key: StreamingKey, data: bytes, file_aad: bytes) -> bytes:
 
 def file_aad(session_id: str, path: str) -> bytes:
     return f"fv1|{session_id}|{path}".encode()
+
+
+def encrypt_stream(key: StreamingKey, plain: bytes, aad: bytes) -> bytes:
+    """One Tink AES-GCM-HKDF streaming ciphertext, as the phone writes it (tests and the dev tools)."""
+    header_len = 1 + key.derived_key_size + 7
+    salt, prefix = os.urandom(key.derived_key_size), os.urandom(7)
+    gcm = AESGCM(HKDF(algorithm=hashes.SHA256(), length=key.derived_key_size, salt=salt, info=aad).derive(key.key_value))
+    sizes, pos, seg, out = key.segment_size - 16, 0, 0, [bytes([header_len]) + salt + prefix]
+    while True:
+        size = sizes - header_len if seg == 0 else sizes
+        last = pos + size >= len(plain)
+        nonce = prefix + struct.pack(">I", seg) + (b"\x01" if last else b"\x00")
+        out.append(gcm.encrypt(nonce, plain[pos:pos + size], None))
+        if last:
+            return b"".join(out)
+        pos += size
+        seg += 1
+
+
+def encrypt_fve1(key: StreamingKey, plain: bytes, file_aad: bytes, record_bytes: int = 1 << 16) -> bytes:
+    """An FVE1 file: an empty record 0 (as the phone opens one), then [plain] in records of [record_bytes]."""
+    parts = [b""] + [plain[i:i + record_bytes] for i in range(0, len(plain), record_bytes)]
+    out = [FVE1_MAGIC]
+    for i, p in enumerate(parts):
+        ct = encrypt_stream(key, p, file_aad + b"\x00rec" + struct.pack(">I", i))
+        out.append(struct.pack(">I", len(ct)) + ct)
+    return b"".join(out)

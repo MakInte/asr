@@ -116,6 +116,13 @@ paths:
         the same sha256 returns 200 `duplicate`; with a different sha256 it returns 409
         `chunk_digest_mismatch` (a seq is never reused for other content). A body that does not
         match its `Repr-Digest` returns 422 `digest_mismatch`. Maximum 8 MiB.
+
+        Hardened mode (T5.8, 12 R3): when the sealed manifest carries `enc`, every chunk is sent as the
+        phone stores it, an FVE1 file (`application/vnd.fieldvoice.fve1`), and `Repr-Digest` and the
+        receipt's `sha256` are over that ciphertext. A session's chunks are all encrypted or all
+        plaintext, matching the manifest (else 409 `session_conflict`). The plaintext digest the manifest
+        lists is checked by the test decrypt at completion (`finalizeSession`). 503
+        `hardened_unavailable` when this server can't open hardened sessions.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
         - name: X-Chunk-Offset-Ms
@@ -132,6 +139,8 @@ paths:
         content:
           audio/flac:
             schema: { type: string, contentMediaType: audio/flac }
+          application/vnd.fieldvoice.fve1:
+            schema: { type: string, contentMediaType: application/vnd.fieldvoice.fve1 }
       responses:
         '201':
           description: Stored
@@ -269,6 +278,15 @@ paths:
         409 `session_conflict`. 200 when every chunk and event part is stored (pipeline queued,
         `receipt` present); 202 when parts are missing (`missing`, `missing_event_parts`; `receipt`
         is null). The receipt is signed with the org's receipt key (12 R4, see `FinalizeReceipt`).
+
+        A hardened session (manifest `enc`, T5.8) gets its receipt only after a test decrypt (10 §4.10):
+        the server opens `enc.wrapped_dek` through its unwrap service (`enc.kid` must be one of the org's
+        upload keys, else 422 `schema_invalid_fields`), decrypts every chunk, and checks the FLAC header
+        and the manifest's plaintext digest. A key that doesn't open or a chunk that doesn't decrypt is
+        422 `decrypt_failed`; decrypted audio that isn't what the manifest lists is 422
+        `chunk_plaintext_mismatch`; an unwrap service that can't be reached is 503
+        `hardened_unavailable`. On any of these the session stays `receiving` and may be finalized
+        again. The receipt's chunk digests are then the manifest's plaintext digests.
       requestBody:
         required: true
         content:
@@ -648,7 +666,8 @@ components:
             digest_mismatch, idempotency_key_reused, incomplete_session, schema_invalid_fields,
             precondition_required, rate_limited, dependency_unavailable; DPoP (T5.2): use_dpop_nonce,
             invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch;
-            attestation (T5.3): attestation_failed; signed manifest (T5.4): manifest_signature_invalid.
+            attestation (T5.3): attestation_failed; signed manifest (T5.4): manifest_signature_invalid;
+            hardened mode (T5.8): decrypt_failed, chunk_plaintext_mismatch, hardened_unavailable.
             Clients must accept unknown codes.
         request_id: { type: string }
         errors:
@@ -697,6 +716,9 @@ components:
         seq: { type: integer, minimum: 1 }
         sha256: { $ref: '#/components/schemas/Sha256Hex' }
         received_at: { type: string, format: date-time }
+        encrypted:
+          type: boolean
+          description: The chunk was stored as FVE1 ciphertext (hardened mode); `sha256` is over the ciphertext.
 
     PartReceipt:
       type: object

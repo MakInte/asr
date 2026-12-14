@@ -18,13 +18,15 @@ from .auth import READ, UPLOAD
 from .db import Database, Principal
 from .deps import db, require, store
 from .digest import jcs, parse_repr_digest, repr_digest
-from .signing import OrgKey, SignatureError, verify_manifest
+from .hardened import FVE1_MAGIC, DecryptError, StreamingKey, decrypt_fve1, file_aad, info
 from .problems import ApiError, not_found
 from .push import session_device_token
 from .push import sync as push_sync
 from .report_store import create_placeholder, create_stub_result, session_reports, stub_result
+from .signing import OrgKey, SignatureError, verify_manifest
 from .store import ObjectStore
 from .stub import HEADER as STUB_HEADER
+from .unwrap import UnwrapUnavailable
 
 router = APIRouter(tags=["sessions"])
 
@@ -33,6 +35,7 @@ Sid = Annotated[str, Path(pattern=ULID_RE)]
 Seq = Annotated[int, Path(ge=1, le=9999)]
 Part = Annotated[int, Path(ge=1, le=9999)]
 FLAC_MAGIC = b"fLaC"
+FVE1_TYPE = "application/vnd.fieldvoice.fve1"  # a hardened chunk: the phone's FVE1 ciphertext (T5.8)
 POLL_AFTER_S = 10
 
 
@@ -116,6 +119,17 @@ async def stored_chunks(conn, sid: str) -> dict[int, bytes]:
     return {r["seq"]: bytes(r["sha256"]) for r in rows}
 
 
+async def stored_encryption(conn, sid: str) -> dict[int, bool]:
+    rows = await (await conn.execute(
+        "SELECT seq, encrypted FROM app.audio_chunk WHERE session_id = %s", (sid,))).fetchall()
+    return {r["seq"]: r["encrypted"] for r in rows}
+
+
+def hardened(row) -> bool:
+    """The sealed manifest declares hardened mode (an `enc` block): every chunk must come encrypted."""
+    return row["manifest"] is not None and row["manifest"].get("enc") is not None
+
+
 async def stored_parts(conn, sid: str) -> set[int]:
     rows = await (await conn.execute("SELECT part FROM app.session_events_part WHERE session_id = %s", (sid,))).fetchall()
     return {r["part"] for r in rows}
@@ -134,15 +148,56 @@ def missing_of(row, chunks: dict[int, bytes], parts: set[int]) -> tuple[list[int
             sorted(set(range(1, row["events_parts"] + 1)) - parts))
 
 
-async def mark_complete_if_done(conn, row, chunks: dict[int, bytes], parts: set[int]):
-    """receiving → queued when the finalized set is all here (09 §5.1). Returns the current row."""
+async def mark_complete_if_done(conn, request: Request, row, chunks: dict[int, bytes], parts: set[int]):
+    """receiving → queued when the finalized set is all here (09 §5.1). Returns the current row. A hardened
+    session completes only after its test decrypt (10 §4.10): no receipt for audio the server can't read."""
     missing, missing_parts = missing_of(row, chunks, parts)
     if row["manifest"] is not None and not missing and not missing_parts and row["state"] == "receiving":
+        tested = hardened(row) and await test_decrypt(conn, request, row)
         # The assemble job is deferred here once the pipeline exists (separate server plan).
         row = await (await conn.execute(
-            """UPDATE app.session SET state = 'queued', completed_at = now()
-               WHERE id = %s RETURNING *""", (row["id"],))).fetchone()
+            """UPDATE app.session SET state = 'queued', completed_at = now(),
+                   test_decrypted_at = CASE WHEN %s THEN now() END
+               WHERE id = %s RETURNING *""", (tested, row["id"]))).fetchone()
     return row
+
+
+async def test_decrypt(conn, request: Request, row) -> bool:
+    """12 R3, 10 §4.10: open the Session key through the unwrap service, decrypt every chunk, and check the
+    FLAC header and the plaintext digest the signed manifest names. Raises (and the request's transaction
+    rolls back) on any failure; the phone keeps everything, since it gets no receipt."""
+    unwrapper = request.app.state.unwrapper
+    if unwrapper is None:
+        raise ApiError(503, "hardened_unavailable", "this server can't open hardened sessions now")
+    enc, sid = row["manifest"]["enc"], row["id"]
+    try:
+        keyset = await unwrapper.unwrap(enc["kid"], _b64u(enc["wrapped_dek"]), info(sid))
+        key = StreamingKey.from_keyset(keyset)
+    except UnwrapUnavailable as e:
+        raise ApiError(503, "hardened_unavailable", str(e)) from e
+    except DecryptError as e:
+        raise ApiError(422, "decrypt_failed", f"the session key doesn't open: {e}") from e
+    files = {c["seq"]: c for c in row["manifest"]["audio"]["chunks"]}
+    rows = await (await conn.execute(
+        "SELECT seq, object_key FROM app.audio_chunk WHERE session_id = %s ORDER BY seq", (sid,))).fetchall()
+    for r in rows:
+        c = files[r["seq"]]
+        data = await request.app.state.store.get(r["object_key"])
+        try:
+            plain = decrypt_fve1(key, data, file_aad(sid, c["file"]))
+        except DecryptError as e:
+            raise ApiError(422, "decrypt_failed", f"chunk {r['seq']} doesn't decrypt: {e}") from e
+        if not plain.startswith(FLAC_MAGIC):
+            raise ApiError(422, "chunk_plaintext_mismatch", f"chunk {r['seq']} is not a FLAC stream once decrypted")
+        if hashlib.sha256(plain).hexdigest() != c["sha256"] or len(plain) != c["bytes"]:
+            raise ApiError(422, "chunk_plaintext_mismatch", f"chunk {r['seq']} doesn't match the manifest's digest")
+    return True
+
+
+def _b64u(s: str) -> bytes:
+    import base64
+
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
 async def result_push_token(conn, request: Request, before, after) -> str | None:
@@ -175,9 +230,11 @@ def receipt(row, chunks: dict[int, bytes], key: OrgKey | None, endorsements: lis
     `endorsements` lets a phone follow a key rotation from the key it pinned (signing.py)."""
     if row["completed_at"] is None or key is None:
         return None
+    # A hardened session's stored digests are over ciphertext; the test decrypt proved the manifest's.
+    digests = expected_digests(row) if hardened(row) else chunks
     fields = {
         "session_id": row["id"],
-        "chunks": [{"seq": s, "sha256": chunks[s].hex()} for s in sorted(chunks)],
+        "chunks": [{"seq": s, "sha256": digests[s].hex()} for s in sorted(chunks)],
         "manifest_sha256": bytes(row["manifest_sha256"]).hex(),
         "stored_at": iso(row["completed_at"]),
     }
@@ -290,66 +347,82 @@ async def put_chunk(
     declared = parse_repr_digest(repr_digest_header)
     if offset_ms is None or duration_ms is None:
         raise ApiError(400, "invalid_request", "X-Chunk-Offset-Ms and X-Chunk-Duration-Ms are required")
-    require_media_type(request, "audio/flac")
+    require_media_type(request, "audio/flac", FVE1_TYPE)
+    # Hardened (T5.8, 12 R3): the ciphertext as the phone stores it; Repr-Digest is over those bytes.
+    encrypted = request.headers.get("content-type", "").split(";")[0].strip().lower() == FVE1_TYPE
+    if encrypted and request.app.state.unwrapper is None:
+        raise ApiError(503, "hardened_unavailable", "this server can't open hardened sessions now")
     rid = request.state.request_id
 
     # 1–2. The session is the caller's and accepts chunks; an existing row decides 200 or 409.
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True)
-        check_chunk_allowed(row, seq, declared)
+        check_chunk_allowed(row, seq, declared, encrypted, await stored_encryption(conn, sid))
         dup = await (await conn.execute(
-            "SELECT sha256, received_at FROM app.audio_chunk WHERE session_id = %s AND seq = %s", (sid, seq))).fetchone()
+            "SELECT sha256, received_at, encrypted FROM app.audio_chunk WHERE session_id = %s AND seq = %s",
+            (sid, seq))).fetchone()
     if dup is not None:
-        return chunk_dup_or_conflict(seq, bytes(dup["sha256"]), declared, dup["received_at"])
+        return chunk_dup_or_conflict(seq, bytes(dup["sha256"]), declared, dup["received_at"], dup["encrypted"])
 
     # 3. Bounded read (413), then 4. the digest (422). Nothing is stored before both pass.
     body = await read_body(request, request.app.state.settings.max_chunk_bytes)
-    if not body.startswith(FLAC_MAGIC):
-        raise ApiError(415, "unsupported_media_type", "not a FLAC stream")
+    if not body.startswith(FVE1_MAGIC if encrypted else FLAC_MAGIC):
+        raise ApiError(415, "unsupported_media_type", "not an FVE1 file" if encrypted else "not a FLAC stream")
     actual = hashlib.sha256(body).digest()
     if actual != declared:
         raise ApiError(422, "digest_mismatch", "body does not match Repr-Digest")
 
     # The key carries the digest, so a racing PUT with other bytes can never overwrite stored evidence.
-    key = f"{object_prefix(p, sid)}/audio/{seq:05d}-{actual.hex()[:16]}.flac"
-    await objects.put(key, body, "audio/flac")
+    ext, ctype = ("fve1", FVE1_TYPE) if encrypted else ("flac", "audio/flac")
+    key = f"{object_prefix(p, sid)}/audio/{seq:05d}-{actual.hex()[:16]}.{ext}"
+    await objects.put(key, body, ctype)
 
     # 5. Row + state change in one transaction; 6. commit, then answer.
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True, lock=True)
-        check_chunk_allowed(row, seq, actual)
+        check_chunk_allowed(row, seq, actual, encrypted, await stored_encryption(conn, sid))
         ins = await (await conn.execute(
-            """INSERT INTO app.audio_chunk (org_id, session_id, seq, object_key, sha256, bytes, offset_ms, dur_ms)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING received_at""",
-            (p.org_id, sid, seq, key, actual, len(body), offset_ms, duration_ms))).fetchone()
+            """INSERT INTO app.audio_chunk (org_id, session_id, seq, object_key, sha256, bytes, offset_ms, dur_ms,
+                   encrypted)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING received_at""",
+            (p.org_id, sid, seq, key, actual, len(body), offset_ms, duration_ms, encrypted))).fetchone()
         if ins is None:
             dup = await (await conn.execute(
-                "SELECT sha256, received_at FROM app.audio_chunk WHERE session_id = %s AND seq = %s",
+                "SELECT sha256, received_at, encrypted FROM app.audio_chunk WHERE session_id = %s AND seq = %s",
                 (sid, seq))).fetchone()
-            return chunk_dup_or_conflict(seq, bytes(dup["sha256"]), actual, dup["received_at"])
-        done = await mark_complete_if_done(conn, row, await stored_chunks(conn, sid), await stored_parts(conn, sid))
+            return chunk_dup_or_conflict(seq, bytes(dup["sha256"]), actual, dup["received_at"], dup["encrypted"])
+        done = await mark_complete_if_done(conn, request, row, await stored_chunks(conn, sid),
+                                           await stored_parts(conn, sid))
         token = await result_push_token(conn, request, row, done)
     await push_result_ready(request, token)
-    return JSONResponse({"status": "stored", "seq": seq, "sha256": actual.hex(), "received_at": iso(ins["received_at"])},
-                        status_code=201)
+    return JSONResponse({"status": "stored", "seq": seq, "sha256": actual.hex(), "received_at": iso(ins["received_at"]),
+                         "encrypted": encrypted}, status_code=201)
 
 
-def check_chunk_allowed(row, seq: int, digest: bytes) -> None:
+def check_chunk_allowed(row, seq: int, digest: bytes, encrypted: bool, stored: dict[int, bool]) -> None:
     if row["state"] not in ("receiving", "queued"):
         raise ApiError(409, "invalid_transition", f"session is {row['state']}")
+    # One session, one mode: a mix of encrypted and plaintext chunks is refused (12 R3).
+    if any(e != encrypted for s, e in stored.items() if s != seq):
+        raise ApiError(409, "session_conflict", "the session's other chunks were uploaded "
+                       + ("in plaintext" if encrypted else "encrypted"))
     expected = expected_digests(row)
     if row["manifest"] is not None:
         if seq not in expected:
             raise ApiError(409, "session_conflict", f"the sealed manifest has no chunk {seq}")
-        if expected[seq] != digest:
+        if hardened(row) != encrypted:
+            raise ApiError(409, "session_conflict", "the manifest declares hardened mode: chunks must be encrypted"
+                           if hardened(row) else "the manifest has no enc block: chunks can't be encrypted")
+        # An encrypted chunk's digest is over ciphertext; its plaintext digest is checked by the test decrypt.
+        if not encrypted and expected[seq] != digest:
             raise ApiError(409, "chunk_digest_mismatch", f"the sealed manifest lists another digest for chunk {seq}")
 
 
-def chunk_dup_or_conflict(seq: int, stored: bytes, sent: bytes, received_at) -> JSONResponse:
+def chunk_dup_or_conflict(seq: int, stored: bytes, sent: bytes, received_at, encrypted: bool) -> JSONResponse:
     if stored != sent:
         raise ApiError(409, "chunk_digest_mismatch", f"chunk {seq} is already stored with another digest")
-    return JSONResponse({"status": "duplicate", "seq": seq, "sha256": stored.hex(), "received_at": iso(received_at)},
-                        status_code=200)
+    return JSONResponse({"status": "duplicate", "seq": seq, "sha256": stored.hex(), "received_at": iso(received_at),
+                         "encrypted": encrypted}, status_code=200)
 
 
 @router.head("/sessions/{sid}/chunks/{seq}", operation_id="headChunk")
@@ -404,7 +477,8 @@ async def put_events(
                 (sid, part))).fetchone()
             return part_dup_or_conflict(part, bytes(dup["sha256"]), actual, dup["received_at"])
         await insert_context_events(conn, p, sid, events)
-        done = await mark_complete_if_done(conn, row, await stored_chunks(conn, sid), await stored_parts(conn, sid))
+        done = await mark_complete_if_done(conn, request, row, await stored_chunks(conn, sid),
+                                           await stored_parts(conn, sid))
         token = await result_push_token(conn, request, row, done)
     await push_result_ready(request, token)
     return JSONResponse({"status": "stored", "part": part, "sha256": actual.hex(), "received_at": iso(ins["received_at"])},
@@ -539,15 +613,21 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
                 (psycopg.types.json.Jsonb(body.manifest), manifest_sha, body.manifest_jws, len(seqs),
                  body.events_parts, sid))).fetchone()
         chunks, parts = await stored_chunks(conn, sid), await stored_parts(conn, sid)
+        encryption = await stored_encryption(conn, sid)
         expected = expected_digests(row)
+        if hardened(row):
+            await check_upload_key(conn, row["manifest"]["enc"]["kid"])
         for seq, sha in chunks.items():
             if seq not in expected:
                 raise ApiError(409, "session_conflict", f"chunk {seq} is stored but not in the manifest")
-            if expected[seq] != sha:
+            if encryption[seq] != hardened(row):
+                raise ApiError(409, "session_conflict", f"chunk {seq} was stored {'encrypted' if encryption[seq] else 'in plaintext'}"
+                               f" but the manifest {'declares' if hardened(row) else 'has no'} hardened mode")
+            if not encryption[seq] and expected[seq] != sha:
                 raise ApiError(409, "chunk_digest_mismatch", f"chunk {seq} is stored with another digest")
         if any(part > body.events_parts for part in parts):
             raise ApiError(409, "session_conflict", "more event parts are stored than declared")
-        before, row = row, await mark_complete_if_done(conn, row, chunks, parts)
+        before, row = row, await mark_complete_if_done(conn, request, row, chunks, parts)
         token = await result_push_token(conn, request, before, row)
         view = session_view(row, chunks, parts)
         keys = request.app.state.receipt_keys
@@ -555,6 +635,12 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
         rcpt = receipt(row, chunks, key, await keys.endorsements(conn) if key else [])
     await push_result_ready(request, token)
     return JSONResponse({"session": view, "receipt": rcpt}, status_code=200 if rcpt else 202)
+
+
+async def check_upload_key(conn, kid: str) -> None:
+    """The manifest's `enc` names one of the caller's org's upload keys (RLS scopes the table)."""
+    if await (await conn.execute("SELECT 1 FROM app.upload_key WHERE kid = %s", (kid,))).fetchone() is None:
+        raise ApiError(422, "schema_invalid_fields", f"enc.kid {kid} is not an upload key of this org")
 
 
 async def check_manifest_signature(conn, device_id, body: FinalizeBody) -> None:
