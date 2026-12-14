@@ -34,6 +34,7 @@ EXPECTED = {
     ("head", "/sessions/{sid}/chunks/{seq}"): "headChunk",
     ("put", "/sessions/{sid}/events/{part}"): "putEvents",
     ("put", "/sessions/{sid}/partial-events"): "putPartialEvents",  # hazard fast path (T3.6)
+    ("put", "/sessions/{sid}/draft"): "putDraft",  # the phone's draft transcript (T5.17)
     ("post", "/sessions/{sid}/finalize"): "finalizeSession",
     ("get", "/sessions/{sid}/result"): "getSessionResult",
     ("get", "/devices/attestation-challenge"): "getAttestationChallenge",  # unauthenticated (T5.3)
@@ -44,9 +45,10 @@ EXPECTED = {
     ("post", "/reports/{rid}/revisions"): "reviseReport",
 }
 
-# 12 R5 (+ session create and event parts, which are part of the same upload; see 13-progress T0.7 and T3.6).
-UPLOAD_ONLY_ALLOWED = {"putSession", "putChunk", "headChunk", "putEvents", "putPartialEvents", "finalizeSession",
-                       "putTrailBatch"}
+# 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
+# T3.6 and T5.17).
+UPLOAD_ONLY_ALLOWED = {"putSession", "putChunk", "headChunk", "putEvents", "putPartialEvents", "putDraft",
+                       "finalizeSession", "putTrailBatch"}
 
 
 def test_operation_set_is_the_minimum_slice():

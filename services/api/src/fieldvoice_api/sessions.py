@@ -11,7 +11,7 @@ from uuid import UUID
 import psycopg
 from fastapi import APIRouter, Depends, Header, Path, Request, Response
 from fastapi.responses import JSONResponse
-from fieldvoice_core.session import SessionManifest, SessionOpen, dump, open_conflicts, parse_event
+from fieldvoice_core.session import DraftTranscript, SessionManifest, SessionOpen, dump, open_conflicts, parse_event
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .auth import READ, UPLOAD
@@ -37,6 +37,7 @@ Part = Annotated[int, Path(ge=1, le=9999)]
 FLAC_MAGIC = b"fLaC"
 FVE1_TYPE = "application/vnd.fieldvoice.fve1"  # a hardened chunk: the phone's FVE1 ciphertext (T5.8)
 POLL_AFTER_S = 10
+MAX_DRAFT_BYTES = 2 * 1024 * 1024  # 20 000 words (the schema's cap) at ~80 bytes each, with room
 
 
 # ---- helpers ---------------------------------------------------------------------------------
@@ -544,6 +545,96 @@ def check_partial_allowed(row) -> None:
         raise ApiError(409, "invalid_transition", f"session is {row['state']}{' and finalized' if row['manifest'] is not None else ''}")
 
 
+# ---- PUT /sessions/{sid}/draft ---------------------------------------------------------------
+
+
+@router.put("/sessions/{sid}/draft", operation_id="putDraft")
+async def put_draft(
+    sid: Sid, request: Request,
+    repr_digest_header: Annotated[str | None, Header(alias="Repr-Digest")] = None,
+    p: Principal = Depends(require(UPLOAD, READ)), database: Database = Depends(db),
+    objects: ObjectStore = Depends(store),
+):
+    """The phone's on-device draft transcript, `draft.json` (plan T5.17). Kept as the phone's preview: the
+    pipeline never extracts from it (it transcribes the audio itself), so nothing here feeds a report."""
+    declared = parse_repr_digest(repr_digest_header)
+    require_media_type(request, "application/json")
+    rid = request.state.request_id
+    async with database.as_principal(p, rid) as conn:
+        row = await load_session(conn, p, sid, own=True)
+        check_draft_allowed(row, declared, await stored_encryption(conn, sid))
+        dup = await stored_draft(conn, sid)
+    if dup is not None:
+        return draft_dup_or_conflict(dup, declared)
+
+    body = await read_body(request, MAX_DRAFT_BYTES)
+    actual = hashlib.sha256(body).digest()
+    if actual != declared:
+        raise ApiError(422, "digest_mismatch", "body does not match Repr-Digest")
+    try:
+        draft = DraftTranscript.model_validate_json(body)
+    except ValidationError as e:
+        raise ApiError(422, "schema_invalid_fields", "body does not match draft-transcript.schema.json",
+                       errors=validation_errors(e)) from e
+    if draft.session_id != sid:
+        raise ApiError(422, "schema_invalid_fields", "session_id must equal the path id")
+
+    key = f"{object_prefix(p, sid)}/draft-{actual.hex()[:16]}.json"
+    await objects.put(key, body, "application/json")
+
+    async with database.as_principal(p, rid) as conn:
+        row = await load_session(conn, p, sid, own=True, lock=True)
+        check_draft_allowed(row, actual, await stored_encryption(conn, sid))
+        ins = await (await conn.execute(
+            """INSERT INTO app.session_draft (org_id, session_id, object_key, sha256, bytes, engine, model_id,
+                   n_words, audio_ms)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING *""",
+            (p.org_id, sid, key, actual, len(body), draft.engine.id, draft.engine.model_id, len(draft.words),
+             draft.audio_ms))).fetchone()
+        if ins is None:
+            return draft_dup_or_conflict(await stored_draft(conn, sid), actual)
+    return JSONResponse(draft_receipt("stored", ins), status_code=201)
+
+
+async def stored_draft(conn, sid: str):
+    return await (await conn.execute("SELECT * FROM app.session_draft WHERE session_id = %s", (sid,))).fetchone()
+
+
+def check_draft_allowed(row, digest: bytes, encryption: dict[int, bool]) -> None:
+    if row["state"] not in ("receiving", "queued"):
+        raise ApiError(409, "invalid_transition", f"session is {row['state']}")
+    # The audio of a hardened session is readable only with the org's key (12 R3): its words don't travel in
+    # plaintext beside it.
+    if hardened(row) or any(encryption.values()):
+        raise ApiError(409, "session_conflict", "a hardened session does not upload a plaintext draft")
+    if row["manifest"] is not None:
+        listed = (row["manifest"].get("files") or {}).get("draft")
+        if listed is None:
+            raise ApiError(409, "session_conflict", "the sealed manifest lists no draft")
+        if bytes.fromhex(listed["sha256"]) != digest:
+            raise ApiError(409, "session_conflict", "the sealed manifest lists another draft digest")
+
+
+def check_manifest_draft(manifest: dict[str, Any], draft) -> None:
+    """Finalize: a stored draft must be the one the manifest lists."""
+    if draft is None:
+        return
+    listed = (manifest.get("files") or {}).get("draft")
+    if listed is None or bytes.fromhex(listed["sha256"]) != bytes(draft["sha256"]):
+        raise ApiError(409, "session_conflict", "a draft is stored that the manifest does not list")
+
+
+def draft_dup_or_conflict(dup, sent: bytes) -> JSONResponse:
+    if bytes(dup["sha256"]) != sent:
+        raise ApiError(409, "chunk_digest_mismatch", "a draft is already stored with another digest")
+    return JSONResponse(draft_receipt("duplicate", dup), status_code=200)
+
+
+def draft_receipt(status: str, row) -> dict[str, Any]:
+    return {"status": status, "sha256": bytes(row["sha256"]).hex(), "words": row["n_words"],
+            "received_at": iso(row["received_at"])}
+
+
 def event_row(p: Principal, sid: str, e) -> tuple:
     d = dump(e)
     lat, lon = (d.get("lat"), d.get("lon")) if e.type == "location" else (None, None)
@@ -602,6 +693,7 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
         conflicts = open_conflicts(row["open_body"], dump(manifest))
         if conflicts:
             raise ApiError(409, "session_conflict", f"manifest differs from the session open: {', '.join(conflicts)}")
+        check_manifest_draft(body.manifest, await stored_draft(conn, sid))
         if row["manifest"] is not None:
             if bytes(row["manifest_sha256"]) != manifest_sha or row["events_parts"] != body.events_parts:
                 raise ApiError(409, "session_conflict", "the session was already finalized with another manifest")

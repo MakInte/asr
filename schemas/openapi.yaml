@@ -257,6 +257,55 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /sessions/{sid}/draft:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    put:
+      operationId: putDraft
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: The phone's on-device draft transcript (`draft.json`, idempotent)
+      description: |
+        Plan T5.17. Sent before finalize when the sealed manifest lists it (`files.draft`); the body must be
+        those exact bytes (`Repr-Digest`, else 422 `digest_mismatch`) and valid against
+        draft-transcript.schema.json with `session_id` equal to the path (else 422). Once the session is
+        finalized, a draft the manifest doesn't list, or lists with another digest, is 409 `session_conflict`;
+        finalize likewise refuses a manifest that disagrees with a stored draft. The same bytes again are
+        200 `duplicate`, other bytes 409 `chunk_digest_mismatch`. A hardened session (T5.8) never sends a
+        plaintext draft: 409 `session_conflict`. Accepted while the session is `receiving` or `queued`
+        (else 409 `invalid_transition`). The draft is optional: it never holds up completion or the
+        receipt. **The server keeps it as the phone's preview and never extracts from it** (the pipeline
+        transcribes the audio itself).
+      parameters:
+        - $ref: '#/components/parameters/ReprDigest'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './draft-transcript.schema.json'
+      responses:
+        '200':
+          description: Already stored with the same digest
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftReceipt' }
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftReceipt' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /sessions/{sid}/finalize:
     parameters:
       - $ref: '#/components/parameters/Sid'
@@ -736,6 +785,15 @@ components:
         status: { const: stored }
         events: { type: integer, minimum: 0, description: Lines in this copy }
         sha256: { $ref: '#/components/schemas/Sha256Hex' }
+
+    DraftReceipt:
+      type: object
+      required: [status, sha256, words]
+      properties:
+        status: { enum: [stored, duplicate] }
+        sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        words: { type: integer, minimum: 0 }
+        received_at: { type: string, format: date-time }
 
     FinalizeRequest:
       type: object
