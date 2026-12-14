@@ -57,13 +57,13 @@ object DialogTable {
     private fun capturing() = CapturingSlotAnswer(EXPLICIT, 1, slot(EXPLICIT, "location"), S1, at(15_000))
     private fun undo(r: ReviewSubject = IMPLICIT) = UndoWindow(r, 1, at(5_000))
 
-    private const val REVIEW = "Pole 1432 leaning. Oak Avenue. Medium severity. Say confirm, change, or cancel."
+    private const val REVIEW = "Pole 1432 leaning. Oak Avenue. Medium severity. Say yes confirm, change location, or cancel recording."
     private val ENTER = "KeywordSet(REVIEW)"
     private val LEAVE = "KeywordSet(IDLE)"
     private val SENT = listOf("Submit(confirm v3)", "Earcon(CONFIRMED)", "Speak(\"Sent.\")", LEAVE)
     private val DELETED = listOf("Submit(discard v3)", "Earcon(DISCARDED)", "Speak(\"Deleted. You can restore it on your phone for 24 hours.\")", LEAVE)
     private val DEFERRED = listOf("MarkDeferred", "Earcon(SAVED_FOR_REVIEW)", "Notify", LEAVE)
-    private const val ANSWER_TEXT = "Hold order tags are red. That's from the Switching Manual, section 4.3. Say details to save this."
+    private const val ANSWER_TEXT = "Hold order tags are red. That's from the Switching Manual, section 4.3. Say more details to save this."
     private const val WHERE = "Speak(\"Where was that? I heard 'Oak Avenue'.\")"
 
     private fun c(row: String, from: DialogState, e: DialogEvent, to: String, vararg effects: String) = DialogCase(row, from, e, to, effects.toList())
@@ -71,11 +71,11 @@ object DialogTable {
 
     val cases: List<DialogCase> = listOf(
         // Idle | Present
-        c("1", Idle, present(IMPLICIT), "Announcing(a1 UNDO)", ENTER, "Earcon(CONFIRMED_SOFT)", "Speak(\"Streetlight out, Oak and Third. Saved. Say cancel to undo.\")"),
+        c("1", Idle, present(IMPLICIT), "Announcing(a1 UNDO)", ENTER, "Earcon(CONFIRMED_SOFT)", "Speak(\"Streetlight out, Oak and Third. Saved. Say cancel recording to undo.\")"),
         c("2", Idle, present(EXPLICIT), "Announcing(a1 COMMAND)", ENTER, "Earcon(QUESTION)", "Speak(\"$REVIEW\")"),
-        c("2", Idle, present(ASK), "Announcing(a1 COMMAND)", ENTER, "Earcon(QUESTION)", "Speak(\"Leak near the lake. Low severity. Say confirm, change, or cancel.\")"),
+        c("2", Idle, present(ASK), "Announcing(a1 COMMAND)", ENTER, "Earcon(QUESTION)", "Speak(\"Leak near the lake. Low severity. Say yes confirm, change location, or cancel recording.\")"),
         c("x2", Idle, present(EXPLICIT, attempt = 2), "Announcing(a2 COMMAND)", ENTER, "Earcon(QUESTION)", "Speak(\"$REVIEW\")"),
-        c("3", Idle, present(HAZARD), "Announcing(a1 ESCALATION)", ENTER, "Earcon(QUESTION)", "Speak(\"Wire down on Elm Street. Critical severity. Say confirm to alert dispatch, change, or cancel.\")"),
+        c("3", Idle, present(HAZARD), "Announcing(a1 ESCALATION)", ENTER, "Earcon(QUESTION)", "Speak(\"Wire down on Elm Street. Critical severity. Say yes confirm to alert dispatch, change location, or cancel recording.\")"),
         c("4", Idle, present(SCREEN), "Idle", "Speak(\"I didn't catch that clearly. Saved for review on your phone.\")", "MarkDeferred", "Notify"),
         c("5", Idle, present(ANSWER), "Answering(a1 @speaking)", ENTER, "Speak(\"$ANSWER_TEXT\")"),
         c("x0", Idle, tick(10_000), "Idle"),
@@ -108,13 +108,13 @@ object DialogTable {
         c("11", awaiting(), cmd(CANCEL), "Idle", DELETED),
         c("11", awaiting(HAZARD, escalate = true), cmd(CANCEL), "Idle", DELETED),
         c("12", awaiting(), cmd(REPEAT), "Announcing(a2 COMMAND)", "Earcon(QUESTION)", "Speak(\"$REVIEW\")"),
-        c("12", awaiting(HAZARD, escalate = true, attempt = 2), cmd(REPEAT), "Announcing(a3 ESCALATION)", "Earcon(QUESTION)", "Speak(\"Wire down on Elm Street. Critical severity. Say confirm to alert dispatch, change, or cancel.\")"),
+        c("12", awaiting(HAZARD, escalate = true, attempt = 2), cmd(REPEAT), "Announcing(a3 ESCALATION)", "Earcon(QUESTION)", "Speak(\"Wire down on Elm Street. Critical severity. Say yes confirm to alert dispatch, change location, or cancel recording.\")"),
         c("x12", awaiting(attempt = 3), cmd(REPEAT), "Idle", DEFERRED),
         c("13", awaiting(), cmd(LATER), "Idle", DEFERRED),
         c("x13", awaiting(), cmd(DETAILS), "AwaitingCommand(a1 @+6000)"),
         c("x13", awaiting(speaking = true), cmd(CONFIRM), "Idle", listOf("StopSpeech") + SENT),
-        c("14", awaiting(), tick(6_000), "AwaitingCommand(a2 @speaking)", "Speak(\"Confirm or change?\")"),
-        c("14", awaiting(HAZARD, escalate = true), tick(6_000), "AwaitingCommand(a2 @speaking escalate)", "Speak(\"Confirm and alert dispatch?\")"),
+        c("14", awaiting(), tick(6_000), "AwaitingCommand(a2 @speaking)", "Speak(\"Say yes confirm, or change location.\")"),
+        c("14", awaiting(HAZARD, escalate = true), tick(6_000), "AwaitingCommand(a2 @speaking escalate)", "Speak(\"Say yes confirm to alert dispatch, or change location.\")"),
         c("x14", awaiting(), tick(5_999), "AwaitingCommand(a1 @+6000)"),
         c("x14", awaiting(attempt = 2, speaking = true), tts(2_000), "AwaitingCommand(a2 @+8000)"),
         c("x14", awaiting(attempt = 2, speaking = true), tick(60_000), "AwaitingCommand(a2 @speaking)"),
@@ -140,7 +140,7 @@ object DialogTable {
         c("19", undo(), cmd(CANCEL, ms = 4_999), "Idle", "Submit(discard v3)", "Earcon(DISCARDED)", LEAVE),
         c("x19", undo(), cmd(CONFIRM), "Idle", SENT),
         c("x19", undo(), cmd(CHANGE), "SlotQuestion(location a1 @speaking)", WHERE),
-        c("x19", undo(), cmd(REPEAT), "Announcing(a2 COMMAND)", "Earcon(QUESTION)", "Speak(\"Streetlight out, Oak and Third. Saved. Say confirm, change, or cancel.\")"),
+        c("x19", undo(), cmd(REPEAT), "Announcing(a2 COMMAND)", "Earcon(QUESTION)", "Speak(\"Streetlight out, Oak and Third. Saved. Say yes confirm, change location, or cancel recording.\")"),
         c("x19", undo(), cmd(LATER), "Idle", DEFERRED),
         c("x19", undo(), cmd(DETAILS), "UndoWindow(a1 @+5000)"),
         c("20", undo(), tick(5_000), "Idle", "Submit(confirm v3 implicit)", LEAVE),
@@ -210,5 +210,22 @@ class DialogTableCoverageTest {
     @Test fun `no two cases are the same`() {
         val dup = DialogTable.cases.groupBy { it.from to it.event }.filterValues { it.size > 1 }
         assertEquals(emptyMap(), dup.mapValues { (_, v) -> v.map { it.row } }, "duplicate cases")
+    }
+}
+
+/** [DialogParams.slotAnswers] off (T4.4, until the slot-answer recording exists): "change" goes to the screen. */
+class SlotAnswersOffTest {
+    private val dialog = ReviewDialog(DialogParams(slotAnswers = false), DialogFixtures.FixedIds())
+    private val deferred = listOf("Speak(\"Saved. Change it on your phone.\")", "MarkDeferred", "Earcon(SAVED_FOR_REVIEW)", "Notify", "KeywordSet(IDLE)")
+
+    @Test fun `change location defers with the phone prompt`() {
+        val t = dialog.reduce(AwaitingCommand(EXPLICIT, 1, at(6_000)), DialogEvent.Command(at(1_000), CHANGE, "location"))
+        assertEquals("Idle", DialogFixtures.render(t.state))
+        assertEquals(deferred, t.effects.map(DialogFixtures::render))
+    }
+
+    @Test fun `change during an undo window defers too, and never confirms`() {
+        val t = dialog.reduce(UndoWindow(IMPLICIT, 1, at(5_000)), DialogEvent.Command(at(1_000), CHANGE, "location"))
+        assertEquals(deferred, t.effects.map(DialogFixtures::render))
     }
 }

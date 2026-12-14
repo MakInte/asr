@@ -130,6 +130,7 @@ class ReviewDialog(private val params: DialogParams = DialogParams(), private va
         val r = s.report
         val slot = pickSlot(r, named)
         return when {
+            !params.slotAnswers -> deferred(r, Speak(Prompt.ChangeOnPhone))
             slot != null -> DialogTransition(SlotQuestion(r, s.attempt, slot, deadline = null), listOf(Speak(Prompt.AskSlot(slot))))
             r.slots.isEmpty() -> deferred(r)                         // nothing to change by voice: the screen
             !s.askedWhichSlot -> DialogTransition(

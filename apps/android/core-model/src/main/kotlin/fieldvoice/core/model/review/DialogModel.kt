@@ -15,6 +15,12 @@ data class DialogParams(
     val slotAnswerTimeoutMs: Long = 15_000,
     /** Times one report is voiced, counting re-presentations after an interruption and "repeat". */
     val maxAttempts: Int = 3,
+    /**
+     * A spoken slot answer can be recorded (`purpose=slot_answer`). Off, "change" leaves the report for
+     * the screen with [Prompt.ChangeOnPhone] instead of asking the slot question (T4.4 runs it off:
+     * the slot-answer recording isn't built yet).
+     */
+    val slotAnswers: Boolean = true,
 ) {
     init {
         require(defaultUndoSeconds > 0 && commandTimeoutMs > 0 && slotAnswerTimeoutMs > 0 && maxAttempts >= 1)
@@ -186,21 +192,27 @@ sealed interface Prompt {
     data object Deleted : Prompt
     data object GotIt : Prompt
     data object SavedToPhone : Prompt
+    data object ChangeOnPhone : Prompt
 
-    /** en-US text (US-only pilot). */
+    /**
+     * en-US text (US-only pilot). The hints name the `review` keyword set's phrases exactly ("yes
+     * confirm", not "confirm": T3.1 found single words fire on ordinary speech), so what the phone
+     * teaches is what it listens for; the coordinator ignores its own voice saying them (T4.4).
+     */
     fun text(): String = when (this) {
-        is Review -> "${sentence(summary)} Say confirm, change, or cancel."
-        is Logged -> "${sentence(summary)} Say cancel to undo."
-        is Escalate -> "${sentence(summary)} Say confirm to alert dispatch, change, or cancel."
-        is Answer -> "${sentence(summary)} Say details to save this."
+        is Review -> "${sentence(summary)} Say yes confirm, change location, or cancel recording."
+        is Logged -> "${sentence(summary)} Say cancel recording to undo."
+        is Escalate -> "${sentence(summary)} Say yes confirm to alert dispatch, change location, or cancel recording."
+        is Answer -> "${sentence(summary)} Say more details to save this."
         NotClear -> "I didn't catch that clearly. Saved for review on your phone."
-        is ConfirmOrChange -> if (escalate) "Confirm and alert dispatch?" else "Confirm or change?"
+        is ConfirmOrChange -> if (escalate) "Say yes confirm to alert dispatch, or change location." else "Say yes confirm, or change location."
         is WhichSlot -> "Change ${orList(labels.map { it.lowercase() })}?"
         is AskSlot -> if (slot.key == "location") "Where was that? I heard '${slot.heard}'." else "What's the ${slot.label.lowercase()}? I heard '${slot.heard}'."
         Sent -> "Sent."
         Deleted -> "Deleted. You can restore it on your phone for 24 hours."
         GotIt -> "Got it, updating."
         SavedToPhone -> "Saved to your phone."
+        ChangeOnPhone -> "Saved. Change it on your phone."
     }
 
     companion object {
