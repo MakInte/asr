@@ -429,6 +429,18 @@ class ManifestPrivacy(_Open):
     legal_hold: bool | None = None
 
 
+class ManifestEnc(BaseModel):
+    """Hardened mode (10 §4.3, 12 R3, T5.7): the Session's data key wrapped for the org's upload key.
+    Closed, unlike the other models: the server must not guess at an algorithm it doesn't know."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    alg: Literal["HPKE-Base-P256-SHA256-AES256GCM"]
+    kid: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$")]
+    wrapped_dek: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$", max_length=4096)]
+    dek_format: Literal["tink-keyset"]
+    file_format: Literal["fve1"]
+
+
 class SessionManifest(_Open):
     schema_version: Literal["1.0"]
     session_id: ULID
@@ -455,6 +467,7 @@ class SessionManifest(_Open):
     urgent_hint: bool | None = None
     location: ManifestLocation | None = None
     integrity: dict[str, Any] | None = None
+    enc: ManifestEnc | None = None
 
     def model_post_init(self, _: Any) -> None:
         if self.purpose == "slot_answer" and (self.parent_report_id is None or self.slot is None):

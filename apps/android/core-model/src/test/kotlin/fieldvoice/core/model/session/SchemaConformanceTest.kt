@@ -138,4 +138,22 @@ class SchemaConformanceTest {
         val node = mapper.readTree(json.encodeToString(SessionEvent.serializer(), bad))
         assertTrue(schema("session-event").validate(node).isNotEmpty(), "schema must reject pre_roll_ms > 2000")
     }
+
+    @Test fun `the hardened manifest's enc block validates against the schema (T5_7)`() {
+        val s = schema("session-manifest")
+        val base = json.decodeFromString(SessionManifest.serializer(), File(sessions.first(), "manifest.json").readText())
+        val enc = SessionManifest.Enc.of(kid = "x".repeat(43), wrappedDek = "BAbc_-12")
+        val encoded = json.encodeToJsonElement(SessionManifest.serializer(), base.copy(enc = enc))
+        assertEquals(
+            setOf("alg", "kid", "wrapped_dek", "dek_format", "file_format"),
+            encoded.jsonObject["enc"]!!.jsonObject.keys,
+        )
+        assertValid(s, encoded, "manifest with enc")
+        assertEquals(enc, json.decodeFromJsonElement(SessionManifest.serializer(), encoded).enc)
+
+        for (bad in listOf(enc.copy(alg = "ECIES"), enc.copy(kid = "short"), enc.copy(wrappedDek = "a+b="), enc.copy(fileFormat = "raw"))) {
+            val node = mapper.readTree(json.encodeToString(SessionManifest.serializer(), base.copy(enc = bad)))
+            assertTrue(s.validate(node).isNotEmpty(), "schema must reject $bad")
+        }
+    }
 }

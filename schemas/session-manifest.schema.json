@@ -441,6 +441,39 @@
     "integrity": {
       "type": "object",
       "description": "Reserved for the security design (attestation token, signature). See section 10."
+    },
+    "enc": {
+      "type": "object",
+      "description": "Hardened mode only (10 §4.3, 12 R3, plan T5.7). The Session's data key wrapped for the org's upload key: RFC 9180 HPKE base mode (DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM), info = \"fv1|dek|session-\" + session_id, no AAD. wrapped_dek is base64url without padding of enc || ciphertext; its plaintext is a Tink StreamingAead keyset (binary proto), and the package files use the FVE1 record format.",
+      "required": [
+        "alg",
+        "kid",
+        "wrapped_dek",
+        "dek_format",
+        "file_format"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "alg": {
+          "const": "HPKE-Base-P256-SHA256-AES256GCM"
+        },
+        "kid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "RFC 7638 thumbprint of the upload key"
+        },
+        "wrapped_dek": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "maxLength": 4096
+        },
+        "dek_format": {
+          "const": "tink-keyset"
+        },
+        "file_format": {
+          "const": "fve1"
+        }
+      }
     }
   },
   "$defs": {

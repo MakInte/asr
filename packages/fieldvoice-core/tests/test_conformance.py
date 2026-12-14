@@ -115,3 +115,24 @@ def test_models_reject_what_the_schema_rejects():
     del bundle["reports"][0]["location"]["point"]
     with pytest.raises(ValidationError):
         ReviewBundle.model_validate(bundle)
+
+
+ENC = {"alg": "HPKE-Base-P256-SHA256-AES256GCM", "kid": "A" * 43, "wrapped_dek": "BKx_-9", "dek_format": "tink-keyset",
+       "file_format": "fve1"}
+
+
+def test_manifest_enc_block_round_trips_and_validates():
+    """T5.7: the hardened-mode `enc` block (12 R3)."""
+    raw = {**json.loads((SESSIONS[0] / "manifest.json").read_text()), "enc": ENC}
+    out = dump(SessionManifest.model_validate(raw))
+    assert out["enc"] == ENC
+    validator("session-manifest").validate(out)
+
+
+@pytest.mark.parametrize("bad", [{"alg": "ECIES"}, {"kid": "short"}, {"wrapped_dek": "a+b="}, {"dek_format": "raw"},
+                                 {"extra": 1}])
+def test_manifest_enc_block_rejects_what_the_schema_rejects(bad):
+    raw = {**json.loads((SESSIONS[0] / "manifest.json").read_text()), "enc": {**ENC, **bad}}
+    with pytest.raises(ValidationError):
+        SessionManifest.model_validate(raw)
+    assert list(validator("session-manifest").iter_errors(raw))

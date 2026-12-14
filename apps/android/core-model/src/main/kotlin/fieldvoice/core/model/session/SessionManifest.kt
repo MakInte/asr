@@ -32,6 +32,8 @@ data class SessionManifest(
     val location: LocationInfo? = null,
     /** Reserved for tier-2 security (ADR-0002); passed through untouched. */
     val integrity: JsonObject? = null,
+    /** Hardened mode only (10 §4.3, T5.7): the Session's data key wrapped for the org's upload key. */
+    val enc: Enc? = null,
 ) {
     init {
         require(purpose != SessionPurpose.SLOT_ANSWER || (parentReportId != null && slot != null)) {
@@ -68,6 +70,26 @@ data class SessionManifest(
     @Serializable data class Files(val events: FileRef, val trail: FileRef? = null, val draft: FileRef? = null)
     @Serializable data class FileRef(val name: String, val bytes: Long, val sha256: String, val lines: Int? = null)
     @Serializable data class Privacy(val consentNoticeVersion: String, val retentionClass: String, val legalHold: Boolean? = null)
+
+    /**
+     * 12 R3's `enc` block. [wrappedDek] is base64url (no padding) of an RFC 9180 HPKE base-mode message,
+     * `enc ‖ ciphertext`, sealed to the upload key [kid] with info `fv1|dek|session-<session_id>` and no AAD.
+     * Its plaintext is the Session's Tink StreamingAead keyset ([DEK_FORMAT]); every package file is in the
+     * record format of `StreamingFileCipher` ([FILE_FORMAT]).
+     */
+    @Serializable data class Enc(val alg: String, val kid: String, val wrappedDek: String, val dekFormat: String, val fileFormat: String) {
+        companion object {
+            const val ALG = "HPKE-Base-P256-SHA256-AES256GCM"
+            const val DEK_FORMAT = "tink-keyset"
+            const val FILE_FORMAT = "fve1"
+
+            /** No defaults in the class itself: FieldVoiceJson omits default values, and every field is required. */
+            fun of(kid: String, wrappedDek: String) = Enc(ALG, kid, wrappedDek, DEK_FORMAT, FILE_FORMAT)
+
+            /** The HPKE info a Session's wrapped key is bound to. */
+            fun info(sessionId: String): ByteArray = "fv1|dek|session-$sessionId".toByteArray(Charsets.UTF_8)
+        }
+    }
 
     companion object {
         const val SCHEMA_VERSION = "1.0"
