@@ -30,7 +30,7 @@ ID=$(docker exec fieldvoice-idp-1 $KC get clients -r fieldvoice -q clientId=fiel
 docker exec fieldvoice-idp-1 $KC update clients/$ID -r fieldvoice -s 'attributes."dpop.bound.access.tokens"=true'
 ```
 
-The API checks those tokens' proofs too (T5.2): calls come as `Authorization: DPoP <at>` with a proof naming `FV_PUBLIC_URL` plus the path, the key must be the one the device enrolled, and every response carries the `DPoP-Nonce` for the next proof. `migrate` turns DPoP on for the dev org, so bearer tokens are refused there; `FV_DEV_ORG_DPOP=off` (or `fieldvoice-admin require-dpop dev-org off`) turns it off. Proof replay is tracked per API process, and `FV_DPOP_NONCE_SECRET` must be shared if more than one API replica runs.
+The API checks those tokens' proofs too (T5.2): calls come as `Authorization: DPoP <at>` with a proof naming `FV_PUBLIC_URL` plus the path, the key must be the one the device enrolled, and every response carries the `DPoP-Nonce` for the next proof. `migrate` turns DPoP on for the dev org, so bearer tokens are refused there; `FV_DEV_ORG_DPOP=off` (or `fieldvoice-admin require-dpop dev-org off`) turns it off. Each proof's `jti` is recorded in Postgres (`app.dpop_jti`), so a replay is refused by any worker; `FV_DPOP_NONCE_SECRET` signs the nonces and must be the same for every api worker and replica. An `.env` from before T5.2 lacks it: `echo "FV_DPOP_NONCE_SECRET=$(openssl rand -hex 32)" >> deploy/.env`.
 
 `postgis/postgis` publishes amd64 images only; on Apple silicon `db` runs emulated (`platform: linux/amd64`).
 

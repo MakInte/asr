@@ -12,6 +12,7 @@ sed -e "s|^FV_DB_SUPERUSER_PASSWORD=.*|FV_DB_SUPERUSER_PASSWORD=$(pw)|" \
     -e "s|^KC_DB_PASSWORD=.*|KC_DB_PASSWORD=$(pw)|" \
     -e "s|^KC_ADMIN_PASSWORD=.*|KC_ADMIN_PASSWORD=$(pw)|" \
     -e "s|^FV_DEV_PASSWORD=.*|FV_DEV_PASSWORD=$(pw)|" \
+    -e "s|^FV_DPOP_NONCE_SECRET=.*|FV_DPOP_NONCE_SECRET=$(hex 32)|" \
     -e "s|^GARAGE_RPC_SECRET=.*|GARAGE_RPC_SECRET=$(hex 32)|" \
     -e "s|^GARAGE_ADMIN_TOKEN=.*|GARAGE_ADMIN_TOKEN=$(pw)|" \
     -e "s|^FV_S3_ACCESS_KEY_ID=.*|FV_S3_ACCESS_KEY_ID=GK$(hex 12)|" \

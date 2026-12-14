@@ -15,6 +15,7 @@ x-api: &api
     FV_OIDC_JWKS_URL: http://idp:8080/auth/realms/fieldvoice/protocol/openid-connect/certs
     FV_OIDC_AUDIENCE: fieldvoice-api
     FV_PUBLIC_URL: ${FV_PUBLIC_URL:?}          # the origin phones call: DPoP proofs name it in `htu` (T5.2)
+    FV_DPOP_NONCE_SECRET: ${FV_DPOP_NONCE_SECRET:?}   # shared by both uvicorn workers, or their nonces clash
     FV_STORE: s3
     FV_S3_ENDPOINT: http://s3:3900
     FV_S3_REGION: garage
