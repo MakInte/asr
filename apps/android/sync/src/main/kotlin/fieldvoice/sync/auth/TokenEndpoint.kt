@@ -34,9 +34,9 @@ sealed interface TokenResult {
 }
 
 /**
- * Token and revocation requests over OkHttp (not AppAuth's `HttpURLConnection`), so DPoP proofs (M5) are
- * added in one place: [SenderConstraint.tokenRequestHeaders]. Public client: `client_id` in the body, no secret.
- * Blocking.
+ * Token and revocation requests over OkHttp (not AppAuth's `HttpURLConnection`), so DPoP proofs (T5.1) are
+ * added in one place: [SenderConstraint.tokenRequestHeaders]. Keeps the server's `DPoP-Nonce` and retries
+ * once on `use_dpop_nonce`. Public client: `client_id` in the body, no secret. Blocking.
  */
 class TokenEndpoint(
     private val http: OkHttpClient,
@@ -62,30 +62,44 @@ class TokenEndpoint(
         else -> false
     }
 
+    /** The authorization server's last `DPoP-Nonce` (RFC 9449 §8), sent with every later proof. */
+    @Volatile private var nonce: String? = null
+
     private fun post(url: HttpUrl, vararg fields: Pair<String, String>, expectTokens: Boolean = true): TokenResult {
         val body = FormBody.Builder().add("client_id", clientId).apply { fields.forEach { (k, v) -> add(k, v) } }.build()
-        val request = Request.Builder().url(url).post(body).header("Accept", "application/json")
-            .apply { constraint.tokenRequestHeaders("POST", url).forEach { (k, v) -> header(k, v) } }
-            .build()
-        return try {
-            http.newCall(request).execute().use { r ->
-                val text = r.body.string()
-                when {
-                    r.isSuccessful && !expectTokens -> TokenResult.Granted(TokenResponse(accessToken = ""))
-                    r.isSuccessful -> try {
-                        TokenResult.Granted(JSON.decodeFromString(TokenResponse.serializer(), text))
-                    } catch (e: IllegalArgumentException) {
-                        TokenResult.Unavailable(IOException("unreadable token response", e))
-                    }
-                    r.code == 429 || r.code >= 500 -> TokenResult.Unavailable(IOException("token endpoint HTTP ${r.code}"))
-                    else -> {
-                        val err = runCatching { JSON.decodeFromString(OAuthError.serializer(), text) }.getOrNull()
-                        TokenResult.Rejected(err?.error ?: "http_${r.code}", err?.description)
-                    }
+        var retriedForNonce = false
+        while (true) {
+            val request = Request.Builder().url(url).post(body).header("Accept", "application/json")
+                .apply { constraint.tokenRequestHeaders("POST", url, nonce).forEach { (k, v) -> header(k, v) } }
+                .build()
+            val result = try {
+                http.newCall(request).execute().use { r ->
+                    r.header("DPoP-Nonce")?.let { nonce = it }
+                    read(r.code, r.isSuccessful, r.body.string(), expectTokens)
                 }
+            } catch (e: IOException) {
+                TokenResult.Unavailable(e)
             }
-        } catch (e: IOException) {
-            TokenResult.Unavailable(e)
+            // The server wants a fresh nonce in the proof (§8): it sent one with the error; retry once.
+            if (result is TokenResult.Rejected && result.error == USE_DPOP_NONCE && !retriedForNonce && nonce != null) {
+                retriedForNonce = true
+                continue
+            }
+            return result
+        }
+    }
+
+    private fun read(code: Int, ok: Boolean, text: String, expectTokens: Boolean): TokenResult = when {
+        ok && !expectTokens -> TokenResult.Granted(TokenResponse(accessToken = ""))
+        ok -> try {
+            TokenResult.Granted(JSON.decodeFromString(TokenResponse.serializer(), text))
+        } catch (e: IllegalArgumentException) {
+            TokenResult.Unavailable(IOException("unreadable token response", e))
+        }
+        code == 429 || code >= 500 -> TokenResult.Unavailable(IOException("token endpoint HTTP $code"))
+        else -> {
+            val err = runCatching { JSON.decodeFromString(OAuthError.serializer(), text) }.getOrNull()
+            TokenResult.Rejected(err?.error ?: "http_$code", err?.description)
         }
     }
 
@@ -93,6 +107,7 @@ class TokenEndpoint(
     private data class OAuthError(val error: String, @SerialName("error_description") val description: String? = null)
 
     private companion object {
+        const val USE_DPOP_NONCE = "use_dpop_nonce"
         val JSON = Json { ignoreUnknownKeys = true }
     }
 }

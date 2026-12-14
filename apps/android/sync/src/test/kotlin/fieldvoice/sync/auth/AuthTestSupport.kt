@@ -7,7 +7,9 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import java.net.URLDecoder
+import java.security.KeyPair
 import java.security.KeyPairGenerator
+import java.security.Signature
 import java.security.spec.ECGenParameterSpec
 import java.util.Base64
 import java.util.concurrent.TimeUnit
@@ -35,12 +37,16 @@ fun MockWebServer.next(): RecordedRequest = takeRequest(5, TimeUnit.SECONDS) ?: 
 const val READ_SCOPE = "openid read organization"
 const val UPLOAD_SCOPE = "offline_access upload organization"
 
-/** A software EC key standing in for the Keystore device key. */
+/** A software EC key standing in for the Keystore device key; signs for real (JOSE r ‖ s). */
 class SoftDeviceKey : DeviceKey {
-    private val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    val pair: KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
     override fun publicKeySpki(): ByteArray = pair.public.encoded
     override fun attestationChain(): List<ByteArray> = emptyList()
-    override fun signEs256(data: ByteArray): ByteArray = ByteArray(64)
+    override fun signEs256(data: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSAinP1363Format").run {
+        initSign(pair.private)
+        update(data)
+        sign()
+    }
 }
 
 /** One idp + one api server, an [AuthManager] over a [MemorySecretStore], and a fake clock. */
