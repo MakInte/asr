@@ -8,6 +8,7 @@ import fieldvoice.core.model.session.SessionEvent
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.runCatchingUnlessLocked
 import java.io.File
 
 /**
@@ -22,6 +23,8 @@ class SessionFileStore(
     val cipher: FileCipher,
     private val durability: DurabilityPolicy = DurabilityPolicy(),
     private val nanoTime: () -> Long = System::nanoTime,
+    /** The manifest `enc` block of a hardened Session (T5.7): its key as wrapped for the org's upload key. */
+    val encFor: (SessionId) -> SessionManifest.Enc? = { null },
 ) {
     val sessionsDir: File get() = File(baseDir, "sessions")
     val shiftsDir: File get() = File(baseDir, "shifts")
@@ -54,11 +57,11 @@ class SessionFileStore(
         )
     }
 
-    /** The sealed manifest, or null if there is none or it doesn't parse. */
+    /** The sealed manifest, or null if there is none or it doesn't parse. Throws while its key is locked (T5.7). */
     fun readManifest(id: SessionId): SessionManifest? {
         val d = dir(id)
         if (!d.manifest.exists()) return null
-        return runCatching {
+        return runCatchingUnlessLocked {
             FieldVoiceJson.decodeFromString(
                 SessionManifest.serializer(),
                 String(PackageIo.readPlain(cipher, d.manifest, d.aad(PackageFiles.MANIFEST)), Charsets.UTF_8),

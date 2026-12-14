@@ -6,6 +6,7 @@ import fieldvoice.core.model.ShiftId
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionStatus
+import fieldvoice.core.security.KeyLockedException
 import fieldvoice.storage.SealResult
 import fieldvoice.storage.SessionFileStore
 import fieldvoice.storage.db.RecordedChunk
@@ -142,13 +143,15 @@ class RoomSessionIndex(
      */
     override fun reconcile(recovered: Map<SessionId, SealResult>) = guard("reconcile") {
         for (id in store.list()) {
-            val open = store.readOpen(id) ?: continue
+            // A hardened package whose key is locked (T5.7) waits for the sweep after an unlock.
+            val open = try { store.readOpen(id) } catch (e: KeyLockedException) { null } ?: continue
             val dir = store.dir(id).root.path
             val row = repo.get(id.value) ?: run {
                 ensureRow(open, dir, ShiftStatus.INTERRUPTED)
                 repo.get(id.value)
             } ?: continue
-            val result = recovered[id] ?: store.readManifest(id)?.let { SealResult.Sealed(it, alreadySealed = true) } ?: continue
+            val sealed = try { store.readManifest(id) } catch (e: KeyLockedException) { null }
+            val result = recovered[id] ?: sealed?.let { SealResult.Sealed(it, alreadySealed = true) } ?: continue
             if (row.status.isOpen) applySeal(id, result)
         }
     }

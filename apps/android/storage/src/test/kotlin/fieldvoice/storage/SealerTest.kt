@@ -15,13 +15,17 @@ import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.core.model.session.TrailSliceSource
 import fieldvoice.core.model.session.TrailTier
 import fieldvoice.core.model.session.Trigger
+import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.KeyLockedException
 import fieldvoice.core.security.PlaintextFileCipher
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.InputStream
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -36,7 +40,9 @@ class SealerTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private val id = SessionId(SID)
-    private val store by lazy { SessionFileStore(tmp.root, PlaintextFileCipher) }
+    private val cipher = LockingCipher()
+    private var enc: SessionManifest.Enc? = null
+    private val store by lazy { SessionFileStore(tmp.root, cipher, encFor = { enc }) }
     private val audio = FakeAudio(listOf(Triple(0, 160_000L, 480_000L), Triple(0, 640_000L, 100_000L)))
     private val sliceCalls = mutableListOf<Triple<Int, Long, Long>>()
 
@@ -211,5 +217,44 @@ class SealerTest {
         s.openEventLog(id).use { it.append(S, BOOT, EventBody.SessionStart(SID, SHIFT, Trigger.APP_BUTTON, 0, 160_000, 500)) }
         Sealer(s, audio, defaultTrail).seal(id)
         for (n in listOf("open.json", "events.jsonl", "trail.jsonl", "manifest.json")) assertEquals("fv1|$SID|$n", cipher.aads[n], n)
+    }
+
+    @Test fun `a hardened Session's manifest carries its enc block (T5_7)`() {
+        enc = SessionManifest.Enc.of(kid = "k".repeat(43), wrappedDek = "BAbc")
+        val r = sealer().seal(id, record()) as SealResult.Sealed
+        assertEquals(enc, r.manifest.enc)
+        assertEquals(enc, Schemas.assertValidPackage(dir().root).enc)
+        assertTrue(sealer().verify(id))
+    }
+
+    @Test fun `a locked key stops the seal and changes nothing until an unlock (T5_7)`() {
+        record().close()
+        val before = dir().root.walkTopDown().filter { it.isFile }.associate { it.path to it.readBytes().toList() }
+        cipher.locked = true
+        assertFailsWith<KeyLockedException> { sealer().recover(id) }
+        assertEquals(before, dir().root.walkTopDown().filter { it.isFile }.associate { it.path to it.readBytes().toList() })
+
+        cipher.locked = false
+        assertIs<SealResult.Sealed>(sealer().recover(id))
+        cipher.locked = true
+        // Sealed but unreadable now: not "no manifest", not "doesn't verify" (either would re-seal or fail it).
+        assertFailsWith<KeyLockedException> { store.readManifest(id) }
+        assertFailsWith<KeyLockedException> { sealer().verify(id) }
+        assertFailsWith<KeyLockedException> { store.isSealed(id) }
+    }
+}
+
+/** [PlaintextFileCipher] whose reads fail like a hardened key while the device is locked. */
+private class LockingCipher : FileCipher by PlaintextFileCipher {
+    var locked = false
+
+    override fun openRead(f: File, aad: ByteArray): InputStream {
+        if (locked) throw KeyLockedException("locked")
+        return PlaintextFileCipher.openRead(f, aad)
+    }
+
+    override fun recoverTruncated(f: File, aad: ByteArray): Long {
+        if (locked) throw KeyLockedException("locked")
+        return PlaintextFileCipher.recoverTruncated(f, aad)
     }
 }

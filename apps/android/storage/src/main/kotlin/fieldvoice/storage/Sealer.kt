@@ -14,6 +14,7 @@ import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.core.model.session.TrailSliceSource
 import fieldvoice.core.security.ConsentRecord
+import fieldvoice.core.security.runCatchingUnlessLocked
 
 sealed interface SealResult {
     /** [manifest] is on disk and verifies. [alreadySealed]: nothing was done this time. */
@@ -110,7 +111,7 @@ class Sealer(
 
             val eventsRef = ref(d, PackageFiles.EVENTS)
             val trailRef = ref(d, PackageFiles.TRAIL)
-            val manifest = manifest(open, idx, end, endMono, chunks, eventsRef, trailRef, trailFrom)
+            val manifest = manifest(open, idx, end, endMono, chunks, eventsRef, trailRef, trailFrom).copy(enc = store.encFor(id))
             val bytes = (FieldVoiceJson.encodeToString(SessionManifest.serializer(), manifest) + "\n").toByteArray()
             PackageIo.writeAtomically(store.cipher, d.manifest, d.aad(PackageFiles.MANIFEST), bytes)
             return SealResult.Sealed(manifest, alreadySealed = false)
@@ -125,7 +126,7 @@ class Sealer(
     /** True if [id]'s manifest exists and every file it names matches its bytes and hash. */
     fun verify(id: SessionId): Boolean = store.readManifest(id)?.let { verify(store.dir(id), it) } ?: false
 
-    private fun verify(d: SessionDir, m: SessionManifest): Boolean = runCatching {
+    private fun verify(d: SessionDir, m: SessionManifest): Boolean = runCatchingUnlessLocked {
         fun same(name: String, bytes: Long, sha: String, lines: Int?): Boolean {
             val f = java.io.File(d.root, name)
             if (!f.exists()) return false

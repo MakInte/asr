@@ -5,6 +5,7 @@ import fieldvoice.core.audio.flac.FlacSelfTest
 import fieldvoice.core.audio.flac.JvmFlacEncoder
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.KeyLockedException
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
@@ -37,7 +38,8 @@ class ChunkEncoder(
         val aad = ChunkFiles.aad(session, out.name)
 
         if (out.exists()) {
-            val existing = try { cipher.openRead(out, aad).use { it.readBytes() } } catch (e: IOException) { null }
+            // Locked (hardened mode): the FLAC is fine, it just can't be read now. Don't re-encode over it.
+            val existing = try { cipher.openRead(out, aad).use { it.readBytes() } } catch (e: KeyLockedException) { throw e } catch (e: IOException) { null }
             if (existing != null && FlacSelfTest.verify(existing, pcm, 0, pcm.size, sampleRate) == null) {
                 return chunk(part, out, existing, encoderId = "existing")
             }

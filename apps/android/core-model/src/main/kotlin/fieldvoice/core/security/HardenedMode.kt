@@ -8,6 +8,18 @@ import java.io.IOException
  */
 class KeyLockedException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
+/**
+ * [runCatching] that lets [KeyLockedException] through: a hardened file that can't be read while the phone
+ * is locked is intact, and must not be mistaken for a missing or corrupt one.
+ */
+inline fun <T> runCatchingUnlessLocked(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: KeyLockedException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
+
 /** True if [t] or one of its causes is a [KeyLockedException]. */
 fun isKeyLocked(t: Throwable): Boolean = generateSequence(t) { it.cause }.take(8).any { it is KeyLockedException }
 

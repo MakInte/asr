@@ -60,6 +60,8 @@ import fieldvoice.storage.db.FieldVoiceDatabase
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.trust.ReceiptKeyPins
+import fieldvoice.sync.trust.UploadKeyPins
 import fieldvoice.sync.trust.UploadTrust
 import fieldvoice.sync.result.AndroidReviewNotifier
 import fieldvoice.sync.result.PushHandler
@@ -362,9 +364,14 @@ object CaptureSdk {
         // Encryption at rest (10 §4.1–4.2): one Tink StreamingAead key per Session/shift, wrapped by the
         // Keystore. Lazy: the Keystore is first touched on the io thread (recovery), not here.
         // no_backup keeps files and keys out of every backup (10 §4.6).
-        val security = AndroidSecurity.create(app)
+        // Hardened mode (10 §4.3, T5.7): on API 35+, once enrolment pinned the org's upload key, each new
+        // Session key is sealed to K_read (needs the device unlocked) and to that key (the manifest's `enc`).
+        val security = AndroidSecurity.create(app, uploadKey = { secrets -> UploadKeyPins(secrets, ReceiptKeyPins(secrets)).current() })
         val cipher: FileCipher = security.fileCipher
-        val store = SessionFileStore(File(app.noBackupFilesDir, "fieldvoice"), cipher)
+        val store = SessionFileStore(
+            File(app.noBackupFilesDir, "fieldvoice"), cipher,
+            encFor = { security.keys.uploadWrap(KeyScope.session(it.value)) },
+        )
         val uploads = Uploads(app, store, security, config)
         val snapshots = PrefsSnapshotStore(app)
         // The wake word (T3.2) when its models are on the device; checked once per process. With it the
@@ -379,6 +386,7 @@ object CaptureSdk {
             listenModels = models.takeIf { listening },
         )
         config.telemetry.event("wake_word", mapOf("available" to listening))
+        config.telemetry.event("hardened_mode", mapOf("capable" to security.hardened))
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }

@@ -14,6 +14,7 @@ import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.core.model.session.TrailSliceSource
 import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.KeyLockedException
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -48,7 +49,8 @@ class ChunkAudioFinalizer(
         val sha = e.sha256 ?: return null
         val f = File(audioDir, ChunkFiles.flacName(e.chunkSeq))
         if (!f.isFile) return null
-        val plain = try { cipher.openRead(f, ChunkFiles.aad(session, f.name)).use { it.readBytes() } } catch (_: IOException) { return null }
+        // Locked (hardened mode) is not "missing": rethrow so sealing waits for an unlock instead of dropping the chunk.
+        val plain = try { cipher.openRead(f, ChunkFiles.aad(session, f.name)).use { it.readBytes() } } catch (e: KeyLockedException) { throw e } catch (_: IOException) { return null }
         if (sha256Hex(plain) != sha) return null
         return SessionManifest.ChunkEntry(e.chunkSeq, ChunkFiles.manifestName(e.chunkSeq), e.epoch, e.startFrame, e.frames, plain.size.toLong(), sha)
     }

@@ -45,6 +45,9 @@ import kotlin.test.assertNull
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.PlaintextFileCipher
+import java.io.InputStream
+import fieldvoice.core.security.KeyLockedException
+import fieldvoice.core.security.FileCipher
 import fieldvoice.storage.PrivacyDefaults
 import fieldvoice.storage.SealResult
 import fieldvoice.storage.SessionFileStore
@@ -353,6 +356,36 @@ class CaptureControllerTest {
         assertValidPackage(store.dir(rec.session).root)
         assertEquals(listOf(rec.session.value), catalog.sealed().map { it.id })
         assertEquals("process_death", catalog.sealed().single().endReason)
+    }
+
+    @Test fun `a hardened package locked at startup is skipped, untouched, and sealed after an unlock (T5_7)`() {
+        val c = rig(TestAudio.sine(40_000, hz = 300.0))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(1_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val rec = c.state as CaptureState.Recording
+        c.play(34_000) // the process dies with a part open, the phone locked in a pocket
+        var locked = true
+        val cipher = object : FileCipher by PlaintextFileCipher {
+            override fun openRead(f: File, aad: ByteArray): InputStream =
+                if (locked) throw KeyLockedException("locked") else PlaintextFileCipher.openRead(f, aad)
+            override fun recoverTruncated(f: File, aad: ByteArray): Long =
+                if (locked) throw KeyLockedException("locked") else PlaintextFileCipher.recoverTruncated(f, aad)
+        }
+        val catalog = SessionCatalog(SessionFileStore(tmp.root, cipher))
+        val files = { store.dir(rec.session).root.walkTopDown().filter { it.isFile }.associate { it.name to it.length() } }
+        val before = files()
+        val errors = mutableListOf<Throwable>()
+
+        val r = catalog.recoverUnsealed(trail.trail) { _, t -> errors += t }
+        assertTrue(rec.session !in r, "not Unrecoverable: that would fail the Session")
+        assertIs<KeyLockedException>(errors.single())
+        assertEquals(before, files())
+        assertEquals(0, catalog.releaseSealedParts())
+
+        locked = false
+        assertIs<SealResult.Sealed>(catalog.recoverUnsealed(trail.trail).getValue(rec.session))
+        assertValidPackage(store.dir(rec.session).root)
     }
 
     @Test fun `audio that cannot start ends the shift without a session`() {
