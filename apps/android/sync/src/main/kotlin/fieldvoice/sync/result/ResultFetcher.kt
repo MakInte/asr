@@ -74,15 +74,7 @@ class ResultFetcher(
     private suspend fun store(sid: String, bundle: ReviewBundle, urgentHint: Boolean): FetchOutcome {
         if (bundle.reports.size > 1) log("$sid: ${bundle.reports.size} reports; the phone keeps the first")
         val report = bundle.reports.firstOrNull()
-        val entity = report?.let {
-            ReportEntity(
-                reportId = it.id, sessionId = sid, version = it.version, reportType = it.type, status = status(it),
-                severity = it.severity, urgent = it.urgent,
-                reviewPolicy = FieldVoiceJson.encodeToString(ReviewPolicy.serializer(), it.reviewPolicy),
-                payloadJson = FieldVoiceJson.encodeToString(ReviewItem.serializer(), ReviewItem(it, bundle.transcript, bundle.answer)),
-                fetchedUtcMs = nowUtcMs(),
-            )
-        }
+        val entity = report?.let { entity(ReviewItem(it, bundle.transcript, bundle.answer), sid, nowUtcMs()) }
         val stored = repo.storeResult(sid, listOfNotNull(entity), urgentServer = report?.urgent == true && !urgentHint)
         val needReview = if (entity != null && entity.status == ReportStatus.NEEDS_REVIEW && entity.reportId in stored.newReports) listOf(entity.reportId) else emptyList()
         return FetchOutcome.Stored(stored, needReview)
@@ -111,6 +103,17 @@ class ResultFetcher(
          * The phone's status for a fetched report (08 §3.2). Machine drafts and pending ones wait for the
          * worker, whatever the policy (T4.3 decides how: implicit, explicit, ask a slot, screen only, answer).
          */
+        /** The Room row for [item] of Session [sid], its status from the server's review state. */
+        fun entity(item: ReviewItem, sid: String, fetchedUtcMs: Long): ReportEntity = item.report.let {
+            ReportEntity(
+                reportId = it.id, sessionId = sid, version = it.version, reportType = it.type, status = status(it),
+                severity = it.severity, urgent = it.urgent,
+                reviewPolicy = FieldVoiceJson.encodeToString(ReviewPolicy.serializer(), it.reviewPolicy),
+                payloadJson = FieldVoiceJson.encodeToString(ReviewItem.serializer(), item),
+                fetchedUtcMs = fetchedUtcMs,
+            )
+        }
+
         fun status(r: Report): ReportStatus = when (r.reviewState) {
             ReviewState.MACHINE_DRAFT, ReviewState.PENDING_REVIEW -> ReportStatus.NEEDS_REVIEW
             ReviewState.CONFIRMED, ReviewState.AUTO_ACCEPTED -> ReportStatus.CONFIRMED
