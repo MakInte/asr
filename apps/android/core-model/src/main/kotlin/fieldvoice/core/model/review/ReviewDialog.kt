@@ -65,7 +65,7 @@ class ReviewDialog(private val params: DialogParams = DialogParams(), private va
             is ReviewPolicy.Explicit -> if (p.offerEscalation == true) announce(r, a, AfterSpeech.ESCALATION) else announce(r, a, AfterSpeech.COMMAND)
             is ReviewPolicy.AskSlot -> announce(r, a, AfterSpeech.COMMAND)
             ReviewPolicy.ScreenOnly -> Idle.with(Speak(Prompt.NotClear), MarkDeferred(r.id, voiceAgain = false), Notify(r.id))
-            is ReviewPolicy.AnswerPolicy -> DialogTransition(Answering(r, a, deadline = null), listOf(Speak(Prompt.Answer(p.citation, r.answer))))
+            is ReviewPolicy.AnswerPolicy -> DialogTransition(Answering(r, a, deadline = null), listOf(Speak(Prompt.Answer(r.summary))))
         }
     }
 
@@ -195,15 +195,13 @@ class ReviewDialog(private val params: DialogParams = DialogParams(), private va
         is DialogEvent.Command -> when (e.role) {
             CommandRole.DETAILS -> Idle.with(MarkDeferred(s.report.id, voiceAgain = false), Notify(s.report.id), Speak(Prompt.SavedToPhone))
             CommandRole.REPEAT -> if (s.attempt >= params.maxAttempts) Idle.with(DialogEffect.Answered(s.report.id))
-                else DialogTransition(s.copy(attempt = s.attempt + 1, deadline = null), listOf(Speak(answerPrompt(s.report))))
+                else DialogTransition(s.copy(attempt = s.attempt + 1, deadline = null), listOf(Speak(Prompt.Answer(s.report.summary))))
             CommandRole.CANCEL, CommandRole.LATER -> Idle.with(DialogEffect.Answered(s.report.id))
             // A question is never confirmed as a report (04 §1.4), and has no slots to change.
             CommandRole.CONFIRM, CommandRole.CHANGE, CommandRole.CONTINUE, CommandRole.PAUSE -> s.stay()
         }
         else -> s.stay()
     }
-
-    private fun answerPrompt(r: ReviewSubject) = Prompt.Answer((r.policy as ReviewPolicy.AnswerPolicy).citation, r.answer)
 
     // ---- Any state -----------------------------------------------------------------------------------
 

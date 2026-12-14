@@ -36,8 +36,6 @@ data class ReviewSubject(
     val policy: ReviewPolicy,
     /** Editable slots, in the server's order; the AskSlot slot is always among them. */
     val slots: List<SlotChoice>,
-    /** For [ReviewPolicy.AnswerPolicy]: the answer to read out; null when the documents don't cover it. */
-    val answer: String? = null,
 ) {
     companion object {
         fun from(item: ReviewItem): ReviewSubject {
@@ -49,12 +47,19 @@ data class ReviewSubject(
                 val asked = SlotChoice(policy.slot, label, policy.heard)
                 if (editable.any { it.key == policy.slot }) editable.map { if (it.key == policy.slot) asked else it } else listOf(asked) + editable
             } else editable
-            val answer = item.answer?.takeIf { it.covered && !it.refused }?.answer?.takeIf { it.isNotBlank() }
-            return ReviewSubject(ReportId(r.id), r.version, r.spokenSummary.trim().ifBlank { fallbackSummary(r) }, policy, slots, answer)
+            return ReviewSubject(ReportId(r.id), r.version, r.spokenSummary.trim().ifBlank { fallbackSummary(r, item.answer) }, policy, slots)
         }
 
-        /** 08 §6.3: "{type}. {location}. {severity}." when the server sent no sentence. */
-        fun fallbackSummary(r: Report): String {
+        /**
+         * When the server sent no sentence: 08 §6.3's "{type}. {location}. {severity}.", or for a Q&A
+         * answer 04 §1.4's "Per {citation}: {answer}".
+         */
+        fun fallbackSummary(r: Report, answer: Answer? = null): String {
+            val policy = r.reviewPolicy
+            if (policy is ReviewPolicy.AnswerPolicy) {
+                val text = answer?.takeIf { it.covered && !it.refused }?.answer?.takeIf { it.isNotBlank() }
+                return if (text != null) "Per ${policy.citation}: ${Prompt.sentence(text)}" else "I couldn't find that in ${policy.citation}."
+            }
             val type = r.title?.takeIf { it.isNotBlank() }
                 ?: r.type.substringBefore('@').substringAfterLast('.').replace('_', ' ').replaceFirstChar { it.uppercase() }
             val location = r.slots.firstOrNull { it.key == "location" }?.display?.takeIf { it.isNotBlank() }
@@ -172,7 +177,7 @@ sealed interface Prompt {
     data class Review(val summary: String) : Prompt
     data class Logged(val summary: String) : Prompt
     data class Escalate(val summary: String) : Prompt
-    data class Answer(val citation: String, val answer: String?) : Prompt
+    data class Answer(val summary: String) : Prompt
     data object NotClear : Prompt
     data class ConfirmOrChange(val escalate: Boolean) : Prompt
     data class WhichSlot(val labels: List<String>) : Prompt
@@ -185,9 +190,9 @@ sealed interface Prompt {
     /** en-US text (US-only pilot). */
     fun text(): String = when (this) {
         is Review -> "${sentence(summary)} Say confirm, change, or cancel."
-        is Logged -> "Logged: ${sentence(summary)} Say cancel to undo."
-        is Escalate -> "${sentence(summary)} Confirm and alert dispatch?"
-        is Answer -> (if (answer != null) "Per $citation: ${sentence(answer)}" else "I couldn't find that in $citation.") + " Say details to save this."
+        is Logged -> "${sentence(summary)} Say cancel to undo."
+        is Escalate -> "${sentence(summary)} Say confirm to alert dispatch, change, or cancel."
+        is Answer -> "${sentence(summary)} Say details to save this."
         NotClear -> "I didn't catch that clearly. Saved for review on your phone."
         is ConfirmOrChange -> if (escalate) "Confirm and alert dispatch?" else "Confirm or change?"
         is WhichSlot -> "Change ${orList(labels.map { it.lowercase() })}?"
@@ -198,9 +203,10 @@ sealed interface Prompt {
         SavedToPhone -> "Saved to your phone."
     }
 
-    private companion object {
+    companion object {
+        /** [s] ending in a full stop, unless it already ends a sentence. */
         fun sentence(s: String) = s.trim().let { if (it.isEmpty() || it.last() in ".?!") it else "$it." }
-        fun orList(xs: List<String>) = when (xs.size) {
+        private fun orList(xs: List<String>) = when (xs.size) {
             0 -> ""
             1 -> xs[0]
             2 -> "${xs[0]} or ${xs[1]}"
