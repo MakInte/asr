@@ -18,6 +18,7 @@ x-api: &api
     FV_DPOP_NONCE_SECRET: ${FV_DPOP_NONCE_SECRET:?}   # shared by both uvicorn workers, or their nonces clash
     # Key attestation at enrolment (T5.3): the debug-signed apps, and the emulator's software attestation.
     FV_ATTESTATION_APPS: ${FV_ATTESTATION_APPS:?}
+    FV_RECEIPT_KEY_SECRET: ${FV_RECEIPT_KEY_SECRET:?}   # derives each org's receipt-signing key (T5.4); never change it
     FV_ATTESTATION_ALLOW_SOFTWARE: ${FV_ATTESTATION_ALLOW_SOFTWARE:-true}
     FV_STORE: s3
     FV_S3_ENDPOINT: http://s3:3900
