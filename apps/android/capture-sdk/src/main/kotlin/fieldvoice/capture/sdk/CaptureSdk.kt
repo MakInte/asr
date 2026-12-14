@@ -64,6 +64,19 @@ import fieldvoice.core.model.review.RevisionConflict
 import fieldvoice.sync.review.RevisionOutboxScheduler
 import fieldvoice.sync.review.RevisionSender
 import fieldvoice.sync.review.RevisionWorkers
+import fieldvoice.capture.sdk.review.AndroidPlaybackController
+import fieldvoice.capture.sdk.review.QueueSnapshot
+import fieldvoice.capture.sdk.review.ReviewView
+import fieldvoice.capture.sdk.review.ScreenReview
+import fieldvoice.capture.sdk.review.SessionAudio
+import fieldvoice.capture.sdk.review.SessionPcm
+import fieldvoice.core.model.RevisionId
+import fieldvoice.core.model.SessionId
+import fieldvoice.core.model.UlidGenerator
+import fieldvoice.core.model.review.PlaybackController
+import fieldvoice.core.model.review.Revision
+import fieldvoice.core.model.session.TrailPoint
+import kotlinx.coroutines.withContext
 import fieldvoice.sync.upload.InServiceUploader
 import fieldvoice.sync.upload.SessionUploader
 import fieldvoice.sync.upload.SyncWorkers
@@ -274,6 +287,10 @@ object CaptureSdk {
         }
         val conflicts = AndroidConflictNotifier(app)
         val resolver: ConflictResolver by lazy { ConflictResolver({ repo }, { outbox.kick(expedited = false) }) }
+
+        // The review and queue screens (T4.6): outbox writes like the voice review's, and the evidence audio.
+        val screen: ScreenReview by lazy { ScreenReview({ repo }, { store }, { outbox.kick(it) }) }
+        val sessionAudio: (SessionId) -> SessionPcm? = { SessionAudio.read(store, it) }
     }
 
     @Volatile private var runtime: Runtime? = null
@@ -617,6 +634,42 @@ object CaptureSdk {
                 .onFailure { rt.config.telemetry.error("conflict_resolve_failed", it) }
         }
     }
+
+    /**
+     * The queue screen (T4.6, 04 §2.4): every Session with its report and stage, and when the phone last
+     * synced. Empty before [configure].
+     */
+    fun reviewQueue(): Flow<QueueSnapshot> {
+        val rt = runtime ?: return flowOf(QueueSnapshot(emptyList(), null))
+        return flow { emitAll(rt.uploads.screen.queue()) }.flowOn(Dispatchers.IO)
+    }
+
+    /** One report for the review screen, with the worker's unsent edits on it; null once it is gone. */
+    fun review(reportId: String): Flow<ReviewView?> {
+        val rt = runtime ?: return flowOf(null)
+        return flow { emitAll(rt.uploads.screen.observe(reportId)) }.flowOn(Dispatchers.IO)
+    }
+
+    /** A revision from the review screen (08 §6.4) into the outbox; never blocks on the network. */
+    fun submitReview(revision: Revision) {
+        val rt = runtime ?: return
+        io.execute {
+            runCatching { runBlocking { rt.uploads.screen.submit(revision) } }
+                .onFailure { rt.config.telemetry.error("screen_review_failed", it, mapOf("kind" to revision.javaClass.simpleName)) }
+        }
+    }
+
+    /** A new revision id (ULID): the outbox's Idempotency-Key. */
+    fun newRevisionId(): RevisionId = runtime().let { UlidGenerator(it.clock).revision() }
+
+    /** The worker's track around Session [session]'s recording, for the review map (04 §2.3). */
+    suspend fun reviewTrail(session: SessionId): List<TrailPoint> {
+        val rt = runtime ?: return emptyList()
+        return withContext(Dispatchers.IO) { rt.uploads.screen.trail(session) }
+    }
+
+    /** A player for one review screen's evidence audio; [PlaybackController.release] it when the screen goes. */
+    fun playback(): PlaybackController = AndroidPlaybackController { id -> runtime?.uploads?.sessionAudio?.invoke(id) }
 
     /**
      * FCM (T4.2): the app's messaging service (`FieldVoiceMessagingService`) hands every data message and new token here. Only

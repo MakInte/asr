@@ -230,6 +230,9 @@ interface ReportDao {
     @Query("SELECT * FROM report WHERE reportId = :id")
     fun observe(id: String): Flow<ReportEntity?>
 
+    @Query("SELECT * FROM report")
+    fun observeAll(): Flow<List<ReportEntity>>
+
     @Query("UPDATE report SET reviewState = :st, reviewAttempts = reviewAttempts + 1 WHERE reportId = :id")
     suspend fun setReview(id: String, st: VoiceReviewState): Int
 
@@ -281,6 +284,9 @@ interface RevisionDao {
     /** Unsent revisions of [reportId] made against [from] now go against [to] (a rebase, 08 §6.5). */
     @Query("UPDATE revision_outbox SET baseVersion = :to WHERE reportId = :reportId AND baseVersion = :from AND status IN ('PENDING','SENDING')")
     suspend fun rebase(reportId: String, from: Int, to: Int): Int
+
+    @Query("SELECT * FROM revision_outbox ORDER BY createdUtcMs, id")
+    fun observeAll(): Flow<List<RevisionOutboxEntity>>
 
     @Query("SELECT * FROM revision_outbox WHERE reportId = :reportId ORDER BY createdUtcMs, id")
     fun observeForReport(reportId: String): Flow<List<RevisionOutboxEntity>>

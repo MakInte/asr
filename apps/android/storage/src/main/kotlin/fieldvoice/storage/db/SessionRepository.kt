@@ -271,6 +271,10 @@ class SessionRepository(
      */
     suspend fun submitEdit(r: RevisionOutboxEntity): Boolean = db.revisions().enqueue(r) != -1L
 
+    /** The queue screen (T4.6, 04 §2.4): Sessions newest first, every report and every outbox row. */
+    fun observeQueueWithReports(): Flow<QueueRows> =
+        combine(sessions.observeQueue(), db.reports().observeAll(), db.revisions().observeAll()) { s, r, v -> QueueRows(s, r, v) }
+
     /** A report with its outbox rows, for the review screen (T4.6): both change as edits are made and sent. */
     fun observeReportWithRevisions(reportId: String): Flow<Pair<ReportEntity?, List<RevisionOutboxEntity>>> =
         db.reports().observe(reportId).combine(db.revisions().observeForReport(reportId)) { r, rows -> r to rows }
@@ -437,3 +441,6 @@ class SessionRepository(
         const val DROPPED_FOR_SERVER = "dropped: the user kept the server's version"
     }
 }
+
+/** [SessionRepository.observeQueueWithReports]'s rows. */
+data class QueueRows(val sessions: List<SessionEntity>, val reports: List<ReportEntity>, val revisions: List<RevisionOutboxEntity>)
