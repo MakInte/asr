@@ -83,6 +83,10 @@ data class SessionEntity(
     val leaseUntilUtcMs: Long? = null,
     val trashedUtcMs: Long? = null,
     val purgeAfterUtcMs: Long? = null,
+    // T5.5 (10 §4.10): the finalize receipt, set only once its signature verified against the pinned org key.
+    val receiptJws: String? = null,
+    val ackedUtcMs: Long? = null,                     // a verified receipt arrived: the only thing that allows deletion
+    val shreddedUtcMs: Long? = null,                  // data key and package deleted while the review was still open
 )
 
 @Entity(

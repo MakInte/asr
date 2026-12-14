@@ -8,6 +8,7 @@ import fieldvoice.core.security.PlaintextFileCipher
 import fieldvoice.storage.RetentionConfig.Companion.DAY_MS
 import fieldvoice.storage.RetentionConfig.Companion.HOUR_MS
 import fieldvoice.storage.db.DbTestSupport
+import fieldvoice.storage.db.DraftTranscriptEntity
 import fieldvoice.storage.db.FieldVoiceDatabase
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.storage.db.ShiftStatus
@@ -21,11 +22,16 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** T2.9 `RetentionWorker` rules (08 §3.5, E5): trash 24 h, DONE audio 7 days, shift logs 12 h, tombstones 30 days. */
+/**
+ * T2.9 `RetentionWorker` rules (08 §3.5, E5) and T5.5's crypto-shred (10 §4.10): trash 24 h, acked audio until
+ * DONE or 24 h after the verified receipt, never un-acked audio, shift logs 12 h, tombstones 30 days.
+ */
 @RunWith(AndroidJUnit4::class)
 class RetentionTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -52,12 +58,20 @@ class RetentionTest {
         liveShift = { live },
     )
 
-    /** A package on disk and its row in [status], recorded [ageMs] ago. */
-    private fun session(status: SessionStatus, ageMs: Long = 0): String = runBlocking {
+    /** A package on disk, a draft transcript and its row in [status], recorded [ageMs] ago. */
+    private fun session(status: SessionStatus, ageMs: Long = 0, ackedAgoMs: Long? = null, jws: String? = RECEIPT): String = runBlocking {
         val row = DbTestSupport.session(shift.id, status = status, createdUtcMs = clock() - ageMs)
+            .copy(ackedUtcMs = ackedAgoMs?.let { clock() - it }, receiptJws = ackedAgoMs?.let { jws })
         db.sessions().insert(row)
         File(store.dir(SessionId(row.id)).audio, "0001.flac").apply { parentFile.mkdirs(); writeBytes(ByteArray(8)) }
+        db.drafts().upsert(DraftTranscriptEntity(row.id, "sherpa", "m", "gas leak by the north gate", "[]", clock()))
         row.id
+    }
+
+    private fun draft(id: String) = runBlocking { db.drafts().get(id) }
+
+    private companion object {
+        const val RECEIPT = "eyJhbGciOiJFUzI1NiJ9.e30.c2ln"
     }
 
     private fun exists(id: String) = store.dir(SessionId(id)).root.exists()
@@ -82,18 +96,87 @@ class RetentionTest {
         assertNull(status(id))
     }
 
-    @Test fun `local audio is kept 7 days, and only for DONE Sessions`() = runBlocking {
-        val doneOld = session(SessionStatus.DONE, ageMs = 8 * DAY_MS)
-        val doneNew = session(SessionStatus.DONE, ageMs = 6 * DAY_MS)
-        // The receipt is unsigned (ADR-0002): an uploaded Session keeps its audio until review settles it.
-        val uploadedOld = session(SessionStatus.UPLOADED, ageMs = 30 * DAY_MS)
-        val sealedOld = session(SessionStatus.SEALED, ageMs = 30 * DAY_MS)
+    @Test fun `nothing is deleted without a verified receipt, however old`() = runBlocking {
+        val ids = listOf(
+            SessionStatus.SEALED, SessionStatus.UPLOADING, SessionStatus.UPLOADED, SessionStatus.RESULT_READY,
+            SessionStatus.REVIEWING, SessionStatus.DONE, SessionStatus.FAILED,
+        ).map { session(it, ageMs = 60 * DAY_MS) }
+        // acked but with no receipt kept: not something the uploader writes, and still not enough.
+        val noJws = session(SessionStatus.DONE, ageMs = 60 * DAY_MS, ackedAgoMs = 59 * DAY_MS, jws = null)
 
+        clock.advance(365 * DAY_MS)
         val r = retention().run()
-        assertEquals(listOf(doneOld), r.audioPurged)
-        assertFalse(exists(doneOld))
-        assertEquals(SessionStatus.PURGED, status(doneOld))
-        for (id in listOf(doneNew, uploadedOld, sealedOld)) assertTrue(exists(id), "$id kept")
+        assertTrue(r.ackedShredded.isEmpty())
+        assertTrue(shredded.isEmpty(), "no key deleted")
+        for (id in ids + noJws) {
+            assertTrue(exists(id), "$id kept")
+            assertNotNull(draft(id))
+        }
+        assertEquals(SessionStatus.DONE, status(noJws))
+    }
+
+    @Test fun `an acked Session goes as soon as its report is settled`() = runBlocking {
+        val id = session(SessionStatus.RESULT_READY, ackedAgoMs = HOUR_MS)
+        assertTrue(retention().run().ackedShredded.isEmpty(), "review still open, receipt 1 h old")
+        assertTrue(exists(id))
+
+        assertTrue(repo.transition(id, setOf(SessionStatus.RESULT_READY), SessionStatus.DONE))
+        assertEquals(listOf(id), retention().run().ackedShredded)
+        assertEquals(listOf("session-$id"), shredded)
+        assertFalse(exists(id))
+        assertNull(draft(id), "the on-device transcript goes too")
+        assertEquals(SessionStatus.PURGED, status(id))
+        assertTrue(retention().run().ackedShredded.isEmpty(), "idempotent")
+    }
+
+    @Test fun `an acked Session still in review goes 24 h after the receipt and is purged once DONE`() = runBlocking {
+        val id = session(SessionStatus.UPLOADED, ackedAgoMs = 0)
+        clock.advance(23 * HOUR_MS)
+        assertTrue(retention().run().ackedShredded.isEmpty())
+
+        clock.advance(2 * HOUR_MS)
+        assertEquals(listOf(id), retention().run().ackedShredded)
+        assertFalse(exists(id))
+        val row = repo.get(id)!!
+        assertEquals(SessionStatus.UPLOADED, row.status, "the review goes on, from the server's copy")
+        assertEquals(clock(), row.shreddedUtcMs)
+        assertTrue(retention().run().ackedShredded.isEmpty(), "shredded once")
+
+        assertTrue(repo.transition(id, setOf(SessionStatus.UPLOADED), SessionStatus.RESULT_READY))
+        assertTrue(repo.transition(id, setOf(SessionStatus.RESULT_READY), SessionStatus.DONE))
+        assertEquals(listOf(id), retention().run().ackedShredded)
+        assertEquals(SessionStatus.PURGED, status(id))
+    }
+
+    @Test fun `the data key is deleted before the files`() = runBlocking {
+        val id = session(SessionStatus.DONE, ackedAgoMs = 0)
+        var packageAtShred: Boolean? = null
+        Retention(repo, store, clock, shredSession = { packageAtShred = exists(it.value) }).run()
+        assertEquals(true, packageAtShred, "the key went while the files were still there")
+        assertFalse(exists(id))
+    }
+
+    @Test fun `a failed shred leaves the row for the next run`() = runBlocking {
+        val id = session(SessionStatus.DONE, ackedAgoMs = 0)
+        val failing = Retention(repo, store, clock, shredSession = { throw java.io.IOException("disk") })
+        assertTrue(failing.run().ackedShredded.isEmpty())
+        assertTrue(exists(id), "files are only deleted after the key")
+        assertEquals(SessionStatus.DONE, status(id))
+        assertEquals(listOf(id), retention().run().ackedShredded)
+    }
+
+    @Test fun `the retention after ack is capped at 7 days`() {
+        RetentionConfig(afterAckMs = 7 * DAY_MS)
+        assertFailsWith<IllegalArgumentException> { RetentionConfig(afterAckMs = 7 * DAY_MS + 1) }
+    }
+
+    @Test fun `secure_delete is on and the WAL is checkpointed`() = runBlocking {
+        val sql = db.openHelper.writableDatabase
+        assertEquals(1, sql.query("PRAGMA secure_delete").use { it.moveToFirst(); it.getInt(0) })
+        session(SessionStatus.DONE, ackedAgoMs = 0)
+        retention().run()
+        val wal = File(sql.path + "-wal")
+        assertTrue(!wal.exists() || wal.length() == 0L, "WAL truncated, was ${wal.length()} bytes")
     }
 
     @Test fun `shift logs (the location trail) go 12 h after the shift ended, never while it runs`() = runBlocking {

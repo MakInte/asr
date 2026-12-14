@@ -6,6 +6,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import java.io.File
 
@@ -27,6 +28,7 @@ import java.io.File
     ],
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // revision_outbox.conflictJson (T4.5)
+        AutoMigration(from = 2, to = 3), // session.receiptJws, ackedUtcMs, shreddedUtcMs (T5.5)
     ],
 )
 abstract class FieldVoiceDatabase : RoomDatabase() {
@@ -41,11 +43,18 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun pushTokens(): PushTokenDao
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         const val NAME = "fieldvoice.db"
 
         /** Hand-written migrations, in order. Auto-migrations are declared on [Database]. */
         val MIGRATIONS: Array<Migration> = emptyArray()
+
+        /** `PRAGMA secure_delete = ON` at open. A pragma that returns a row, so it is run as a query. */
+        internal object SecureDelete : RoomDatabase.Callback() {
+            override fun onOpen(db: SupportSQLiteDatabase) {
+                db.query("PRAGMA secure_delete = ON").use { it.moveToFirst() }
+            }
+        }
 
         fun defaultFile(context: Context): File = File(context.noBackupFilesDir, NAME)
 
@@ -53,6 +62,10 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
          * Opens the database. [openHelperFactory] is SQLCipher's in the app
          * (`AndroidSecurity.database.supportFactory()`, security-impl); tests may pass the framework one.
          * storage never sees the key.
+         *
+         * `secure_delete` (10 §4.10) is set on every open: SQLite then zeroes the content of deleted rows
+         * instead of leaving it in free pages. It is a per-connection setting; Room writes only through
+         * the connection that [RoomDatabase.Callback.onOpen] configures, and deleting is a write.
          */
         fun open(
             context: Context,
@@ -63,6 +76,7 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
                 .openHelperFactory(openHelperFactory)
                 .addMigrations(*MIGRATIONS)
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                .addCallback(SecureDelete)
                 .build()
     }
 }

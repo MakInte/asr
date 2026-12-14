@@ -4,8 +4,10 @@ import androidx.room.withTransaction
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionLifecycle
 import fieldvoice.core.model.session.SessionStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
 
 /** Fields set together with a status change (null = leave as is). */
 data class SessionPatch(
@@ -18,6 +20,9 @@ data class SessionPatch(
     val reportId: String? = null,
     val lastError: String? = null,
     val purgeAfterUtcMs: Long? = null,
+    /** T5.5: the receipt JWS, set together with [ackedUtcMs] only after the signature verified. */
+    val receiptJws: String? = null,
+    val ackedUtcMs: Long? = null,
 )
 
 private enum class ReportWrite { NEW, UPDATED, KEPT }
@@ -92,7 +97,7 @@ class SessionRepository(
             leaseOwner = leaseOwner, endFrame = patch.endFrame, durationMs = patch.durationMs,
             endReason = patch.endReason, closingReason = patch.closingReason, manifestSha256 = patch.manifestSha256,
             committedUtcMs = patch.committedUtcMs, reportId = patch.reportId, lastError = patch.lastError,
-            purgeAfterUtcMs = patch.purgeAfterUtcMs,
+            purgeAfterUtcMs = patch.purgeAfterUtcMs, receiptJws = patch.receiptJws, ackedUtcMs = patch.ackedUtcMs,
         ) == 1
     }
 
@@ -168,7 +173,20 @@ class SessionRepository(
     /** TRASHED Sessions whose 24 h undo window is over. */
     suspend fun purgeDue(): List<SessionEntity> = sessions.purgeDue(nowUtcMs())
 
-    suspend fun doneBefore(cutoffUtcMs: Long): List<SessionEntity> = sessions.doneBefore(cutoffUtcMs)
+    /** Acked Sessions (verified receipt) whose local copy is due: DONE, or acked before [cutoffUtcMs] (T5.5). */
+    suspend fun ackedDue(cutoffUtcMs: Long): List<SessionEntity> = sessions.ackedDue(cutoffUtcMs)
+
+    suspend fun markShredded(id: String): Boolean = sessions.markShredded(id, nowUtcMs()) == 1
+
+    suspend fun deleteDraft(id: String): Int = db.drafts().delete(id)
+
+    /**
+     * Moves the WAL into the main file and truncates it (10 §4.10 step 4), so deleted rows don't linger
+     * in the log. Returns false if a reader kept part of the WAL busy (the next run tries again).
+     */
+    suspend fun checkpoint(): Boolean = withContext(Dispatchers.IO) {
+        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { c -> c.moveToFirst() && c.getInt(0) == 0 }
+    }
 
     /** Deletes PURGED tombstones older than [cutoffUtcMs] with their file rows (chunk rows cascade). */
     suspend fun deleteTombstones(cutoffUtcMs: Long): Int = db.withTransaction {

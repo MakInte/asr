@@ -35,6 +35,8 @@ interface SessionDao {
              committedUtcMs = COALESCE(:committedUtcMs, committedUtcMs),
              reportId = COALESCE(:reportId, reportId),
              lastError = COALESCE(:lastError, lastError),
+             receiptJws = COALESCE(:receiptJws, receiptJws),
+             ackedUtcMs = COALESCE(:ackedUtcMs, ackedUtcMs),
              trashedUtcMs = CASE WHEN :to = 'TRASHED' THEN :now
                                  WHEN status = 'TRASHED' THEN NULL ELSE trashedUtcMs END,
              purgeAfterUtcMs = CASE WHEN :to = 'TRASHED' THEN :trashPurgeAt
@@ -59,6 +61,8 @@ interface SessionDao {
         reportId: String?,
         lastError: String?,
         purgeAfterUtcMs: Long?,
+        receiptJws: String?,
+        ackedUtcMs: Long?,
     ): Int
 
     @Query("SELECT * FROM session WHERE id = :id")
@@ -143,9 +147,20 @@ interface SessionDao {
     @Query("SELECT * FROM session WHERE purgeAfterUtcMs IS NOT NULL AND purgeAfterUtcMs < :now")
     suspend fun purgeDue(now: Long): List<SessionEntity>
 
-    /** DONE Sessions recorded before [cutoff]: their local audio is past retention (08 §3.5 `RetentionWorker`). */
-    @Query("SELECT * FROM session WHERE status = 'DONE' AND createdUtcMs < :cutoff")
-    suspend fun doneBefore(cutoff: Long): List<SessionEntity>
+    /**
+     * Acked Sessions whose local copy is due (10 §4.10, T5.5): DONE (the report is settled), or acked
+     * before [cutoff] and not shredded yet. A row with no verified receipt is never returned.
+     */
+    @Query(
+        """SELECT * FROM session WHERE ackedUtcMs IS NOT NULL AND receiptJws IS NOT NULL
+             AND (status = 'DONE'
+                  OR (status IN ('UPLOADED','RESULT_READY','REVIEWING') AND shreddedUtcMs IS NULL AND ackedUtcMs < :cutoff))""",
+    )
+    suspend fun ackedDue(cutoff: Long): List<SessionEntity>
+
+    /** The package of an acked Session is gone while its review is still open (T5.5). */
+    @Query("UPDATE session SET shreddedUtcMs = :now WHERE id = :id AND ackedUtcMs IS NOT NULL AND shreddedUtcMs IS NULL")
+    suspend fun markShredded(id: String, now: Long): Int
 
     /** PURGED tombstones older than [cutoff] (08 §3.1: kept 30 days). Chunk rows cascade. */
     @Query("DELETE FROM session WHERE status = 'PURGED' AND statusChangedUtcMs < :cutoff")
@@ -324,6 +339,10 @@ interface DraftTranscriptDao {
 
     @Query("SELECT * FROM draft_transcript WHERE sessionId = :id")
     suspend fun get(id: String): DraftTranscriptEntity?
+
+    /** The on-device transcript is the Session's words: it goes with the audio (T5.5). */
+    @Query("DELETE FROM draft_transcript WHERE sessionId = :id")
+    suspend fun delete(id: String): Int
 }
 
 @Dao
