@@ -36,6 +36,8 @@ import fieldvoice.sync.auth.AuthConfig
 import fieldvoice.sync.auth.AuthManager
 import fieldvoice.sync.auth.DeviceEnrolment
 import fieldvoice.sync.auth.DeviceInfo
+import fieldvoice.sync.auth.DpopSigner
+import fieldvoice.sync.auth.SenderConstraint
 import fieldvoice.sync.auth.SignInFlow
 import fieldvoice.sync.auth.TokenEndpoint
 import kotlinx.coroutines.flow.first
@@ -208,12 +210,16 @@ class HandsFreeEndToEndTest {
     private val config by lazy { AuthConfig.forDevStack(origin) }
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     private val secrets by lazy { AndroidSecurity.create(app).secrets }
-    private val auth by lazy { AuthManager(secrets, TokenEndpoint(http, config.endpoints, config.clientId)) }
+    private val deviceKey by lazy { KeystoreDeviceKey(app) { enrolment.installId().toByteArray() } }
+    private val auth by lazy {
+        // The realm requires DPoP-bound tokens for the phone client (T5.1).
+        AuthManager(secrets, TokenEndpoint(http, config.endpoints, config.clientId, SenderConstraint.Dpop(DpopSigner(deviceKey))))
+    }
     private val clients by lazy { ApiClients(config, http, auth) }
     private val enrolment: DeviceEnrolment by lazy {
         DeviceEnrolment(
             store = secrets, read = clients.read,
-            deviceKey = KeystoreDeviceKey(app) { enrolment.installId().toByteArray() },
+            deviceKey = deviceKey,
             info = DeviceInfo(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT, "e2e"),
         )
     }
