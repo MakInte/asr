@@ -33,3 +33,17 @@ tasks.withType<Test>().configureEach {
     inputs.files(files(vadModel).filter { it.isFile }).withPathSensitivity(PathSensitivity.NONE).withPropertyName("vadModel")
     outputs.file(repoRoot.file("evals/wakeword/report.json")).withPropertyName("kwsReport").optional()
 }
+
+// Draft STT eval (T5.16, DraftSttReplayTest): the candidate models from tools/fetch-models.sh, the same speech
+// clips, and their reference lines. Skips (with the reason) when the models or clips are missing.
+val sttModelsDir = rootProject.layout.projectDirectory.dir("models/stt")
+val sttReferences = repoRoot.file("evals/wakeword/neg_lines.txt")
+val sttReport = repoRoot.file("evals/draft-stt/report.json")
+tasks.withType<Test>().configureEach {
+    systemProperty("fieldvoice.stt.modelsDir", sttModelsDir.asFile.absolutePath)
+    systemProperty("fieldvoice.stt.references", sttReferences.asFile.absolutePath)
+    systemProperty("fieldvoice.stt.report", sttReport.asFile.absolutePath)
+    inputs.files(fileTree(sttModelsDir) { include("**/*.onnx", "**/tokens.txt") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("sttModels")
+    inputs.file(sttReferences).withPathSensitivity(PathSensitivity.NONE).withPropertyName("sttReferences")
+    outputs.file(sttReport).withPropertyName("sttReport").optional()
+}

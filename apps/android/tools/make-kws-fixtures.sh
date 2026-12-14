@@ -61,27 +61,12 @@ keywords=(
   "cancel.cancel_report|cancel report" "urgent.urgent|urgent" "repeat.repeat|repeat"
   "later.later|later" "details.details|details"
 )
-# Near-misses on purpose (field notes, the report, over and above, ...). None holds an idle or recording
-# phrase; the T3.1 lines hold single words of the short-lived closing/review sets ("continue", "that is
-# correct") and T1.9's single words, so their false accepts are measured, not hidden.
-negatives=(
-  "Crew six on site at the substation on Maple Road. Transformer two has oil on the pad and a cracked bushing."
-  "The field notes from Tuesday say the pole was leaning about five degrees toward the road."
-  "We replaced the fuse, tested the line, and restored power to the east feeder at ten forty."
-  "Traffic control is set up, two flaggers on the north side, cones out to the intersection."
-  "The report from yesterday mentioned a squirrel guard missing on the cutout, still missing today."
-  "Hey Mike, hand me the meter. Reading is two hundred forty volts on both legs, looks fine."
-  "Over the fence there is a vine growing up the guy wire, we should schedule tree trimming."
-  "Customer says the lights flicker in the evening. Checked the service drop, connector is corroded."
-  "Weather is clear, wind about ten miles per hour, ground is dry, no hazards around the work zone."
-  "Ending the job here, loading the truck, heading back to the yard on Route nine."
-  # T3.1: ordinary speech that contains the single words the T1.9 set used, and parts of the new phrases.
-  "We need a bucket truck here urgently, the crossarm is split. I will call it in later this afternoon."
-  "Can you confirm the address? The location in the ticket is wrong, it is the next pole down."
-  "Continue down the road about a mile, the details are in the work order, repeat the test after lunch."
-  "The recording meter on the transformer stopped at noon. We will check it again later."
-  "That is correct, the report says two poles, but I count three. More crews are coming tomorrow."
-)
+# The lines live in evals/wakeword/neg_lines.txt (also the draft STT references, T5.16).
+negatives=()
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in ""|"#"*) continue ;; esac
+  negatives+=("$line")
+done < "$root/evals/wakeword/neg_lines.txt"
 for v in "${voices[@]}"; do
   tag="$(echo "${v%% *}" | tr '[:upper:]' '[:lower:]')"
   probe="$out/.probe.wav"; say -v "$v" "${fmt[@]}" -o "$probe" "test" 2>/dev/null && rm -f "$probe" || { echo "skip voice $v (not installed)"; continue; }
