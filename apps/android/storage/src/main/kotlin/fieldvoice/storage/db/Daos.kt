@@ -107,6 +107,10 @@ interface SessionDao {
     @Query("UPDATE session SET serverAcked = CASE WHEN urgentHint = 1 THEN serverAcked ELSE 0 END, urgentHint = 1 WHERE id = :id")
     suspend fun markUrgent(id: String): Int
 
+    /** The server judged the report urgent although the phone sent no hint (08 §3.2 `urgentServer`, T4.2). */
+    @Query("UPDATE session SET urgentServer = 1 WHERE id = :id AND urgentServer = 0")
+    suspend fun markUrgentServer(id: String): Int
+
     /** A Session adopted after enrolment (T2.6) has a rewritten manifest; only sealed rows carry one. */
     @Query("UPDATE session SET manifestSha256 = :sha WHERE id = :id AND manifestSha256 IS NOT NULL")
     suspend fun setManifestSha256(id: String, sha: String): Int
@@ -280,4 +284,8 @@ interface PushTokenDao {
 
     @Query("SELECT * FROM push_token WHERE id = 1")
     suspend fun get(): PushTokenEntity?
+
+    /** The server stored [token]; a newer token that arrived meanwhile stays unacknowledged. */
+    @Query("UPDATE push_token SET serverAck = 1, registeredUtcMs = :now WHERE id = 1 AND token = :token")
+    suspend fun markAcked(token: String, now: Long): Int
 }

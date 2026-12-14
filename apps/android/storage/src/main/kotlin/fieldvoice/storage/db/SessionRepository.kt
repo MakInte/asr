@@ -19,6 +19,20 @@ data class SessionPatch(
     val purgeAfterUtcMs: Long? = null,
 )
 
+private enum class ReportWrite { NEW, UPDATED, KEPT }
+
+/** What [SessionRepository.storeResult] did. */
+data class StoredResult(
+    /** Reports seen for the first time. */
+    val newReports: List<String>,
+    /** Reports stored at a newer version. */
+    val updatedReports: List<String>,
+    /** The Session moved UPLOADED → RESULT_READY. */
+    val resultReady: Boolean,
+    /** No report: the Session went on to DONE. */
+    val done: Boolean,
+)
+
 /** A chunk whose FLAC is written and hashed (`EncodedChunk` in core-audio, which storage can't see). */
 data class RecordedChunk(
     val seq: Int,
@@ -196,27 +210,73 @@ class SessionRepository(
     /** Sessions in [statuses], leased or not, urgent first (shift-end hand-off, sweep). */
     suspend fun inStatus(statuses: Set<SessionStatus>): List<SessionEntity> = sessions.inStatus(statuses.toList())
 
-    /** Stores a fetched report unless a newer version is already stored (08 §3.3 ReportDao note). */
-    suspend fun storeReport(r: ReportEntity): Boolean = db.withTransaction {
+    /** Stores a fetched report unless the same or a newer version is already stored (08 §3.3 ReportDao note). */
+    suspend fun storeReport(r: ReportEntity): Boolean = db.withTransaction { storeReportLocked(r) != ReportWrite.KEPT }
+
+    private suspend fun storeReportLocked(r: ReportEntity): ReportWrite {
         val stored = db.reports().get(r.reportId)
-        if (stored != null && stored.version > r.version) {
+        if (stored != null && stored.version >= r.version) return ReportWrite.KEPT
+        db.reports().upsert(
+            if (stored != null) {
+                r.copy(
+                    reviewState = stored.reviewState, reviewAttempts = stored.reviewAttempts,
+                    reviewDeadlineUtcMs = stored.reviewDeadlineUtcMs,
+                )
+            } else {
+                r
+            },
+        )
+        return if (stored == null) ReportWrite.NEW else ReportWrite.UPDATED
+    }
+
+    suspend fun report(reportId: String): ReportEntity? = db.reports().get(reportId)
+
+    /**
+     * A processed result arrived for Session [id] (T4.2, 08 §3.5 `FetchResultWorker`), stored atomically:
+     * each report unless a newer version is already here; `urgentServer` if the server judged it urgent;
+     * then UPLOADED → RESULT_READY with the report id. A result with no report (an empty Session, a
+     * command) goes on to DONE. A Session already past UPLOADED (a refetch after a push) keeps its status.
+     * The phone keeps one report per Session (`report.sessionId` is unique); the server sends one.
+     */
+    suspend fun storeResult(id: String, reports: List<ReportEntity>, urgentServer: Boolean): StoredResult = db.withTransaction {
+        require(reports.all { it.sessionId == id }) { "reports of another Session" }
+        require(reports.size <= 1) { "one report per Session, got ${reports.size}" }
+        val writes = reports.map { it to storeReportLocked(it) }
+        if (urgentServer) sessions.markUrgentServer(id)
+        val first = reports.firstOrNull()
+        val ready = transition(id, setOf(SessionStatus.UPLOADED), SessionStatus.RESULT_READY, SessionPatch(reportId = first?.reportId))
+        val done = first == null && ready && transition(id, setOf(SessionStatus.RESULT_READY), SessionStatus.DONE)
+        StoredResult(
+            newReports = writes.filter { it.second == ReportWrite.NEW }.map { it.first.reportId },
+            updatedReports = writes.filter { it.second == ReportWrite.UPDATED }.map { it.first.reportId },
+            resultReady = ready,
+            done = done,
+        )
+    }
+
+    /** Sessions a result fetch can still change (T4.2): waiting for one, or with a report not yet done. */
+    suspend fun fetchable(): List<SessionEntity> = sessions.inStatus(FETCHABLE.toList())
+
+    // ---- push token (T4.2, 08 §6.6) ------------------------------------------------------------------
+
+    suspend fun pushToken(): PushTokenEntity? = db.pushTokens().get()
+
+    /** FCM issued [token]: store it unacknowledged unless it is the one the server already has. True if it changed. */
+    suspend fun savePushToken(token: String): Boolean = db.withTransaction {
+        val stored = db.pushTokens().get()
+        if (stored?.token == token) {
             false
         } else {
-            db.reports().upsert(
-                if (stored != null) {
-                    r.copy(
-                        reviewState = stored.reviewState, reviewAttempts = stored.reviewAttempts,
-                        reviewDeadlineUtcMs = stored.reviewDeadlineUtcMs,
-                    )
-                } else {
-                    r
-                },
-            )
+            db.pushTokens().upsert(PushTokenEntity(token = token, registeredUtcMs = null, serverAck = false))
             true
         }
     }
 
+    suspend fun markPushTokenAcked(token: String): Boolean = db.pushTokens().markAcked(token, nowUtcMs()) == 1
+
     companion object {
+        /** Statuses whose result a fetch can still change: before it, and while its report is reviewed. */
+        val FETCHABLE: Set<SessionStatus> = setOf(SessionStatus.UPLOADED, SessionStatus.RESULT_READY, SessionStatus.REVIEWING)
         const val LEASE_TTL_MS: Long = 2 * 60_000L
         const val TRASH_RETENTION_MS: Long = 24 * 60 * 60_000L
     }

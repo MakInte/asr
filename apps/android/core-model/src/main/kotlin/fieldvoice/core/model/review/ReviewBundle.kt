@@ -15,6 +15,14 @@ data class ReviewBundle(
     val answer: Answer? = null,
 )
 
+/**
+ * What the phone keeps per report (Room `report.payloadJson`, T4.2): the report with the parts of its
+ * bundle that review needs, the transcript (evidence playback, T4.6) and a Q&A answer (read-back, T4.3).
+ * Phone-side only: not a wire type.
+ */
+@Serializable
+data class ReviewItem(val report: Report, val transcript: Transcript? = null, val answer: Answer? = null)
+
 @Serializable data class SessionState(
     val id: String,
     val state: ProcessingState,

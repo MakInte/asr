@@ -4,8 +4,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import fieldvoice.core.model.review.Severity
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionStatus.CLOSING
+import fieldvoice.core.model.session.SessionStatus.DONE
 import fieldvoice.core.model.session.SessionStatus.PURGED
 import fieldvoice.core.model.session.SessionStatus.RECORDING
+import fieldvoice.core.model.session.SessionStatus.RESULT_READY
 import fieldvoice.core.model.session.SessionStatus.SEALED
 import fieldvoice.core.model.session.SessionStatus.TRASHED
 import fieldvoice.core.model.session.SessionStatus.UPLOADED
@@ -222,6 +224,7 @@ class SessionRepositoryTest {
         assertTrue(repo.storeReport(report(2)))
         db.reports().setReview("rpt_1", VoiceReviewState.ANNOUNCED)
         assertFalse(repo.storeReport(report(1)))
+        assertFalse(repo.storeReport(report(2)), "the same version again is not an update")
         assertTrue(repo.storeReport(report(3)))
         val r = db.reports().get("rpt_1")!!
         assertEquals(3, r.version)
@@ -236,5 +239,60 @@ class SessionRepositoryTest {
         assertTrue(repo.transition(b.id, setOf(TRASHED), PURGED))
         val c = recording(created = 9_000)
         assertEquals(listOf(c.id, a.id), repo.observeQueue().first().map { it.id })
+    }
+
+    private suspend fun uploaded(): SessionEntity {
+        val s = sealed()
+        assertTrue(repo.transition(s.id, setOf(SEALED), UPLOADING))
+        assertTrue(repo.transition(s.id, setOf(UPLOADING), UPLOADED))
+        return s
+    }
+
+    private fun fetched(sid: String, v: Int = 1, id: String = "rpt_$sid") = ReportEntity(
+        reportId = id, sessionId = sid, version = v, reportType = "generic.hazard@1.0.0",
+        status = ReportStatus.NEEDS_REVIEW, severity = Severity.HIGH, urgent = true, reviewPolicy = "explicit",
+        payloadJson = "{}", fetchedUtcMs = clock(),
+    )
+
+    @Test fun `storeResult stores the report and moves the Session to RESULT_READY once`() = runBlocking {
+        val s = uploaded()
+        val first = repo.storeResult(s.id, listOf(fetched(s.id)), urgentServer = true)
+        assertEquals(StoredResult(listOf("rpt_${s.id}"), emptyList(), resultReady = true, done = false), first)
+        repo.get(s.id)!!.let {
+            assertEquals(RESULT_READY, it.status)
+            assertEquals("rpt_${s.id}", it.reportId)
+            assertTrue(it.urgentServer)
+        }
+        val again = repo.storeResult(s.id, listOf(fetched(s.id, v = 2)), urgentServer = false)
+        assertEquals(StoredResult(emptyList(), listOf("rpt_${s.id}"), resultReady = false, done = false), again)
+        assertEquals(listOf(s.id), repo.fetchable().map { it.id })
+        assertTrue(illegal.isEmpty(), "$illegal")
+    }
+
+    @Test fun `storeResult without a report finishes the Session, and it refuses foreign or several reports`() = runBlocking {
+        val s = uploaded()
+        val other = uploaded()
+        assertFailsWith<IllegalArgumentException> { repo.storeResult(s.id, listOf(fetched(other.id)), urgentServer = false) }
+        assertFailsWith<IllegalArgumentException> {
+            repo.storeResult(s.id, listOf(fetched(s.id), fetched(s.id, id = "rpt_2")), urgentServer = false)
+        }
+        assertNull(repo.report("rpt_${other.id}"), "a refused result stores nothing")
+        assertEquals(UPLOADED, repo.get(s.id)!!.status)
+        assertTrue(repo.storeResult(s.id, emptyList(), urgentServer = false).done)
+        assertEquals(DONE, repo.get(s.id)!!.status)
+        assertEquals(listOf(other.id), repo.fetchable().map { it.id })
+    }
+
+    @Test fun `a push token is stored unacknowledged until the server has it`() = runBlocking {
+        assertNull(repo.pushToken())
+        assertTrue(repo.savePushToken("t1"))
+        assertFalse(repo.pushToken()!!.serverAck)
+        assertTrue(repo.markPushTokenAcked("t1"))
+        assertTrue(repo.pushToken()!!.serverAck)
+        assertFalse(repo.savePushToken("t1"), "the same token stays acknowledged")
+        assertTrue(repo.pushToken()!!.serverAck)
+        assertTrue(repo.savePushToken("t2"))
+        assertFalse(repo.markPushTokenAcked("t1"), "an ack for a replaced token is stale")
+        assertFalse(repo.pushToken()!!.serverAck)
     }
 }
