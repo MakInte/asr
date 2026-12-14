@@ -4,12 +4,13 @@ A DPoP-bound access token (`cnf.jkt`, issued by Keycloak since T5.1) comes as `A
 with a `DPoP` proof signed by the device key. A proof is accepted once: right `typ`, `alg` and public
 JWK; a valid signature; `htm` and `htu` naming this request; `iat` inside the window; `ath` hashing this
 token; a nonce this server issued recently; and a `jti` not seen before. The caller then checks the key's
-thumbprint against the token's `cnf.jkt` and against a device enrolled with that key (deps.resolve).
+thumbprint against the token's `cnf.jkt` and against a device enrolled with that key, and records the
+`jti` in `app.dpop_jti` (deps.resolve): Postgres, so a replay is caught whichever worker or replica gets it.
 
 Nonces are stateless: base64url(issued-at ‖ HMAC). Every response carries the current one in `DPoP-Nonce`,
 so a client signs its next proof with it and only its first call after a quiet spell costs a 401
-`use_dpop_nonce` round trip. The `jti` cache is in this process; with several API replicas a proof could
-be replayed once per replica inside the `iat` window, which the nonce TTL also bounds (noted in 13-progress).
+`use_dpop_nonce` round trip. Every worker and replica must share `FV_DPOP_NONCE_SECRET`, or a nonce from
+one is refused by the next.
 """
 
 from __future__ import annotations
@@ -20,9 +21,9 @@ import hmac
 import json
 import secrets
 import struct
-import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -102,27 +103,11 @@ class Nonces:
         return 0 <= age <= self.ttl
 
 
-class JtiCache:
-    """`jti`s seen inside the window (RFC 9449 §11.1), per key. Thread-safe; expired entries are pruned."""
-
-    def __init__(self, clock: Callable[[], float], max_entries: int = 200_000) -> None:
-        self.clock, self.max = clock, max_entries
-        self.seen: dict[str, float] = {}
-        self.lock = threading.Lock()
-        self.pruned = 0.0
-
-    def first_use(self, key: str, ttl: float) -> bool:
-        now = self.clock()
-        with self.lock:
-            if now - self.pruned > 10 or len(self.seen) >= self.max:
-                self.seen = {k: exp for k, exp in self.seen.items() if exp > now}
-                self.pruned = now
-            if self.seen.get(key, 0) > now:
-                return False
-            if len(self.seen) >= self.max:  # flooded with live proofs: refuse rather than forget one
-                raise ApiError(503, "dependency_unavailable", "DPoP replay cache full", headers={"Retry-After": "5"})
-            self.seen[key] = now + ttl
-            return True
+@dataclass(frozen=True)
+class Proof:
+    jkt: str            # RFC 7638 thumbprint of the proof's key
+    jti: str
+    replay_ttl_s: int   # how long the jti must be remembered: the whole iat window, both sides
 
 
 class DpopChecker:
@@ -130,11 +115,10 @@ class DpopChecker:
                  require_nonce: bool = True, clock: Callable[[], float] = time.time) -> None:
         self.window, self.require_nonce, self.clock = iat_window, require_nonce, clock
         self.nonces = Nonces(nonce_secret, nonce_ttl, clock)
-        self.jtis = JtiCache(clock)
 
-    def check(self, proofs: list[str], *, method: str, uri: str, access_token: str) -> str:
-        """The proof's key thumbprint, or an `ApiError`. `uri` is the request's target URI as the client
-        must have named it."""
+    def check(self, proofs: list[str], *, method: str, uri: str, access_token: str) -> Proof:
+        """The checked proof, or an `ApiError`. `uri` is the request's target URI as the client must have
+        named it. The caller still has to record the `jti` (deps.resolve)."""
         if len(proofs) != 1:
             raise error("invalid_dpop_proof", "exactly one DPoP header is required")
         proof = proofs[0]
@@ -172,7 +156,4 @@ class DpopChecker:
             raise error("invalid_dpop_proof", "DPoP proof ath missing or not this token's hash")
         if self.require_nonce and not self.nonces.valid(claims.get("nonce")):
             raise error("use_dpop_nonce", "use the server's DPoP-Nonce", nonce=self.nonces.current())
-        jkt = jwk_thumbprint(jwk)
-        if not self.jtis.first_use(f"{jkt}:{jti}", 2 * self.window):
-            raise error("invalid_dpop_proof", "DPoP proof replayed")
-        return jkt
+        return Proof(jwk_thumbprint(jwk), jti, 2 * self.window + 1)

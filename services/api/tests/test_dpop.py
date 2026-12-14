@@ -7,11 +7,14 @@ import time
 import uuid
 
 import pytest
+from fastapi.testclient import TestClient
 
+from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.dpop import DpopChecker, Nonces, normalize_uri
+from fieldvoice_api.main import create_app
 
-from .conftest import (Caller, DpopCaller, DpopKey, digest, events_ndjson, flac, manifest, mint, open_body,
-                       registration, ulid)
+from .conftest import (NONCE_SECRET, Caller, DpopCaller, DpopKey, digest, events_ndjson, flac, jwks, make_settings,
+                       manifest, mint, open_body, registration, ulid)
 
 # ---- pure checks (no database) -----------------------------------------------------------------------
 
@@ -53,19 +56,15 @@ def test_htu_normalisation():
     assert normalize_uri("http://example.com/a") != normalize_uri("http://example.com/b")
 
 
-def test_checker_window_and_replay_with_a_fake_clock():
+def test_checker_iat_window_with_a_fake_clock():
     clock = Clock()
     checker = DpopChecker(iat_window=60, require_nonce=False, clock=clock)
     key, uri, tok = DpopKey(), "http://api.test/api/v1/sessions/X", "token"
-    proof = key.proof("GET", uri, tok, iat=int(clock.t))
-    assert checker.check([proof], method="GET", uri=uri, access_token=tok) == key.jkt
-    with pytest.raises(Exception, match="replayed"):
-        checker.check([proof], method="GET", uri=uri, access_token=tok)
-    clock.t += 61
-    with pytest.raises(Exception, match="iat outside"):  # after the window, the same jti is refused for its age
-        checker.check([key.proof("GET", uri, tok, iat=int(clock.t) - 61)], method="GET", uri=uri, access_token=tok)
-    with pytest.raises(Exception, match="iat outside"):  # and from the future
-        checker.check([key.proof("GET", uri, tok, iat=int(clock.t) + 61)], method="GET", uri=uri, access_token=tok)
+    p = checker.check([key.proof("GET", uri, tok, iat=int(clock.t) - 60)], method="GET", uri=uri, access_token=tok)
+    assert p.jkt == key.jkt and p.replay_ttl_s > 120  # remembered for longer than any iat it could carry
+    for skew in (-61, 61):
+        with pytest.raises(Exception, match="iat outside"):
+            checker.check([key.proof("GET", uri, tok, iat=int(clock.t) + skew)], method="GET", uri=uri, access_token=tok)
 
 
 # ---- against the app and Postgres --------------------------------------------------------------------
@@ -121,13 +120,20 @@ def test_first_call_without_a_nonce_is_challenged_then_works(client):
     assert r.headers["dpop-nonce"]  # every response carries the nonce for the next proof
 
 
-def test_replayed_proof_is_refused(dw):
+def test_replayed_proof_is_refused_by_any_worker(dw, pg, store, pushes):
     path = f"/api/v1/devices/{dw.device}/push-token"
     h = dw.headers("PUT", path)
     assert dw.client.put(path, json={"fcm_token": "t"}, headers=h).status_code == 204
     r = dw.client.put(path, json={"fcm_token": "t"}, headers=h)
     assert err(r) == (401, "invalid_dpop_proof")
     assert "replayed" in r.json()["detail"]
+    # A second API process (another uvicorn worker or replica) sharing the nonce secret refuses it too.
+    other = create_app(make_settings(pg, dpop_nonce_secret=NONCE_SECRET), store=store,
+                       keys=StaticKeySource(jwks()), push=pushes)
+    with TestClient(other) as c2:
+        assert err(c2.put(path, json={"fcm_token": "t"}, headers=h)) == (401, "invalid_dpop_proof")
+        # ... and accepts a fresh proof signed with the first process's nonce.
+        assert c2.put(path, json={"fcm_token": "t"}, headers=dw.headers("PUT", path)).status_code == 204
 
 
 @pytest.mark.parametrize("override, why", [

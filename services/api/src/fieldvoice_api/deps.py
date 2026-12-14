@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from collections.abc import Callable
 from uuid import UUID
 
@@ -9,7 +10,7 @@ from fastapi import Depends, Request
 
 from .auth import KNOWN_ROLES, Token, Verifier
 from .db import Database, Principal
-from .dpop import CHALLENGE
+from .dpop import CHALLENGE, error
 from .problems import ApiError
 from .store import ObjectStore
 
@@ -44,9 +45,10 @@ def token(request: Request) -> Token:
 async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool = False) -> Principal:
     """Token → (org, user). The org must exist; the user row is created on first use (09 M1).
 
-    DPoP (T5.2): an org with `settings.dpop_required` refuses bearer tokens. A DPoP request's key must be
-    the key of a device this user enrolled and nobody revoked, except on enrolment itself, which checks the
-    key it registers (devices.register_device).
+    DPoP (T5.2): an org with `settings.dpop_required` refuses bearer tokens. A DPoP proof's `jti` is used
+    once (`app.dpop_jti`, shared by every worker). Its key must be the key of a device this user enrolled
+    and nobody revoked, except on enrolment itself, which checks the key it registers
+    (devices.register_device).
     """
     async with database.tx(request_id=rid) as conn:
         row = await (await conn.execute("SELECT app.resolve_org(%s, %s) AS id",
@@ -71,7 +73,9 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
             if org is not None and org["settings"].get("dpop_required") is True:
                 raise ApiError(401, "dpop_required", "this organization requires DPoP-bound tokens",
                                headers={"WWW-Authenticate": f'{CHALLENGE}, error="invalid_token"'})
-        elif not enrolment:
+        else:
+            await use_jti(conn, org_id, tok)
+        if tok.jkt is not None and not enrolment:
             device = await (await conn.execute(
                 """SELECT revoked_at FROM app.device WHERE user_id = %s AND jkt = %s
                    ORDER BY revoked_at NULLS FIRST LIMIT 1""", (user["id"], tok.jkt))).fetchone()
@@ -81,6 +85,20 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
                 raise ApiError(403, "device_revoked", "the device holding this DPoP key was revoked")
     return Principal(org_id=org_id, user_id=user["id"], roles=tuple(user["roles"]), scopes=tok.scopes, sub=tok.sub,
                      jkt=tok.jkt)
+
+
+async def use_jti(conn, org_id: UUID, tok: Token) -> None:
+    """Records the proof's `jti` for its whole `iat` window; a second use is a replay (RFC 9449 §11.1)."""
+    p = tok.proof
+    assert p is not None
+    cur = await conn.execute(
+        """INSERT INTO app.dpop_jti (org_id, jkt, jti, expires_at)
+           VALUES (%s, %s, %s, now() + make_interval(secs => %s)) ON CONFLICT DO NOTHING""",
+        (org_id, p.jkt, p.jti, p.replay_ttl_s))
+    if cur.rowcount != 1:
+        raise error("invalid_dpop_proof", "DPoP proof replayed")
+    if secrets.randbelow(64) == 0:  # prune now and then; the primary key keeps lookups cheap meanwhile
+        await conn.execute("DELETE FROM app.dpop_jti WHERE expires_at < now() - interval '1 minute'")
 
 
 def require(*accepted: str, enrolment: bool = False) -> Callable:

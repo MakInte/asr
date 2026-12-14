@@ -44,6 +44,7 @@ ISSUER = "https://idp.test/auth/realms/fieldvoice"
 AUDIENCE = "fieldvoice-api"
 APP_PW, MIG_PW = "app-test-pw", "mig-test-pw"
 URGENT_LIMIT = 2
+NONCE_SECRET = "test-dpop-nonce-secret"  # shared, as every worker and replica must share it
 
 # ---- database --------------------------------------------------------------------------------
 
@@ -274,7 +275,7 @@ def events_ndjson() -> bytes:
 
 def make_settings(pg, **kw) -> Settings:
     return Settings(database_url=pg["app"], oidc_issuer=ISSUER, oidc_audience=AUDIENCE, store="file",
-                    urgent_hints_per_device_per_hour=URGENT_LIMIT, **kw)
+                    urgent_hints_per_device_per_hour=URGENT_LIMIT, **{"dpop_nonce_secret": NONCE_SECRET, **kw})
 
 
 @pytest.fixture(scope="session")
