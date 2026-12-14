@@ -126,6 +126,14 @@ val syncKwsTestAssets = tasks.register<Sync>("syncKwsTestAssets") {
         include("tts/**")
         into("replay/clips")
     }
+    // The scripted end-to-end run (T4.7, e2e/HandsFreeEndToEndTest): what its worker says, in samantha's voice.
+    from(replayClips) {
+        val e2e = listOf("start.okay_field_voice", "urgent.this_is_urgent", "end.stop_recording", "confirm.yes_confirm").map { "pos/${it}__samantha.wav" } +
+            (1..7).map { "neg/%02d__samantha.wav".format(it) }
+        // Those the replay cases already carry come with them (one copy each).
+        e2e.filter { it !in replayClipFiles }.forEach { include(it) }
+        into("replay/clips")
+    }
     from(replayClips) {
         replayClipFiles.forEach { include(it) }
         if (replayClipFiles.isEmpty()) exclude("**")
