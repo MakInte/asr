@@ -3,7 +3,9 @@ package fieldvoice.sync.trust
 import fieldvoice.core.model.Jcs
 import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.core.security.MemorySecretStore
+import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.sync.api.ReceiptKey
+import fieldvoice.sync.api.UploadKey
 import fieldvoice.sync.api.SignedReceipt
 import fieldvoice.sync.auth.SoftDeviceKey
 import kotlinx.serialization.json.JsonElement
@@ -50,6 +52,23 @@ class OrgKeyFixture {
             put("jwk", FieldVoiceJson.encodeToJsonElement(EcJwk.serializer(), next.jwk))
         }
         return Jose.sign(header(DeviceUploadTrust.ENDORSEMENT_TYP), Jcs.canonicalize(body), false) { es256(pair, it) }
+    }
+
+    /** The API's `sign_upload_key` (T5.7): this receipt key vouches for an upload key. */
+    fun signUploadKey(kid: String, jwk: EcJwk, alg: String = SessionManifest.Enc.ALG): String {
+        val body = buildJsonObject {
+            put("org_id", "org-test")
+            put("kid", kid)
+            put("jwk", FieldVoiceJson.encodeToJsonElement(EcJwk.serializer(), jwk))
+            put("alg", alg)
+        }
+        return Jose.sign(header(DeviceUploadTrust.UPLOAD_KEY_TYP), Jcs.canonicalize(body), false) { es256(pair, it) }
+    }
+
+    /** A fresh upload key, signed by this receipt key. */
+    fun uploadKey(endorsements: List<String> = emptyList()): UploadKey {
+        val jwk = OrgKeyFixture().jwk
+        return UploadKey(jwk.thumbprint(), jwk, SessionManifest.Enc.ALG, signUploadKey(jwk.thumbprint(), jwk), endorsements)
     }
 
     private fun header(typ: String) = buildJsonObject {

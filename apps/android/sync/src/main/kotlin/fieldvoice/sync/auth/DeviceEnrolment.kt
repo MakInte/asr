@@ -7,6 +7,7 @@ import fieldvoice.sync.api.ApiResult
 import fieldvoice.sync.api.DeviceRegistration
 import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.trust.ReceiptKeyPins
+import fieldvoice.sync.trust.UploadKeyPins
 import java.io.IOException
 import java.util.Base64
 import java.util.UUID
@@ -44,6 +45,9 @@ class DeviceEnrolment(
     private val info: DeviceInfo,
     /** The org receipt key from the registration answer is pinned here (T5.4, 12 R4). */
     private val pins: ReceiptKeyPins = ReceiptKeyPins(store),
+    /** The org upload key, if the answer has one and the pinned receipt key signed it (T5.7). */
+    private val uploadPins: UploadKeyPins = UploadKeyPins(store, pins),
+    private val log: (String) -> Unit = {},
 ) {
     /** Random per install; never derived from hardware ids. */
     @Synchronized
@@ -102,6 +106,8 @@ class DeviceEnrolment(
             is ApiResult.Ok -> try {
                 // The first enrolment pins the key; later ones never replace it (only an endorsed rotation does).
                 r.value.receiptKey?.let { pins.pinAtEnrolment(it) }
+                // A newer upload key replaces the old one only if it verifies; otherwise the old one stays.
+                r.value.uploadKey?.let { k -> uploadPins.pin(k)?.let { log("upload key ${k.kid} refused: $it") } }
                 store.put(DEVICE_ID, r.value.deviceId)
                 store.put(DEVICE_SUBJECT, subject)
                 EnrolResult.Enrolled(r.value.deviceId)
@@ -126,13 +132,14 @@ class DeviceEnrolment(
     }
 
     /**
-     * Forgets the server's device id and the pinned receipt keys (sign-out with purge). The install id stays:
+     * Forgets the server's device id and the pinned receipt and upload keys (sign-out with purge). The install id stays:
      * the server keys on it.
      */
     fun forget() {
         store.remove(DEVICE_ID)
         store.remove(DEVICE_SUBJECT)
         pins.clear()
+        uploadPins.clear()
     }
 
     companion object {

@@ -72,6 +72,34 @@ class ReceiptKeyPins(private val store: SecretStore) {
         return true
     }
 
+    /**
+     * The receipt key [kid]: a pinned one, or one reached from the newest pinned key through [endorsements],
+     * each signed by the key before it (every key on the way is pinned). Throws [JoseException] otherwise.
+     */
+    fun resolve(kid: String, endorsements: List<String>): ReceiptKey {
+        val pinned = pinned()
+        if (pinned.isEmpty()) throw JoseException("no receipt key pinned (enrol again)")
+        pinned.firstOrNull { it.kid == kid }?.let { return it }
+        val from = pinned.last()
+        var current = from
+        val seen = mutableSetOf(from.kid)
+        while (current.kid != kid) {
+            val next = endorsements.firstNotNullOfOrNull { e ->
+                if (Jose.header(e)["kid"]?.jsonPrimitive?.contentOrNull != current.kid) return@firstNotNullOfOrNull null
+                val body = json.decodeFromString(Endorsement.serializer(), Jose.verify(e, current.jwk, DeviceUploadTrust.ENDORSEMENT_TYP).decodeToString())
+                if (body.jwk.thumbprint() != body.kid) throw JoseException("endorsed kid is not its key's thumbprint")
+                ReceiptKey(body.kid, body.jwk)
+            } ?: throw JoseException("receipt key $kid is not endorsed by the pinned key ${from.kid}")
+            if (!seen.add(next.kid)) throw JoseException("endorsement loop")
+            pinEndorsed(next)
+            current = next
+        }
+        return current
+    }
+
+    @kotlinx.serialization.Serializable
+    private data class Endorsement(val kid: String, val jwk: EcJwk)
+
     @Synchronized
     internal fun pinEndorsed(key: ReceiptKey) {
         val now = pinned()
@@ -104,7 +132,7 @@ class DeviceUploadTrust(private val key: DeviceKey, private val pins: ReceiptKey
         if (pinned.isEmpty()) return ReceiptVerdict.Rejected("no receipt key pinned (enrol again)")
         return try {
             val kid = Jose.header(jws)["kid"]?.jsonPrimitive?.contentOrNull ?: throw JoseException("no kid")
-            val signer = pinned.firstOrNull { it.kid == kid } ?: follow(pinned.last(), kid, receipt.endorsements)
+            val signer = pins.resolve(kid, receipt.endorsements)
             val payload = Jose.verify(jws, signer.jwk, RECEIPT_TYP)
             ReceiptVerdict.Verified(json.decodeFromString(SignedReceipt.serializer(), payload.decodeToString()))
         } catch (e: JoseException) {
@@ -114,34 +142,11 @@ class DeviceUploadTrust(private val key: DeviceKey, private val pins: ReceiptKey
         }
     }
 
-    /**
-     * From the newest pinned key, each endorsement it signed names the next key; follow them to [kid] and pin
-     * every key on the way. A key outside that chain is never reached.
-     */
-    private fun follow(from: ReceiptKey, kid: String, endorsements: List<String>): ReceiptKey {
-        var current = from
-        val seen = mutableSetOf(from.kid)
-        while (current.kid != kid) {
-            val next = endorsements.firstNotNullOfOrNull { e ->
-                if (Jose.header(e)["kid"]?.jsonPrimitive?.contentOrNull != current.kid) return@firstNotNullOfOrNull null
-                val body = json.decodeFromString(Endorsement.serializer(), Jose.verify(e, current.jwk, ENDORSEMENT_TYP).decodeToString())
-                if (body.jwk.thumbprint() != body.kid) throw JoseException("endorsed kid is not its key's thumbprint")
-                ReceiptKey(body.kid, body.jwk)
-            } ?: throw JoseException("receipt key $kid is not endorsed by the pinned key ${from.kid}")
-            if (!seen.add(next.kid)) throw JoseException("endorsement loop")
-            pins.pinEndorsed(next)
-            current = next
-        }
-        return current
-    }
-
-    @kotlinx.serialization.Serializable
-    private data class Endorsement(val kid: String, val jwk: EcJwk)
-
     companion object {
         const val MANIFEST_TYP = "fv-manifest+jws"
         const val RECEIPT_TYP = "fv-receipt+jws"
         const val ENDORSEMENT_TYP = "fv-receipt-key+jws"
+        const val UPLOAD_KEY_TYP = "fv-upload-key+jws"
         private val json = FieldVoiceJson
     }
 }

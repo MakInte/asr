@@ -119,7 +119,20 @@ data class DeviceRegistration(
     val fcmToken: String? = null,
 )
 
-@Serializable data class Device(val deviceId: String, val enrolledAt: String? = null, val receiptKey: ReceiptKey? = null)
+@Serializable data class Device(
+    val deviceId: String,
+    val enrolledAt: String? = null,
+    val receiptKey: ReceiptKey? = null,
+    val uploadKey: UploadKey? = null,
+)
+
+/**
+ * The org's upload key (hardened mode, T5.7, 12 R3), present once the org has one. [jws] is the org receipt
+ * key's signature over `{org_id, kid, jwk, alg}`; [endorsements] lead to that key from older ones. Taken only
+ * through [fieldvoice.sync.trust.UploadKeyPins.pin], never from these unsigned fields alone.
+ */
+@Serializable
+data class UploadKey(val kid: String, val jwk: EcJwk, val alg: String, val jws: String, val endorsements: List<String> = emptyList())
 
 /** `GET /devices/attestation-challenge` (T5.3): [challenge] is base64url without padding. */
 @Serializable data class AttestationChallenge(val challenge: String, val expiresIn: Int)

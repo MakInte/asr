@@ -3,7 +3,9 @@ package fieldvoice.sync.auth
 import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.sync.api.ReceiptKey
 import fieldvoice.sync.trust.OrgKeyFixture
+import fieldvoice.sync.api.UploadKey
 import fieldvoice.sync.trust.ReceiptKeyPins
+import fieldvoice.sync.trust.UploadKeyPins
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
@@ -153,5 +155,28 @@ class SignInFlowTest {
 
         enrolment.forget()
         assertEquals(emptyList(), pins.pinned())
+    }
+
+    @Test fun `enrolment pins the signed upload key and forget clears it (T5_7)`() {
+        val pins = ReceiptKeyPins(h.store)
+        val uploads = UploadKeyPins(h.store, pins)
+        val org = OrgKeyFixture()
+        val up = org.uploadKey()
+        fun answer(upload: String) = h.api.enqueue(json(200, """{"device_id":"dev-1","receipt_key":${FieldVoiceJson.encodeToString(ReceiptKey.serializer(), org.receiptKey)}$upload}"""))
+        h.signIn(m)
+        answer("")
+        assertIs<SignInFlow.Step.Done>(flow.start())
+        assertEquals(null, uploads.current(), "no upload key yet: baseline")
+
+        answer(""","upload_key":${FieldVoiceJson.encodeToString(UploadKey.serializer(), up)}""")
+        assertIs<EnrolResult.Enrolled>(enrolment.enrol("user-1"))
+        assertEquals(up.kid, uploads.current()?.kid)
+
+        answer(""","upload_key":${FieldVoiceJson.encodeToString(UploadKey.serializer(), OrgKeyFixture().uploadKey())}""")
+        assertIs<EnrolResult.Enrolled>(enrolment.enrol("user-1"))
+        assertEquals(up.kid, uploads.current()?.kid, "an upload key the pinned org key didn't sign is ignored")
+
+        enrolment.forget()
+        assertEquals(null, uploads.current())
     }
 }
