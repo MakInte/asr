@@ -87,6 +87,9 @@ data class SessionEntity(
     val receiptJws: String? = null,
     val ackedUtcMs: Long? = null,                     // a verified receipt arrived: the only thing that allows deletion
     val shreddedUtcMs: Long? = null,                  // data key and package deleted while the review was still open
+    // T5.18 (07 §7): the metrics' starting points. When it was first sealed, and the manifest's end of speech.
+    val sealedUtcMs: Long? = null,
+    val speechEndUtcMs: Long? = null,
 )
 
 @Entity(
@@ -196,4 +199,18 @@ data class PushTokenEntity(
     val token: String,
     val registeredUtcMs: Long?,
     val serverAck: Boolean,
+)
+
+/**
+ * One measurement waiting to be exported (T5.18): kept here so metrics taken offline, or before a process
+ * death, still go out once the phone is online. [metric] is a `PhoneMetric` constant name and [attrsJson]
+ * a JSON object of booleans; nothing else fits (core-model `MetricPoint`).
+ */
+@Entity(tableName = "metric_point", indices = [Index("utcMs")])
+data class MetricPointEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val metric: String,
+    val value: Double,
+    val attrsJson: String,
+    val utcMs: Long,
 )

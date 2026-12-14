@@ -66,6 +66,9 @@ class SessionRepository(
     private val sessions = db.sessions()
     private val chunks = db.chunks()
 
+    /** The phone's measurements until they are exported (T5.18). */
+    val metrics: MetricStore = MetricStore(db.metrics())
+
     /** Inserts a RECORDING row. Returns false if the Session already exists (idempotent restart). */
     suspend fun createRecording(row: SessionEntity): Boolean {
         require(row.status == SessionStatus.RECORDING) { "a new Session starts RECORDING, not ${row.status}" }
@@ -106,6 +109,11 @@ class SessionRepository(
         if (transition(id, setOf(SessionStatus.CLOSING), SessionStatus.SEALED, patch.copy(manifestSha256 = manifestSha256))) return true
         val row = sessions.get(id) ?: return false
         return row.manifestSha256 == manifestSha256 && row.status != SessionStatus.RECORDING && row.status != SessionStatus.CLOSING
+    }
+
+    /** T5.18: when the Session was first sealed, and the manifest's end of speech (null: unknown). */
+    suspend fun setTiming(id: String, sealedUtcMs: Long = nowUtcMs(), speechEndUtcMs: Long?) {
+        sessions.setTiming(id, sealedUtcMs, speechEndUtcMs)
     }
 
     /** Records an encoded chunk and refreshes the Session's totals, atomically. Idempotent per (id, seq). */

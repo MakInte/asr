@@ -68,6 +68,13 @@ interface SessionDao {
     @Query("SELECT * FROM session WHERE id = :id")
     suspend fun get(id: String): SessionEntity?
 
+    /** T5.18: the first seal's time and end of speech; a later (recovery) seal keeps them. */
+    @Query(
+        """UPDATE session SET sealedUtcMs = COALESCE(sealedUtcMs, :sealedUtcMs),
+             speechEndUtcMs = COALESCE(speechEndUtcMs, :speechEndUtcMs) WHERE id = :id""",
+    )
+    suspend fun setTiming(id: String, sealedUtcMs: Long, speechEndUtcMs: Long?): Int
+
     @Query("SELECT * FROM session WHERE status IN ('RECORDING','CLOSING')")
     suspend fun openSessions(): List<SessionEntity>
 
@@ -363,4 +370,23 @@ interface PushTokenDao {
     /** The server stored [token]; a newer token that arrived meanwhile stays unacknowledged. */
     @Query("UPDATE push_token SET serverAck = 1, registeredUtcMs = :now WHERE id = 1 AND token = :token")
     suspend fun markAcked(token: String, now: Long): Int
+}
+
+@Dao
+interface MetricPointDao {
+    @Insert
+    suspend fun insert(p: MetricPointEntity): Long
+
+    @Query("SELECT * FROM metric_point ORDER BY id LIMIT :limit")
+    suspend fun oldest(limit: Int): List<MetricPointEntity>
+
+    @Query("DELETE FROM metric_point WHERE id IN (:ids)")
+    suspend fun delete(ids: List<Long>): Int
+
+    @Query("SELECT COUNT(*) FROM metric_point")
+    suspend fun count(): Int
+
+    /** Keeps the newest [keep] rows: a phone offline for weeks drops its oldest measurements, never its reports. */
+    @Query("DELETE FROM metric_point WHERE id NOT IN (SELECT id FROM metric_point ORDER BY id DESC LIMIT :keep)")
+    suspend fun trim(keep: Int): Int
 }

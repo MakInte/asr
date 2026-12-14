@@ -24,11 +24,12 @@ import java.io.File
     entities = [
         ShiftEntity::class, SessionEntity::class, AudioChunkEntity::class, SessionFileEntity::class,
         TrailPointEntity::class, ReportEntity::class, RevisionOutboxEntity::class, DraftTranscriptEntity::class,
-        PushTokenEntity::class,
+        PushTokenEntity::class, MetricPointEntity::class,
     ],
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // revision_outbox.conflictJson (T4.5)
         AutoMigration(from = 2, to = 3), // session.receiptJws, ackedUtcMs, shreddedUtcMs (T5.5)
+        AutoMigration(from = 3, to = 4), // metric_point; session.sealedUtcMs, speechEndUtcMs (T5.18)
     ],
 )
 abstract class FieldVoiceDatabase : RoomDatabase() {
@@ -41,9 +42,10 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun shifts(): ShiftDao
     abstract fun drafts(): DraftTranscriptDao
     abstract fun pushTokens(): PushTokenDao
+    abstract fun metrics(): MetricPointDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val NAME = "fieldvoice.db"
 
         /** Hand-written migrations, in order. Auto-migrations are declared on [Database]. */
