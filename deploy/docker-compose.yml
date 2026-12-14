@@ -14,6 +14,7 @@ x-api: &api
     FV_OIDC_ISSUER: ${FV_PUBLIC_URL:?}/auth/realms/fieldvoice
     FV_OIDC_JWKS_URL: http://idp:8080/auth/realms/fieldvoice/protocol/openid-connect/certs
     FV_OIDC_AUDIENCE: fieldvoice-api
+    FV_PUBLIC_URL: ${FV_PUBLIC_URL:?}          # the origin phones call: DPoP proofs name it in `htu` (T5.2)
     FV_STORE: s3
     FV_S3_ENDPOINT: http://s3:3900
     FV_S3_REGION: garage
@@ -46,7 +47,7 @@ services:
   migrate:
     <<: *api
     restart: "no"
-    command: ["sh", "-c", "fieldvoice-admin migrate && fieldvoice-admin seed-org ${FV_DEV_ORG_ALIAS:-dev-org} 'Dev org'"]
+    command: ["sh", "-c", "fieldvoice-admin migrate && fieldvoice-admin seed-org ${FV_DEV_ORG_ALIAS:-dev-org} 'Dev org' && fieldvoice-admin require-dpop ${FV_DEV_ORG_ALIAS:-dev-org} ${FV_DEV_ORG_DPOP:-on}"]
     depends_on: { db: { condition: service_healthy } }
 
   s3:

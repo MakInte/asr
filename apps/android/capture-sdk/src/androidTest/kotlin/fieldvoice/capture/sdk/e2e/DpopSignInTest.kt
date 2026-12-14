@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeystoreDeviceKey
+import fieldvoice.sync.api.ApiFailure
+import fieldvoice.sync.api.HeadChunkResult
 import fieldvoice.sync.auth.ApiClients
 import fieldvoice.sync.auth.AuthConfig
 import fieldvoice.sync.auth.AuthManager
@@ -38,11 +40,13 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /**
- * T5.1: DPoP at the token endpoint, against the dev realm (which requires DPoP for `fieldvoice-android`).
+ * T5.1 and T5.2: DPoP at the token endpoint and at the API, against the dev stack (the realm requires DPoP
+ * for `fieldvoice-android`; the dev org requires it at the API).
  *
- * Signs in through the app's [SignInFlow] with proofs from a Keystore `K_dev`, then checks that both
- * slots' access tokens carry `cnf.jkt` = the thumbprint of the key the device registered, that a refresh
- * keeps the binding, and that the refresh token is useless with any other key. Logs how long each proof
+ * Signs in through the app's [SignInFlow] with proofs from a Keystore `K_dev` (enrolment is itself a DPoP
+ * API call), then checks that both slots' access tokens carry `cnf.jkt` = the thumbprint of the key the
+ * device registered, that a refresh keeps the binding, that both slots' API calls pass with proofs while the
+ * same token sent as a bearer token is refused, and that the refresh token is useless with any other key. Logs how long each proof
  * signature took ("DpopSignIn" in logcat, tag System.out): 10 §13 wants TEE vs StrongBox numbers, so the
  * emulator's figure is only a placeholder for the [HW] one.
  *
@@ -72,9 +76,10 @@ class DpopSignInTest {
         AuthManager(secrets, TokenEndpoint(http, config.endpoints, config.clientId, SenderConstraint.Dpop(s)))
 
     private val auth by lazy { manager(signer) }
+    private val clients by lazy { ApiClients(config, http, auth) }
     private val enrolment: DeviceEnrolment by lazy {
         DeviceEnrolment(
-            store = secrets, read = ApiClients(config, http, auth).read, deviceKey = deviceKey,
+            store = secrets, read = clients.read, deviceKey = deviceKey,
             info = DeviceInfo(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT, "e2e-dpop"),
         )
     }
@@ -114,6 +119,21 @@ class DpopSignInTest {
             val refreshed = auth.onUnauthorized(slot, first) ?: error("$slot refresh failed")
             assertNotEquals(first, refreshed)
             assertEquals("$slot refreshed cnf.jkt", registered, jkt(refreshed))
+        }
+
+        // API calls on both slots pass DPoP (an unknown session is 404, past authentication) ...
+        val sid = "01ARZ3NDEKTSV4RRFFQ69G5FAV"
+        val read = clients.read.getSession(sid)
+        assertTrue("read call: $read", read is ApiFailure.Http && read.status == 404)
+        val head = clients.upload.headChunk(sid, 1)
+        assertTrue("upload call: $head", head is HeadChunkResult.Absent || head is ApiFailure.Http && head.status == 404)
+        assertTrue("the API's nonce is kept", (auth.constraint as SenderConstraint.Dpop).apiNonce != null)
+        // ... and the same bound token as a bearer token is refused.
+        val bearer = Request.Builder().url(config.apiBaseUrl.resolve("sessions/$sid")!!)
+            .header("Authorization", "Bearer ${auth.accessToken(TokenSlot.READ)}").build()
+        http.newCall(bearer).execute().use {
+            assertEquals(401, it.code)
+            assertTrue(it.body.string().contains("\"invalid_token\""))
         }
 
         // The stored refresh token is useless with another key: Keycloak refuses it and the slot is dropped.

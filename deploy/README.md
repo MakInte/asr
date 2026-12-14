@@ -18,6 +18,8 @@ curl -s -X POST "$FV_PUBLIC_URL/auth/realms/fieldvoice/protocol/openid-connect/t
   --data-urlencode "password=$FV_DEV_PASSWORD" -d 'scope=openid read organization'   # or: scope=upload organization
 ```
 
+That token is a plain bearer token, which the api refuses while the dev org requires DPoP (below); run `fieldvoice-admin require-dpop dev-org off` in the `api` container to use it with curl.
+
 The phone (T2.5) signs in with the public PKCE client `fieldvoice-android` (redirect `fieldvoice://oauth2redirect`) and holds two grants: `openid read organization` (online session: idle 7 d, max 30 d) and `upload organization offline_access` (offline session: idle 30 d, max 90 d). For an emulator against a local stack, set `FV_PUBLIC_URL=http://localhost:8088` and run `adb reverse tcp:8088 tcp:8088` (the debug build's default `fv_public_url`).
 
 `fieldvoice-android` requires DPoP-bound tokens (T5.1): every token request carries a proof signed by the phone's device key, and Keycloak binds both grants to that key (`cnf.jkt`). `uv run python ../../deploy/dpop-spike.py` (from `services/api`) checks Keycloak's binding rules with the dev CLI client. The realm is imported only when Keycloak first starts, so a stack created before T5.1 needs the setting applied by hand:
@@ -27,6 +29,8 @@ KC=/opt/keycloak/bin/kcadm.sh; docker exec fieldvoice-idp-1 $KC config credentia
 ID=$(docker exec fieldvoice-idp-1 $KC get clients -r fieldvoice -q clientId=fieldvoice-android --fields id --format csv --noquotes)
 docker exec fieldvoice-idp-1 $KC update clients/$ID -r fieldvoice -s 'attributes."dpop.bound.access.tokens"=true'
 ```
+
+The API checks those tokens' proofs too (T5.2): calls come as `Authorization: DPoP <at>` with a proof naming `FV_PUBLIC_URL` plus the path, the key must be the one the device enrolled, and every response carries the `DPoP-Nonce` for the next proof. `migrate` turns DPoP on for the dev org, so bearer tokens are refused there; `FV_DEV_ORG_DPOP=off` (or `fieldvoice-admin require-dpop dev-org off`) turns it off. Proof replay is tracked per API process, and `FV_DPOP_NONCE_SECRET` must be shared if more than one API replica runs.
 
 `postgis/postgis` publishes amd64 images only; on Apple silicon `db` runs emulated (`platform: linux/amd64`).
 
