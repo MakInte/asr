@@ -47,12 +47,15 @@ Each later enrolment or check-in returns the newest key signed by the org's rece
 
 `postgis/postgis` publishes amd64 images only; on Apple silicon `db` runs emulated (`platform: linux/amd64`).
 
+Metrics (T5.18): the `otel` service is an OpenTelemetry collector (contrib 0.166.0, `otel-collector.yaml`). The api sends it its own histograms over OTLP (`FV_OTEL_ENDPOINT`): `fv_speech_end_to_report_seconds` (the phone's end of speech, computed from the manifest exactly as the phone does, to the report committed) and `fv_session_e2e_seconds` (finalize to report). Phones post their own metrics to the api (`POST /api/v1/telemetry/metrics`), which refuses anything outside `schemas/phone-metrics.schema.json` and passes the rest on: `fv_phone_speech_end_to_report_milliseconds`, `fv_phone_upload_queue_lag_milliseconds`, `fv_phone_shift_battery_used_percent`, `fv_phone_shift_duration_minutes`. The phone sends delta histograms; the collector's `deltatocumulative` turns them into running totals. Read them on loopback: `curl -s http://127.0.0.1:8889/metrics | grep '^fv_'` (`FV_METRICS_PORT`). The totals live in the collector's memory and start again at zero when it restarts.
+
 ## Environment (`deploy/.env`)
 
 | Variable | Used by | Meaning |
 |---|---|---|
 | `FV_PUBLIC_URL` | idp, api | Public https origin, no trailing slash. **Must be stable**: Keycloak puts it in every token's `iss`, and the api checks `iss` = `$FV_PUBLIC_URL/auth/realms/fieldvoice`. `http://localhost:8088` for local-only use |
 | `FV_HTTP_PORT` | caddy | Loopback port Caddy listens on (default 8088) |
+| `FV_METRICS_PORT` | otel | Loopback port of the collector's Prometheus page (default 8889) |
 | `FV_SITE_ADDRESS` | caddy | Only on a VM where Caddy terminates TLS: its hostname. Default `:80` (TLS ends at the tunnel) |
 | `FV_DB_SUPERUSER_PASSWORD` | db | Postgres superuser; used only by the init script |
 | `FV_DB_MIGRATE_PASSWORD` | db, migrate | `fv_migrate`, which runs Alembic as `fv_owner` |

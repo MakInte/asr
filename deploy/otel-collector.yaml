@@ -1,0 +1,30 @@
+# OpenTelemetry collector for the dev stack (plan 13 T5.18, 09 §8). Takes OTLP/HTTP from the api: the api's
+# own metrics, and the phone's, which the api checked against schemas/phone-metrics.schema.json first.
+# Phones never reach this port; Caddy has no route to it.
+#
+# Look at it: curl -s http://127.0.0.1:8889/metrics | grep '^fv_'   (FV_METRICS_PORT in deploy/.env)
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # The phone sends delta histograms (each batch counts only what is new); Prometheus wants running totals.
+  deltatocumulative: {}
+  batch: {}
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # A Session's metrics stay without IDs: only the instruments' own attributes become labels.
+    resource_to_telemetry_conversion: { enabled: false }
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [deltatocumulative, batch]
+      exporters: [prometheus, debug]

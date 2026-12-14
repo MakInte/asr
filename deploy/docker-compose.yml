@@ -1,5 +1,5 @@
 # Development server for the phone (plan 13 P9, T2.4): Postgres 18 + PostGIS, Garage (S3), Keycloak,
-# the api and Caddy. Expose it with deploy/tunnel.sh. Usage: deploy/README.md.
+# the api, the OpenTelemetry collector (T5.18) and Caddy. Expose it with deploy/tunnel.sh. Usage: deploy/README.md.
 #
 #   deploy/gen-env.sh            # once: writes deploy/.env with random secrets (gitignored)
 #   deploy/up.sh                 # compose up + Garage bucket/key + dev org
@@ -33,6 +33,8 @@ x-api: &api
     # Hardened mode (T5.8): the test decrypt asks the unwrap service; the API holds no upload private key.
     FV_UNWRAP_URL: http://unwrap:8100
     FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
+    # Metrics (T5.18): the api's own and the phone's relayed batches go to the collector.
+    FV_OTEL_ENDPOINT: http://otel:4318
   restart: unless-stopped
 
 services:
@@ -97,6 +99,7 @@ services:
       migrate: { condition: service_completed_successfully }
       s3: { condition: service_started }
       unwrap: { condition: service_started }
+      otel: { condition: service_started }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
       interval: 10s
@@ -114,6 +117,14 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/healthz')"]
       interval: 10s
+    restart: unless-stopped
+
+  # The OpenTelemetry collector (T5.18): OTLP in from the api only, a Prometheus page out on loopback.
+  otel:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: [./otel-collector.yaml:/etc/otelcol/config.yaml:ro]
+    ports: ["127.0.0.1:${FV_METRICS_PORT:-8889}:8889"]
     restart: unless-stopped
 
   caddy:
