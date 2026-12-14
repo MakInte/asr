@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import devices, reports, sessions
 from .auth import JwksKeySource, KeySource, Verifier
 from .db import Database
+from .dpop import DpopChecker
 from .problems import ApiError, problem
 from .push import PushSender, make_sender
 from .settings import Settings
@@ -50,8 +51,13 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
     app.state.store = store or make_store(settings)
     app.state.push = push or make_sender(settings.push_sender)
     app.state.fixtures = FixtureCatalog(find_fixtures_dir(settings.stub_fixtures_dir), settings.stub_rotation_names) if settings.stub_reports else None
+    app.state.dpop = DpopChecker(
+        iat_window=settings.dpop_iat_window_s, nonce_ttl=settings.dpop_nonce_ttl_s,
+        require_nonce=settings.dpop_require_nonce,
+        nonce_secret=settings.dpop_nonce_secret.encode() if settings.dpop_nonce_secret else None)
     app.state.verifier = Verifier(keys or JwksKeySource(settings.jwks_url), issuer=settings.oidc_issuer,
-                                  audience=settings.oidc_audience, algorithms=settings.oidc_algorithms)
+                                  audience=settings.oidc_audience, algorithms=settings.oidc_algorithms,
+                                  dpop=app.state.dpop)
 
     @app.middleware("http")
     async def request_ids(request: Request, call_next):
@@ -59,6 +65,8 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
         request.state.request_id = incoming if 0 < len(incoming) <= 64 and incoming.isprintable() else uuid.uuid4().hex
         response = await call_next(request)
         response.headers["X-Request-Id"] = request.state.request_id
+        # The nonce for the client's next DPoP proof (RFC 9449 §8.2); a 401 use_dpop_nonce already set one.
+        response.headers.setdefault("DPoP-Nonce", app.state.dpop.nonces.current())
         return response
 
     @app.exception_handler(ApiError)

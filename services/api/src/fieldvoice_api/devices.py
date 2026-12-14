@@ -47,8 +47,16 @@ def device_view(row) -> dict:
     return {"device_id": str(row["id"]), "enrolled_at": iso(row["enrolled_at"])}
 
 
+def check_dpop_key(p: Principal, jkt: str | None) -> None:
+    """A DPoP request enrols the key it proved (T5.2): another key would leave the token bound to a key no
+    device row holds."""
+    if p.jkt is not None and jkt != p.jkt:
+        raise ApiError(403, "device_key_mismatch", "public_key_spki is not the key that signed the DPoP proof")
+
+
 @router.post("/devices", operation_id="registerDevice")
-async def register_device(request: Request, p: Principal = Depends(require(READ)), database: Database = Depends(db),
+async def register_device(request: Request, p: Principal = Depends(require(READ, enrolment=True)),
+                          database: Database = Depends(db),
                           idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=64)] = None):
     # Idempotent on install_id, which makes a stored Idempotency-Key ledger unnecessary for this route.
     try:
@@ -65,18 +73,20 @@ async def register_device(request: Request, p: Principal = Depends(require(READ)
             """INSERT INTO app.device (org_id, user_id, install_id, platform, manufacturer, model, os_sdk,
                    app_version, public_key, attestation, push_token)
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-               ON CONFLICT (org_id, install_id) DO NOTHING RETURNING id, enrolled_at""",
+               ON CONFLICT (org_id, install_id) DO NOTHING RETURNING id, enrolled_at, jkt""",
             (p.org_id, p.user_id, reg.install_id, reg.platform, reg.manufacturer, reg.model, reg.os_sdk,
              reg.app_version, spki, attestation, reg.fcm_token))).fetchone()
         if row is not None:
+            check_dpop_key(p, row["jkt"])  # raising here rolls the insert back
             return JSONResponse(device_view(row), status_code=201)
         row = await (await conn.execute(
-            "SELECT id, user_id, enrolled_at, revoked_at FROM app.device WHERE install_id = %s",
+            "SELECT id, user_id, enrolled_at, revoked_at, jkt FROM app.device WHERE install_id = %s",
             (reg.install_id,))).fetchone()
     if row["user_id"] != p.user_id:
         raise ApiError(403, "device_not_owned", "this install is enrolled to another user")
     if row["revoked_at"] is not None:
         raise ApiError(403, "device_revoked", "this install was revoked; reinstall to enrol again")
+    check_dpop_key(p, row["jkt"])
     return JSONResponse(device_view(row), status_code=200)
 
 

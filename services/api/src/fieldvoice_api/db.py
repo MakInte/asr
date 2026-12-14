@@ -28,6 +28,7 @@ class Principal:
     roles: tuple[str, ...]
     scopes: frozenset[str]
     sub: str
+    jkt: str | None = None   # the DPoP key the request proved (T5.2); None for a bearer token
 
 
 class Database:

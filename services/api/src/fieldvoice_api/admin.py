@@ -2,6 +2,7 @@
 
   fieldvoice-admin migrate                       alembic upgrade head (FV_MIGRATE_DATABASE_URL)
   fieldvoice-admin seed-org SLUG NAME [KC_ORG_ID]  idempotent; links a Keycloak organization
+  fieldvoice-admin require-dpop SLUG on|off        bearer tokens refused for the org (T5.2)
 """
 
 from __future__ import annotations
@@ -36,12 +37,24 @@ def seed_org(slug: str, name: str, kc_org_id: str | None = None, url: str | None
         return str(row[0])
 
 
+def require_dpop(slug: str, on: bool, url: str | None = None) -> None:
+    """Sets the org's `dpop_required`: on, its API calls need DPoP-bound tokens with proofs (T5.2)."""
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"]) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        cur = conn.execute("UPDATE app.org SET settings = settings || jsonb_build_object('dpop_required', %s) "
+                           "WHERE slug = %s", (on, slug))
+        if cur.rowcount != 1:
+            raise SystemExit(f"no org {slug!r}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["migrate"]:
         migrate()
     elif args[:1] == ["seed-org"] and len(args) in (3, 4):
         print(seed_org(*args[1:]))
+    elif args[:1] == ["require-dpop"] and len(args) == 3 and args[2] in ("on", "off"):
+        require_dpop(args[1], args[2] == "on")
     else:
         print(__doc__, file=sys.stderr)
         return 2

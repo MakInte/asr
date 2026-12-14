@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     oidc_jwks_url: str | None = None
     oidc_algorithms: list[str] = ["RS256", "ES256"]
 
+    # DPoP at the API (RFC 9449, T5.2). `public_url` is the origin clients call (the DPoP `htu`); unset = the
+    # URL this process sees. The nonce secret must be shared by every replica; unset = random per process.
+    public_url: str | None = None
+    dpop_iat_window_s: int = 60
+    dpop_nonce_ttl_s: int = 300
+    dpop_require_nonce: bool = True
+    dpop_nonce_secret: str | None = None
+
     # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
     store: Literal["s3", "file"] = "s3"
     s3_endpoint: str | None = None

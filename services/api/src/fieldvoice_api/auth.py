@@ -3,16 +3,22 @@
 Two credentials reach the API: the user's normal token (scope `read`) and the upload-only token
 (scope `upload`). Each route says which scopes it accepts; anything else is 403 `forbidden`.
 The token's organization claim only *selects* an org; the org must exist in our DB (11 §3.1).
+
+A token bound to a key (`cnf.jkt`, RFC 9449) must come as `Authorization: DPoP` with a proof from that
+key (dpop.py, T5.2); sent as a bearer token it is refused (§7.1). Unbound bearer tokens still work unless
+the org requires DPoP (deps.resolve).
 """
 
 from __future__ import annotations
 
+import hmac
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 import jwt
 from jwt import PyJWK, PyJWKClient, PyJWKClientConnectionError, PyJWKSet
 
+from .dpop import CHALLENGE, DpopChecker, error
 from .problems import ApiError, unavailable
 
 READ = "read"
@@ -28,6 +34,7 @@ class Token:
     org_alias: str | None        # organization alias
     name: str
     roles: tuple[str, ...]
+    jkt: str | None = None       # the DPoP key this request proved it holds; None for a bearer token
 
 
 class KeySource(Protocol):
@@ -63,15 +70,42 @@ class StaticKeySource:
 
 
 class Verifier:
-    def __init__(self, keys: KeySource, *, issuer: str, audience: str, algorithms: list[str]) -> None:
+    def __init__(self, keys: KeySource, *, issuer: str, audience: str, algorithms: list[str],
+                 dpop: DpopChecker | None = None) -> None:
         self.keys, self.issuer, self.audience = keys, issuer, audience
         # Never `none`, never HMAC (key confusion; 11 §2).
         self.algorithms = [a for a in algorithms if a.startswith(("RS", "ES", "PS"))]
+        self.dpop = dpop or DpopChecker()
 
-    def verify(self, authorization: str | None) -> Token:
-        if not authorization or not authorization.lower().startswith("bearer "):
-            raise ApiError(401, "unauthenticated", "bearer token required")
-        raw = authorization[7:].strip()
+    def verify(self, authorization: str | None, *, proofs: list[str] | None = None, method: str = "GET",
+               uri: str = "") -> Token:
+        scheme, _, raw = (authorization or "").partition(" ")
+        scheme, raw = scheme.lower(), raw.strip()
+        if scheme not in ("bearer", "dpop") or not raw:
+            raise ApiError(401, "unauthenticated", "bearer or DPoP token required",
+                           headers={"WWW-Authenticate": f'Bearer realm="fieldvoice", {CHALLENGE}'})
+        claims = self.claims(raw)
+        cnf = claims.get("cnf")
+        bound = cnf.get("jkt") if isinstance(cnf, dict) else None
+        jkt = None
+        if scheme == "bearer":
+            if bound is not None:
+                raise error("invalid_token", "a DPoP-bound token must be sent with the DPoP scheme")
+        else:
+            if not isinstance(bound, str):
+                raise error("invalid_token", "the DPoP scheme needs a DPoP-bound token")
+            jkt = self.dpop.check(proofs or [], method=method, uri=uri, access_token=raw)
+            if not hmac.compare_digest(jkt, bound):
+                raise error("invalid_token", "the DPoP proof's key is not the token's key")
+        org_id, alias = organization(claims)
+        roles = tuple(r for r in claims.get("realm_access", {}).get("roles", []) if r in KNOWN_ROLES)
+        return Token(
+            sub=claims["sub"], scopes=frozenset(str(claims.get("scope", "")).split()), org_id_claim=org_id,
+            org_alias=alias, name=claims.get("name") or claims.get("preferred_username") or claims["sub"], roles=roles,
+            jkt=jkt,
+        )
+
+    def claims(self, raw: str) -> dict[str, Any]:
         try:
             header = jwt.get_unverified_header(raw)
             if header.get("alg") not in self.algorithms or "jku" in header or "x5u" in header:
@@ -86,12 +120,7 @@ class Verifier:
             )
         except jwt.InvalidTokenError as e:
             raise ApiError(401, "unauthenticated", f"invalid token: {type(e).__name__}") from e
-        org_id, alias = organization(claims)
-        roles = tuple(r for r in claims.get("realm_access", {}).get("roles", []) if r in KNOWN_ROLES)
-        return Token(
-            sub=claims["sub"], scopes=frozenset(str(claims.get("scope", "")).split()), org_id_claim=org_id,
-            org_alias=alias, name=claims.get("name") or claims.get("preferred_username") or claims["sub"], roles=roles,
-        )
+        return claims
 
 
 def organization(claims: dict[str, Any]) -> tuple[str | None, str | None]:

@@ -23,11 +23,14 @@ from urllib.parse import urlsplit, urlunsplit
 import jwt
 import psycopg
 import pytest
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from fastapi.testclient import TestClient
 
 from fieldvoice_api import admin
 from fieldvoice_api.auth import StaticKeySource
+from fieldvoice_api.dpop import ath, b64u, jwk_thumbprint
 from fieldvoice_api.main import create_app
 from fieldvoice_api.push import RecordingPushSender
 from fieldvoice_api.settings import Settings
@@ -114,7 +117,9 @@ def pg(pg_superuser_url):
     orgs = {
         "A": admin.seed_org("org-a", "Org A", "kc-org-a", url=mig),
         "B": admin.seed_org("org-b", "Org B", "kc-org-b", url=mig),
+        "C": admin.seed_org("org-c", "Org C", "kc-org-c", url=mig),  # requires DPoP (T5.2)
     }
+    admin.require_dpop("org-c", True, url=mig)
     return {"super": pg_superuser_url, "migrate": mig, "app": _with_user(pg_superuser_url, "fv_app", APP_PW),
             "orgs": orgs}
 
@@ -130,7 +135,8 @@ def jwks() -> dict:
     return {"keys": [{**pub, "kid": _KID, "use": "sig", "alg": "RS256"}]}
 
 
-ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-b"}}}
+ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-b"}},
+              "C": {"org-c": {"id": "kc-org-c"}}}
 
 
 def mint(sub: str, org: str | None = "A", scopes: str = "openid read upload", roles=("field_worker",),
@@ -154,6 +160,64 @@ class Caller:
 
     def enrol(self) -> str:
         r = self.client.post("/api/v1/devices", headers=self.read, json=registration())
+        assert r.status_code == 201, r.text
+        return r.json()["device_id"]
+
+
+class DpopKey:
+    """A P-256 device key as the phone holds it (K_dev): its SPKI for enrolment, its JWK and DPoP proofs."""
+
+    def __init__(self) -> None:
+        self.priv = ec.generate_private_key(ec.SECP256R1())
+        pub = self.priv.public_key()
+        self.spki = pub.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+        n = pub.public_numbers()
+        self.jwk = {"kty": "EC", "crv": "P-256", "x": b64u(n.x.to_bytes(32, "big")), "y": b64u(n.y.to_bytes(32, "big"))}
+        self.jkt = jwk_thumbprint(self.jwk)
+
+    def proof(self, method: str, uri: str, token: str | None = None, nonce: str | None = None,
+              header: dict | None = None, **claims) -> str:
+        body = {"jti": uuid.uuid4().hex, "htm": method, "htu": uri, "iat": int(time.time())}
+        if token is not None:
+            body["ath"] = ath(token)
+        if nonce is not None:
+            body["nonce"] = nonce
+        body.update(claims)
+        hdr = {"typ": "dpop+jwt", "alg": "ES256", "jwk": self.jwk, **(header or {})}
+        signing = f"{b64u(json.dumps(hdr).encode())}.{b64u(json.dumps(body).encode())}"
+        r, s = decode_dss_signature(self.priv.sign(signing.encode(), ec.ECDSA(hashes.SHA256())))
+        return f"{signing}.{b64u(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
+
+
+class DpopCaller(Caller):
+    """A user whose two tokens are bound to a device key (T5.1) and who calls with proofs (T5.2)."""
+
+    def __init__(self, client: TestClient, org: str = "A", roles=("field_worker",), key: DpopKey | None = None):
+        self.client, self.org, self.sub = client, org, f"user-{uuid.uuid4()}"
+        self.key = key or DpopKey()
+        cnf = {"jkt": self.key.jkt}
+        self.tokens = {"read": mint(self.sub, org, "openid read", roles, cnf=cnf),
+                       "upload": mint(self.sub, org, "upload", roles, cnf=cnf)}
+        self.nonce: str | None = None
+
+    def headers(self, method: str, path: str, slot: str = "read", **proof) -> dict:
+        tok = self.tokens[slot]
+        return {"Authorization": f"DPoP {tok}",
+                "DPoP": self.key.proof(method, f"http://testserver{path}", tok, self.nonce, **proof)}
+
+    def call(self, method: str, path: str, slot: str = "read", headers: dict | None = None, **kw):
+        """Like the phone: proof with the last nonce; one retry on `use_dpop_nonce`."""
+        for _ in range(2):
+            r = self.client.request(method, path, headers={**(headers or {}), **self.headers(method, path, slot)}, **kw)
+            self.nonce = r.headers.get("dpop-nonce", self.nonce)
+            if not (r.status_code == 401 and r.json().get("code") == "use_dpop_nonce"):
+                return r
+        return r
+
+    def enrol(self, spki: bytes | None = None) -> str:
+        body = registration()
+        body["public_key_spki"] = base64.b64encode(spki or self.key.spki).decode()
+        r = self.call("POST", "/api/v1/devices", json=body)
         assert r.status_code == 201, r.text
         return r.json()["device_id"]
 
