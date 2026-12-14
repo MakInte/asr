@@ -10,6 +10,8 @@
                                                  current one (T5.4); needs FV_RECEIPT_KEY_SECRET
   fieldvoice-admin create-upload-key SLUG PEM    the org's next upload key (T5.7); the private key goes
                                                  to the new file PEM (mode 0600), never the database
+  fieldvoice-admin add-upload-key SLUG JSON      the org's next upload key from `fieldvoice-unwrap keygen`
+                                                 ({kid, jwk}): public half only (T5.8)
 """
 
 from __future__ import annotations
@@ -138,6 +140,33 @@ def create_upload_key(slug: str, pem_out: str, url: str | None = None) -> str:
         return kid
 
 
+def add_upload_key(slug: str, key_json: str, url: str | None = None) -> str:
+    """Registers a public upload key made by the unwrap service (T5.8), which keeps the private half; the
+    org's next version. Returns the kid."""
+    import json
+
+    from .dpop import jwk_thumbprint
+    from .signing import public_key_of
+
+    key = json.loads(key_json)
+    jwk = {k: key["jwk"][k] for k in ("kty", "crv", "x", "y")}
+    public_key_of(jwk)  # a P-256 point, or SignatureError
+    kid = jwk_thumbprint(jwk)
+    if key.get("kid", kid) != kid:
+        raise SystemExit("kid is not the key's thumbprint")
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"]) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,)).fetchone()
+        if org is None:
+            raise SystemExit(f"no org {slug!r}")
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('upload_key:' || %s))", (str(org[0]),))
+        conn.execute(
+            """INSERT INTO app.upload_key (org_id, version, kid, jwk)
+               SELECT %s, coalesce(max(version), 0) + 1, %s, %s FROM app.upload_key WHERE org_id = %s""",
+            (org[0], kid, json.dumps(jwk), org[0]))
+        return kid
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["migrate"]:
@@ -150,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
         allow_unattested(args[1], args[2], " ".join(args[3:]))
     elif args[:1] == ["rotate-receipt-key"] and len(args) == 2:
         print(rotate_receipt_key(args[1]))
+    elif args[:1] == ["add-upload-key"] and len(args) == 3:
+        print(add_upload_key(args[1], args[2]))
     elif args[:1] == ["create-upload-key"] and len(args) == 3:
         print(create_upload_key(args[1], args[2]))
     else:

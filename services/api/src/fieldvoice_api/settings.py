@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     # shared by every replica and never change, or receipts stop verifying on the phones that pinned the keys.
     receipt_key_secret: str | None = None
 
+    # Hardened mode (T5.8): the unwrap service (a KMS stand-in) that opens Session keys wrapped to the orgs'
+    # upload keys. Unset: encrypted chunks are refused (503), so the phone keeps them and retries.
+    unwrap_url: str | None = None
+    unwrap_token: str | None = None
+
     # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
     store: Literal["s3", "file"] = "s3"
     s3_endpoint: str | None = None

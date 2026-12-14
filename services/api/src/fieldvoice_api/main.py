@@ -21,6 +21,7 @@ from .settings import Settings
 from .signing import ReceiptKeys
 from .store import FileStore, ObjectStore, S3Store
 from .stub import FixtureCatalog, find_fixtures_dir
+from .unwrap import HttpUnwrapper, Unwrapper
 
 API_PREFIX = "/api/v1"
 PUBLIC_ROUTES = {"/healthz", "/readyz"}
@@ -36,7 +37,7 @@ def make_store(s: Settings) -> ObjectStore:
 
 def create_app(settings: Settings | None = None, *, store: ObjectStore | None = None,
                keys: KeySource | None = None, push: PushSender | None = None,
-               attestor: Attestor | None = None) -> FastAPI:
+               attestor: Attestor | None = None, unwrapper: Unwrapper | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -66,6 +67,9 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
     if not settings.receipt_key_secret:
         raise RuntimeError("FV_RECEIPT_KEY_SECRET is required: it derives the orgs' receipt-signing keys (T5.4)")
     app.state.receipt_keys = ReceiptKeys(settings.receipt_key_secret)
+    # Hardened mode (T5.8): the private upload keys stay in the unwrap service, never in this process.
+    app.state.unwrapper = unwrapper or (HttpUnwrapper(settings.unwrap_url, settings.unwrap_token or "")
+                                        if settings.unwrap_url else None)
     app.state.verifier = Verifier(keys or JwksKeySource(settings.jwks_url), issuer=settings.oidc_issuer,
                                   audience=settings.oidc_audience, algorithms=settings.oidc_algorithms,
                                   dpop=app.state.dpop)
