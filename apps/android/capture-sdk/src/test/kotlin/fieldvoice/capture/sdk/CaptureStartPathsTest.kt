@@ -84,6 +84,8 @@ class CaptureStartPathsTest {
         // T4.5: POSTs review revisions with the read client and posts a content-free conflict notice
         // that opens the launcher activity. Never touches capture.
         "sync/src/main/kotlin/fieldvoice/sync/review/RevisionOutboxWorker.kt" to "revisions",
+        // T5.18: POSTs the stored, content-free metrics with the upload client and deletes them. Nothing else.
+        "sync/src/main/kotlin/fieldvoice/sync/metrics/MetricsExporter.kt" to "metrics",
     )
 
     private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|CoroutineWorker|ListenableWorker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")

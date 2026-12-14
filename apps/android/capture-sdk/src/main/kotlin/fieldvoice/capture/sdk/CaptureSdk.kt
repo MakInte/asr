@@ -48,6 +48,10 @@ import fieldvoice.core.security.FileServerContact
 import fieldvoice.core.security.ReadGate
 import fieldvoice.core.security.ReadGateConfig
 import fieldvoice.core.security.ServerContact
+import fieldvoice.core.telemetry.DefaultRedactor
+import fieldvoice.core.telemetry.MetricPoint
+import fieldvoice.core.telemetry.Metrics
+import fieldvoice.core.telemetry.MetricsResource
 import fieldvoice.core.telemetry.Telemetry
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeyScope
@@ -61,6 +65,9 @@ import fieldvoice.storage.db.FieldVoiceDatabase
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.metrics.MetricsExportScheduler
+import fieldvoice.sync.metrics.MetricsExporter
+import fieldvoice.sync.metrics.MetricsWorkers
 import fieldvoice.sync.trust.ReceiptKeyPins
 import fieldvoice.sync.trust.UploadKeyPins
 import fieldvoice.sync.trust.UploadTrust
@@ -88,6 +95,9 @@ import fieldvoice.core.model.UlidGenerator
 import fieldvoice.core.model.review.PlaybackController
 import fieldvoice.core.model.review.Revision
 import fieldvoice.core.model.session.TrailPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import fieldvoice.sync.upload.InServiceUploader
 import fieldvoice.sync.upload.SessionUploader
@@ -301,6 +311,27 @@ object CaptureSdk {
                 // An urgent Session's events while it records (T3.6): only the running service has them.
                 liveEvents = { id -> service?.liveEvents(id) },
                 afterCommit = { id -> results.afterUpload(id) },
+                metrics = metrics,
+            )
+        }
+        // Metrics (T5.18): stored in Room as they happen, exported by a worker once the phone is online.
+        val metricsWork: MetricsExportScheduler by lazy { MetricsExportScheduler.forContext(app) }
+        private val metricsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val metrics: Metrics = Metrics { metric, value, attrs ->
+            val point = MetricPoint.of(metric, value, attrs, System.currentTimeMillis()) ?: return@Metrics
+            metricsScope.launch {
+                runCatching { repo.metrics.add(point); metricsWork.kick() }
+                    .onFailure { config.telemetry.error("metrics_store_failed", it) }
+            }
+        }
+        val exporter: MetricsExporter by lazy {
+            MetricsExporter(
+                { repo.metrics }, config.uploadClient, MetricsResource(
+                    runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "unknown",
+                    Build.VERSION.SDK_INT,
+                ),
+                DefaultRedactor,
+                log = { config.telemetry.event("metrics_export", mapOf("detail" to it)) },
             )
         }
         val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo, wifiOnly = { UploadPrefs.wifiOnly(app) }) }
@@ -308,7 +339,7 @@ object CaptureSdk {
         // Results and pushes (T4.2): the read client stays on these workers.
         val results: ResultFetchScheduler by lazy { ResultFetchScheduler.forContext(app, repo) }
         val fetcher: ResultFetcher by lazy {
-            ResultFetcher(repo, config.readClient, log = { config.telemetry.event("result_fetch", mapOf("detail" to it)) })
+            ResultFetcher(repo, config.readClient, log = { config.telemetry.event("result_fetch", mapOf("detail" to it)) }, metrics = metrics)
         }
         val tokens: PushTokenRegistrar by lazy {
             PushTokenRegistrar(
@@ -407,8 +438,11 @@ object CaptureSdk {
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }
         ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.tokens) }
         RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
+        MetricsWorkers.exporter = { uploads.exporter }
         // Revisions a killed process left unsent go now rather than at the next sweep.
         uploads.outbox.kickIfPending()
+        // Measurements a killed process left (T5.18) go out once the phone is online.
+        uploads.metricsWork.kick()
         // The snapshot of the process that died is read now, before any new shift can write its own.
         val snapshot = runCatching { snapshots.load() }.getOrNull()
         recoveryGate.acquireUninterruptibly()

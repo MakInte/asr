@@ -17,9 +17,11 @@ import fieldvoice.capture.sdk.kws.Listening
 import fieldvoice.capture.sdk.review.AndroidReviewHost
 import fieldvoice.capture.sdk.review.ReviewCoordinator
 import fieldvoice.capture.sdk.review.SessionAudio
+import fieldvoice.capture.sdk.runtime.AndroidBatteryGauge
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
 import fieldvoice.capture.sdk.runtime.NotificationDismissals
+import fieldvoice.capture.sdk.runtime.ShiftBattery
 import fieldvoice.capture.sdk.runtime.SignalQueue
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureParams
@@ -195,6 +197,7 @@ class CaptureService : Service(), CaptureHost {
             log = { msg, t -> rt.config.telemetry.error("capture_controller", t, mapOf("detail" to msg)) },
             index = rt.uploads.index,
             uploads = uploads,
+            shiftBattery = ShiftBattery(AndroidBatteryGauge(this), rt.uploads.metrics),
             snapshots = rt.snapshots,
             listener = rt.listenModels?.let { models ->
                 LazyListener(Listening.engines.wake.id!!, Listening.engines.wake.modelId!!) { Listening.create(models) }

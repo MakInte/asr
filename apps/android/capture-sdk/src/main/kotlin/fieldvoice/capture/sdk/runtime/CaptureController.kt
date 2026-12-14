@@ -47,6 +47,7 @@ import fieldvoice.core.model.session.SessionPurpose
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.core.security.FileCipher
+import fieldvoice.core.telemetry.Metrics
 import fieldvoice.storage.EventLogWriter
 import fieldvoice.storage.EventRouter
 import fieldvoice.storage.JsonlEventLog
@@ -127,6 +128,8 @@ class CaptureController(
     listener: KeywordListener? = null,
     /** Voice review (T4.4); null = screen review only. */
     private val review: ReviewCoordinator? = null,
+    /** Battery % per shift (T5.18): measured at the shift's start and its normal end. */
+    private val shiftBattery: ShiftBattery = ShiftBattery(BatteryGauge.None, Metrics.NONE),
 ) {
     private var listener: KeywordListener? = listener
 
@@ -360,6 +363,7 @@ class CaptureController(
         emitAnchor(AnchorReason.STATE)
         lastFlush = clock.mono().value
         lastHeartbeat = lastFlush
+        runCatching { shiftBattery.opened(lastFlush) }.onFailure { log("shift battery", it) }
         index.shiftOpened(
             ShiftRecord(
                 e.shift, identity.tool.id, identity.userId, identity.device.deviceId,
@@ -422,6 +426,7 @@ class CaptureController(
         anchors = null
         shiftLog?.close()
         shiftLog = null
+        runCatching { shiftBattery.closed(clock.mono().value) }.onFailure { log("shift battery", it) }
         index.shiftClosed(e.shift)
     }
 

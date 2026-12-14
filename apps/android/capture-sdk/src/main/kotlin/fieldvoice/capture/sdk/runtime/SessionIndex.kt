@@ -6,6 +6,7 @@ import fieldvoice.core.model.ShiftId
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionStatus
+import fieldvoice.core.model.session.speechEndUtcMs
 import fieldvoice.core.security.KeyLockedException
 import fieldvoice.storage.SealResult
 import fieldvoice.storage.SessionFileStore
@@ -189,7 +190,10 @@ class RoomSessionIndex(
                 }
                 repo.transition(sid, setOf(SessionStatus.RECORDING), SessionStatus.CLOSING)
                 val digest = store.manifestSha256(id) ?: error("sealed without a manifest")
-                repo.seal(sid, digest, SessionPatch(endFrame = m.end.frame, durationMs = m.durationMs, endReason = m.end.reason))
+                if (repo.seal(sid, digest, SessionPatch(endFrame = m.end.frame, durationMs = m.durationMs, endReason = m.end.reason))) {
+                    // T5.18: the metrics' starting points (queue lag from here; end of speech as the server computes it).
+                    repo.setTiming(sid, speechEndUtcMs = m.speechEndUtcMs())
+                }
             }
             // Nothing to upload: the package stays in the trash for 24 h (restorable), then is purged (T2.9).
             SealResult.Cancelled -> repo.transition(sid, open, SessionStatus.TRASHED)
