@@ -264,6 +264,7 @@ Write the decisions back into this plan.
 
 **T4.7 Hands-free end-to-end against the stub.** deps: T4.4, T4.6, T3.6.
 - Done when: a scripted run (speaker → emulator mic, or a fixture injection) shows a wake → hazard report → urgent chunk upload → stub result → spoken summary → "confirm" → `DONE`, with no touch input.
+- Done (see 13-progress): `tools/e2e-hands-free.sh` runs capture-sdk's `HandsFreeEndToEndTest` on the emulator against the dev stack (stub pinned to `hazard-urgent` with the new `FV_STUB_ROTATION`): wake → "this is urgent" → a chunk uploaded while recording → stub result → Android TTS read-back → "yes confirm" → escalate acked → `DONE`, with no touch input; passed twice. **Deviations:** fixture injection (a real-time fixture mic through a `CaptureSdk.micForTests` seam), not speaker → mic; the Keycloak login pages are filled in over HTTP instead of a Custom Tab; the result comes from the 20 s fetch timer, not FCM (no Firebase project); not in CI.
 
 **M4 → server handoff.** When the separate server plan delivers real ASR, extraction and geo, the stub moves behind a dev flag. The phone changes nothing, because the contract is the same `ReportDraft` schema.
 
