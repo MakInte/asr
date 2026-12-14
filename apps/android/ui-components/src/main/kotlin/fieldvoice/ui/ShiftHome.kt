@@ -28,6 +28,9 @@ import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.Preflight
 import fieldvoice.capture.sdk.SessionSummary
 import fieldvoice.capture.sdk.ShiftUiState
+import fieldvoice.core.model.review.RevisionConflict
+import fieldvoice.ui.review.ConflictLabels
+import fieldvoice.ui.review.RevisionConflictCard
 import fieldvoice.capture.sdk.UiPhase
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -78,6 +81,11 @@ fun ShiftHome(
     onHazard: () -> Unit = {},
     wifiOnly: Boolean = false,
     onWifiOnly: (Boolean) -> Unit = {},
+    /** T4.5: review revisions the server's changes stopped; the worker picks a side. Hidden without labels. */
+    conflicts: List<RevisionConflict> = emptyList(),
+    conflictLabels: ConflictLabels? = null,
+    onKeepMine: (revisionId: String) -> Unit = {},
+    onTakeTheirs: (revisionId: String) -> Unit = {},
 ) {
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val title = when (state.phase) {
@@ -137,6 +145,11 @@ fun ShiftHome(
             Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(labels.wifiOnly, Modifier.weight(1f))
                 Switch(checked = wifiOnly, onCheckedChange = onWifiOnly)
+            }
+        }
+        if (conflictLabels != null) {
+            conflicts.forEach { c ->
+                RevisionConflictCard(c, conflictLabels, onKeepMine = { onKeepMine(c.revisionId) }, onTakeTheirs = { onTakeTheirs(c.revisionId) })
             }
         }
         Text(labels.sessionsTitle, style = MaterialTheme.typography.titleMedium)

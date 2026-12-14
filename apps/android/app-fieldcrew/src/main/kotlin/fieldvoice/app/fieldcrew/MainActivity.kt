@@ -34,6 +34,7 @@ import fieldvoice.capture.sdk.onboarding.Onboarding
 import fieldvoice.capture.sdk.onboarding.OnboardingPlan
 import fieldvoice.capture.sdk.onboarding.OnboardingStep
 import fieldvoice.ui.ShiftHome
+import fieldvoice.ui.review.ConflictLabels
 import fieldvoice.ui.ShiftHomeLabels
 import fieldvoice.ui.onboarding.ConsentNoticeText
 import fieldvoice.ui.onboarding.OnboardingAction
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
         var wifiOnly by remember { mutableStateOf(CaptureSdk.wifiOnlyUploads) }
+        val conflicts by remember { CaptureSdk.revisionConflicts() }.collectAsState(emptyList())
         ShiftHome(
             state = shift,
             sessions = sessions,
@@ -224,6 +226,29 @@ class MainActivity : ComponentActivity() {
             onHazard = { CaptureSdk.hazard() },
             wifiOnly = wifiOnly,
             onWifiOnly = { wifiOnly = it; CaptureSdk.wifiOnlyUploads = it },
+            conflicts = conflicts,
+            conflictLabels = ConflictLabels(
+                title = stringResource(R.string.conflict_title),
+                yours = stringResource(R.string.conflict_yours),
+                theirs = stringResource(R.string.conflict_theirs),
+                keepMine = stringResource(R.string.conflict_keep_mine),
+                useTheirs = stringResource(R.string.conflict_use_theirs),
+                none = stringResource(R.string.conflict_none),
+                keys = mapOf(
+                    "/review_state" to stringResource(R.string.conflict_key_status),
+                    "/type" to stringResource(R.string.conflict_key_type),
+                    "/severity" to stringResource(R.string.conflict_key_severity),
+                    "/title" to stringResource(R.string.conflict_key_title),
+                    "/location" to stringResource(R.string.conflict_key_location),
+                ),
+                kinds = mapOf(
+                    "confirm" to stringResource(R.string.conflict_kind_confirm),
+                    "escalate" to stringResource(R.string.conflict_kind_escalate),
+                    "discard" to stringResource(R.string.conflict_kind_discard),
+                ),
+            ),
+            onKeepMine = { CaptureSdk.resolveConflict(it, keepMine = true) },
+            onTakeTheirs = { CaptureSdk.resolveConflict(it, keepMine = false) },
             modifier = modifier,
         )
     }

@@ -59,6 +59,8 @@ import fieldvoice.sync.result.ResultFetchScheduler
 import fieldvoice.sync.result.ResultFetcher
 import fieldvoice.sync.result.ResultWorkers
 import fieldvoice.sync.review.AndroidConflictNotifier
+import fieldvoice.sync.review.ConflictResolver
+import fieldvoice.core.model.review.RevisionConflict
 import fieldvoice.sync.review.RevisionOutboxScheduler
 import fieldvoice.sync.review.RevisionSender
 import fieldvoice.sync.review.RevisionWorkers
@@ -67,7 +69,13 @@ import fieldvoice.sync.upload.SessionUploader
 import fieldvoice.sync.upload.SyncWorkers
 import fieldvoice.sync.upload.UploadIdentity
 import fieldvoice.sync.upload.WorkUploadScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.runBlocking
@@ -265,6 +273,7 @@ object CaptureSdk {
             RevisionSender(repo, config.readClient, log = { config.telemetry.event("revision_outbox", mapOf("detail" to it)) })
         }
         val conflicts = AndroidConflictNotifier(app)
+        val resolver: ConflictResolver by lazy { ConflictResolver({ repo }, { outbox.kick(expedited = false) }) }
     }
 
     @Volatile private var runtime: Runtime? = null
@@ -585,7 +594,27 @@ object CaptureSdk {
             runCatching {
                 rt.uploads.tokens.kick()
                 rt.uploads.results.syncAll(expedited = false, includeReviewing = false)
+                rt.uploads.outbox.kickIfPending(replace = true)
             }.onFailure { rt.config.telemetry.error("result_kick_failed", it) }
+        }
+    }
+
+    /**
+     * Review revisions the server's changes stopped (T4.5, 08 §6.5): the app shows both values and lets
+     * the worker pick ([resolveConflict]). Empty before [configure].
+     */
+    fun revisionConflicts(): Flow<List<RevisionConflict>> {
+        val rt = runtime ?: return flowOf(emptyList())
+        // The repository opens the encrypted database: never on the caller's (main) thread.
+        return flow { emitAll(rt.uploads.resolver.observe()) }.flowOn(Dispatchers.IO)
+    }
+
+    /** The worker keeps their revision ([keepMine]: sent again on top of the server's version) or takes the server's. */
+    fun resolveConflict(revisionId: String, keepMine: Boolean) {
+        val rt = runtime ?: return
+        io.execute {
+            runCatching { runBlocking { if (keepMine) rt.uploads.resolver.keepMine(revisionId) else rt.uploads.resolver.takeTheirs(revisionId) } }
+                .onFailure { rt.config.telemetry.error("conflict_resolve_failed", it) }
         }
     }
 

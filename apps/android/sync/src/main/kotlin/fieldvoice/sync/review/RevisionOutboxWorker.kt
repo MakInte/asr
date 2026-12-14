@@ -47,7 +47,8 @@ object RevisionWorkers {
  *   follows. An urgent one (a confirm or escalation of an urgent report) is expedited and `REPLACE`s,
  *   so it never waits behind a backoff; a run cut mid-request is safe, since a resend is a replay.
  * - [later]: the server asked for a delay (`Retry-After`).
- * - [kickIfPending]: the sweep (08 §3.5 (e)) and startup: only when something is unsent.
+ * - [kickIfPending]: the sweep (08 §3.5 (e)) and startup: only when something is unsent. After a
+ *   sign-in it replaces the run waiting out a backoff for the credential.
  */
 class RevisionOutboxScheduler(
     private val workManager: () -> WorkManager,
@@ -55,13 +56,13 @@ class RevisionOutboxScheduler(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    fun kick(expedited: Boolean) =
-        workManager().enqueueUniqueWork(UNIQUE, if (expedited) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE, request(expedited = expedited))
+    fun kick(expedited: Boolean, replace: Boolean = expedited) =
+        workManager().enqueueUniqueWork(UNIQUE, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE, request(expedited = expedited))
 
     fun later(delayMs: Long) = workManager().enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.APPEND_OR_REPLACE, request(delayMs = delayMs))
 
-    fun kickIfPending() {
-        scope.launch { if (repo().pendingRevisions().isNotEmpty()) kick(expedited = false) }
+    fun kickIfPending(replace: Boolean = false) {
+        scope.launch { if (repo().pendingRevisions().isNotEmpty()) kick(expedited = false, replace = replace) }
     }
 
     companion object {

@@ -39,4 +39,19 @@
     <string name="consent_notice_p5">Storage: recordings are encrypted on this phone, sent over an encrypted connection, and deleted from the phone after they are uploaded and confirmed (at most 7 days).</string>
     <string name="consent_notice_p6">The microphone dot in the status bar and the shift notification are always shown while the app can hear you.</string>
     <string name="consent_notice_agree">I agree</string>
+    <!-- Review conflict (T4.5, 08 §6.5): the server changed a report under the worker's review. -->
+    <string name="conflict_title">Your manager or the system updated this report</string>
+    <string name="conflict_yours">Yours</string>
+    <string name="conflict_theirs">Now</string>
+    <string name="conflict_keep_mine">Keep mine</string>
+    <string name="conflict_use_theirs">Use the updated report</string>
+    <string name="conflict_none">(none)</string>
+    <string name="conflict_key_status">Status</string>
+    <string name="conflict_key_type">Report type</string>
+    <string name="conflict_key_severity">Severity</string>
+    <string name="conflict_key_title">Title</string>
+    <string name="conflict_key_location">Location</string>
+    <string name="conflict_kind_confirm">You confirmed it</string>
+    <string name="conflict_kind_escalate">You confirmed it for dispatch</string>
+    <string name="conflict_kind_discard">You cancelled it</string>
 </resources>
