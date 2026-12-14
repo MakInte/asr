@@ -81,6 +81,9 @@ class CaptureStartPathsTest {
         "sync/src/main/kotlin/fieldvoice/sync/result/Push.kt" to "push-handler",
         // T4.2: GET /result into Room and a content-free notification that opens the launcher activity.
         "sync/src/main/kotlin/fieldvoice/sync/result/FetchResultWorker.kt" to "fetch",
+        // T4.5: POSTs review revisions with the read client and posts a content-free conflict notice
+        // that opens the launcher activity. Never touches capture.
+        "sync/src/main/kotlin/fieldvoice/sync/review/RevisionOutboxWorker.kt" to "revisions",
     )
 
     private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|CoroutineWorker|ListenableWorker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")
