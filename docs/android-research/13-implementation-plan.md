@@ -255,6 +255,7 @@ Write the decisions back into this plan.
 
 **T4.5 Revision outbox.** deps: T4.3.
 - Does: `ReviewRepository.submit` writes to the outbox; `RevisionOutboxWorker` sends in order; a 409 rebases automatically or shows the conflict UI (08 §6.5).
+- Done (see 13-progress): `RevisionSender` + `RevisionOutboxWorker` send the outbox FIFO per report with `If-Match` and the revision id as `Idempotency-Key`; a stale version (the API's **412** `version_conflict`, not 08's 409) rebases when the server's change misses the revision's keys, else becomes a CONFLICT the worker settles on the home screen (keep mine / use the updated report). **Deviations:** `escalate` goes as a confirm (expedited); the outbox is written by the T4.4 voice review host, not a `ReviewRepository` (T4.6 adds the screen's writes); tested against a fake of `reports.py`, not the running API.
 
 **T4.6 Screen review.** deps: T4.5.
 - Does: a Compose review screen (04 §2.3) with slot chips, evidence playback using word timestamps (`PlaybackController`), and a MapLibre Native map drawing pin, 68/95 % clouds, a corridor, candidates and unresolved, following 04 §3.3. Drag the pin to change the location. Also the queue screen and batch review (04 §2.4).
