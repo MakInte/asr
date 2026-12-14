@@ -960,6 +960,10 @@
                     "audio": "speech",
                     "seconds": 1428.653,
                     "by_keyword": {
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "confirm.yes_confirm": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1001,6 +1005,10 @@
                     "audio": "noise",
                     "seconds": 301.0,
                     "by_keyword": {
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "confirm.yes_confirm": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1509,6 +1517,10 @@
                     "audio": "speech",
                     "seconds": 1428.653,
                     "by_keyword": {
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "confirm.yes_confirm": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1550,6 +1562,10 @@
                     "audio": "noise",
                     "seconds": 301.0,
                     "by_keyword": {
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "confirm.yes_confirm": {
                             "false_accepts": 0,
                             "per_hour": 0.0

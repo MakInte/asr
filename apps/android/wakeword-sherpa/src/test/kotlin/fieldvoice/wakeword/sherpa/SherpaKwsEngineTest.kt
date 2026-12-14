@@ -105,7 +105,8 @@ class SherpaKwsEngineTest {
         assertEquals("recording", engine.activeSet)
         engine.activate("review", FramePos(0), 0)
         assertEquals(created, backend.streams.size)
-        backend.streams[3].fire = 0L to KwsHit("start.okay_field_voice", floatArrayOf())
+        // "stop recording" is a recording-set phrase: the review stream must not report it.
+        backend.streams[3].fire = 0L to KwsHit("end.stop_recording", floatArrayOf())
         assertTrue(engine.accept(block, 0, 640, FramePos(0)).isEmpty())
         assertFailsWith<IllegalArgumentException> { engine.activate("nope", FramePos(0), 0) }
     }
