@@ -38,7 +38,10 @@ import java.util.concurrent.TimeUnit
  *   still tell the worker.
  * - No wake-word threshold boost while a cue plays: earcons are tones, and no spoken line contains a
  *   keyword (`SpeechLinesTest`). Raising it rebuilds the spotter's streams, which would cut a "continue"
- *   said right after the stop earcon. T4.4's free-text read-back is where the boost is needed.
+ *   said right after the stop earcon.
+ * - Review lines (T4.4, [speakLine]) share the thread, so they follow the dialog's earcons in order.
+ *   Each reports its word starts (`onRangeStart`, for the coordinator's echo guard) and its end;
+ *   [stopLines] is barge-in: it cuts the line playing and drops the queued ones, from any thread.
  *
  * Not done: the 04 §1.2 volume floor (raising a stream's volume is the user's call; a muted stream means
  * haptics only) and E3(d)'s "earcons muted when the output falls back to the loudspeaker".
@@ -66,6 +69,34 @@ class AndroidFeedback(
     private var tts: TextToSpeech? = null
     private var ttsReady: CountDownLatch? = null
     @Volatile private var ttsOk = false
+    /** Bumped by [stopLines]: a review line queued before the bump is dropped unsaid. */
+    private val lineGeneration = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var speaking: TextToSpeech? = null
+
+    /** What happens to a review line (callbacks on the feedback or TTS thread: post them on). */
+    interface LineListener {
+        /** The word at [charOffset] of the line starts now (0 when the line starts). */
+        fun progress(charOffset: Int)
+        fun done()
+        /** Not said: `not_foreground`, `in_call`, `focus_denied`, `tts_unavailable`, `tts_error`, `tts_timeout`. */
+        fun failed(reason: String)
+    }
+
+    /** A review read-back line (T4.4): after the cues queued so far; see the class notes. Any thread. */
+    fun speakLine(id: Long, text: String, listener: LineListener) {
+        val gen = lineGeneration.get()
+        try {
+            executor.execute { playLine(gen, id, text, listener) }
+        } catch (_: RejectedExecutionException) {
+            listener.failed("shutting_down")
+        }
+    }
+
+    /** Barge-in: cut the review line being said and drop the queued ones (no callback for them). Any thread. */
+    fun stopLines() {
+        lineGeneration.incrementAndGet()
+        speaking?.stop()
+    }
 
     /** Any thread. Effects other than Earcon / Speak / Haptic are ignored. */
     fun cue(effect: Effect) {
@@ -206,6 +237,52 @@ class AndroidFeedback(
         return SPEECH[c.key]?.let(r::getString)
     }
 
+    private fun playLine(gen: Long, id: Long, text: String, l: LineListener) {
+        if (gen != lineGeneration.get()) return
+        val ctx = FeedbackContext(foreground(), inCall(), verbose(), scoOutput(), speakerOutput())
+        when {
+            !ctx.foreground -> return l.failed("not_foreground")
+            ctx.inCall -> return l.failed("in_call")
+        }
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            .setAudioAttributes(speechAttrs)
+            .setOnAudioFocusChangeListener { }
+            .build()
+        if (audio.requestAudioFocus(req) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return l.failed("focus_denied")
+        try {
+            val engine = engine() ?: return l.failed("tts_unavailable")
+            val utterance = "fv-review-$id"
+            val end = CountDownLatch(1)
+            var outcome: String? = null // null: cut
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(uid: String?) { if (uid == utterance) l.progress(0) }
+                override fun onRangeStart(uid: String?, start: Int, end: Int, frame: Int) { if (uid == utterance && start > 0) l.progress(start) }
+                override fun onDone(uid: String?) { if (uid == utterance) { outcome = "done"; end.countDown() } }
+                override fun onStop(uid: String?, interrupted: Boolean) { if (uid == utterance || uid == SCO_LEAD) end.countDown() }
+                @Deprecated("Deprecated in Java") override fun onError(uid: String?) { if (uid == utterance) { outcome = "tts_error"; end.countDown() } }
+                override fun onError(uid: String?, code: Int) { if (uid == utterance) { outcome = "tts_error"; end.countDown() } }
+            })
+            if (gen != lineGeneration.get()) return
+            speaking = engine
+            // 04 §1.2: an SCO link clips the first ~300 ms.
+            if (ctx.scoOutput) engine.playSilentUtterance(FeedbackGate.SCO_LEAD_MS.toLong(), TextToSpeech.QUEUE_ADD, SCO_LEAD)
+            if (engine.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), utterance) != TextToSpeech.SUCCESS) return l.failed("tts_error")
+            if (gen != lineGeneration.get()) engine.stop() // cut between the check and speak()
+            if (!end.await(LINE_BASE_MS + LINE_MS_PER_CHAR * text.length, TimeUnit.MILLISECONDS)) {
+                engine.stop()
+                return l.failed("tts_timeout")
+            }
+            when (outcome) {
+                "done" -> l.done()
+                null -> Unit // stopped: barge-in, the coordinator knows
+                else -> l.failed(outcome!!)
+            }
+        } finally {
+            speaking = null
+            audio.abandonAudioFocusRequest(req)
+        }
+    }
+
     private fun buzz(p: HapticPattern) {
         val v = vibrator?.takeIf { it.hasVibrator() } ?: return
         val effect = when (p) {
@@ -256,6 +333,10 @@ class AndroidFeedback(
         const val TAIL_MS = 30L
         const val TTS_INIT_TIMEOUT_MS = 3_000L
         const val SPEECH_TIMEOUT_MS = 8_000L
+        /** A review line's backstop: 2 s plus 150 ms a character (a summary is ~12 chars/s). */
+        const val LINE_BASE_MS = 2_000L
+        const val LINE_MS_PER_CHAR = 150L
+        const val SCO_LEAD = "fv-sco-lead"
 
         val SPEECH = mapOf(
             "listening_on" to R.string.fv_say_listening_on,

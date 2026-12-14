@@ -88,6 +88,35 @@ class AndroidAudioCapture(
 
     override fun currentRoute(): MicRoute = engine.route
 
+    private var aec: android.media.audiofx.AcousticEchoCanceler? = null
+    private var aecSession = -1
+
+    /**
+     * Echo cancelling on the open recorder while the phone's own read-back plays (T4.4, 08 §6.3), so
+     * the worker can be heard over it. Best effort: false when the device has none, the recorder isn't
+     * open, or the effect couldn't be made. Off releases it. A recorder restart drops it (asked again
+     * with the next line). Never during a recording: the voice review runs only in Idle.
+     */
+    fun echoCanceler(on: Boolean): Boolean = synchronized(lock) {
+        val rec = current
+        if (!on || rec == null || aecSession != rec.audioSessionId) {
+            aec?.let { runCatching { it.enabled = false; it.release() } }
+            aec = null
+            aecSession = -1
+        }
+        if (!on || rec == null) return false
+        if (aec != null) return true
+        if (!android.media.audiofx.AcousticEchoCanceler.isAvailable()) return false
+        val fx = runCatching { android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId) }.getOrNull() ?: return false
+        if (runCatching { fx.setEnabled(true) }.getOrNull() != android.media.audiofx.AudioEffect.SUCCESS) {
+            fx.release()
+            return false
+        }
+        aec = fx
+        aecSession = rec.audioSessionId
+        true
+    }
+
     override fun requestAnchor() = engine.requestAnchor()
 
     override fun restart(reason: EpochReason) {
@@ -132,6 +161,9 @@ class AndroidAudioCapture(
     override fun stop() = synchronized(lock) { stopLocked() }
 
     private fun stopLocked() {
+        aec?.let { runCatching { it.release() } }
+        aec = null
+        aecSession = -1
         stopRequested = true
         current?.let { runCatching { it.stop() } } // unblocks a blocking read
         thread?.join(STOP_JOIN_MS)
