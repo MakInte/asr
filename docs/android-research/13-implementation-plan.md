@@ -373,5 +373,5 @@ Suggested order for one developer: T5.1, T5.2, T5.3, T5.4, T5.5 (the security pa
 
 - **No hardware yet.** M1's purpose is measurement, so its exit depends on getting a Pixel, a Samsung and earbuds. Every [HW] ticket is coded and emulator-tested ahead of that, but M1 can't finish without them.
 - **sherpa-onnx JVM bindings on the host** are [K] in 08 §9.2. If they don't work on macOS arm64, fixture replay is on-device only, and CI needs an emulator job.
-- **DPoP is unverified** with Keycloak and AppAuth. This is deferred to M5, but the two-slot credential design in T2.5 has to stay compatible with it.
+- ~~**DPoP is unverified** with Keycloak and AppAuth.~~ Resolved by T5.1: Keycloak 26.8.2 binds both slots' grants with DPoP, and AppAuth never sees a token request.
 - **English wake-phrase choice** is provisional: T3.1 picked `okay field voice` from synthetic-voice recall (no field data yet); M1 re-picks from false accepts per hour on field noise, not by taste.

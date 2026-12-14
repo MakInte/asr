@@ -26,7 +26,7 @@
 
 ## Open security questions that block building
 
-1. Do DPoP-bound tokens work end to end with Keycloak and AppAuth? If not, use mTLS (R5).
+1. Do DPoP-bound tokens work end to end with Keycloak and AppAuth? If not, use mTLS (R5). **Answered 2026-12-14 (T5.1): yes at the token endpoint.** Keycloak 26.8.2 binds a public client's refresh and access tokens to the proof key and keeps the binding across rotation (`deploy/dpop-spike.py`). AppAuth isn't involved: it only drives the Custom Tab, and token requests go through OkHttp. No mTLS fallback is needed.
 2. Can another app cause our recording through headset-button events? Until tested, this trigger is off by default (10 §13).
 3. Is `SET LOCAL app.org_id` safe through PgBouncer transaction pooling? There is a test in 11.
 4. Does the S3 store support Object Lock (Garage or SeaweedFS)? If not, the audit-log copies need a cloud bucket.
