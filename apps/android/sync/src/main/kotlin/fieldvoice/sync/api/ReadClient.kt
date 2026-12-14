@@ -30,6 +30,15 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         { ApiResult.Ok(core.decode(it, ReviewBundle.serializer()), it.code) },
     )
 
+    /** Unauthenticated (T5.3): fetched before the device key exists, so before sign-in. */
+    @ApiOperation("getAttestationChallenge")
+    fun attestationChallenge(): ApiResult<AttestationChallenge> = core.exchange(
+        { url(core.url("devices", "attestation-challenge")).get() },
+        { it },
+        { ApiResult.Ok(core.decode(it, AttestationChallenge.serializer()), it.code) },
+        authenticated = false,
+    )
+
     @ApiOperation("registerDevice")
     fun registerDevice(registration: DeviceRegistration, idempotencyKey: String? = null): ApiResult<Device> = core.exchange(
         {

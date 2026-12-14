@@ -35,7 +35,16 @@ interface SecretStore {
  * the same key, so tokens get bound to it without re-enrolling (plan 13 §6 risk "DPoP is unverified").
  */
 interface DeviceKey {
-    /** DER SubjectPublicKeyInfo, creating the key on first use. */
+    /** True once the key exists. Before sign-in the phone makes it with [create] (T5.3). */
+    fun exists(): Boolean = true
+
+    /**
+     * Makes the key with [challenge] (the server's, `GET /devices/attestation-challenge`) in its attestation
+     * certificate, so the server can tell the chain was made for this enrolment. No-op if the key exists.
+     */
+    fun create(challenge: ByteArray) {}
+
+    /** DER SubjectPublicKeyInfo. Makes the key, unattested, if [create] wasn't called first. */
     fun publicKeySpki(): ByteArray
 
     /** DER certificates, leaf first, from Keystore attestation; empty when the platform gives none. */

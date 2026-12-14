@@ -13,11 +13,15 @@ class OpenApiCoverageTest {
     private val spec = File(System.getProperty("fieldvoice.schemasDir") ?: error("fieldvoice.schemasDir not set"))
         .resolve("openapi.yaml").readText()
 
-    /** operationId → accepts the upload-only token. Each operation's `security` follows its operationId. */
+    /**
+     * operationId → accepts the upload-only token. Each operation's `security` follows its operationId;
+     * `security: []` (no credential, only the attestation challenge, T5.3) is a read-client call.
+     */
     private val operations: Map<String, Boolean> = run {
         val ids = Regex("""^\s+operationId:\s*(\w+)\s*$""", RegexOption.MULTILINE).findAll(spec).toList()
         ids.mapIndexed { i, m ->
             val block = spec.substring(m.range.last, ids.getOrNull(i + 1)?.range?.first ?: spec.length)
+            if (Regex("""^\s+security: \[]\s*$""", RegexOption.MULTILINE).find(block) != null) return@mapIndexed m.groupValues[1] to false
             val security = Regex("""security:\s*\n((?:\s+- oidc: \[\w+]\s*\n)+)""").find(block)
                 ?: error("${m.groupValues[1]}: no security block after operationId")
             m.groupValues[1] to security.groupValues[1].contains("oidc: [upload]")
@@ -28,7 +32,7 @@ class OpenApiCoverageTest {
         type.declaredMethods.mapNotNull { it.getAnnotation(ApiOperation::class.java)?.id }
 
     @Test fun `spec parses to the T0_7 slice`() {
-        assertEquals(13, operations.size, operations.keys.toString())
+        assertEquals(14, operations.size, operations.keys.toString())
     }
 
     @Test fun `every operation has exactly one client method`() {

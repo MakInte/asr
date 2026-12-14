@@ -53,13 +53,22 @@ internal class HttpCore(private val base: HttpUrl, private val http: OkHttpClien
         FieldVoiceJson.encodeToString(serializer, value).toRequestBody(JSON)
 
     /**
-     * Sends the request with the slot's bearer token. [ok] sees only 2xx responses; everything else,
-     * including an undecodable 2xx body, goes to [fail] as an [ApiFailure].
+     * Sends the request with the slot's token ([authenticated] = false: none, for the one operation that
+     * needs no credential). [ok] sees only 2xx responses; everything else, including an undecodable 2xx
+     * body, goes to [fail] as an [ApiFailure].
      */
-    fun <R> exchange(build: Request.Builder.() -> Unit, fail: (ApiFailure) -> R, ok: (Response) -> R): R {
+    fun <R> exchange(
+        build: Request.Builder.() -> Unit,
+        fail: (ApiFailure) -> R,
+        ok: (Response) -> R,
+        authenticated: Boolean = true,
+    ): R {
         return try {
-            val token = tokens.bearer() ?: return fail(ApiFailure.NoCredential)
-            val request = tokens.authorize(Request.Builder().apply(build).build(), token)
+            val unsigned = Request.Builder().apply(build).build()
+            val request = if (!authenticated) unsigned else {
+                val token = tokens.bearer() ?: return fail(ApiFailure.NoCredential)
+                tokens.authorize(unsigned, token)
+            }
             http.newCall(request).execute().use { r ->
                 if (!r.isSuccessful) return fail(failure(r))
                 try {

@@ -14,6 +14,7 @@ sealed interface BrowserResult {
  * Sign-in as a sequence the screen drives (T2.5). Pure Kotlin so it is JVM-tested; the screen only
  * launches the browser and runs these blocking calls off the main thread.
  *
+ * 0. The device key, made with the server's attestation challenge if it doesn't exist yet (T5.3).
  * 1. Read slot, interactive: the user types their password in the Custom Tab.
  * 2. Upload slot with `prompt=none`: the browser's Keycloak session cookie from step 1 answers at once, so
  *    the tab just flashes. If it can't (`login_required` …), the same step runs again interactively.
@@ -33,8 +34,11 @@ class SignInFlow(private val auth: AuthManager, private val enrolment: DeviceEnr
         data class Failed(val message: String, val canRetry: Boolean) : Step
     }
 
-    /** The first step. Blocking only when it has to enrol (all grants already present). */
-    fun start(): Step = next(firstInteractive = true)
+    /** The first step. Blocking: it may fetch the attestation challenge, or enrol (all grants present). */
+    fun start(): Step {
+        enrolment.ensureKey()?.let { return failed(it) }
+        return next(firstInteractive = true)
+    }
 
     /** Feed the browser's answer for [step]; returns the next step. Blocking (token and enrol calls). */
     fun onBrowserResult(step: Step.Browser, result: BrowserResult): Step = when (result) {
@@ -60,14 +64,21 @@ class SignInFlow(private val auth: AuthManager, private val enrolment: DeviceEnr
         }
         return when (val e = enrolment.enrol(subject)) {
             is EnrolResult.Enrolled -> Step.Done(subject, e.deviceId)
-            is EnrolResult.Retry -> Step.Failed("Couldn't register this phone (${e.reason}). Try again.", canRetry = true)
-            is EnrolResult.Refused -> Step.Failed(refusal(e), canRetry = false)
+            else -> failed(e)
         }
+    }
+
+    private fun failed(e: EnrolResult): Step.Failed = when (e) {
+        is EnrolResult.Retry -> Step.Failed("Couldn't register this phone (${e.reason}). Try again.", canRetry = true)
+        is EnrolResult.Refused -> Step.Failed(refusal(e), canRetry = false)
+        is EnrolResult.Enrolled -> error("not a failure")
     }
 
     private fun refusal(e: EnrolResult.Refused) = when (e.code) {
         "device_not_owned" -> "This phone is registered to another user. Ask your admin to reset it."
         "device_revoked" -> "This phone was removed by your admin. Reinstall the app to register it again."
+        DeviceEnrolment.ATTESTATION_FAILED ->
+            "This phone didn't pass the security check (${e.reason}). Ask your admin to allow install ${enrolment.installId()}."
         else -> "Couldn't register this phone: ${e.reason}"
     }
 

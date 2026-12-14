@@ -31,6 +31,10 @@ sealed interface EnrolResult {
  *
  * Enrolment belongs to a user: [enrol] for another user than [enrolledSubject] is refused by the server
  * (`device_not_owned`), and so is an install revoked by an admin.
+ *
+ * Key attestation (T5.3): [ensureKey] makes the device key, before sign-in, with a challenge from the
+ * server in its attestation certificate. The server refuses an enrolment whose chain doesn't verify
+ * (`attestation_failed`) unless an admin allowed this install id.
  */
 class DeviceEnrolment(
     private val store: SecretStore,
@@ -47,6 +51,32 @@ class DeviceEnrolment(
 
     /** Who the device was enrolled for (Keycloak `sub`). */
     fun enrolledSubject(): String? = runCatching { store.get(DEVICE_SUBJECT) }.getOrNull()
+
+    /**
+     * Makes the device key with a fresh server challenge when there is none yet; null once the key exists.
+     * Blocking (one unauthenticated GET). Call before the first token request: that request's DPoP proof is
+     * signed with the key, which binds the tokens to it.
+     */
+    @Synchronized
+    fun ensureKey(): EnrolResult? {
+        if (deviceKey.exists()) return null
+        return when (val r = read.attestationChallenge()) {
+            is ApiResult.Ok -> {
+                val challenge = try {
+                    B64URL.decode(r.value.challenge)
+                } catch (e: IllegalArgumentException) {
+                    return EnrolResult.Retry("unexpected challenge: ${e.message}")
+                }
+                try {
+                    deviceKey.create(challenge)
+                    null
+                } catch (e: IllegalStateException) {
+                    EnrolResult.Refused("device_key", "this phone couldn't make its device key: ${e.message}")
+                }
+            }
+            is ApiFailure -> failure(r)
+        }
+    }
 
     /** Registers (or confirms) this install for [subject], the signed-in user. Blocking. */
     @Synchronized
@@ -73,15 +103,21 @@ class DeviceEnrolment(
             } catch (e: IOException) {
                 EnrolResult.Retry("local store: ${e.message}")
             }
-            is ApiFailure.Http -> when {
-                r.retryable -> EnrolResult.Retry("HTTP ${r.status}")
-                else -> EnrolResult.Refused(r.problem?.code ?: "http_${r.status}", r.problem?.detail ?: r.problem?.title ?: "HTTP ${r.status}")
-            }
-            is ApiFailure.Network -> EnrolResult.Retry(r.cause.message ?: "network")
-            is ApiFailure.AuthRequired -> EnrolResult.Refused("unauthenticated", "sign in again")
-            ApiFailure.NoCredential -> EnrolResult.Refused("unauthenticated", "not signed in")
-            is ApiFailure.BadResponse -> EnrolResult.Retry("unexpected answer: ${r.message}")
+            is ApiFailure -> failure(r)
         }
+    }
+
+    private fun failure(r: ApiFailure): EnrolResult = when (r) {
+        is ApiFailure.Http -> when {
+            r.retryable -> EnrolResult.Retry("HTTP ${r.status}")
+            // The attestation reason (software, wrong_app …) is what a person can act on, not the admin command.
+            r.problem?.code == ATTESTATION_FAILED -> EnrolResult.Refused(ATTESTATION_FAILED, r.problem.reason ?: "unknown")
+            else -> EnrolResult.Refused(r.problem?.code ?: "http_${r.status}", r.problem?.detail ?: r.problem?.title ?: "HTTP ${r.status}")
+        }
+        is ApiFailure.Network -> EnrolResult.Retry(r.cause.message ?: "network")
+        is ApiFailure.AuthRequired -> EnrolResult.Refused("unauthenticated", "sign in again")
+        ApiFailure.NoCredential -> EnrolResult.Refused("unauthenticated", "not signed in")
+        is ApiFailure.BadResponse -> EnrolResult.Retry("unexpected answer: ${r.message}")
     }
 
     /** Forgets the server's device id (sign-out with purge). The install id stays: the server keys on it. */
@@ -90,10 +126,12 @@ class DeviceEnrolment(
         store.remove(DEVICE_SUBJECT)
     }
 
-    private companion object {
-        const val INSTALL_ID = "device.install_id"
-        const val DEVICE_ID = "device.id"
-        const val DEVICE_SUBJECT = "device.subject"
-        val B64: Base64.Encoder = Base64.getEncoder()
+    companion object {
+        const val ATTESTATION_FAILED = "attestation_failed"
+        private const val INSTALL_ID = "device.install_id"
+        private const val DEVICE_ID = "device.id"
+        private const val DEVICE_SUBJECT = "device.subject"
+        private val B64: Base64.Encoder = Base64.getEncoder()
+        private val B64URL: Base64.Decoder = Base64.getUrlDecoder()
     }
 }

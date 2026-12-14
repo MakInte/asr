@@ -90,4 +90,48 @@ class SignInFlowTest {
         h.api.enqueue(json(503, "{}"))
         assertEquals(true, (flow.start() as SignInFlow.Step.Failed).canRetry)
     }
+
+    @Test fun `a phone without a device key makes it with the server's challenge before the browser opens`() {
+        val fresh = SoftDeviceKey(exists = false)
+        val flow = SignInFlow(m, DeviceEnrolment(h.store, ApiClients(h.config, h.http, m).read, fresh, DeviceInfo("Google", "Pixel 7a", 36, "0.1.0")))
+        val challenge = ByteArray(41) { (it * 7).toByte() }
+        val b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(challenge)
+        h.api.enqueue(json(200, """{"challenge":"$b64","expires_in":86400}"""))
+
+        assertEquals(SignInFlow.Step.Browser(TokenSlot.READ, silent = false), flow.start())
+        val get = h.api.next()
+        assertEquals("GET", get.method)
+        assertEquals("/api/v1/devices/attestation-challenge", get.url.encodedPath)
+        assertEquals(null, get.headers["Authorization"], "fetched before there is any token")
+        assertTrue(challenge.contentEquals(fresh.challenge), "the key is made with the server's bytes")
+
+        // Made once: the next start doesn't ask again.
+        flow.start()
+        assertEquals(1, h.api.requestCount)
+    }
+
+    @Test fun `no challenge means no sign-in yet, and a retry`() {
+        val fresh = SoftDeviceKey(exists = false)
+        val flow = SignInFlow(m, DeviceEnrolment(h.store, ApiClients(h.config, h.http, m).read, fresh, DeviceInfo("Google", "Pixel 7a", 36, "0.1.0")))
+        h.api.enqueue(json(503, """{"type":"t","title":"unavailable","status":503,"code":"dependency_unavailable"}"""))
+        val r = flow.start()
+        assertIs<SignInFlow.Step.Failed>(r)
+        assertTrue(r.canRetry)
+        assertEquals(false, fresh.exists(), "no key made without a challenge")
+        h.api.enqueue(json(200, """{"challenge":"not base64!","expires_in":1}"""))
+        assertEquals(true, (flow.start() as SignInFlow.Step.Failed).canRetry)
+        assertEquals(false, fresh.exists())
+    }
+
+    @Test fun `a failed attestation is refused with the reason and the install id for the admin`() {
+        h.signIn(m)
+        h.api.enqueue(json(403, """{"type":"t","title":"forbidden","status":403,"code":"attestation_failed",""" +
+            """"detail":"key attestation failed (software): … fieldvoice-admin allow-unattested …","reason":"software",""" +
+            """"install_id":"${enrolment.installId()}"}"""))
+        val r = flow.start()
+        assertIs<SignInFlow.Step.Failed>(r)
+        assertEquals(false, r.canRetry)
+        assertEquals("This phone didn't pass the security check (software). Ask your admin to allow install ${enrolment.installId()}.", r.message)
+        assertEquals(null, enrolment.deviceId())
+    }
 }

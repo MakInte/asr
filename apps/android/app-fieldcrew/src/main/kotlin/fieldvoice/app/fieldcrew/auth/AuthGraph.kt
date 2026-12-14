@@ -36,9 +36,8 @@ class AuthGraph private constructor(context: Context) {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
 
-    // Until the server issues enrolment challenges (10 §6.1 step 1), the attestation challenge is the
-    // random install id: it ties the chain to this registration, not to a fresh server nonce.
-    private val deviceKey = KeystoreDeviceKey(app) { installIdBytes() }
+    // Made by the sign-in flow with the server's attestation challenge (T5.3), before the first token request.
+    private val deviceKey = KeystoreDeviceKey(app)
 
     /** Binds both slots' tokens to [deviceKey] (T5.1); the key's thumbprint is what Keycloak puts in `cnf.jkt`. */
     private val dpop = SenderConstraint.Dpop(
@@ -73,7 +72,6 @@ class AuthGraph private constructor(context: Context) {
         return EnrolledIdentity(userId = user, deviceId = device)
     }
 
-    private fun installIdBytes(): ByteArray = enrolment.installId().toByteArray()
 
     companion object {
         private const val TAG = "FvAuth"

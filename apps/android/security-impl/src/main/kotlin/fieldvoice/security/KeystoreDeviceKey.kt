@@ -15,16 +15,19 @@ import java.security.spec.ECGenParameterSpec
 
 /**
  * `K_dev` (10 §6.1, 11 §3.4) in the Android Keystore: EC P-256, SIGN only, non-exportable, StrongBox when
- * available, with a key-attestation chain whose challenge is [challenge] (the install id until the server
- * issues enrolment challenges, 10 §6.1 step 1). No user-auth binding: uploads run with the screen locked.
- * One key per install; [delete] on sign-out with purge or remote wipe.
+ * available. [create] makes it with a key-attestation chain whose challenge is the server's (T5.3), before
+ * sign-in, because the key signs the token request's DPoP proof. No user-auth binding: uploads run with the
+ * screen locked. One key per install; [delete] on sign-out with purge or remote wipe.
  */
 class KeystoreDeviceKey(
     context: Context,
     private val alias: String = ALIAS,
-    private val challenge: () -> ByteArray,
 ) : DeviceKey {
     private val strongBox = context.packageManager.hasSystemFeature(PackageManager.FEATURE_STRONGBOX_KEYSTORE)
+
+    override fun exists(): Boolean = synchronized(this) { keyStore().containsAlias(alias) }
+
+    override fun create(challenge: ByteArray) = synchronized(this) { ensure(challenge) }
 
     override fun publicKeySpki(): ByteArray = synchronized(this) {
         ensure()
@@ -53,18 +56,20 @@ class KeystoreDeviceKey(
 
     private fun keyStore() = KeyStore.getInstance(KeystoreWrappingKey.PROVIDER).apply { load(null) }
 
-    private fun ensure() {
+    /** Makes the key if it doesn't exist; attested only when there is a [challenge]. */
+    private fun ensure(challenge: ByteArray? = null) {
         if (keyStore().containsAlias(alias)) return
         fun spec(sb: Boolean, attest: Boolean) = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
             .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
             .setDigests(KeyProperties.DIGEST_SHA256)
             .setIsStrongBoxBacked(sb)
-            .apply { if (attest) setAttestationChallenge(challenge()) }
+            .apply { if (attest) setAttestationChallenge(challenge) }
             .build()
         val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, KeystoreWrappingKey.PROVIDER)
-        // StrongBox first, then TEE; attestation can fail on some builds (ProviderException): the key is
-        // still useful without it (attestation is a signal, not a gate: 11 §3.4).
-        val attempts = listOfNotNull(true.takeIf { strongBox }, false).flatMap { sb -> listOf(sb to true, sb to false) }
+        // StrongBox first, then TEE; attestation can fail on some builds (ProviderException). The key is then
+        // made without it, and the server refuses the enrolment unless an admin overrides it (T5.3).
+        val attest = listOfNotNull(true.takeIf { challenge != null }, false)
+        val attempts = listOfNotNull(true.takeIf { strongBox }, false).flatMap { sb -> attest.map { sb to it } }
         var last: Exception? = null
         for ((sb, attest) in attempts) {
             try {

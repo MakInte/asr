@@ -18,6 +18,7 @@ import kotlinx.serialization.json.JsonObject
  *
  * A 412 `version_conflict` on a report also carries [currentVersion] and the current [report]
  * (openapi.yaml `confirmReport`), kept as JSON so a report the phone can't read doesn't hide the code.
+ * A 403 `attestation_failed` carries [reason] and [installId] (T5.3).
  */
 @Serializable
 data class Problem(
@@ -30,6 +31,8 @@ data class Problem(
     val requestId: String? = null,
     val currentVersion: Int? = null,
     val report: JsonObject? = null,
+    val reason: String? = null,
+    val installId: String? = null,
 )
 
 /** The server's view of a Session (`Session`), not the review bundle's `SessionState`. */
@@ -103,6 +106,9 @@ data class DeviceRegistration(
 )
 
 @Serializable data class Device(val deviceId: String, val enrolledAt: String? = null)
+
+/** `GET /devices/attestation-challenge` (T5.3): [challenge] is base64url without padding. */
+@Serializable data class AttestationChallenge(val challenge: String, val expiresIn: Int)
 
 @Serializable data class PushTokenRequest(val fcmToken: String)
 

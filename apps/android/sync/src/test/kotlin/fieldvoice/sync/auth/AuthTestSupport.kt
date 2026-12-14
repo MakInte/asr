@@ -37,9 +37,19 @@ fun MockWebServer.next(): RecordedRequest = takeRequest(5, TimeUnit.SECONDS) ?: 
 const val READ_SCOPE = "openid read organization"
 const val UPLOAD_SCOPE = "offline_access upload organization"
 
-/** A software EC key standing in for the Keystore device key; signs for real (JOSE r ‖ s). */
-class SoftDeviceKey : DeviceKey {
+/**
+ * A software EC key standing in for the Keystore device key; signs for real (JOSE r ‖ s). [exists] false
+ * makes it behave like a phone before its first sign-in: [create] records the attestation challenge.
+ */
+class SoftDeviceKey(private var exists: Boolean = true) : DeviceKey {
     val pair: KeyPair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    var challenge: ByteArray? = null
+    override fun exists() = exists
+    override fun create(challenge: ByteArray) {
+        if (exists) return
+        this.challenge = challenge
+        exists = true
+    }
     override fun publicKeySpki(): ByteArray = pair.public.encoded
     override fun attestationChain(): List<ByteArray> = emptyList()
     override fun signEs256(data: ByteArray): ByteArray = Signature.getInstance("SHA256withECDSAinP1363Format").run {
