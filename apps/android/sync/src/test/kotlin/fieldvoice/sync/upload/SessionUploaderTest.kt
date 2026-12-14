@@ -4,6 +4,8 @@ import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionStatus
+import fieldvoice.storage.Retention
+import fieldvoice.storage.RetentionConfig
 import fieldvoice.storage.SessionFileStore
 import fieldvoice.storage.db.ChunkStatus
 import fieldvoice.sync.auth.ApiClients
@@ -70,7 +72,9 @@ class SessionUploaderTest {
         // The events part is the whole events.jsonl, byte for byte; the trail batch has the slice's points.
         assertTrue(api.parts[sid]!![1]!!.contentEquals(phone.store.readPackageFile(SessionId(sid), "events.jsonl")))
         assertEquals(m.files.trail!!.sha256, api.trail["$DEVICE/$sid"])
-        // Package files stay on the phone: deleting after a verified receipt is T5.5.
+        // Acked by the verified receipt (T5.5); the files stay until retention shreds them.
+        assertEquals(row.committedUtcMs, row.ackedUtcMs)
+        assertEquals(api.receipts[sid], row.receiptJws)
         assertTrue(phone.store.dir(SessionId(sid)).manifest.exists())
 
         // A repeat is a no-op.
@@ -391,5 +395,41 @@ class SessionUploaderTest {
         assertEquals(listOf("PUT /sessions/$sid", "PUT /sessions/$sid/chunks/1"), api.log.take(2))
         assertTrue(api.log.none { it.endsWith("/finalize") })
         assertEquals(SessionStatus.UPLOADING, phone.row(sid).status)
+    }
+
+    // ---- T5.5: only a verified receipt lets retention delete -------------------------------------
+
+    private fun retention(shredded: MutableList<String>) = Retention(
+        phone.repo, phone.store, phone.clock, shredSession = { shredded += it.value },
+    )
+
+    @Test fun `a forged receipt acks nothing, so retention deletes nothing`() {
+        val sid = phone.record(chunks = 1).also { phone.seal(it) }
+        api.orgKey = OrgKeyFixture() // a receipt that looks right, signed by a key the phone never pinned
+        assertIs<SyncOutcome.Retry>(sync(phone.uploader(api.client()), sid))
+        assertNull(phone.row(sid).ackedUtcMs)
+        assertNull(phone.row(sid).receiptJws)
+
+        val shredded = mutableListOf<String>()
+        phone.clock.advance(30 * RetentionConfig.DAY_MS)
+        val r = runBlocking { retention(shredded).run() }
+        assertTrue(r.ackedShredded.isEmpty())
+        assertTrue(shredded.isEmpty(), "no data key deleted")
+        assertTrue(phone.store.dir(SessionId(sid)).manifest.exists())
+        assertEquals(SessionStatus.UPLOADING, phone.row(sid).status)
+    }
+
+    @Test fun `a verified receipt lets retention shred the Session 24 h later`() {
+        val sid = phone.record(chunks = 1).also { phone.seal(it) }
+        assertEquals(SyncOutcome.Done, sync(phone.uploader(api.client()), sid))
+        val shredded = mutableListOf<String>()
+        phone.clock.advance(23 * RetentionConfig.HOUR_MS)
+        assertTrue(runBlocking { retention(shredded).run() }.ackedShredded.isEmpty())
+
+        phone.clock.advance(2 * RetentionConfig.HOUR_MS)
+        assertEquals(listOf(sid), runBlocking { retention(shredded).run() }.ackedShredded)
+        assertEquals(listOf(sid), shredded)
+        assertTrue(!phone.store.dir(SessionId(sid)).root.exists())
+        assertEquals(phone.clock(), phone.row(sid).shreddedUtcMs)
     }
 }

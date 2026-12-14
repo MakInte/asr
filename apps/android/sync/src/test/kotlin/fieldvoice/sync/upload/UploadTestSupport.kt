@@ -190,6 +190,8 @@ class FakeApi : Dispatcher() {
     val parts = ConcurrentHashMap<String, MutableMap<Int, ByteArray>>()
     val trail = ConcurrentHashMap<String, String>()
     val finalized = ConcurrentHashMap<String, Int>()
+    /** The last receipt JWS sent for each Session. */
+    val receipts = ConcurrentHashMap<String, String>()
     /** Session → `urgent_hint` of its last open (the server upgrades on a repeat with it, T3.6). */
     val urgentOpens = ConcurrentHashMap<String, Boolean>()
     /** Session → the last partial copy of its events (T3.6). */
@@ -326,7 +328,7 @@ class FakeApi : Dispatcher() {
                 }
                 finalized.merge(sid, 1, Int::plus)
                 var fields = SignedReceipt(sid, m.audio.chunks.map { ChunkDigest(it.seq, have.getValue(it.seq)) }, sha256Hex(jcs), "2026-12-11T00:00:00Z")
-                val jws = orgKey.signReceipt(receiptPayload?.invoke(fields) ?: fields)
+                val jws = orgKey.signReceipt(receiptPayload?.invoke(fields) ?: fields).also { receipts[sid] = it }
                 val receipt = FinalizeReceipt(fields.sessionId, fields.chunks, fields.manifestSha256, fields.storedAt, jws, endorsements)
                 json(200, """{"session":${session(sid)},"receipt":${FieldVoiceJson.encodeToString(FinalizeReceipt.serializer(), receipt)}}""")
             }

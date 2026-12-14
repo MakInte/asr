@@ -51,7 +51,8 @@ data class UploadIdentity(val userId: String, val deviceId: String)
  *    `events.jsonl` in line-aligned parts of at most [eventsPartBytes]; the trail slice as one trail
  *    batch keyed by the Session id; `POST finalize` with the sealed manifest and its signature by the device
  *    key (T5.4). 200 with a receipt that [trust] verifies (the pinned org key, or one it endorsed) and that
- *    names this manifest and its chunks → UPLOADED; a receipt that doesn't verify keeps the Session
+ *    names this manifest and its chunks → UPLOADED and acked (`ackedUtcMs`, `receiptJws`: what lets retention
+ *    crypto-shred it, T5.5); a receipt that doesn't verify keeps the Session
  *    UPLOADING and retries after [RECEIPT_RETRY_MS] (the server's finalize is idempotent and signs again).
  *    202 → the listed parts are sent again once, then retry. After the commit, [afterCommit] schedules the
  *    result fetch (T4.2); a lost schedule is caught by the sweep (Sessions UPLOADED without a report).
@@ -280,10 +281,12 @@ class SessionUploader(
                 val expected = m.audio.chunks.associate { it.seq to it.sha256 }
                 val got = receipt.chunks.associate { it.seq to it.sha256 }
                 if (expected != got) return fail(SessionStatus.UPLOADING, "receipt chunks differ from the manifest", bug = true)
-                // Verified (T5.4); deleting local audio because of it is T5.5's crypto-shred, not this.
+                // Verified (T5.4): the Session is acked. That is the only thing that lets retention
+                // crypto-shred it later (T5.5, 10 §4.10); the receipt is kept as the proof.
+                val now = nowUtcMs()
                 val ok = repo.transition(
                     id, setOf(SessionStatus.UPLOADING), SessionStatus.UPLOADED,
-                    SessionPatch(committedUtcMs = nowUtcMs()), leaseOwner = owner,
+                    SessionPatch(committedUtcMs = now, ackedUtcMs = now, receiptJws = checkNotNull(unsigned.jws)), leaseOwner = owner,
                 )
                 if (ok) runCatching { afterCommit(id) }.onFailure { log("$id: scheduling the result fetch failed: $it") }
                 return if (ok) SyncOutcome.Done else SyncOutcome.Leased
