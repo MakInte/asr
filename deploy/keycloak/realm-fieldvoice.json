@@ -99,14 +99,15 @@
     {
       "clientId": "fieldvoice-android",
       "name": "FieldVoice Android",
-      "description": "Phone app: public client, authorization code + PKCE S256 (AppAuth, T2.5). Two grants: read slot (openid read organization, online) and upload slot (upload organization offline_access, 90-day offline session)",
+      "description": "Phone app: public client, authorization code + PKCE S256 (AppAuth, T2.5), DPoP-bound tokens required (T5.1). Two grants: read slot (openid read organization, online) and upload slot (upload organization offline_access, 90-day offline session)",
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "implicitFlowEnabled": false,
       "redirectUris": ["fieldvoice://oauth2redirect"],
-      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "fieldvoice://oauth2redirect" },
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "fieldvoice://oauth2redirect",
+                      "dpop.bound.access.tokens": "true" },
       "fullScopeAllowed": true,
       "defaultClientScopes": ["basic", "fieldvoice-api-audience"],
       "optionalClientScopes": ["read", "upload", "organization", "offline_access"]
