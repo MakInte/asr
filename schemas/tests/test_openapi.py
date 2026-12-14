@@ -36,6 +36,7 @@ EXPECTED = {
     ("put", "/sessions/{sid}/partial-events"): "putPartialEvents",  # hazard fast path (T3.6)
     ("post", "/sessions/{sid}/finalize"): "finalizeSession",
     ("get", "/sessions/{sid}/result"): "getSessionResult",
+    ("get", "/devices/attestation-challenge"): "getAttestationChallenge",  # unauthenticated (T5.3)
     ("post", "/devices"): "registerDevice",
     ("put", "/devices/{id}/trail/{batch_id}"): "putTrailBatch",
     ("put", "/devices/{id}/push-token"): "putPushToken",
@@ -154,6 +155,8 @@ def test_every_operation_declares_security_explicitly():
 
 def test_read_only_operations_document_the_403_for_upload_only_tokens():
     for path, method, op in OPS:
+        if op["security"] == []:
+            continue  # unauthenticated (getAttestationChallenge, T5.3): no token, so none is refused
         if "upload" not in scopes(op) and method != "head":
             assert "403" in op["responses"], f"{method} {path}: upload-only token gets 403"
 
