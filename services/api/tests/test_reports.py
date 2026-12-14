@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from fieldvoice_api.settings import Settings
+from fieldvoice_api.stub import FixtureCatalog
 
 from .conftest import SCHEMAS, URGENT_LIMIT, Caller, digest, open_body, ulid
 from .test_api import open_session
@@ -109,6 +110,16 @@ def test_the_first_pick_sticks_and_reports_keep_their_ids(sworker):
     first = result(sworker, sid, "corridor").json()
     again = result(sworker, sid, "cloud")
     assert again.headers["x-stub-fixture"] == "corridor" and again.json() == first
+
+
+def test_rotation_limits_the_round_robin_and_the_header_still_picks_any():
+    catalog = FixtureCatalog(FIXTURE_DIR, ["hazard-urgent"])
+    assert [catalog.pick(None) for _ in range(3)] == ["hazard-urgent"] * 3
+    assert catalog.pick("cloud") == "cloud"
+    assert FixtureCatalog(FIXTURE_DIR).rotation == FIXTURES
+    assert Settings(stub_rotation=" hazard-urgent, cloud ,").stub_rotation_names == ["hazard-urgent", "cloud"]
+    with pytest.raises(RuntimeError, match="unknown fixtures"):
+        FixtureCatalog(FIXTURE_DIR, ["nope"])
 
 
 def test_unknown_fixture_is_400(sworker):

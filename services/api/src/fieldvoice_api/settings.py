@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     # only; off unless set (Compose turns it on). `X-Stub-Fixture: <name>` picks one, else round robin.
     stub_reports: bool = False
     stub_fixtures_dir: str | None = None          # default: schemas/fixtures/review-bundle found upwards
+    # Comma-separated fixture names the round robin cycles through; empty = all (T4.7's scripted run sets one).
+    stub_rotation: str = ""
+
+    @property
+    def stub_rotation_names(self) -> list[str]:
+        return [n.strip() for n in self.stub_rotation.split(",") if n.strip()]
 
     # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent
     # (no FCM sender until there is a Firebase project); `none` drops them.

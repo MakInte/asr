@@ -33,7 +33,7 @@ def find_fixtures_dir(configured: str | None) -> Path:
 
 
 class FixtureCatalog:
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, rotation: list[str] | None = None) -> None:
         self.fixtures: dict[str, dict[str, Any]] = {}
         for path in sorted(directory.glob("*.json")):
             raw = json.loads(path.read_text())
@@ -41,7 +41,13 @@ class FixtureCatalog:
             self.fixtures[path.stem] = raw
         if not self.fixtures:
             raise RuntimeError(f"no review-bundle fixtures in {directory}")
-        self._next = itertools.cycle(sorted(self.fixtures))
+        # The round robin, or only the named fixtures (`FV_STUB_ROTATION`): a scripted run (T4.7) gets the
+        # same report every time without the phone sending the dev header.
+        unknown = sorted(set(rotation or []) - set(self.fixtures))
+        if unknown:
+            raise RuntimeError(f"FV_STUB_ROTATION names unknown fixtures {unknown}; one of {self.names}")
+        self.rotation: list[str] = list(rotation) if rotation else self.names
+        self._next = itertools.cycle(self.rotation)
         self._lock = threading.Lock()
 
     @property

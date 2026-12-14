@@ -23,6 +23,7 @@ x-api: &api
     # Stub report endpoint (plan 13 P7): canned review bundles until the pipeline exists. Dev only.
     FV_STUB_REPORTS: ${FV_STUB_REPORTS:-true}
     FV_STUB_FIXTURES_DIR: /src/schemas/fixtures/review-bundle
+    FV_STUB_ROTATION: ${FV_STUB_ROTATION:-}   # e.g. hazard-urgent for the T4.7 scripted run; empty = all
   restart: unless-stopped
 
 services:
