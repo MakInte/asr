@@ -1,9 +1,6 @@
 package fieldvoice.sync.upload
 
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
-import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -127,34 +124,11 @@ class SessionSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
         }
     }
 
-    /**
-     * Expedited work runs as a foreground service before Android 12 (08 §3.5 notes): a quiet notification,
-     * no service type, and we never call setForeground() ourselves. On 31+ it is an expedited job.
-     */
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        val nm = applicationContext.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Uploads", NotificationManager.IMPORTANCE_MIN))
-        val n = NotificationCompat.Builder(applicationContext, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("Uploading field reports")
-            .setOngoing(true)
-            .setSilent(true)
-            // Lock screen (10 §2.6, SEC-13, T2.10): private, with a generic public version.
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setPublicVersion(
-                NotificationCompat.Builder(applicationContext, CHANNEL)
-                    .setSmallIcon(android.R.drawable.stat_sys_upload)
-                    .setContentTitle(PUBLIC_TITLE)
-                    .setSilent(true)
-                    .build(),
-            )
-            .build()
-        return ForegroundInfo(NOTIFICATION_ID, n)
-    }
+    /** Expedited work runs as a foreground service before Android 12: see [QuietForeground]. */
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        QuietForeground.info(applicationContext, NOTIFICATION_ID, "Uploading field reports")
 
     private companion object {
-        const val CHANNEL = "uploads"
-        const val PUBLIC_TITLE = "FieldVoice"
         const val NOTIFICATION_ID = 0x5157
     }
 }

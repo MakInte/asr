@@ -5,6 +5,8 @@ plugins {
 
 android {
     testOptions.unitTests.isIncludeAndroidResources = true
+    // The push → fetch device test (T4.2) serves the contract's review-bundle fixtures.
+    sourceSets.getByName("androidTest").assets.directories.add("$rootDir/../../schemas/fixtures")
 }
 
 dependencies {
