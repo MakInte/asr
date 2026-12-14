@@ -1,11 +1,9 @@
 package fieldvoice.security
 
-import android.app.KeyguardManager
 import android.content.Context
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import fieldvoice.core.security.GateKeyResult
 import fieldvoice.core.security.GateState
 import fieldvoice.core.security.ReadGate
@@ -33,54 +31,20 @@ class ReadGateKeyTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
     private val timeoutSec = 3
     private val key = KeystoreGateKey(ctx, timeoutSec)
-    private var lockWasDisabled = false
+    private val screen = TestLockScreen(ctx)
 
-    private fun sh(cmd: String): String {
-        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd)
-        return android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd).use { it.readBytes().decodeToString() }
-    }
-
-    private fun secure() = ctx.getSystemService(KeyguardManager::class.java).isDeviceSecure
-
-    private fun waitFor(what: String, cond: () -> Boolean) {
-        val end = SystemClock.elapsedRealtime() + 10_000
-        while (!cond()) {
-            check(SystemClock.elapsedRealtime() < end) { "timed out: $what" }
-            SystemClock.sleep(200)
-        }
-    }
-
-    /** Locks the screen and unlocks it with the PIN, as a worker would: this is what authenticates. */
-    private fun unlockWithPin() {
-        sh("input keyevent KEYCODE_SLEEP")
-        SystemClock.sleep(1_000)
-        sh("input keyevent KEYCODE_WAKEUP")
-        SystemClock.sleep(500)
-        sh("wm dismiss-keyguard")
-        SystemClock.sleep(800)
-        sh("input text $PIN")
-        sh("input keyevent KEYCODE_ENTER")
-        val km = ctx.getSystemService(KeyguardManager::class.java)
-        waitFor("keyguard dismissed") { !km.isKeyguardLocked }
-    }
+    private fun unlockWithPin() = screen.unlockWithPin()
 
     @Before
     fun setUp() {
-        lockWasDisabled = sh("locksettings get-disabled").trim() == "true"
-        check(!secure()) { "this test needs a device without a lock screen credential; it sets and removes its own PIN" }
         key.reset()
-        sh("locksettings set-disabled false")
-        sh("locksettings set-pin $PIN")
-        waitFor("PIN set") { secure() }
+        screen.set()
     }
 
     @After
     fun tearDown() {
         key.reset()
-        if (secure()) sh("locksettings clear --old $PIN")
-        if (lockWasDisabled) sh("locksettings set-disabled true")
-        sh("input keyevent KEYCODE_WAKEUP")
-        sh("wm dismiss-keyguard")
+        screen.restore()
     }
 
     @Test
@@ -116,23 +80,18 @@ class ReadGateKeyTest {
 
         // Lock screen removed: the key is permanently invalidated (10 §4.5); the gate drops it and,
         // with no lock screen to bind a new key to, reports that.
-        sh("locksettings clear --old $PIN")
-        waitFor("PIN cleared") { !secure() }
+        screen.clear()
         // Some releases delete the entry outright instead; either way it never opens again.
         val r = key.open()
         assertTrue("$r", r == GateKeyResult.INVALIDATED || r == GateKeyResult.NO_LOCK_SCREEN)
         assertEquals(GateState.NoLockScreen, gate.state())
 
         // A new PIN: a new key, which needs that PIN before it opens.
-        sh("locksettings set-pin $PIN")
-        waitFor("PIN set again") { secure() }
+        screen.sh("locksettings set-pin ${TestLockScreen.PIN}")
+        screen.waitFor("PIN set again") { screen.secure }
         SystemClock.sleep((timeoutSec + 1) * 1_000L)
         assertEquals(GateState.NeedsAuth(), gate.state())
         unlockWithPin()
         assertEquals(GateState.Open, gate.state())
-    }
-
-    private companion object {
-        const val PIN = "1234"
     }
 }
