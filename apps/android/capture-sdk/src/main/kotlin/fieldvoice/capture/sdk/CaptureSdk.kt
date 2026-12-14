@@ -58,6 +58,10 @@ import fieldvoice.sync.result.PushTokenRegistrar
 import fieldvoice.sync.result.ResultFetchScheduler
 import fieldvoice.sync.result.ResultFetcher
 import fieldvoice.sync.result.ResultWorkers
+import fieldvoice.sync.review.AndroidConflictNotifier
+import fieldvoice.sync.review.RevisionOutboxScheduler
+import fieldvoice.sync.review.RevisionSender
+import fieldvoice.sync.review.RevisionWorkers
 import fieldvoice.sync.upload.InServiceUploader
 import fieldvoice.sync.upload.SessionUploader
 import fieldvoice.sync.upload.SyncWorkers
@@ -254,6 +258,13 @@ object CaptureSdk {
             )
         }
         val notifier = AndroidReviewNotifier(app) { _shift.value.phase != UiPhase.OFF }
+
+        // The revision outbox (T4.5): the capture service writes rows; the read client sends them from the worker.
+        val outbox: RevisionOutboxScheduler by lazy { RevisionOutboxScheduler.forContext(app) { repo } }
+        val revisions: RevisionSender by lazy {
+            RevisionSender(repo, config.readClient, log = { config.telemetry.event("revision_outbox", mapOf("detail" to it)) })
+        }
+        val conflicts = AndroidConflictNotifier(app)
     }
 
     @Volatile private var runtime: Runtime? = null
@@ -311,6 +322,9 @@ object CaptureSdk {
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }
         ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.tokens) }
+        RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
+        // Revisions a killed process left unsent go now rather than at the next sweep.
+        uploads.outbox.kickIfPending()
         // The snapshot of the process that died is read now, before any new shift can write its own.
         val snapshot = runCatching { snapshots.load() }.getOrNull()
         recoveryGate.acquireUninterruptibly()
@@ -373,7 +387,7 @@ object CaptureSdk {
      * `SweepWorker` (08 §3.5, every 15 min): (c) a shift whose service is gone without its process (no
      * service here, snapshot still active, heartbeat older than 3 min) gets the recovery a cold start would
      * have run, alert included (E7); (a) pending Sessions are re-kicked; (b) Sessions still waiting for their
-     * result are fetched. Never starts capture.
+     * result are fetched; (e) unsent revisions are sent. Never starts capture.
      */
     internal fun sweep(nowUtcMs: Long = System.currentTimeMillis()): RecoveryOutcome? {
         val rt = runtime ?: return null
@@ -393,6 +407,8 @@ object CaptureSdk {
         runCatching { rt.uploads.work.kickAll() }.onFailure { rt.config.telemetry.error("sweep_kick_failed", it) }
         // (b) results still missing (T4.2): a fetch that gave up, or FCM unavailable (08 §6.6).
         runCatching { rt.uploads.results.syncAll(expedited = false, includeReviewing = false) }.onFailure { rt.config.telemetry.error("sweep_fetch_failed", it) }
+        // (e) unsent revisions (T4.5): a run that is waiting for sign-in or was never started.
+        runCatching { rt.uploads.outbox.kickIfPending() }.onFailure { rt.config.telemetry.error("sweep_revisions_failed", it) }
         return outcome
     }
 

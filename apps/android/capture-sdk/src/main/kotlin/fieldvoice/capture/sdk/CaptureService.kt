@@ -236,6 +236,7 @@ class CaptureService : Service(), CaptureHost {
             echoCanceler = { on -> capture.echoCanceler(on) },
             shiftLog = { controller.logReviewEvent(it) },
             telemetryOut = rt.config.telemetry,
+            sendRevisions = { expedited -> rt.uploads.outbox.kick(expedited) },
         )
         return ReviewCoordinator(ReviewDialog(DialogParams(slotAnswers = false), UlidGenerator(rt.clock)), host)
     }

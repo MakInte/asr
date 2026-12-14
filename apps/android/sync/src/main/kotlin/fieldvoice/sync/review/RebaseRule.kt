@@ -26,6 +26,9 @@ object OutboxKind {
     val REVISE: Set<String> = setOf("field", "pin", "words", "type", "severity")
 
     val CONFIRMATIONS: Set<String> = setOf(CONFIRM, ESCALATE, DISCARD)
+
+    /** 08 §3.5: expedited for a confirm or escalation of an urgent report (it is what reaches dispatch). */
+    fun expedited(kind: String, urgentReport: Boolean): Boolean = urgentReport && (kind == CONFIRM || kind == ESCALATE)
 }
 
 /**

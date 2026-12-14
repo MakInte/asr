@@ -12,9 +12,9 @@ import java.util.concurrent.TimeUnit
 
 /**
  * `SweepWorker`, every 15 min (08 §3.5): a shift that died without its process gets its recovery and
- * "Tap to resume" alert (E7), and pending Sessions are re-kicked. It **never starts capture**: the alert's
- * tap opens the visible trampoline (F11). Items (b) fetch, (d) PART_CLOSED encode and (e) revision outbox
- * have nothing to act on yet (T4.2; capture encodes on its thread; M4).
+ * "Tap to resume" alert (E7), pending Sessions are re-kicked, missing results fetched (b, T4.2) and unsent
+ * revisions sent (e, T4.5). It **never starts capture**: the alert's tap opens the visible trampoline
+ * (F11). Item (d) PART_CLOSED encode has nothing to act on (capture encodes on its thread).
  */
 class SweepWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {

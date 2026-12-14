@@ -19,6 +19,7 @@ import fieldvoice.sync.api.ConfirmationAction
 import fieldvoice.sync.api.ConfirmationChannel
 import fieldvoice.sync.api.ConfirmationRequest
 import fieldvoice.sync.result.ReviewNotifier
+import fieldvoice.sync.review.OutboxKind
 import kotlinx.coroutines.runBlocking
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.RejectedExecutionException
@@ -43,6 +44,8 @@ internal class AndroidReviewHost(
     private val echoCanceler: (Boolean) -> Boolean,
     private val shiftLog: (EventBody) -> Unit,
     private val telemetryOut: Telemetry,
+    /** Starts the outbox run (T4.5); true to expedite it. Called on [io] after the row is written. */
+    private val sendRevisions: (Boolean) -> Unit = {},
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
 ) : ReviewHost {
     /** Lines handed to the TTS and not yet ended (capture thread). */
@@ -72,7 +75,11 @@ internal class AndroidReviewHost(
     override fun submit(revision: Revision) {
         val row = outboxRow(revision, nowUtcMs()) ?: return telemetry("review_revision_unsent", mapOf("kind" to revision.javaClass.simpleName))
         val status = if (revision is Revision.Discard) ReportStatus.DISCARDED else ReportStatus.CONFIRMED
-        write("submit") { it.submitRevision(row, status) }
+        write("submit") { repo ->
+            repo.submitRevision(row, status).also { added ->
+                if (added) sendRevisions(OutboxKind.expedited(row.kind, repo.report(row.reportId)?.urgent == true))
+            }
+        }
     }
 
     override fun announced(report: ReportId) = write("announced") { it.voiceAnnounced(report.value) }
@@ -114,15 +121,15 @@ internal class AndroidReviewHost(
 
     companion object {
         /**
-         * The outbox row for [r] (T4.5 sends it): a 08 §6.5 confirmation. "Confirm and alert dispatch" has
-         * no field in the API yet, so it is its own kind (`escalate`) for T4.5 to map. A slot answer is
+         * The outbox row for [r] (`RevisionSender` sends it): a 08 §6.5 confirmation. "Confirm and alert
+         * dispatch" is its own kind ([OutboxKind.ESCALATE]), sent as a confirm, expedited. A slot answer is
          * never made here (slot answers are off in the service), so null.
          */
         fun outboxRow(r: Revision, nowUtcMs: Long): RevisionOutboxEntity? {
             val (kind, request) = when (r) {
-                is Revision.Confirm -> (if (r.escalate) "escalate" else "confirm") to
+                is Revision.Confirm -> (if (r.escalate) OutboxKind.ESCALATE else OutboxKind.CONFIRM) to
                     ConfirmationRequest(ConfirmationAction.CONFIRM, if (r.implicit) ConfirmationChannel.AUTO else r.via.channel())
-                is Revision.Discard -> "discard" to ConfirmationRequest(ConfirmationAction.CANCEL, r.via.channel())
+                is Revision.Discard -> OutboxKind.DISCARD to ConfirmationRequest(ConfirmationAction.CANCEL, r.via.channel())
                 is Revision.SlotAudio -> return null
             }
             return RevisionOutboxEntity(
