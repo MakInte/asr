@@ -291,6 +291,7 @@ class ReplayRunner(
                 is Revision.Confirm -> "confirm" + (if (revision.escalate) "+escalate" else "") + (if (revision.implicit) "+implicit" else "")
                 is Revision.Discard -> "discard"
                 is Revision.SlotAudio -> "slot_audio"
+                is Revision.FieldEdit, is Revision.PinMove, is Revision.WordFix -> error("the voice dialog made a screen edit: $revision")
             }
         }
         override fun announced(report: ReportId) {}

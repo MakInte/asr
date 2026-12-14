@@ -79,6 +79,7 @@ object DialogFixtures {
             }
             is Revision.Discard -> "discard v${r.baseVersion}"
             is Revision.SlotAudio -> "slot_audio v${r.baseVersion} ${r.slot} ${sid(r.session)}"
+            is Revision.FieldEdit, is Revision.PinMove, is Revision.WordFix -> error("the voice dialog made a screen edit: $r")
         }
     }
 }

@@ -157,6 +157,7 @@ class ReviewDialogPropertyTest {
                         if (from !is CapturingSlotAnswer || e !is DialogEvent.SlotAnswerSealed || e.session != from.session) fail("slot audio without its sealed answer")
                         if (!ended.add(from.session)) fail("capture ended twice")
                     }
+                    is Revision.FieldEdit, is Revision.PinMove, is Revision.WordFix -> fail("the voice dialog made a screen edit: ${s.revision}")
                 }
                 if (s.revision.reportId != report.id || s.revision.baseVersion != report.version) fail("revision for the wrong report: ${s.revision}")
             }

@@ -3,14 +3,13 @@ package fieldvoice.core.model.review
 import fieldvoice.core.model.ReportId
 import fieldvoice.core.model.RevisionId
 import fieldvoice.core.model.SessionId
+import kotlinx.serialization.json.JsonElement
 
 /**
- * A change the user made to a report (08 §6.4), produced by the voice dialog ([ReviewDialog]) and,
- * from T4.6, the review screen. Neither calls the network: T4.5's outbox sends them in order as
- * `POST /v1/reports/{id}/revisions` (08 §6.5), [id] doubling as the Idempotency-Key.
- *
- * Only the kinds the voice dialog makes are here; the screen's `FieldEdit`, `PinMove` and `WordFix`
- * come with T4.6.
+ * A change the user made to a report (08 §6.4), produced by the voice dialog ([ReviewDialog]) and the
+ * review screen (T4.6). Neither calls the network: T4.5's outbox sends them in order, [id] doubling as
+ * the Idempotency-Key. A confirm or discard goes to `/confirmations`; an edit ([FieldEdit], [PinMove],
+ * [WordFix]) to `/revisions`.
  */
 sealed interface Revision {
     val id: RevisionId
@@ -35,5 +34,36 @@ sealed interface Revision {
         val slot: String, val session: SessionId,
     ) : Revision
 
+    /**
+     * A new value for the report member at [path], a JSON pointer: `/severity`, `/type` (a report type
+     * id such as `utility.hazard@1.0.0`) or `/fields/<key>`. The API has its own op for severity and type,
+     * and only a supervisor may lower a severity (a worker's lower one is refused, 403).
+     */
+    data class FieldEdit(
+        override val id: RevisionId, override val reportId: ReportId, override val baseVersion: Int,
+        val path: String, val value: JsonElement,
+    ) : Revision
+
+    /** The worker moved the pin (or picked a candidate): the location becomes this point, user-set (04 §3.3 rule 6). */
+    data class PinMove(
+        override val id: RevisionId, override val reportId: ReportId, override val baseVersion: Int,
+        val lat: Double, val lon: Double,
+    ) : Revision
+
+    /**
+     * Words [fromWord] until [toWord] (exclusive) of transcript [transcriptId]'s segment [segment] are
+     * really [text]. Words are the segment text split on whitespace, as the server counts them.
+     */
+    data class WordFix(
+        override val id: RevisionId, override val reportId: ReportId, override val baseVersion: Int,
+        val transcriptId: String, val segment: Int, val fromWord: Int, val toWord: Int, val text: String,
+    ) : Revision
+
     enum class Via { VOICE, SCREEN, NOTIFICATION }
+
+    companion object {
+        const val SEVERITY = "/severity"
+        const val TYPE = "/type"
+        fun fieldPath(key: String) = "/fields/" + key.replace("~", "~0").replace("/", "~1")
+    }
 }
