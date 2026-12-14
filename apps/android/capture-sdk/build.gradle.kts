@@ -77,7 +77,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("fieldvoice.replay.models", modelsDir.asFile.absolutePath)
     systemProperty("fieldvoice.replay.report", replayCases.file("report.json").asFile.absolutePath)
     systemProperty("fieldvoice.replay.required", providers.gradleProperty("fieldvoice.replay.required").orElse("false").get())
-    inputs.files(fileTree(replayCases) { include("**/*.yaml", "**/audio.wav") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayCases")
+    inputs.files(fileTree(replayCases) { include("**/*.yaml", "**/audio.wav", "tts_lines.txt") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayCases")
     inputs.files(fileTree(replayClips)).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayClips")
     inputs.files(fileTree(modelsDir) { include("kws/**/*.onnx", "kws/**/tokens.txt", "vad/*.onnx") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayModels")
     outputs.file(replayCases.file("report.json")).withPropertyName("replayReport").optional()
@@ -114,8 +114,17 @@ val syncKwsTestAssets = tasks.register<Sync>("syncKwsTestAssets") {
     }
     // The fixture replay cases (T3.7) and only the clips they name, for only their voices.
     from(replayCases) {
-        include("*/script.yaml", "*/expect.yaml", "*/audio.wav")
+        include("*/script.yaml", "*/expect.yaml", "*/audio.wav", "tts_lines.txt")
         into("replay/cases")
+    }
+    // Voice review cases (T4.4): the reports they queue, and the read-back clips.
+    from(schemasDir.dir("fixtures/review-bundle")) {
+        include("*.json")
+        into("replay/bundles")
+    }
+    from(replayClips) {
+        include("tts/**")
+        into("replay/clips")
     }
     from(replayClips) {
         replayClipFiles.forEach { include(it) }

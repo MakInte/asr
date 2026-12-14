@@ -31,6 +31,19 @@ object ReplayCheck {
         }
         expect.said.filterNot { it in o.said }.forEach { add("never said '$it' (said ${o.said})") }
         expect.notSaid.filter { it in o.said }.forEach { add("said '$it'") }
+        expect.review?.let { r ->
+            val rv = o.review
+            r.revisions?.let { if (it != rv.revisions) add("review revisions: expected $it, got ${rv.revisions}") }
+            r.deferred?.let { if (it != rv.deferred) add("review deferrals: expected $it, got ${rv.deferred}") }
+            r.commands?.let { if (it != rv.commands) add("review commands: expected $it, got ${rv.commands}") }
+            val cuts = rv.lines.mapNotNull { it.cutAt }
+            if (r.notCut && cuts.isNotEmpty()) add("read-back cut at ${cuts.map(::s)}, expected never")
+            r.cut?.let { w -> if (cuts.size != 1 || !inside(cuts[0], w)) add("read-back cut at ${cuts.map(::s)}, expected once in ${window(w)}") }
+            r.lines?.let { want ->
+                val got = rv.lines.map { it.text }
+                if (want.size != got.size || want.zip(got).any { (w, g) -> !g.startsWith(w) }) add("read-back lines: expected $want, got $got")
+            }
+        }
     }
 
     /** One line per Session and keyword, for the report and the failure message. */
@@ -42,6 +55,11 @@ object ReplayCheck {
         }
         append("  heard: ${o.wakes.joinToString { "${it.keywordId}@${s(it.endFrame)}${it.ignored?.let { r -> "($r)" } ?: ""}" }}\n")
         append("  earcons: ${o.earcons.mapValues { (_, v) -> v.map(::s) }}, said ${o.said}\n")
+        if (o.review.lines.isNotEmpty() || o.review.revisions.isNotEmpty()) {
+            val r = o.review
+            append("  read-back: ${r.lines.joinToString { "\"${it.text.take(40)}…\" ${s(it.startFrame)}–${s(it.endFrame)}${it.cutAt?.let { c -> " cut ${s(c)}" } ?: ""}" }}\n")
+            append("  review: commands ${r.commands}, echo ignored ${r.echoIgnored}, revisions ${r.revisions}, deferred ${r.deferred}\n")
+        }
         append("  labels: ${o.audio.labels.entries.sortedBy { it.value.start }.joinToString { (k, v) -> "$k ${s(v.onset.toLong())}–${s(v.offset.toLong())}" }}")
     }
 }

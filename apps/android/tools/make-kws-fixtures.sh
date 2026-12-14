@@ -3,11 +3,47 @@
 # evals/wakeword/audio/ (gitignored; *.wav is ignored repo-wide too). macOS only.
 #   pos/<keyword_id>__<voice>.wav   one keyword phrase
 #   neg/<n>__<voice>.wav            field-report speech that contains no keyword phrase
+#   tts/<sha1[:10]>__<voice>.wav    the phone's read-back lines (T4.4 replay), one per line of
+#                                   evals/android-replay/tts_lines.txt, in the read-back voice,
+#                                   and .words: each word's start frame (measured from prefixes)
 # Synthetic TTS is a plumbing check, not the 200-utterance / 10-speaker set of 03 §2.2.
+# --tts-only: (re)render only the read-back lines, keeping the rest.
 set -euo pipefail
 command -v say >/dev/null || { echo "needs macOS say" >&2; exit 2; }
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
 out="$root/evals/wakeword/audio"
+fmt=(--file-format=WAVE --data-format=LEI16@16000)
+
+# The read-back voice is not one the cases speak with as the worker. Lines: ReplayCase.TTS_LINES.
+tts_voice="Ralph"
+render_tts() {
+  rm -rf "$out/tts"; mkdir -p "$out/tts"
+  local tag n=0; tag="$(echo "${tts_voice%% *}" | tr '[:upper:]' '[:lower:]')"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ""|"#"*) continue ;; esac
+    key="$(printf %s "$line" | shasum -a 1 | cut -c1-10)"
+    say -v "$tts_voice" "${fmt[@]}" -o "$out/tts/${key}__$tag.wav" "$line"; n=$((n+1))
+    # Word timings (Android's onRangeStart; `say` reports none): where each word starts is where the
+    # line's text up to it ends when said alone. "<char offset> <frame>" per word, in the .words file.
+    : > "$out/tts/${key}__$tag.words"
+    for off in $(LINE="$line" python3 -c 'import os,re; print(" ".join(str(m.start()) for m in re.finditer(r"\S+", os.environ["LINE"])))'); do
+      if [ "$off" -eq 0 ]; then echo "0 0" >> "$out/tts/${key}__$tag.words"; continue; fi
+      say -v "$tts_voice" "${fmt[@]}" -o "$out/tts/.prefix.wav" "${line:0:$off}"
+      python3 - "$out/tts/.prefix.wav" "$off" >> "$out/tts/${key}__$tag.words" <<'PY'
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+i = b.index(b"data"); n = struct.unpack("<I", b[i + 4:i + 8])[0] // 2
+pcm = struct.unpack("<%dh" % n, b[i + 8:i + 8 + 2 * n])
+last = max((k for k, v in enumerate(pcm) if abs(v) > 300), default=0)
+print(sys.argv[2], last + 1)
+PY
+    done
+    rm -f "$out/tts/.prefix.wav"
+  done < "$root/evals/android-replay/tts_lines.txt"
+  echo "$n read-back lines in $out/tts"
+}
+if [ "${1:-}" = "--tts-only" ]; then render_tts; exit 0; fi
+
 rm -rf "$out"; mkdir -p "$out/pos" "$out/neg"
 
 voices=("Samantha" "Fred" "Albert" "Kathy" "Ralph" "Junior"
@@ -46,7 +82,6 @@ negatives=(
   "The recording meter on the transformer stopped at noon. We will check it again later."
   "That is correct, the report says two poles, but I count three. More crews are coming tomorrow."
 )
-fmt=(--file-format=WAVE --data-format=LEI16@16000)
 for v in "${voices[@]}"; do
   tag="$(echo "${v%% *}" | tr '[:upper:]' '[:lower:]')"
   probe="$out/.probe.wav"; say -v "$v" "${fmt[@]}" -o "$probe" "test" 2>/dev/null && rm -f "$probe" || { echo "skip voice $v (not installed)"; continue; }
@@ -54,3 +89,4 @@ for v in "${voices[@]}"; do
   i=0; for s in "${negatives[@]}"; do i=$((i+1)); say -v "$v" "${fmt[@]}" -o "$out/neg/$(printf %02d $i)__$tag.wav" "$s"; done
 done
 echo "$(ls "$out/pos" | wc -l | tr -d ' ') keyword clips, $(ls "$out/neg" | wc -l | tr -d ' ') speech clips in $out"
+render_tts

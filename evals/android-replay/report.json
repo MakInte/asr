@@ -1,12 +1,10 @@
 {
-    "ticket": "T3.7",
+    "ticket": "T3.7, T4.4",
     "engines": "sherpa-kws sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/int8 + silero-vad silero_vad.onnx/v4, sherpa-onnx host natives",
     "audio": "composed: macOS `say` clips (tools/make-kws-fixtures.sh) over a seeded floor; synthetic, not field recordings",
-    "pending": [
-        "tts_barge_in: T4.4"
-    ],
-    "passed": 24,
-    "runs": 24,
+    "pending": [],
+    "passed": 27,
+    "runs": 27,
     "results": [
         {
             "case": "bt_drop_mid_report",
@@ -297,6 +295,49 @@
                 "  heard: start.okay_field_voice@3.44",
                 "  earcons: {armed=[0.00], wake=[3.60], knock=[16.40], stop=[36.40], saved=[41.00], off=[44.01]}, said [listening_on, still_recording, stopped_after_pause, saved, listening_off]",
                 "  labels: wake 2.01–3.12, report 3.67–7.97"
+            ]
+        },
+        {
+            "case": "tts_barge_in",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "tts_barge_in/samantha: final idle, states [starting, idle], pauses []",
+                "  heard: ",
+                "  earcons: {armed=[0.00], off=[11.90]}, said [listening_on, listening_off]",
+                "  read-back: \"Tree on lines, about 10 feet from you by…\" 2.00–6.40 cut 6.40, \"Sent.…\" 6.40–7.00",
+                "  review: commands [confirm], echo ignored [], revisions [confirm+escalate], deferred []",
+                "  labels: answer 5.01–5.85"
+            ]
+        },
+        {
+            "case": "tts_echo_not_a_command",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "tts_echo_not_a_command/samantha: final idle, states [starting, idle], pauses []",
+                "  heard: ",
+                "  earcons: {armed=[0.00], off=[36.00]}, said [listening_on, listening_off]",
+                "  read-back: \"Tree on lines, about 10 feet from you by…\" 2.00–14.80, \"Say yes confirm to alert dispatch, or ch…\" 20.80–25.00",
+                "  review: commands [], echo ignored [confirm.yes_confirm, change.location, confirm.yes_confirm], revisions [], deferred [screen]",
+                "  labels: "
+            ]
+        },
+        {
+            "case": "wake_during_read_back",
+            "voice": "samantha",
+            "pass": true,
+            "failures": [],
+            "outcome": [
+                "wake_during_read_back/samantha: final idle, states [starting, idle, recording, closing, finalizing, idle], pauses []",
+                "  session 1: wake_word 3.56–14.60 s, end_phrase, 1 chunks, epochs [0], sealed, events {audio_anchor=2, chunk=1, clock_anchor=2, end=1, end_candidate=1, session_start=1, state=1, vad=3, wake=1}",
+                "  heard: start.okay_field_voice@5.40",
+                "  earcons: {armed=[0.00], wake=[5.40], stop=[14.60], saved=[19.20], off=[43.34]}, said [listening_on, saved, listening_off]",
+                "  read-back: \"Tree on lines, about 10 feet from you by…\" 2.00–5.40 cut 5.40, \"Tree on lines, about 10 feet from you by…\" 21.20–34.00",
+                "  review: commands [], echo ignored [change.location], revisions [], deferred [voice_again, screen]",
+                "  labels: wake 4.01–5.12, report 5.57–11.64, end 12.29–13.30"
             ]
         },
         {

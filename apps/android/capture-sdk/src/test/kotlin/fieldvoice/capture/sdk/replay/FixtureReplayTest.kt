@@ -45,7 +45,7 @@ class FixtureReplayTest(private val case: ReplayCase, private val voice: String)
         val missing = clips.missing(case.script, voice)
         need(missing.isEmpty()) { "clips missing (${missing.take(3)}…): run apps/android/tools/make-kws-fixtures.sh (macOS)" }
 
-        val o = ReplayRunner(tmp.root, ::listener, Listening.engines).run(case, voice, clips)
+        val o = ReplayRunner(tmp.root, ::listener, Listening.engines, bundles = bundles).run(case, voice, clips)
         val failures = ReplayCheck.failures(case.expect, o)
         val text = ReplayCheck.describe(o)
         println(text)
@@ -79,6 +79,7 @@ class FixtureReplayTest(private val case: ReplayCase, private val voice: String)
         private val models = File(System.getProperty("fieldvoice.replay.models"))
         private val files = SherpaModelFiles.gigaspeech(Listening.kwsDir(models))
         private val reportFile = File(System.getProperty("fieldvoice.replay.report"))
+        private val bundles = File(System.getProperty("fieldvoice.schemasDir"), "fixtures/review-bundle")
         private val results = ConcurrentSkipListMap<String, JsonObject>()
 
         /** Null when the host natives load (or the models are missing, which the test reports instead). */
@@ -95,7 +96,7 @@ class FixtureReplayTest(private val case: ReplayCase, private val voice: String)
             val all = cases().filter { (it[0] as ReplayCase).script.pending == null }.map { "${it[0]}/${it[1]}" }
             if (!results.keys.containsAll(all)) return
             val report = buildJsonObject {
-                put("ticket", "T3.7")
+                put("ticket", "T3.7, T4.4")
                 put("engines", "${SherpaKwsEngine.ENGINE_ID} ${files.modelId} + ${SileroVad.ENGINE_ID} ${SileroVad.SILERO_V4}, sherpa-onnx host natives")
                 put("audio", "composed: macOS `say` clips (tools/make-kws-fixtures.sh) over a seeded floor; synthetic, not field recordings")
                 put("pending", JsonArray(ReplayCase.all(casesDir).filter { it.script.pending != null }.map { JsonPrimitive("${it.name}: ${it.script.pending}") }))

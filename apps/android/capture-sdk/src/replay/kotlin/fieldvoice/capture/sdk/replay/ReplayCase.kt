@@ -19,10 +19,14 @@ import java.io.File
 class ReplayCase(val name: String, val script: ReplayScript, val expect: ReplayExpect) {
     companion object {
         fun load(dir: File): ReplayCase {
-            val script = ReplayScript.parse(yaml(File(dir, "script.yaml")))
-            val wav = File(dir, "audio.wav").takeIf { it.isFile }
-            return ReplayCase(dir.name, if (wav != null) script.copy(recording = wav) else script, ReplayExpect.parse(yaml(File(dir, "expect.yaml"))))
+            var script = ReplayScript.parse(yaml(File(dir, "script.yaml")))
+            File(dir, "audio.wav").takeIf { it.isFile }?.let { script = script.copy(recording = it) }
+            // The read-back lines rendered for every case (tools/make-kws-fixtures.sh reads the same file).
+            if (script.tts != null) script = script.copy(ttsLines = File(dir.parentFile, TTS_LINES).readLines().filter { it.isNotBlank() && !it.startsWith("#") })
+            return ReplayCase(dir.name, script, ReplayExpect.parse(yaml(File(dir, "expect.yaml"))))
         }
+
+        const val TTS_LINES = "tts_lines.txt"
 
         /** Every case directory under [root] (one holding a `script.yaml`), by name. */
         fun all(root: File): List<ReplayCase> =
@@ -104,6 +108,15 @@ sealed interface Inject {
     data class Button(val at: TimeRef, val action: String) : Inject
 }
 
+/** A fetched report reaching the review queue at [at] (T4.4): `schemas/fixtures/review-bundle/<fixture>.json`. */
+data class ReviewInject(val at: TimeRef, val fixture: String, val urgent: Boolean = false)
+
+/**
+ * The phone's read-back voice (T4.4): each line it says is a clip `tts/<key>__<voice>.wav`
+ * ([ClipSource.ttsKey]), mixed into the mic track at [gainDb] while it plays (the loudspeaker reaching the mic).
+ */
+data class TtsSpec(val voice: String, val gainDb: Double)
+
 data class ReplayScript(
     val description: String,
     val voices: List<String>,
@@ -120,6 +133,11 @@ data class ReplayScript(
     /** A field recording to play instead of composing [audio]. */
     val recording: File? = null,
     val seed: Long,
+    /** Reports queued for voice review, and the voice that reads them back (T4.4). */
+    val review: List<ReviewInject> = emptyList(),
+    val tts: TtsSpec? = null,
+    /** Every line the read-back may say (`evals/android-replay/tts_lines.txt`), each a clip in the [tts] voice. */
+    val ttsLines: List<String> = emptyList(),
 ) {
     companion object {
         fun parse(y: Map<String, Any?>): ReplayScript {
@@ -134,7 +152,12 @@ data class ReplayScript(
                 inject = (y["inject"] as? List<*>).orEmpty().map { inject(it as Map<*, *>) },
                 pending = y["pending"]?.toString(),
                 seed = (y["seed"] as? Number)?.toLong() ?: 37,
-            )
+                review = (y["review"] as? List<*>).orEmpty().map { r ->
+                    val m = r as Map<*, *>
+                    ReviewInject(TimeRef.parse(m["at"] ?: error("review needs at")), m["fixture"]?.toString() ?: error("review needs fixture"), m["urgent"] as? Boolean ?: false)
+                },
+                tts = (y["tts"] as? Map<*, *>)?.let { TtsSpec(it["voice"]?.toString() ?: error("tts needs voice"), (it["gain_db"] as? Number)?.toDouble() ?: 0.0) },
+            ).also { require(it.review.isEmpty() || it.tts != null) { "review needs tts: {voice}" } }
         }
 
         private fun segment(m: Map<*, *>): Segment {
@@ -197,6 +220,7 @@ data class ReplayExpect(
     /** Speak keys that must be said / must not be. */
     val said: List<String>,
     val notSaid: List<String>,
+    val review: ReviewExpect? = null,
 ) {
     companion object {
         fun parse(y: Map<String, Any?>): ReplayExpect {
@@ -216,6 +240,16 @@ data class ReplayExpect(
                 },
                 said = (shift["said"] as? List<*>).orEmpty().map { it.toString() },
                 notSaid = (shift["not_said"] as? List<*>).orEmpty().map { it.toString() },
+                review = (y["review"] as? Map<*, *>)?.let { r ->
+                    ReviewExpect(
+                        revisions = (r["revisions"] as? List<*>)?.map { it.toString() },
+                        deferred = (r["deferred"] as? List<*>)?.map { it.toString() },
+                        cut = r["cut"]?.let { if (it == false) null else Window.parse(it) },
+                        notCut = r["cut"] == false,
+                        lines = (r["lines"] as? List<*>)?.map { it.toString() },
+                        commands = (r["commands"] as? List<*>)?.map { it.toString() },
+                    )
+                },
             )
         }
 
@@ -236,3 +270,18 @@ data class ReplayExpect(
         )
     }
 }
+
+/**
+ * What the voice review must do (T4.4). [revisions]: kinds submitted, in order (`confirm`,
+ * `confirm+escalate`, `discard`, …). [deferred]: `screen` / `voice_again` per deferral, in order.
+ * [cut]: the read-back was cut (barge-in) inside this window; `cut: false` means it never was.
+ * [lines]: what the phone said, in order, each matched as a prefix. [commands]: review commands taken.
+ */
+data class ReviewExpect(
+    val revisions: List<String>?,
+    val deferred: List<String>?,
+    val cut: Window?,
+    val notCut: Boolean,
+    val lines: List<String>?,
+    val commands: List<String>?,
+)

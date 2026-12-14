@@ -24,7 +24,7 @@ class FixtureReplayOnDeviceTest(private val case: ReplayCase, private val voice:
         val missing = clips.missing(case.script, voice)
         assumeTrue("clips not in the test APK (${missing.take(2)}): run apps/android/tools/make-kws-fixtures.sh, then rebuild", missing.isEmpty())
 
-        val o = ReplayRunner(File(root, "runs"), { Listening.create(models) }, Listening.engines).run(case, voice, clips)
+        val o = ReplayRunner(File(root, "runs"), { Listening.create(models) }, Listening.engines, bundles = File(root, "assets/replay/bundles")).run(case, voice, clips)
         val failures = ReplayCheck.failures(case.expect, o)
         val text = ReplayCheck.describe(o)
         println("$TAG: $text")

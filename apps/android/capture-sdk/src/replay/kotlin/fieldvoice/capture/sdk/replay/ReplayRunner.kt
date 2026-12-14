@@ -1,6 +1,10 @@
 package fieldvoice.capture.sdk.replay
 
 import fieldvoice.capture.sdk.kws.KeywordListener
+import fieldvoice.capture.sdk.review.ReviewCandidate
+import fieldvoice.capture.sdk.review.ReviewCoordinator
+import fieldvoice.capture.sdk.review.ReviewHost
+import fieldvoice.capture.sdk.review.Utterance
 import fieldvoice.capture.sdk.runtime.CaptureController
 import fieldvoice.capture.sdk.runtime.CaptureHost
 import fieldvoice.capture.sdk.runtime.CaptureIdentity
@@ -19,6 +23,14 @@ import fieldvoice.core.audio.flac.JvmFlacEncoder
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.UlidGenerator
 import fieldvoice.core.model.VirtualClock
+import fieldvoice.core.model.ReportId
+import fieldvoice.core.model.review.DialogParams
+import fieldvoice.core.model.review.ReviewBundle
+import fieldvoice.core.model.review.ReviewDialog
+import fieldvoice.core.model.review.ReviewItem
+import fieldvoice.core.model.review.ReviewSubject
+import fieldvoice.core.model.review.Revision
+import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.core.model.session.EventBody
 import fieldvoice.core.model.session.LocationMode
 import fieldvoice.core.model.session.RouteReason
@@ -64,6 +76,23 @@ data class ReplayOutcome(
     /** Earcon kind → case-audio frames where each played. */
     val earcons: Map<String, List<Long>>,
     val said: List<String>,
+    val review: ReviewOutcome = ReviewOutcome(),
+)
+
+/** A line the read-back voice said: case-audio frames; [cutAt] when barge-in stopped it. */
+data class SpokenLine(val text: String, val startFrame: Long, val endFrame: Long, val cutAt: Long?)
+
+/** What the voice review did (T4.4). */
+data class ReviewOutcome(
+    val lines: List<SpokenLine> = emptyList(),
+    /** `confirm`, `confirm+escalate`, `confirm+implicit`, `discard`. */
+    val revisions: List<String> = emptyList(),
+    /** `screen` or `voice_again`, per deferral. */
+    val deferred: List<String> = emptyList(),
+    /** Review commands taken (`confirm`, `cancel`, …). */
+    val commands: List<String> = emptyList(),
+    /** Keywords ignored as the phone's own voice. */
+    val echoIgnored: List<String> = emptyList(),
 )
 
 /**
@@ -78,6 +107,8 @@ class ReplayRunner(
     private val listener: () -> KeywordListener,
     private val engines: SessionManifest.Engines,
     private val params: CaptureParams = CaptureParams(vad = true),
+    /** `schemas/fixtures/review-bundle`, for cases that queue reports for voice review (T4.4). */
+    private val bundles: File? = null,
 ) {
     fun run(case: ReplayCase, voice: String, clips: ClipSource): ReplayOutcome {
         val audio = ReplayAudio.compose(case.script, voice, clips)
@@ -103,6 +134,15 @@ class ReplayRunner(
                 }
             }
         }
+        val tts = case.script.tts?.let { spec -> FakeTts(spec, clips, audio.pcm).also { it.now = ::now } }
+        val review = tts?.let { ReviewRecorder(it, case.script.ttsLines) }
+        val coordinator = review?.let {
+            ReviewCoordinator(ReviewDialog(DialogParams(slotAnswers = false), UlidGenerator(clock, Random(case.script.seed + 1))), it)
+        }
+        val reports = case.script.review.map { r -> audio.frame(r.at) to candidate(r) }.sortedBy { it.first }
+        val queued = ArrayList<ReviewCandidate>()
+        var nextReport = 0
+
         var drained = 0
         val c = CaptureController(
             capture = fixture,
@@ -114,6 +154,7 @@ class ReplayRunner(
             flacBackend = { JvmFlacEncoder() }, zoneId = { "America/Denver" },
             onSealed = { id, r -> sealed[id] = r },
             listener = listener(),
+            review = coordinator,
         )
 
         val buttons = case.script.inject.filterIsInstance<Inject.Button>().map { audio.frame(it.at) to it.action }.sortedBy { it.first }
@@ -133,9 +174,16 @@ class ReplayRunner(
         var idle = 0
         while (!fixture.isAtEnd && idle < MAX_IDLE_STEPS) {
             while (nextButton < buttons.size && buttons[nextButton].first <= now()) press(c, buttons[nextButton++].second)
+            while (nextReport < reports.size && reports[nextReport].first <= now()) {
+                queued += reports[nextReport++].second
+                c.offerReviews(queued.toList())
+            }
             val before = now()
+            tts?.play(now(), STEP_FRAMES)
             fixture.runFor(STEP_MS)
             if (now() == before) { clock.advance(STEP_MS * 1_000_000L); idle++ } // the recorder is stopped (a user pause)
+            tts?.progress(now())?.forEach { (id, char) -> c.reviewTtsProgress(id, char) }
+            tts?.finished(now())?.let { c.reviewTtsDone(it) }
             c.tick()
             sample()
         }
@@ -153,7 +201,107 @@ class ReplayRunner(
                 w["ignored"]?.jsonPrimitive?.content,
             )
         }
-        return ReplayOutcome(case.name, voice, audio, sessions, finalState, statesBeforeStop, pauses, wakes, earcons, said)
+        return ReplayOutcome(case.name, voice, audio, sessions, finalState, statesBeforeStop, pauses, wakes, earcons, said, review?.outcome() ?: ReviewOutcome())
+    }
+
+    private fun candidate(r: ReviewInject): ReviewCandidate {
+        val dir = checkNotNull(bundles) { "review cases need the review-bundle fixtures" }
+        val b = FieldVoiceJson.decodeFromString(ReviewBundle.serializer(), File(dir, "${r.fixture}.json").readText())
+        val item = ReviewItem(b.reports.single(), b.transcript, b.answer)
+        return ReviewCandidate(ReviewSubject.from(item), urgent = r.urgent || item.report.urgent, receivedUtcMs = 0)
+    }
+
+    /**
+     * The phone's TTS (T4.4) in a replay: each line is its pre-rendered clip ([ClipSource.tts]), added
+     * into the case audio just ahead of the recorder as it "plays", so the real listener hears it through
+     * the mic. One line at a time, in order; [stop] cuts the line and drops the queue, as `TextToSpeech.stop`.
+     * Word starts ([progress], Android's `onRangeStart`) come from the clip's `.words` file, measured by
+     * `make-kws-fixtures.sh` (`say` reports none), and are reported at the heartbeat after they play.
+     */
+    private class FakeTts(spec: TtsSpec, private val clips: ClipSource, private val pcm: ShortArray) {
+        private val voice = spec.voice
+        private val gain = Math.pow(10.0, spec.gainDb / 20)
+        private val queue = ArrayDeque<Utterance>()
+        private var cur: Utterance? = null
+        private var clip: ShortArray = ShortArray(0)
+        private var pos = 0
+        private var startFrame = 0L
+        private var words: List<Pair<Int, Int>> = emptyList()   // (char offset, clip frame)
+        private var nextWord = 0
+        val lines = ArrayList<SpokenLine>()
+
+        /** Word starts the playback passed since the last call, as (utterance id, char offset). */
+        fun progress(at: Long): List<Pair<Long, Int>> {
+            val u = cur ?: return emptyList()
+            val out = ArrayList<Pair<Long, Int>>()
+            while (nextWord < words.size && words[nextWord].second <= pos) out += u.id to words[nextWord++].first
+            return out
+        }
+
+        fun speak(u: Utterance) { queue.addLast(u) }
+
+        fun stop(at: Long) {
+            cur?.let { lines += SpokenLine(it.text, startFrame, at, at) }
+            cur = null
+            queue.clear()
+        }
+
+        /** Mixes the next [frames] of the current line (starting the next queued one) in at [at]. */
+        fun play(at: Long, frames: Int) {
+            if (cur == null) {
+                val u = queue.removeFirstOrNull() ?: return
+                clip = clips.tts(u.text, voice) ?: error("no read-back clip for \"${u.text}\": add it to evals/android-replay/${ReplayCase.TTS_LINES} and run tools/make-kws-fixtures.sh")
+                cur = u; pos = 0; startFrame = at; nextWord = 0
+                words = clips.ttsWords(u.text, voice) ?: error("no word timings for \"${u.text}\": run tools/make-kws-fixtures.sh --tts-only")
+            }
+            val n = minOf(frames, clip.size - pos, pcm.size - at.toInt())
+            for (i in 0 until n) {
+                val j = at.toInt() + i
+                pcm[j] = (pcm[j] + clip[pos + i] * gain).toInt().coerceIn(-32_768, 32_767).toShort()
+            }
+            pos += n
+        }
+
+        /** The utterance id that finished playing by [at], if one did. */
+        fun finished(at: Long): Long? {
+            val u = cur ?: return null
+            if (pos < clip.size && at < pcm.size) return null
+            lines += SpokenLine(u.text, startFrame, at, null)
+            cur = null
+            return u.id
+        }
+
+        var now: () -> Long = { 0 }
+    }
+
+    /** The service's side of the review (Room, the outbox, the notification) as a record. */
+    private class ReviewRecorder(private val tts: FakeTts, private val ttsLines: List<String>) : ReviewHost {
+        val revisions = ArrayList<String>()
+        val deferred = ArrayList<String>()
+        val commands = ArrayList<String>()
+        val echo = ArrayList<String>()
+        override fun speak(u: Utterance) {
+            require(u.text in ttsLines) { "the read-back says a line missing from ${ReplayCase.TTS_LINES}: \"${u.text}\"" }
+            tts.speak(u)
+        }
+        override fun stopSpeech() = tts.stop(tts.now())
+        override fun earcon(kind: fieldvoice.capture.sdk.state.EarconKind) {}
+        override fun submit(revision: Revision) {
+            revisions += when (revision) {
+                is Revision.Confirm -> "confirm" + (if (revision.escalate) "+escalate" else "") + (if (revision.implicit) "+implicit" else "")
+                is Revision.Discard -> "discard"
+                is Revision.SlotAudio -> "slot_audio"
+            }
+        }
+        override fun announced(report: ReportId) {}
+        override fun deferred(report: ReportId, voiceAgain: Boolean) { deferred += if (voiceAgain) "voice_again" else "screen" }
+        override fun notifyReview(report: ReportId) {}
+        override fun answered(report: ReportId) {}
+        override fun log(body: EventBody) { (body as? EventBody.Command)?.let { commands += it.role.name.lowercase() } }
+        override fun telemetry(name: String, fields: Map<String, Any?>) {
+            if (name == "review_echo_ignored") echo += fields["keyword"].toString()
+        }
+        fun outcome() = ReviewOutcome(tts.lines.toList(), revisions.toList(), deferred.toList(), commands.toList(), echo.toList())
     }
 
     private fun press(c: CaptureController, action: String) = when (action) {
@@ -223,6 +371,7 @@ class ReplayRunner(
 
     companion object {
         const val STEP_MS = 200
+        private const val STEP_FRAMES = STEP_MS * 16
         private const val MAX_IDLE_STEPS = 3_000
         private val JSON = Json { ignoreUnknownKeys = true }
 

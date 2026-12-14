@@ -15,14 +15,28 @@ class ClipSource(val dir: File) {
     fun keyword(id: String, voice: String) = Wav.read(File(dir, "pos/${id}__$voice.wav"))
     fun talk(line: Int, voice: String) = Wav.read(File(dir, "neg/%02d__%s.wav".format(line, voice)))
 
+    /** The read-back voice saying [text] (T4.4), or null if it wasn't rendered. */
+    fun tts(text: String, voice: String): ShortArray? = File(dir, "tts/${ttsKey(text)}__$voice.wav").takeIf { it.isFile }?.let(Wav::read)
+
+    /** Where each word of [text] starts in its clip: (char offset, frame), measured by `make-kws-fixtures.sh`. */
+    fun ttsWords(text: String, voice: String): List<Pair<Int, Int>>? =
+        File(dir, "tts/${ttsKey(text)}__$voice.words").takeIf { it.isFile }?.readLines()?.filter { it.isNotBlank() }
+            ?.map { l -> l.trim().split(' ').let { it[0].toInt() to it[1].toInt() } }
+
+    companion object {
+        /** A line's clip name: the first 10 hex digits of its SHA-1 (as `make-kws-fixtures.sh` names them). */
+        fun ttsKey(text: String): String =
+            java.security.MessageDigest.getInstance("SHA-1").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }.take(10)
+    }
+
     /** Clip files [script] needs for [voice] that aren't there. */
-    fun missing(script: ReplayScript, voice: String): List<File> = script.audio.mapNotNull {
+    fun missing(script: ReplayScript, voice: String): List<File> = (script.audio.mapNotNull {
         when (it) {
             is Segment.Say -> File(dir, "pos/${it.keywordId}__$voice.wav")
             is Segment.Talk -> File(dir, "neg/%02d__%s.wav".format(it.line, voice))
             else -> null
         }
-    }.filterNot { it.isFile }
+    } + script.tts?.let { t -> script.ttsLines.flatMap { l -> listOf("wav", "words").map { File(dir, "tts/${ttsKey(l)}__${t.voice}.$it") } } }.orEmpty()).filterNot { it.isFile }
 }
 
 /** A label's frames in the case audio (see [Point]). */
