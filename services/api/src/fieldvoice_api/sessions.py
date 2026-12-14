@@ -768,15 +768,19 @@ async def get_result(sid: Sid, request: Request, p: Principal = Depends(require(
     reports at their current versions. Otherwise "not ready, ask again", with any urgent placeholder."""
     catalog = request.app.state.fixtures
     headers = {}
+    committed: tuple[str | None] | None = None  # the stored bundle's outcome, when this request stored it
     async with database.as_principal(p, request.state.request_id) as conn:
         row = await load_session(conn, p, sid, own=False)
         result = await stub_result(conn, sid)
         if result is None and catalog is not None:
             name = catalog.pick(request.headers.get(STUB_HEADER))
             bundle = catalog.bundle(name)
-            await create_stub_result(conn, row, name, bundle)
+            if await create_stub_result(conn, row, name, bundle):
+                committed = (bundle["session"].get("outcome"),)
             result = await stub_result(conn, sid)
         reports = await session_reports(conn, sid)
+    if committed is not None:  # after the commit: a rolled-back result is never counted (T5.18)
+        request.app.state.metrics.report_committed(row, committed[0], datetime.now(UTC))
     if result is not None:
         if result["source"].startswith("stub:"):
             headers[STUB_HEADER] = result["source"].removeprefix("stub:")

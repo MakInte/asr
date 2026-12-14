@@ -6,15 +6,17 @@ import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
+from opentelemetry.sdk.metrics.export import MetricReader
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import devices, reports, sessions
+from . import devices, reports, sessions, telemetry
 from .attestation import Attestor, Challenges, RevocationList, parse_apps
 from .auth import JwksKeySource, KeySource, Verifier
 from .db import Database
 from .dpop import DpopChecker
+from .observability import OtlpRelay, make_metrics
 from .problems import ApiError, problem
 from .push import PushSender, make_sender
 from .settings import Settings
@@ -37,7 +39,8 @@ def make_store(s: Settings) -> ObjectStore:
 
 def create_app(settings: Settings | None = None, *, store: ObjectStore | None = None,
                keys: KeySource | None = None, push: PushSender | None = None,
-               attestor: Attestor | None = None, unwrapper: Unwrapper | None = None) -> FastAPI:
+               attestor: Attestor | None = None, unwrapper: Unwrapper | None = None,
+               metric_reader: MetricReader | None = None, relay: OtlpRelay | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -47,6 +50,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
             await app.state.db.check_runtime_role()
         yield
         await app.state.db.close()
+        app.state.metrics.shutdown()
 
     app = FastAPI(title="FieldVoice API", version="1.0.0", lifespan=lifespan, openapi_url=None, docs_url=None,
                   redoc_url=None)  # schemas/openapi.yaml is the contract, not the generated one
@@ -70,6 +74,9 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
     # Hardened mode (T5.8): the private upload keys stay in the unwrap service, never in this process.
     app.state.unwrapper = unwrapper or (HttpUnwrapper(settings.unwrap_url, settings.unwrap_token or "")
                                         if settings.unwrap_url else None)
+    # Metrics (T5.18): the API's own, and the relay for the phone's, both to the collector.
+    app.state.metrics = make_metrics(settings.otel_endpoint, settings.otel_export_interval_ms, metric_reader)
+    app.state.relay = relay or OtlpRelay(settings.otel_endpoint)
     app.state.verifier = Verifier(keys or JwksKeySource(settings.jwks_url), issuer=settings.oidc_issuer,
                                   audience=settings.oidc_audience, algorithms=settings.oidc_algorithms,
                                   dpop=app.state.dpop)
@@ -109,7 +116,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
         await app.state.store.ping()
         return JSONResponse({"ok": True})
 
-    for module in (sessions, devices, reports):
+    for module in (sessions, devices, reports, telemetry):
         app.include_router(module.router, prefix=API_PREFIX)
     return app
 

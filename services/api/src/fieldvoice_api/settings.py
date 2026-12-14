@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     unwrap_url: str | None = None
     unwrap_token: str | None = None
 
+    # OpenTelemetry (T5.18, 09 §8): the collector's OTLP/HTTP root, e.g. http://otel:4318. Unset: the API's
+    # instruments are no-ops and the phone's metric batches are accepted and dropped.
+    otel_endpoint: str | None = None
+    otel_export_interval_ms: int = 10_000
+
     # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
     store: Literal["s3", "file"] = "s3"
     s3_endpoint: str | None = None
