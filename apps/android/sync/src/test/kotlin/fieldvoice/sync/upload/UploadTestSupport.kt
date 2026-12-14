@@ -211,6 +211,10 @@ class FakeApi : Dispatcher() {
     @Volatile var pollAfterS: Int = 10
     /** Device id → the FCM token it registered (T4.2). */
     val pushTokens = ConcurrentHashMap<String, String>()
+    /** Session → the draft.json bytes it stored (T5.17). */
+    val drafts = ConcurrentHashMap<String, ByteArray>()
+    /** Session → the manifest its first finalize carried. */
+    val manifests = ConcurrentHashMap<String, SessionManifest>()
     /** Session → seqs that arrived as FVE1 ciphertext (T5.8). */
     val encryptedChunks = ConcurrentHashMap<String, MutableSet<Int>>()
     /** "METHOD path" of every request, in arrival order. */
@@ -317,6 +321,20 @@ class FakeApi : Dispatcher() {
                 partials[seg[1]] = body
                 json(200, """{"status":"stored","events":${String(body).count { it == '\n' }},"sha256":"${sha256Hex(body)}"}""")
             }
+            seg.size == 3 && seg[0] == "sessions" && seg[2] == "draft" && req.method == "PUT" -> {
+                if (!opens.containsKey(seg[1])) return json(404, problem(404, "not_found"))
+                check(req.headers["Content-Type"]?.startsWith("application/json") == true)
+                val listed = manifests[seg[1]]?.files
+                if (listed != null && listed.draft?.sha256 != sha256Hex(body)) return json(409, problem(409, "session_conflict"))
+                val prev = drafts.putIfAbsent(seg[1], body)
+                val sha = sha256Hex(body)
+                val words = fieldvoice.core.model.session.SessionDraft.decode(body).words.size
+                when {
+                    prev == null -> json(201, """{"status":"stored","sha256":"$sha","words":$words}""")
+                    prev.contentEquals(body) -> json(200, """{"status":"duplicate","sha256":"$sha","words":$words}""")
+                    else -> json(409, problem(409, "chunk_digest_mismatch"))
+                }
+            }
             seg.size == 4 && seg[0] == "devices" && seg[2] == "trail" -> {
                 val n = String(body).count { it == '\n' }
                 val prev = trail.putIfAbsent("${seg[1]}/${seg[3]}", sha256Hex(body))
@@ -332,6 +350,7 @@ class FakeApi : Dispatcher() {
                     return json(422, problem(422, "manifest_signature_invalid"))
                 }
                 val eventsParts = root["events_parts"].toString().toInt()
+                manifests.putIfAbsent(sid, m)
                 val have = chunks[sid].orEmpty()
                 for (c in m.audio.chunks) if (have[c.seq] != null && have[c.seq] != c.sha256) return json(409, problem(409, "chunk_digest_mismatch"))
                 val missing = m.audio.chunks.map { it.seq }.filter { it !in have }

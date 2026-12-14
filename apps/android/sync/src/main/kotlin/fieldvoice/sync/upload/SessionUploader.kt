@@ -49,7 +49,7 @@ data class UploadIdentity(val userId: String, val deviceId: String)
  *    ([liveEvents], `PUT partial-events`, T3.6 hazard fast path); then [SyncOutcome.MoreLater].
  * 5. Sealed: SEALED → UPLOADING; chunk rows reconciled with the manifest (recovered chunks); chunks;
  *    `events.jsonl` in line-aligned parts of at most [eventsPartBytes]; the trail slice as one trail
- *    batch keyed by the Session id; `POST finalize` with the sealed manifest and its signature by the device
+ *    batch keyed by the Session id; `draft.json` if the manifest lists it (T5.17, best effort); `POST finalize` with the sealed manifest and its signature by the device
  *    key (T5.4). 200 with a receipt that [trust] verifies (the pinned org key, or one it endorsed) and that
  *    names this manifest and its chunks → UPLOADED and acked (`ackedUtcMs`, `receiptJws`: what lets retention
  *    crypto-shred it, T5.5); a receipt that doesn't verify keeps the Session
@@ -135,6 +135,7 @@ class SessionUploader(
             val parts = eventParts(m) ?: return fail(SessionStatus.UPLOADING, "events.jsonl does not match the manifest", bug = true)
             parts.forEachIndexed { i, p -> uploadEventsPart(i + 1, p, force = false)?.let { return it } }
             uploadTrail(m)?.let { return it }
+            uploadDraft(m)?.let { return it }
             return finalize(m, parts)
         }
 
@@ -255,6 +256,33 @@ class SessionUploader(
             }
         }
 
+        /**
+         * `draft.json` when the manifest lists it (T5.17). Optional on the server, so best effort like the
+         * partial events: a refusal is logged and the upload goes on (finalize then says whether the server
+         * agrees with the manifest); a transient failure waits and retries like any request.
+         */
+        private suspend fun uploadDraft(m: SessionManifest): SyncOutcome? {
+            val ref = m.files.draft ?: return null
+            if (m.enc != null) return null // never listed for a hardened Session; and never sent in plaintext
+            val bytes = runCatching { store.readPackageFile(sid, ref.name) }.getOrNull()
+            val sha = bytes?.let(::sha256Hex)
+            if (bytes == null || sha != ref.sha256 || bytes.size.toLong() != ref.bytes) {
+                // The report doesn't depend on it: say so and commit without it.
+                log("bug: $id: draft.json is missing or does not match the manifest; finalizing without it")
+                return null
+            }
+            if (repo.file(id, DRAFT_NAME)?.sha256 == sha) return null
+            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            return when (val r = call { client.putDraft(id, bytes) }) {
+                is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, DRAFT_NAME, sha, bytes.size.toLong()); null }
+                is UploadResult.Conflict -> { log("$id: draft refused (409 ${r.problem?.code ?: "conflict"})"); null }
+                is ApiFailure -> when (RetryTable.decide(UploadStep.DRAFT, r)) {
+                    is RetryDecision.Retry, RetryDecision.SignIn, RetryDecision.Reopen -> handle(UploadStep.DRAFT, r) { uploadDraft(m) }
+                    else -> { log("$id: draft refused (${describe(r)})"); null }
+                }
+            }
+        }
+
         private suspend fun finalize(m: SessionManifest, parts: List<ByteArray>, resent: Boolean = false): SyncOutcome {
             if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
             // Only the commit needs it: chunks go up before enrolment finishes pinning anything.
@@ -368,6 +396,8 @@ class SessionUploader(
         /** `session_file` names for what the server holds (T2.6). */
         const val EVENTS_PART_NAME = "events.part%04d"
         const val TRAIL_NAME = "trail.batch"
+        /** The draft transcript on the server (T5.17). */
+        const val DRAFT_NAME = "draft.json"
         /** The last partial copy of an urgent Session's events on the server (T3.6). */
         const val PARTIAL_EVENTS_NAME = "events.partial"
 

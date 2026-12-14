@@ -81,6 +81,18 @@ class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSourc
     )
 
     /**
+     * The on-device draft transcript, `draft.json` (T5.17), exactly the bytes the sealed manifest lists in
+     * `files.draft`. Optional: the server never waits for it. 409 if the manifest lists another one.
+     */
+    @ApiOperation("putDraft")
+    fun putDraft(sid: String, draftJson: ByteArray): UploadResult<DraftReceipt> =
+        upload(DraftReceipt.serializer()) {
+            url(core.url("sessions", sid, "draft"))
+                .header("Repr-Digest", reprDigest(draftJson))
+                .put(draftJson.toRequestBody(JSON))
+        }
+
+    /**
      * Sends the sealed manifest. 200 complete (with the unsigned receipt) or 202 with `missing` parts.
      * Idempotent for the same manifest; 409 if it disagrees with the open body or a stored chunk.
      */

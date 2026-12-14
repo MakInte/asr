@@ -18,6 +18,8 @@ import java.security.MessageDigest
  * events.jsonl    append-only, seq strictly increasing
  * trail.jsonl     location slice [t_start − 90 min, t_end], written at seal
  * manifest.json   written LAST at seal; its presence (and verifying) means "sealed"
+ * draft.json      the on-device draft transcript, added after the seal if it is ready before the upload
+ *                 starts; the manifest is then rewritten to list it (T5.17)
  * ```
  */
 class SessionDir(val id: SessionId, val root: File) {
@@ -26,6 +28,7 @@ class SessionDir(val id: SessionId, val root: File) {
     val events: File get() = File(root, PackageFiles.EVENTS)
     val trail: File get() = File(root, PackageFiles.TRAIL)
     val manifest: File get() = File(root, PackageFiles.MANIFEST)
+    val draft: File get() = File(root, PackageFiles.DRAFT)
 
     /** AAD for a file of this Session, by its path relative to [root]. */
     fun aad(relativeName: String): ByteArray = PackageFiles.aad(id, relativeName)
@@ -36,6 +39,7 @@ object PackageFiles {
     const val EVENTS = "events.jsonl"
     const val TRAIL = "trail.jsonl"
     const val MANIFEST = "manifest.json"
+    const val DRAFT = "draft.json"
 
     /**
      * AAD = "fv1|" + session + "|" + path relative to the Session directory (10 §4.2). The same rule as

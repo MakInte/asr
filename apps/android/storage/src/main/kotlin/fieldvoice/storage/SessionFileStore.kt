@@ -4,6 +4,7 @@ import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.ShiftId
 import fieldvoice.core.model.Ulid
 import fieldvoice.core.model.session.FieldVoiceJson
+import fieldvoice.core.model.session.SessionDraft
 import fieldvoice.core.model.session.SessionEvent
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
@@ -140,6 +141,33 @@ class SessionFileStore(
             }
         }
         return changed
+    }
+
+    /**
+     * Adds the on-device draft transcript to a sealed package (T5.17): writes `draft.json`, then rewrites the
+     * manifest so `files.draft` lists it. Both writes are atomic and in that order, so a crash between them
+     * leaves a draft the manifest doesn't list yet (harmless; a repeat replaces it).
+     *
+     * Only for a package no finalize has carried yet: the server keeps the first manifest it is sent. The
+     * caller holds the upload lease and has seen the row SEALED. A hardened package (manifest `enc`) gets no
+     * draft: its words would travel in plaintext beside audio only the org's key opens (12 R3).
+     *
+     * Returns the new manifest, or null when [id] isn't sealed or is hardened.
+     */
+    fun attachDraft(id: SessionId, draft: SessionDraft): SessionManifest? {
+        require(draft.sessionId == id.value) { "draft for ${draft.sessionId}, not ${id.value}" }
+        val m = readManifest(id) ?: return null
+        if (m.enc != null) return null
+        val d = dir(id)
+        val bytes = draft.encode()
+        PackageIo.writeAtomically(cipher, d.draft, d.aad(PackageFiles.DRAFT), bytes)
+        val dg = PackageIo.digest(bytes)
+        val amended = m.copy(files = m.files.copy(draft = SessionManifest.FileRef(PackageFiles.DRAFT, dg.bytes, dg.sha256)))
+        if (amended != m) {
+            val mb = (FieldVoiceJson.encodeToString(SessionManifest.serializer(), amended) + "\n").toByteArray()
+            PackageIo.writeAtomically(cipher, d.manifest, d.aad(PackageFiles.MANIFEST), mb)
+        }
+        return amended
     }
 
     /** sha256 (hex) of the manifest file's plaintext, or null if unsealed: the Room row's `manifestSha256`. */

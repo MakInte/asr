@@ -74,6 +74,10 @@ data class PartReceipt(val status: ReceiptStatus, val part: Int, val sha256: Str
 @Serializable
 data class PartialEventsReceipt(val status: String, val events: Int, val sha256: String)
 
+/** `putDraft` (T5.17): the draft transcript is stored (or was already). */
+@Serializable
+data class DraftReceipt(val status: ReceiptStatus, val sha256: String, val words: Int, val receivedAt: String? = null)
+
 @Serializable
 data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val points: Int)
 

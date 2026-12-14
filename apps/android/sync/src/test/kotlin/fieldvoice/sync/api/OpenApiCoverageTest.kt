@@ -32,7 +32,7 @@ class OpenApiCoverageTest {
         type.declaredMethods.mapNotNull { it.getAnnotation(ApiOperation::class.java)?.id }
 
     @Test fun `spec parses to the T0_7 slice`() {
-        assertEquals(14, operations.size, operations.keys.toString())
+        assertEquals(15, operations.size, operations.keys.toString()) // 14 + putDraft (T5.17)
     }
 
     @Test fun `every operation has exactly one client method`() {

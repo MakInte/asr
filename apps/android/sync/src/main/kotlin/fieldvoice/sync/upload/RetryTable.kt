@@ -36,7 +36,7 @@ sealed interface SyncOutcome {
 }
 
 /** The request a failure answered (the retry table differs for a 404 only). */
-enum class UploadStep { OPEN, CHUNK, EVENTS, TRAIL, FINALIZE }
+enum class UploadStep { OPEN, CHUNK, EVENTS, TRAIL, DRAFT, FINALIZE }
 
 /** What to do about one failed request (08 §3.5 retry classification). */
 sealed interface RetryDecision {
