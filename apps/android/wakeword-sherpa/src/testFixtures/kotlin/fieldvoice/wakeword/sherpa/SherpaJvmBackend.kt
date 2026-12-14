@@ -67,3 +67,44 @@ class SherpaJvmVadBackend(model: java.io.File) : VadBackend {
     override fun reset() = vad.reset()
     override fun close() = vad.release()
 }
+
+/** Host [AsrBackend] on sherpa-onnx's Java `OnlineRecognizer` (draft STT, T5.16). Test fixtures only. */
+class SherpaJvmAsrBackend(files: SherpaAsrModelFiles, config: SherpaAsrConfig = SherpaAsrConfig()) : AsrBackend {
+    private val recognizer = com.k2fsa.sherpa.onnx.OnlineRecognizer(
+        com.k2fsa.sherpa.onnx.OnlineRecognizerConfig.builder()
+            .setFeatureConfig(FeatureConfig.builder().setSampleRate(KWS_SAMPLE_RATE).setFeatureDim(80).build())
+            .setOnlineModelConfig(
+                OnlineModelConfig.builder()
+                    .setTransducer(
+                        OnlineTransducerModelConfig.builder()
+                            .setEncoder(files.encoder.path).setDecoder(files.decoder.path).setJoiner(files.joiner.path)
+                            .build(),
+                    )
+                    .setTokens(files.tokens.path)
+                    .setNumThreads(config.numThreads)
+                    .setProvider(config.provider)
+                    .setDebug(false)
+                    .build(),
+            )
+            .setDecodingMethod(config.decodingMethod)
+            .setEnableEndpoint(false)
+            .build(),
+    )
+
+    override fun createStream(): AsrStream {
+        val s = recognizer.createStream()
+        return object : AsrStream {
+            override fun acceptWaveform(samples: FloatArray) = s.acceptWaveform(samples, KWS_SAMPLE_RATE)
+            override fun inputFinished() = s.inputFinished()
+            override fun isReady() = recognizer.isReady(s)
+            override fun decode() = recognizer.decode(s)
+            override fun result(): AsrResult {
+                val r = recognizer.getResult(s)
+                return AsrResult(r.tokens ?: emptyArray(), r.timestamps ?: FloatArray(0), r.ysProbs ?: FloatArray(0))
+            }
+            override fun close() = s.release()
+        }
+    }
+
+    override fun close() = recognizer.release()
+}
