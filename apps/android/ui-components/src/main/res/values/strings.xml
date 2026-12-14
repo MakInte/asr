@@ -66,6 +66,9 @@
     <string name="review_transcript">What you said</string>
     <string name="review_transcript_hint">Tap a word to hear it. Press and hold to correct it.</string>
     <string name="review_no_transcript">No transcript yet.</string>
+    <string name="review_draft_badge">Draft</string>
+    <string name="review_draft_hint">Transcribed on this phone, so some words may be wrong. The full transcript replaces it when it arrives. Tap a word to hear it.</string>
+    <string name="review_draft_word">%1$s, draft</string>
     <string name="review_play">Play</string>
     <string name="review_pause">Pause</string>
     <string name="review_back10">Back 10 seconds</string>
@@ -119,4 +122,5 @@
     <string name="queue_stage_no_report">No report</string>
     <string name="queue_untitled">Recording</string>
     <string name="queue_updated">Updated by your manager</string>
+    <string name="queue_draft">Draft: %1$s</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -64,9 +65,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fieldvoice.capture.sdk.review.DraftPreview
 import fieldvoice.capture.sdk.review.ReportPhase
 import fieldvoice.capture.sdk.review.ReviewView
 import fieldvoice.core.model.ReportId
@@ -105,6 +108,8 @@ object ReviewTags {
     const val ADJUST = "review_adjust"
     const val USE_LOCATION = "review_use_location"
     const val CHIP = "review_chip_"
+    /** The on-device draft shown while the server's transcript is on its way (T5.17). */
+    const val DRAFT = "review_draft"
     const val WORD = "review_word_"
     const val CANDIDATE = "review_candidate_"
     const val LIST = "review_list"
@@ -386,7 +391,12 @@ private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: B
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.review_transcript), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         if (segments.isEmpty()) {
-            Text(stringResource(R.string.review_no_transcript), style = MaterialTheme.typography.bodyMedium)
+            val draft = v.draft
+            if (draft == null) {
+                Text(stringResource(R.string.review_no_transcript), style = MaterialTheme.typography.bodyMedium)
+            } else {
+                DraftTranscript(draft, onPlayback)
+            }
             return@Column
         }
         Text(stringResource(R.string.review_transcript_hint), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
@@ -425,6 +435,41 @@ private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: B
                             .testTag(ReviewTags.WORD + "${seg.idx}_${t.index}"),
                     )
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The phone's draft while the server's transcript is on its way (T5.17): marked as a draft and set in a
+ * muted, italic style so it isn't read as the record. Words play from their time; they can't be corrected
+ * (a fix goes to the server's transcript, which replaces this one).
+ */
+@Composable
+private fun DraftTranscript(d: DraftPreview, onPlayback: (PlaybackCommand) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(Modifier.testTag(ReviewTags.DRAFT), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Badge(stringResource(R.string.review_draft_badge), strong = false)
+        Text(stringResource(R.string.review_draft_hint), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        if (d.words.isEmpty()) {
+            Text(d.text, style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic, color = cs.onSurfaceVariant)
+            return@Column
+        }
+        FlowRow {
+            d.words.forEachIndexed { i, w ->
+                val label = stringResource(R.string.review_draft_word, w.w)
+                Text(
+                    w.w,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontStyle = FontStyle.Italic,
+                    color = cs.onSurfaceVariant,
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clickable { onPlayback(PlaybackCommand.PlayFrom((w.startMs - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
+                        .semantics { contentDescription = label }
+                        .padding(horizontal = 3.dp, vertical = 8.dp)
+                        .testTag(ReviewTags.WORD + "draft_$i"),
+                )
             }
         }
     }

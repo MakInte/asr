@@ -3,6 +3,7 @@ package fieldvoice.ui.review
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -65,6 +66,12 @@ class QueueScreenTest {
         show(network = NetworkKind.MOBILE)
         compose.onAllNodesWithTag(QueueTags.SEND_ON_MOBILE).assertCountEquals(1)
         compose.onAllNodes(hasTestTag(QueueTags.REVIEW_ALL)).assertCountEquals(1)
+    }
+
+    @Test fun `a recording waiting for its result shows the phone's draft (T5_17)`() {
+        show()
+        compose.onNodeWithTag(QueueTags.DRAFT + "s1", useUnmergedTree = true).assertTextEquals("Draft: transformer humming loud on pole forty two by the school")
+        compose.onAllNodes(hasTestTag(QueueTags.DRAFT + "s2"), useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test fun `screenshot light`() = capture(FieldVoiceContrast.LIGHT)

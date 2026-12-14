@@ -56,14 +56,18 @@ object ReviewFixtures {
     fun newId() = RevisionId("01JF3Z8Q4K7M2N5P8R1S3T%04d".format(++n))
 
     fun queue(): QueueSnapshot {
-        fun item(sid: String, stage: QueueStage, title: String?, sev: Severity, urgent: Boolean = false, conflict: Boolean = false, minutesAgo: Int) = QueueItem(
+        fun item(
+            sid: String, stage: QueueStage, title: String?, sev: Severity, urgent: Boolean = false, conflict: Boolean = false, minutesAgo: Int,
+            draft: String? = null,
+        ) = QueueItem(
             sid, RECORDED_UTC_MS - minutesAgo * 60_000L, 20_000, urgent, stage,
             title?.let { QueueReport("rpt_$sid", 1, it, "utility.hazard@1.0.0", sev, if (stage == QueueStage.NEEDS_REVIEW) ReportPhase.NEEDS_REVIEW else ReportPhase.CONFIRMED, conflict) },
-            null,
+            null, draft,
         )
         return QueueSnapshot(
             listOf(
-                item("s1", QueueStage.UPLOADING, null, Severity.LOW, minutesAgo = 1),
+                // T5.17: the on-device draft until the server's result is on the phone.
+                item("s1", QueueStage.UPLOADING, null, Severity.LOW, minutesAgo = 1, draft = "transformer humming loud on pole forty two by the school"),
                 item("s2", QueueStage.NEEDS_REVIEW, "Tree on lines", Severity.HIGH, urgent = true, minutesAgo = 6),
                 item("s3", QueueStage.NEEDS_REVIEW, "Streetlight out", Severity.LOW, minutesAgo = 12),
                 item("s4", QueueStage.NEEDS_REVIEW, "Bird nest on crossarm", Severity.LOW, minutesAgo = 20),

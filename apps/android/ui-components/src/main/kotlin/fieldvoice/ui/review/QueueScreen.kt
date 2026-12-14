@@ -33,7 +33,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.review.QueueItem
 import fieldvoice.capture.sdk.review.QueueReport
@@ -51,6 +53,8 @@ object QueueTags {
     const val CONFIRM_SELECTED = "queue_confirm_selected"
     const val SEND_ON_MOBILE = "queue_send_on_mobile"
     const val ROW = "queue_row_"
+    /** A row's draft line (T5.17). */
+    const val DRAFT = "queue_draft_"
 }
 
 /**
@@ -184,6 +188,17 @@ private fun QueueRow(item: QueueItem, selectable: Boolean, selected: Boolean, on
                         Spacer(Modifier.width(8.dp))
                     }
                     Text(stage, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                }
+                item.draft?.let { d ->
+                    Text(
+                        stringResource(R.string.queue_draft, d),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontStyle = FontStyle.Italic,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(QueueTags.DRAFT + item.sessionId),
+                    )
                 }
                 if (item.report?.conflict == true) Text(stringResource(R.string.queue_updated), style = MaterialTheme.typography.bodySmall, color = cs.error)
             }
