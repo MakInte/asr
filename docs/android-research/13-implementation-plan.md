@@ -39,7 +39,7 @@ There's no physical phone yet, only the emulator: SDK 37 images, and Android Stu
 | M2 | Skeleton | Phase 1 | A button-triggered Session appears on the server with an aligned GPS trail, and survives airplane mode, process death and reboot |
 | M3 | Hands-free capture | Phase 2a | A Session is started by the wake phrase and stopped by the end phrase, by silence, by the length cap or by a button. Every fixture-replay case passes |
 | M4 | Review | Phase 2b | Against the stub, a Report can be confirmed, changed or cancelled by voice alone, and edited on screen. Hazards upload on the fast path |
-| M5 | Pilot hardening | Phase 3 | Scope only (§4). Broken into tickets once M4 has landed and the M1 data exists |
+| M5 | Pilot hardening | Phase 3 | Legal sign-off (G5.0) is recorded. A Session uploads with DPoP-bound tokens from an attested key, and the phone deletes it only after verifying a signed receipt. A private Managed Google Play build is on a staged rollout. Battery use per shift is within budget on a Pixel and a Samsung. **[HW] [EXT]**. Tickets in §3; order and blockers in §4 |
 
 The order is strict for M0 → M2. Within M3 and M4, tickets run in parallel wherever the dependency list allows.
 
@@ -268,23 +268,99 @@ Write the decisions back into this plan.
 
 **M4 → server handoff.** When the separate server plan delivers real ASR, extraction and geo, the stub moves behind a dev flag. The phone changes nothing, because the contract is the same `ReportDraft` schema.
 
-## 4. M5 — Pilot hardening (scope only)
+### M5 — Pilot hardening (Phase 3)
 
-These are broken into tickets after M4 and the M1 data review.
+Broken into tickets 2026-12-14, after M4 landed and before the M1 hardware data exists. Tickets that need that data say so. Two more tags join **[HW]**: **[EXT]** needs an outside account, decision or asset (a Play Console or Firebase project, the production domain and its CA), and **[LEGAL]** needs the legal review. Code for an [EXT] ticket can be written against a fake, but the ticket isn't done until the real thing exists.
 
-- **Gate:** legal sign-off covers the consent notice, earcons, pre-roll length, location notice, retention, all-party-consent states and BIPA/CUBI. Nobody outside the team uses the app before this (P11).
-- **Security tier 2 (ADR-0002):**
-  - DPoP or an mTLS fallback (12, open question 1);
-  - Keystore key attestation at enrolment;
-  - Play Integrity as a signal, never a gate for hazards;
-  - the signed finalize receipt verified before crypto-shredding (12 R4);
-  - the API 35+ hardened mode with the `enc` manifest block (12 R3);
-  - CA-level pinning;
-  - an app lock on content screens.
-- **OEM and battery hardening:** the Samsung battery-killer flow; the 07 §5.5 mitigations if M1 showed > 15 %; the media-button trigger if the security test passes.
-- **On-device draft STT:** sherpa-onnx with an English streaming model, used offline or as a preview, uploaded as `draft.json`.
-- **Distribution:** a Managed Google Play private app (12 R11), Play App Signing, Play Console declarations (08 §8.5) and staged rollouts.
-- **Observability:** OpenTelemetry for end-of-speech → draft latency, queue lag and battery % per shift (07 §7).
+**G5.0 Legal sign-off gate.** deps: none. **[LEGAL]**
+- Does: legal review of the consent notice, earcons, pre-roll length, location notice, retention (audio, trail, local after ack), all-party-consent states, BIPA and CUBI, and whether a manager can see a pause (12, open question 6). Each answer becomes a compiled default or an org setting, and is written into 13-progress.
+- Done when: the sign-off is recorded. Nobody outside the team uses the app before this (P11). Not a code ticket, but T5.13's staged rollout waits on it.
+
+**T5.1 DPoP at the token endpoint.** deps: T2.5.
+- Does: a spike first. Turn DPoP on for `fieldvoice-android` in Keycloak 26.8.2 and check that both slots' refresh tokens bind to `cnf.jkt` for a public client and that rotation keeps the binding (12, open question 1; 10 §13). If it works, `SenderConstraint.Dpop` signs proofs (`htm`, `htu`, `iat`, `jti`, server `DPoP-Nonce` retry) with `K_dev` through `DeviceKey.signEs256`, for code exchange, refresh and revocation. If it doesn't, write down the mTLS fallback (12 R5) as its own ticket and stop.
+- Test: JVM tests for the proof's claims and the nonce retry against MockWebServer; an emulator test against the dev stack in which the token's `cnf.jkt` matches the enrolment key's thumbprint; the proof-signing time on the emulator is logged (10 §13 asks for TEE vs StrongBox numbers, so the real number is **[HW]**).
+
+**T5.2 DPoP at the API.** deps: T5.1.
+- Does: `Authorization: DPoP <at>` plus a proof with `ath` on every API call from both clients; the API checks the proof against the token's `cnf.jkt` and the jkt registered at enrolment, with a `jti` cache, an `iat` window and a nonce; a bearer token is refused once an org turns DPoP on. One proof per chunk PUT, reusing the server nonce (10 §6.3).
+- Test: server tests for a replayed `jti`, a wrong `htu`, a stale `iat`, a missing `ath` and a bearer token; `tools/e2e-hands-free.sh` passes with DPoP on.
+
+**T5.3 Key attestation at enrolment.** deps: T2.5.
+- Does: the server verifies the attestation chain the phone already sends (`attestation_chain`) against Google's roots and the revocation list, checks the challenge, that the key is the SPKI being registered, that it is hardware-backed, and the `attestationApplicationId` (package and the app-signing digest, set per environment until T5.13 gives the Play digest). The verdict is stored on the device row. Policy per 10 §6.5: no valid attestation means enrolment is refused unless an admin override is logged. The dev stack accepts the emulator's software attestation behind a dev flag.
+- Test: server tests with recorded chains (a valid one, a software one, a revoked one, a wrong package, a wrong challenge); the emulator's chain passes only with the dev flag. **[HW]** for a hardware-backed chain from a Pixel and a Samsung.
+
+**T5.4 Signed manifest and signed receipt.** deps: T5.3.
+- Does: the phone signs the sealed manifest as a JWS (ES256, `K_dev`) over its JCS form (10 §6.4), and the API checks it against the device's key at finalize. The API signs the finalize `receipt` (today `jws: null`) with an org-scoped key whose public half the phone pins at enrolment (12 R4). Rotating that key is a signed update, never a silent change.
+- Test: JVM tests for the JCS canonical form against the RFC 8785 vectors; server tests for a bad signature, a manifest from another device and a tampered receipt; the phone rejects a receipt signed by any other key.
+
+**T5.5 Crypto-shred on a verified receipt.** deps: T5.4.
+- Does: the 10 §4.10 rules. A verified receipt marks the Session acked; when local retention expires (setting from G5.0), delete the wrapped DEK, then the files, with `secure_delete` and a WAL checkpoint. Never delete an un-acked Session. This replaces the "keep until 7-day retention" rule of ADR-0002.
+- Test: JVM tests that nothing is deleted without a verified receipt, that a forged receipt deletes nothing, and that the file is unreadable once the key row is gone; an emulator test for the full path.
+
+**T5.6 App lock for content screens.** deps: T4.6.
+- Does: 10 §4.4. A Keystore key with `setUserAuthenticationParameters(timeout, BIOMETRIC_STRONG | DEVICE_CREDENTIAL)` wraps a UI session token; the report list, transcript, playback and map need it after N idle minutes (org setting, default 5). Voice confirm and cancel stay available while locked. Handles `KeyPermanentlyInvalidatedException` (new biometric, lock screen removed) by re-enrolling the gate (10 §4.5). Also the lock after N days without server contact (10 §6.6): content screens lock, capture goes on.
+- Test: emulator tests with a set PIN: locked after the timeout, unlocked by the PIN, a new fingerprint invalidates the key, hands-free review still works while locked.
+
+**T5.7 Hardened mode, phone side.** deps: T5.4.
+- Does: 10 §4.3 on API 35+. `K_read` (EC P-256 agree key, `setUnlockedDeviceRequired(true)`); each Session's DEK is wrapped with Tink `HybridEncrypt` to `K_read.pub` and to the org's upload key (pinned at enrolment, signed by the server). Playback needs the device unlocked. Below API 35 nothing changes. The manifest gets the `enc` block (12 R3).
+- Test: emulator tests on API 35+ that capture and upload run while locked, and that playback fails while locked and works after unlock; a JVM test that the manifest's `enc` block validates against the schema.
+
+**T5.8 Hardened mode, upload and server.** deps: T5.7.
+- Does: chunks go up as ciphertext with `ChunkReceipt.encrypted: true` and `Repr-Digest` over the ciphertext; the server keeps the unwrap key out of the API process (a KMS, or a stand-in on the dev stack), and the FLAC header and plaintext-hash checks move after the HPKE decrypt (12 R3). The receipt is issued only after a test decrypt (10 §4.10).
+- Test: server tests for a wrong wrapped key, a ciphertext that doesn't match the plaintext hash, and a mixed encrypted and plaintext Session; `tools/e2e-hands-free.sh` passes on an API 35+ emulator in hardened mode.
+
+**T5.9 Network hardening.** deps: none. **[EXT]** (production domain and CA)
+- Does: 10 §7. TLS 1.2 minimum on every OkHttp client, `ProviderInstaller` at start, Certificate Transparency on, and CA-level SPKI pins for the production API origin (two CA vendors and an offline backup key, no expiry). Runtime pins from the enrolment QR for an on-prem server. A pin failure stops uploads, keeps the queue, shows "Network blocked by a security check" and logs an event; it never falls back to unpinned.
+- Test: a JVM test that a server with an unpinned certificate is refused and the queue is kept; a test that the merged `network_security_config` matches a reviewed copy, so a later edit can't weaken it silently.
+
+**T5.10 Samsung battery-killer flow.** deps: T2.8, T2.9. **[HW]**
+- Does: on Samsung, detect "Sleeping apps" and "Deep sleeping apps" and the adaptive battery state, and walk the worker through exempting the app (08's OEM rows; dontkillmyapp's Samsung steps). Builds T2.8's missing kill-and-resume battery self-test. Fills the Samsung OEM-kill row of the fault matrix.
+- Test: JVM tests for the flow's states; on a Samsung, a 2 h screen-off shift with no killed listener.
+
+**T5.11 Battery mitigations.** deps: M1 battery data. **[HW]**
+- Does: only if M1 measured over 15 % per 9 h shift (07 §5.5): gate keyword spotting behind an energy or VAD check; pause listening when the phone is face-down or outside shift hours. If M1 measured 15 % or less, this ticket closes with the numbers and no code.
+- Test: the replay suite still passes with the gate on (no lost wake phrases); a battery harness run (08 §9.4) on the Pixel and the Samsung shows the drop.
+
+**T5.12 Media-button trigger.** deps: T3.2, T3.7. **[HW]**
+- Does: first the security test T-03 (10 §13; 12, open question 2): can another app inject media-key events into our session? If it can't, add a headset-button trigger, off by default and turned on per org. If it can, close the ticket with the result.
+- Test: T-03 on a Pixel and a Samsung with earbuds; then a replay case for the trigger.
+
+**T5.13 Distribution.** deps: G5.0. **[EXT]** (Play Console)
+- Does: a private app on Managed Google Play (12 R11) with Play App Signing; register the Play signing digest in T5.3's attestation check, in Play Integrity and in `assetlinks.json`; the Play Console declarations of 08 §8.5 (the FGS-type video, data safety) and `IsMonitoringTool` if Play requires it for private apps (10 §13); staged rollout tracks. Models ship in the signed app (10 §8.3: an install-time asset pack), which closes the M3 "how models reach the pilot" item.
+- Test: an internal-track build installs on a managed test device and finds its models with no `push-models.sh`.
+
+**T5.14 Play Integrity as a signal.** deps: T5.4, T5.13. **[EXT]**
+- Does: 10 §6.5. A standard Integrity token at enrolment and at finalize, with `requestHash = sha256(manifest)`; the server decodes it through Google's API. Enrolment follows the T5.3 policy. At finalize a failed verdict **never blocks a hazard report**: the report is accepted and flagged `integrity_weak`. Request a quota increase before the pilot.
+- Test: server tests with recorded verdicts (pass, a device-integrity failure, a request-hash mismatch) and a check that a hazard report with a failed verdict still lands.
+
+**T5.15 Firebase and real FCM.** deps: T4.2. **[EXT]** (Firebase project)
+- Does: the app's `google-services` resources turn FCM on; the server's push sender stub becomes a real sender with credentials from the deploy secrets; delete the FCM token on sign-out and wipe (10 §7.4). Left over from T4.2.
+- Test: an emulator with Play services gets a real `{"t":"sync"}` push from the dev stack and fetches the result without the 20 s timer.
+
+**T5.16 On-device draft STT engine.** deps: T3.1.
+- Does: sherpa-onnx with an English streaming model, run on the finished Session's audio (never on the idle stream) while offline or as a preview; model size, real-time factor and word error rate measured on the replay clips. Ships with the T5.13 model pack.
+- Test: a host test over the replay clips writes `evals/draft-stt/report.json` with WER and RTF; an emulator test transcribes one clip.
+
+**T5.17 Draft transcript upload and preview.** deps: T5.16.
+- Does: `draft.json` (words with timings) uploaded with the Session and listed in the manifest; the review screen shows the draft until the server's transcript arrives. The server stores it and doesn't trust it for extraction.
+- Test: schema round-trip for `draft.json`; JVM tests that the server transcript replaces the draft; a screenshot of the preview.
+
+**T5.18 Observability.** deps: T4.2.
+- Does: OpenTelemetry metrics (no content, through the existing `Redactor`) for end of speech → draft latency, queue lag and battery % per shift (07 §7), exported when online to a collector on the dev stack. The API exports its side of the same latency.
+- Test: JVM tests that no metric carries content; the dev stack's collector shows one Session's latency after `tools/e2e-hands-free.sh`.
+
+Not in M5 and left for later: T1.8 (earbud route, **[HW]**); remote wipe and `device_revoked` (10 §6.6); reproducible builds and SBOM gates (10 §8.4); slot-answer recording and in-vehicle mode (T4.4, T4.6); a self-hosted tile style (T4.6).
+
+## 4. M5 — Order and blockers
+
+The M5 tickets are in §3. They fall into three groups.
+
+| Group | Tickets | Can start now? |
+|---|---|---|
+| Code and emulator only | T5.1 → T5.2; T5.3 → T5.4 → T5.5; T5.7 → T5.8; T5.6; T5.16 → T5.17; T5.18 | Yes. T5.1 starts with the DPoP spike, because its answer (DPoP or mTLS) changes T5.2 |
+| Need an outside account or decision **[EXT]** | T5.9 (production domain and CA), T5.13 (Play Console), T5.14 (after T5.13), T5.15 (Firebase) | Code against fakes; done only with the real thing |
+| Need hardware or M1 data **[HW]** | T5.10, T5.11, T5.12 | No. T5.11 may close with no code |
+
+Suggested order for one developer: T5.1, T5.2, T5.3, T5.4, T5.5 (the security path ADR-0002 deferred), then T5.6, T5.7, T5.8, then T5.16, T5.17, T5.18. The [EXT] tickets start as soon as their account or decision exists. G5.0 runs alongside and must finish before T5.13's rollout reaches anyone outside the team.
 
 ## 5. What this plan doesn't cover
 
