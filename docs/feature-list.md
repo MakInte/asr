@@ -167,6 +167,8 @@ The middle column explains each feature in everyday terms.
 
 Each idea notes what it builds on and what to watch out for. Ordered roughly from cheapest and safest to biggest and riskiest within each group.
 
+Desk research for ideas 2, 10, 12, 14, 15, 26, 33, 34 and 42 is in [feature-research/](feature-research/README.md), with a verdict for each.
+
 ### Field worker experience
 
 1. **Quick tags by voice.** After a Report, say "tag it: downed line, road blocked" to add structured tags without a full dialog. Builds on the Tool keyword sets (T3.1). Cheap.
@@ -240,6 +242,8 @@ If only a few ideas make it in, these move the pilot most for the least risk:
 ---
 
 ## Open questions that decide scope
+
+The research in [feature-research/](feature-research/README.md) proposes an answer to the first, second and fourth: photo attach in, minimal (02-15); lone-worker safety out of the pilot (10); ideas 12 and 14 stay inside ADR-0001 if built as described, with questions for counsel (12-14).
 
 - Is photo attach in or out of the pilot? M4 shipped without it, so adding it now means a manifest schema change on both phone and server; decide before G5.0 closes.
 - Does the pilot customer want lone-worker safety (idea 10)? It changes the legal and notice work.
