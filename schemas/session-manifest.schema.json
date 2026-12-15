@@ -1,0 +1,517 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fieldvoice:schema:session-manifest:1",
+  "title": "SessionManifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "session_id",
+    "shift_id",
+    "purpose",
+    "tool",
+    "app",
+    "device",
+    "user_id",
+    "tz",
+    "boot",
+    "created_utc_ms",
+    "start",
+    "end",
+    "audio",
+    "engines",
+    "files",
+    "privacy"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "shift_id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "purpose": {
+      "enum": [
+        "report",
+        "slot_answer"
+      ]
+    },
+    "parent_report_id": {
+      "type": "string",
+      "description": "required when purpose = slot_answer"
+    },
+    "slot": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "pipeline_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "pipeline_id": {
+          "type": "string"
+        },
+        "report_type_hint": {
+          "type": "string"
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "required": [
+        "package",
+        "version_name",
+        "version_code",
+        "sdk_version"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "version_name": {
+          "type": "string"
+        },
+        "version_code": {
+          "type": "integer"
+        },
+        "sdk_version": {
+          "type": "string"
+        }
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": [
+        "device_id",
+        "manufacturer",
+        "model",
+        "android_sdk"
+      ],
+      "properties": {
+        "device_id": {
+          "type": "string",
+          "description": "server-issued device registration id, not a hardware id"
+        },
+        "manufacturer": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "android_sdk": {
+          "type": "integer"
+        },
+        "page_size": {
+          "type": "integer"
+        }
+      }
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "org_id": {
+      "type": "string"
+    },
+    "locale": {
+      "type": "string",
+      "description": "BCP-47 UI locale, e.g. en-US"
+    },
+    "tz": {
+      "type": "string",
+      "description": "IANA zone at session start"
+    },
+    "boot": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "created_utc_ms": {
+      "type": "integer"
+    },
+    "start": {
+      "type": "object",
+      "required": [
+        "trigger",
+        "mono_ns",
+        "epoch",
+        "frame",
+        "pre_roll_ms"
+      ],
+      "properties": {
+        "trigger": {
+          "enum": [
+            "app_button",
+            "notification",
+            "widget",
+            "tile",
+            "media_button",
+            "wake_word",
+            "voice_command",
+            "system"
+          ]
+        },
+        "mono_ns": {
+          "type": "integer"
+        },
+        "epoch": {
+          "type": "integer"
+        },
+        "frame": {
+          "type": "integer"
+        },
+        "pre_roll_ms": {
+          "type": "integer"
+        },
+        "speech_start_frame": {
+          "type": "integer",
+          "description": "wake end frame; server trims before this"
+        }
+      }
+    },
+    "end": {
+      "type": "object",
+      "required": [
+        "reason",
+        "mono_ns",
+        "epoch",
+        "frame"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "end_phrase",
+            "silence_timeout",
+            "max_duration",
+            "button",
+            "phone_call",
+            "mic_lost",
+            "storage",
+            "battery",
+            "thermal",
+            "pause",
+            "shift_stop",
+            "process_death"
+          ]
+        },
+        "mono_ns": {
+          "type": "integer"
+        },
+        "epoch": {
+          "type": "integer"
+        },
+        "frame": {
+          "type": "integer"
+        },
+        "speech_end_frame": {
+          "type": "integer",
+          "description": "end-phrase start frame; server trims after this"
+        }
+      }
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "urgent_hint": {
+      "type": "boolean",
+      "default": false
+    },
+    "audio": {
+      "type": "object",
+      "required": [
+        "codec",
+        "sample_rate",
+        "channels",
+        "bits",
+        "source",
+        "chunk_ms",
+        "chunks"
+      ],
+      "properties": {
+        "codec": {
+          "const": "flac"
+        },
+        "sample_rate": {
+          "const": 16000
+        },
+        "channels": {
+          "const": 1
+        },
+        "bits": {
+          "const": 16
+        },
+        "source": {
+          "enum": [
+            "voice_recognition",
+            "unprocessed",
+            "mic"
+          ]
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "epoch",
+              "device_type"
+            ],
+            "properties": {
+              "epoch": {
+                "type": "integer"
+              },
+              "device_type": {
+                "type": "string"
+              },
+              "device_name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "chunk_ms": {
+          "const": 30000
+        },
+        "chunks": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "seq",
+              "file",
+              "epoch",
+              "start_frame",
+              "frames",
+              "bytes",
+              "sha256"
+            ],
+            "properties": {
+              "seq": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "file": {
+                "type": "string",
+                "pattern": "^audio/[0-9]{4}\\.flac$"
+              },
+              "epoch": {
+                "type": "integer"
+              },
+              "start_frame": {
+                "type": "integer"
+              },
+              "frames": {
+                "type": "integer"
+              },
+              "bytes": {
+                "type": "integer"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            }
+          }
+        },
+        "gaps_ms_total": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "engines": {
+      "type": "object",
+      "required": [
+        "wake",
+        "vad"
+      ],
+      "properties": {
+        "wake": {
+          "type": "object",
+          "required": [
+            "id",
+            "model_id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "model_id": {
+              "type": "string"
+            }
+          }
+        },
+        "vad": {
+          "type": "object",
+          "required": [
+            "id",
+            "model_id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "model_id": {
+              "type": "string"
+            }
+          }
+        },
+        "draft_asr": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "model_id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "location": {
+      "type": "object",
+      "properties": {
+        "permission": {
+          "enum": [
+            "fine",
+            "coarse",
+            "none"
+          ]
+        },
+        "services_on": {
+          "type": "boolean"
+        },
+        "trail_from_mono_ns": {
+          "type": "integer"
+        },
+        "trail_points": {
+          "type": "integer"
+        }
+      }
+    },
+    "files": {
+      "type": "object",
+      "required": [
+        "events"
+      ],
+      "properties": {
+        "events": {
+          "$ref": "#/$defs/file"
+        },
+        "trail": {
+          "$ref": "#/$defs/file"
+        },
+        "draft": {
+          "$ref": "#/$defs/file"
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "required": [
+        "consent_notice_version",
+        "retention_class"
+      ],
+      "properties": {
+        "consent_notice_version": {
+          "type": "string"
+        },
+        "retention_class": {
+          "type": "string"
+        },
+        "legal_hold": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "integrity": {
+      "type": "object",
+      "description": "Reserved for the security design (attestation token, signature). See section 10."
+    },
+    "enc": {
+      "type": "object",
+      "description": "Hardened mode only (10 §4.3, 12 R3, plan T5.7). The Session's data key wrapped for the org's upload key: RFC 9180 HPKE base mode (DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM), info = \"fv1|dek|session-\" + session_id, no AAD. wrapped_dek is base64url without padding of enc || ciphertext; its plaintext is a Tink StreamingAead keyset (binary proto), and the package files use the FVE1 record format.",
+      "required": [
+        "alg",
+        "kid",
+        "wrapped_dek",
+        "dek_format",
+        "file_format"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "alg": {
+          "const": "HPKE-Base-P256-SHA256-AES256GCM"
+        },
+        "kid": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "description": "RFC 7638 thumbprint of the upload key"
+        },
+        "wrapped_dek": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+$",
+          "maxLength": 4096
+        },
+        "dek_format": {
+          "const": "tink-keyset"
+        },
+        "file_format": {
+          "const": "fve1"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "file": {
+      "type": "object",
+      "required": [
+        "name",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "lines": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "purpose": {
+        "const": "slot_answer"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "parent_report_id",
+      "slot"
+    ]
+  }
+}

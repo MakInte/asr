@@ -8,5 +8,5 @@ dependencies = [
 
 [tool.uv.workspace]
 members = [
-    "voice-recorder/server",
+    "legacy/voice-recorder/server",
 ]

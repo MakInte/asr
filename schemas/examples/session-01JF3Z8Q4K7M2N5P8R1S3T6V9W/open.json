@@ -1,0 +1,28 @@
+{
+  "schema_version": "1.0",
+  "session_id": "01JF3Z8Q4K7M2N5P8R1S3T6V9W",
+  "shift_id": "01JF3Y0A1B2C3D4E5F6G7H8J9K",
+  "purpose": "report",
+  "tool": { "id": "fieldcrew", "version": "0.1.0", "pipeline_id": "utility.v1" },
+  "app": { "package": "fieldvoice.app.fieldcrew", "version_name": "0.1.0", "version_code": 1, "sdk_version": "0.1.0" },
+  "device": { "device_id": "dev_7Q2", "manufacturer": "Google", "model": "Pixel 7a", "android_sdk": 36, "page_size": 4096 },
+  "user_id": "usr_41",
+  "locale": "en-US",
+  "tz": "America/Chicago",
+  "boot": 412,
+  "created_utc_ms": 1765390000000,
+  "start": { "trigger": "wake_word", "mono_ns": 81234567890123, "epoch": 0, "frame": 1203200, "pre_roll_ms": 500, "speech_start_frame": 1221600 },
+  "urgent_hint": true,
+  "audio": {
+    "codec": "flac", "sample_rate": 16000, "channels": 1, "bits": 16, "source": "voice_recognition",
+    "routes": [{ "epoch": 0, "device_type": "builtin" }],
+    "chunk_ms": 30000
+  },
+  "engines": {
+    "wake": { "id": "sherpa-kws", "model_id": "kws-zipformer-gigaspeech-3.3M" },
+    "vad": { "id": "silero", "model_id": "silero-vad-v5" },
+    "draft_asr": { "id": "sherpa-onnx-asr", "model_id": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8" }
+  },
+  "location": { "permission": "fine", "services_on": true, "trail_from_mono_ns": 75834567890123 },
+  "privacy": { "consent_notice_version": "2026-12-01", "retention_class": "standard" }
+}

@@ -5,9 +5,9 @@
 /clips/
 /test1_kn/
 /test_en/
-/testset/*
-!/testset/README.md
-!/testset/tools/
+/legacy/testset/*
+!/legacy/testset/README.md
+!/legacy/testset/tools/
 *.wav
 *.m4a
 *.mp3
@@ -38,6 +38,9 @@ sdkconfig.old
 
 # --- Models, environments, caches ---
 models/
+# Android on-device models (apps/android/tools/fetch-models.sh) and synthesized KWS replay audio
+apps/android/models/
+evals/wakeword/audio/
 .venv/
 __pycache__/
 *.pyc
@@ -51,3 +54,10 @@ output/
 .idea/
 .vscode/
 .DS_Store
+
+# --- New code (apps, packages, services) ---
+.pytest_cache/
+
+# Small test fixtures and data files in the Android app are source, not recordings
+!apps/android/**/src/**/*.flac
+!apps/android/**/src/**/*.csv

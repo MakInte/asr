@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="devtools_export">Export Sessions and logs</string>
+    <string name="devtools_exporting">Exporting…</string>
+    <string name="devtools_export_failed">Export failed</string>
+    <string name="devtools_share_title">Share FieldVoice export</string>
+    <string name="devtools_banner_debug">Debug build</string>
+    <string name="devtools_banner_bench">Bench build: battery sampler on</string>
+</resources>

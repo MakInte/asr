@@ -1,0 +1,16 @@
+# 08 §9.2: cancel.
+description: >-
+  "cancel recording" while recording discards the report (24 h undo) and the shift goes back to
+  listening; nothing is sealed for upload.
+voices: [samantha, shelley]
+noise: {floor: 30}
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 8
+  - quiet: 0.6
+  - say: cancel.cancel_recording
+    as: cancel
+  - quiet: 5.0

@@ -1,0 +1,292 @@
+package fieldvoice.app.fieldcrew
+
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.unit.dp
+import fieldvoice.capture.sdk.review.QueueSnapshot
+import fieldvoice.ui.map.LocalMapStyleUrl
+import fieldvoice.ui.theme.FieldVoiceContrast
+import fieldvoice.ui.theme.FieldVoiceTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import dagger.hilt.android.AndroidEntryPoint
+import fieldvoice.app.fieldcrew.auth.SignInPrompt
+import fieldvoice.app.fieldcrew.devtools.DevTools
+import fieldvoice.capture.sdk.CaptureSdk
+import fieldvoice.capture.sdk.StartResult
+import fieldvoice.core.security.GateState
+import fieldvoice.capture.sdk.onboarding.Onboarding
+import fieldvoice.capture.sdk.onboarding.OnboardingPlan
+import fieldvoice.capture.sdk.onboarding.OnboardingStep
+import fieldvoice.ui.ShiftHome
+import fieldvoice.ui.review.ConflictLabels
+import fieldvoice.ui.ShiftHomeLabels
+import fieldvoice.ui.onboarding.ConsentNoticeText
+import fieldvoice.ui.onboarding.OnboardingAction
+import fieldvoice.ui.security.SecureScreen
+import fieldvoice.ui.onboarding.OnboardingScreen
+
+/**
+ * Onboarding (T2.8) until the required steps are done, then the shift screen. Onboarding shows the
+ * consent and location notice, then the 08 §8.2 permission order; it reopens by itself whenever a
+ * required step is missing again (a revoked permission, a new notice version), which is also where
+ * the trampoline sends a tile/widget/notification start that preflight blocked.
+ */
+@AndroidEntryPoint
+class MainActivity : ComponentActivity() {
+    /** Bumped on resume and after each onboarding action: re-read the platform state. */
+    private val refresh = mutableIntStateOf(0)
+
+    /** The step whose system prompt came back denied: offer App settings instead. */
+    private val denied = mutableStateOf<OnboardingStep?>(null)
+
+    /** A dev-tools command (debug/bench only, T1.10), run once the Activity is visible. */
+    private var devIntent: Intent? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        devIntent = intent
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refresh.intValue++
+        CaptureSdk.refreshSessions()
+        devIntent?.let { DevTools.handle(this, it) }
+        devIntent = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Content screen: no screenshots, recording or Recents thumbnail (SEC-12, T2.10).
+        SecureScreen.apply(this)
+        devIntent = intent
+        enableEdgeToEdge()
+        setContent {
+            // High contrast in sunlight by default would follow 04 §2.1; until a setting exists the
+            // system's dark mode picks light or dark.
+            FieldVoiceTheme(if (isSystemInDarkTheme()) FieldVoiceContrast.DARK else FieldVoiceContrast.LIGHT) {
+                CompositionLocalProvider(LocalMapStyleUrl provides BuildConfig.MAP_STYLE_URL.ifEmpty { null }) {
+                    Scaffold { padding -> Root(Modifier.fillMaxSize().padding(padding)) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun Root(modifier: Modifier) {
+        val plan = remember(refresh.intValue) { CaptureSdk.onboarding(this) }
+        val step = plan.current
+        LaunchedEffect(step) {
+            // Ran to the end once: from now on only a required step reopens onboarding.
+            if (step == null && !plan.inputs.finished) CaptureSdk.onboardingStore.finished = true
+        }
+        if (step == null) {
+            // T4.6: the queue and review screens; home otherwise.
+            var routeKey by rememberSaveable { mutableStateOf(Route.encode(Route.Home)) }
+            val go: (Route) -> Unit = { routeKey = Route.encode(it) }
+            when (val route = Route.decode(routeKey)) {
+                // T5.6: the report list, transcript, playback and map are behind the read gate.
+                Route.Queue -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { QueueRoute(go, it) }
+                is Route.Review -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { ReviewRoute(route, go, it) }
+                Route.Home -> Column(modifier) {
+                    SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
+                    DevTools.HomeTools() // debug and bench builds only (T1.10); nothing in release
+                    ReportsButton { go(Route.Queue) }
+                    Home(Modifier.fillMaxSize())
+                }
+            }
+        } else {
+            Onboard(plan, step, modifier)
+        }
+    }
+
+    @Composable
+    private fun Onboard(plan: OnboardingPlan, step: OnboardingStep, modifier: Modifier) {
+        val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val after = CaptureSdk.onboarding(this)
+            denied.value = step.takeIf { after.state(step) == plan.state(step) }
+            refresh.intValue++
+        }
+        val store = CaptureSdk.onboardingStore
+        OnboardingScreen(
+            plan = plan,
+            step = step,
+            notice = ConsentNoticeText(
+                title = stringResource(R.string.consent_notice_title),
+                paragraphs = NOTICE_PARAGRAPHS.map { stringResource(it) },
+                agree = stringResource(R.string.consent_notice_agree),
+            ),
+            battery = remember(refresh.intValue) { Onboarding.batteryItems(this) },
+            denied = denied.value == step,
+            onAction = { action ->
+                when (action) {
+                    OnboardingAction.AcceptNotice -> CaptureSdk.acceptConsentNotice()
+                    is OnboardingAction.Request -> {
+                        val perms = Onboarding.permissions(action.step)
+                        when {
+                            perms.isNotEmpty() -> ask.launch(perms.toTypedArray())
+                            action.step == OnboardingStep.NOTIFICATIONS -> open(Onboarding.notificationSettings(this))
+                            action.step == OnboardingStep.LIVE_UPDATES -> Onboarding.liveUpdateSettings(this)?.let(::open)
+                            action.step == OnboardingStep.QS_TILE -> Onboarding.requestAddTile(this) {
+                                store.tileOffered = true
+                                refresh.intValue++
+                            }
+                            else -> Unit
+                        }
+                    }
+                    is OnboardingAction.OpenSettings -> open(
+                        if (action.step == OnboardingStep.NOTIFICATIONS) Onboarding.notificationSettings(this) else Onboarding.appDetails(this),
+                    )
+                    is OnboardingAction.Skip -> store.skip(action.step)
+                    is OnboardingAction.OpenBatteryItem -> open(Onboarding.intentFor(this, action.item) ?: Onboarding.appDetails(this))
+                    OnboardingAction.ConfirmBatteryChecklist -> store.batteryConfirmed = true
+                }
+                refresh.intValue++
+            },
+            modifier = modifier,
+        )
+    }
+
+    private companion object {
+        /** The notice, in order; versioned by R.string.consent_notice_version. */
+        val NOTICE_PARAGRAPHS = listOf(
+            R.string.consent_notice_p1, R.string.consent_notice_p2, R.string.consent_notice_p3,
+            R.string.consent_notice_p4, R.string.consent_notice_p5, R.string.consent_notice_p6,
+        )
+    }
+
+    private fun open(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Onboarding.appDetails(this))
+        }
+    }
+
+    /** The way into the queue (04 §2.4), with the count waiting for review. */
+    @Composable
+    private fun ReportsButton(onClick: () -> Unit) {
+        val queue by remember { CaptureSdk.reviewQueue() }.collectAsState(QueueSnapshot(emptyList(), null))
+        val n = queue.needsReview.size
+        OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 56.dp)) {
+            Text(if (n > 0) stringResource(R.string.reports_to_review, n) else stringResource(R.string.reports))
+        }
+    }
+
+    @Composable
+    private fun Home(modifier: Modifier) {
+        val shift by CaptureSdk.shift.collectAsState()
+        val sessions by CaptureSdk.sessions.collectAsState()
+        val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
+        var wifiOnly by remember { mutableStateOf(CaptureSdk.wifiOnlyUploads) }
+        val conflicts by remember { CaptureSdk.revisionConflicts() }.collectAsState(emptyList())
+        // The conflict cards show report fields: only while the read gate is open (T5.6).
+        val gate by rememberGateState(refresh.intValue)
+        ShiftHome(
+            state = shift,
+            sessions = sessions,
+            preflight = preflight,
+            labels = ShiftHomeLabels(
+                off = stringResource(R.string.shift_off),
+                listening = stringResource(R.string.shift_on),
+                recording = stringResource(R.string.recording),
+                paused = stringResource(R.string.paused),
+                startShift = stringResource(R.string.start_shift),
+                stopShift = stringResource(R.string.stop_shift),
+                record = stringResource(R.string.record),
+                stopRecording = stringResource(R.string.stop_recording),
+                grantPermissions = stringResource(R.string.grant_permissions),
+                missingPrefix = stringResource(R.string.missing_permissions),
+                locationWarning = stringResource(R.string.location_warning),
+                sessionsTitle = stringResource(R.string.sessions_title),
+                noSessions = stringResource(R.string.no_sessions),
+                notificationHidden = stringResource(R.string.notification_hidden),
+                pause = stringResource(R.string.pause_15),
+                resume = stringResource(R.string.resume),
+                pausedBecause = mapOf(
+                    "phone_call" to stringResource(R.string.paused_call),
+                    "mic_in_use" to stringResource(R.string.paused_mic_in_use),
+                    "mic_blocked" to stringResource(R.string.paused_mic_blocked),
+                    "audio_fault" to stringResource(R.string.paused_fault),
+                    "storage_full" to stringResource(R.string.paused_storage),
+                    "low_battery" to stringResource(R.string.paused_battery),
+                    "thermal" to stringResource(R.string.paused_thermal),
+                ),
+                hazard = stringResource(R.string.hazard),
+                markUrgent = stringResource(R.string.mark_urgent),
+                urgent = stringResource(R.string.urgent_recording),
+                wifiOnly = stringResource(R.string.wifi_only),
+            ),
+            elapsedRealtimeMs = SystemClock::elapsedRealtime,
+            // A blocked preflight reopens onboarding on the next refresh.
+            onGrantPermissions = { refresh.intValue++ },
+            onStartShift = {
+                when (val r = CaptureSdk.startShift(this)) {
+                    StartResult.Started -> Unit
+                    is StartResult.Blocked -> refresh.intValue++
+                    is StartResult.Failed -> Toast.makeText(this, r.error.message, Toast.LENGTH_LONG).show()
+                }
+            },
+            onRecord = { CaptureSdk.recordNow() },
+            onStopRecording = { CaptureSdk.stopRecording() },
+            onStopShift = { CaptureSdk.stopShift() },
+            onPause = { CaptureSdk.pause() },
+            onResume = { CaptureSdk.resume() },
+            onHazard = { CaptureSdk.hazard() },
+            wifiOnly = wifiOnly,
+            onWifiOnly = { wifiOnly = it; CaptureSdk.wifiOnlyUploads = it },
+            conflicts = if (gate == GateState.Open) conflicts else emptyList(),
+            conflictLabels = ConflictLabels(
+                title = stringResource(R.string.conflict_title),
+                yours = stringResource(R.string.conflict_yours),
+                theirs = stringResource(R.string.conflict_theirs),
+                keepMine = stringResource(R.string.conflict_keep_mine),
+                useTheirs = stringResource(R.string.conflict_use_theirs),
+                none = stringResource(R.string.conflict_none),
+                keys = mapOf(
+                    "/review_state" to stringResource(R.string.conflict_key_status),
+                    "/type" to stringResource(R.string.conflict_key_type),
+                    "/severity" to stringResource(R.string.conflict_key_severity),
+                    "/title" to stringResource(R.string.conflict_key_title),
+                    "/location" to stringResource(R.string.conflict_key_location),
+                ),
+                kinds = mapOf(
+                    "confirm" to stringResource(R.string.conflict_kind_confirm),
+                    "escalate" to stringResource(R.string.conflict_kind_escalate),
+                    "discard" to stringResource(R.string.conflict_kind_discard),
+                ),
+            ),
+            onKeepMine = { CaptureSdk.resolveConflict(it, keepMine = true) },
+            onTakeTheirs = { CaptureSdk.resolveConflict(it, keepMine = false) },
+            modifier = modifier,
+        )
+    }
+}

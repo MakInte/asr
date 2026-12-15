@@ -1,0 +1,1190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fieldvoice:schema:session-event:1",
+  "title": "SessionEvent",
+  "description": "One line of events.jsonl. Envelope plus a type-specific body. Unknown types and properties are allowed and must be ignored by readers.",
+  "type": "object",
+  "required": [
+    "v",
+    "seq",
+    "t_mono_ns",
+    "boot",
+    "type"
+  ],
+  "properties": {
+    "v": {
+      "const": 1,
+      "description": "Event schema major version"
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "t_mono_ns": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "SystemClock.elapsedRealtimeNanos at the moment the event describes (fix time for locations)"
+    },
+    "boot": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Settings.Global.BOOT_COUNT; t_mono_ns is only comparable within one boot"
+    },
+    "t_utc_ms": {
+      "type": "integer",
+      "description": "Optional wall-clock hint. Never used for alignment."
+    },
+    "type": {
+      "type": "string",
+      "pattern": "^([a-z][a-z0-9_]*|ext\\.[a-z0-9_]+\\.[a-z0-9_]+)$"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "session_start"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/session_start"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "clock_anchor"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/clock_anchor"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "audio_epoch"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/audio_epoch"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "audio_anchor"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/audio_anchor"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "wake"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/wake"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "button"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/button"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "end_candidate"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/phrase_span"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "end_rejected"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/phrase_span"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "end"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/end"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "continue"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/continue"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "cancel"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/cancel"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "vad"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/vad"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "command"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/command"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "urgent_hint"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/urgent_hint"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "location"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/location"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "heading"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/heading"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "activity"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/activity"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "route_change"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/route_change"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "gap"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/gap"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "mic_state"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/mic_state"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "state"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/state"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "chunk"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/chunk"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "battery"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/battery"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "network"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/network"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "thermal"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/thermal"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "clock_change"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/clock_change"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "error"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/error"
+      }
+    }
+  ],
+  "$defs": {
+    "frame": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Audio frame index within an epoch (16 kHz)"
+    },
+    "epoch": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "deg360": {
+      "type": "number",
+      "minimum": 0,
+      "exclusiveMaximum": 360
+    },
+    "session_start": {
+      "type": "object",
+      "required": [
+        "session_id",
+        "shift_id",
+        "trigger",
+        "epoch",
+        "start_frame",
+        "pre_roll_ms"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "shift_id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "trigger": {
+          "enum": [
+            "app_button",
+            "notification",
+            "widget",
+            "tile",
+            "media_button",
+            "wake_word",
+            "voice_command",
+            "system"
+          ]
+        },
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "start_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "pre_roll_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "purpose": {
+          "enum": [
+            "report",
+            "slot_answer"
+          ],
+          "default": "report"
+        }
+      }
+    },
+    "clock_anchor": {
+      "type": "object",
+      "required": [
+        "utc_ms",
+        "tz",
+        "reason"
+      ],
+      "properties": {
+        "utc_ms": {
+          "type": "integer",
+          "description": "System.currentTimeMillis at t_mono_ns"
+        },
+        "gnss_utc_ms": {
+          "type": "integer",
+          "description": "Location.getTime of a GPS fix < 10 s old"
+        },
+        "gnss_fix_mono_ns": {
+          "type": "integer"
+        },
+        "tz": {
+          "type": "string",
+          "description": "IANA zone id"
+        },
+        "reason": {
+          "enum": [
+            "periodic",
+            "state",
+            "clock_change",
+            "session_open",
+            "session_close"
+          ]
+        }
+      }
+    },
+    "audio_epoch": {
+      "type": "object",
+      "required": [
+        "epoch",
+        "sample_rate",
+        "source",
+        "device_type",
+        "reason"
+      ],
+      "properties": {
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "sample_rate": {
+          "const": 16000
+        },
+        "source": {
+          "enum": [
+            "voice_recognition",
+            "unprocessed",
+            "mic"
+          ]
+        },
+        "device_type": {
+          "enum": [
+            "builtin",
+            "wired",
+            "usb",
+            "bt_sco",
+            "ble_headset",
+            "unknown"
+          ]
+        },
+        "device_name": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "shift_start",
+            "resume",
+            "route",
+            "read_error",
+            "manual"
+          ]
+        }
+      }
+    },
+    "audio_anchor": {
+      "type": "object",
+      "required": [
+        "epoch",
+        "frame_pos",
+        "read_frames",
+        "timebase"
+      ],
+      "properties": {
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "frame_pos": {
+          "$ref": "#/$defs/frame",
+          "description": "AudioTimestamp.framePosition; t_mono_ns = AudioTimestamp.nanoTime"
+        },
+        "read_frames": {
+          "$ref": "#/$defs/frame",
+          "description": "frames read by the app so far in this epoch"
+        },
+        "timebase": {
+          "const": "boottime"
+        }
+      }
+    },
+    "wake": {
+      "type": "object",
+      "required": [
+        "engine",
+        "model_id",
+        "keyword_id",
+        "epoch",
+        "start_frame",
+        "end_frame"
+      ],
+      "properties": {
+        "engine": {
+          "type": "string"
+        },
+        "model_id": {
+          "type": "string"
+        },
+        "keyword_id": {
+          "type": "string"
+        },
+        "phrase": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "start_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "end_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "ignored": {
+          "enum": [
+            "refractory",
+            "blocked"
+          ],
+          "description": "present if the wake did not start a session"
+        }
+      }
+    },
+    "button": {
+      "type": "object",
+      "required": [
+        "source",
+        "action"
+      ],
+      "properties": {
+        "source": {
+          "enum": [
+            "app",
+            "notification",
+            "widget",
+            "tile",
+            "media_button",
+            "headset_hook"
+          ]
+        },
+        "action": {
+          "enum": [
+            "record",
+            "stop",
+            "discard",
+            "pause",
+            "resume",
+            "urgent",
+            "undo_discard"
+          ]
+        },
+        "keycode": {
+          "type": "integer"
+        }
+      }
+    },
+    "phrase_span": {
+      "type": "object",
+      "required": [
+        "keyword_id",
+        "epoch",
+        "start_frame",
+        "end_frame"
+      ],
+      "properties": {
+        "keyword_id": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "start_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "end_frame": {
+          "$ref": "#/$defs/frame"
+        }
+      }
+    },
+    "end": {
+      "type": "object",
+      "required": [
+        "reason",
+        "epoch",
+        "end_frame"
+      ],
+      "properties": {
+        "reason": {
+          "enum": [
+            "end_phrase",
+            "silence_timeout",
+            "max_duration",
+            "button",
+            "cancelled",
+            "phone_call",
+            "mic_lost",
+            "storage",
+            "battery",
+            "thermal",
+            "pause",
+            "shift_stop",
+            "process_death"
+          ]
+        },
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "end_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "phrase": {
+          "$ref": "#/$defs/phrase_span",
+          "description": "for end_phrase: the span to trim on the server"
+        },
+        "trailing_silence_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "continue": {
+      "type": "object",
+      "required": [
+        "epoch",
+        "resume_frame",
+        "gap_ms"
+      ],
+      "properties": {
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "resume_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "gap_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "keyword_id": {
+          "type": "string"
+        }
+      }
+    },
+    "cancel": {
+      "type": "object",
+      "required": [
+        "via"
+      ],
+      "properties": {
+        "via": {
+          "enum": [
+            "phrase",
+            "button",
+            "notification"
+          ]
+        },
+        "keyword_id": {
+          "type": "string"
+        }
+      }
+    },
+    "vad": {
+      "type": "object",
+      "required": [
+        "speech",
+        "epoch",
+        "frame"
+      ],
+      "properties": {
+        "speech": {
+          "type": "boolean"
+        },
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "prev_dur_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": [
+        "role",
+        "keyword_id",
+        "context"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "confirm",
+            "change",
+            "cancel",
+            "repeat",
+            "later",
+            "details",
+            "continue",
+            "pause"
+          ]
+        },
+        "keyword_id": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "slot": {
+          "type": "string"
+        },
+        "context": {
+          "enum": [
+            "review",
+            "recording",
+            "closing",
+            "idle"
+          ]
+        },
+        "report_id": {
+          "type": "string"
+        }
+      }
+    },
+    "urgent_hint": {
+      "type": "object",
+      "required": [
+        "via"
+      ],
+      "properties": {
+        "via": {
+          "enum": [
+            "keyword",
+            "button",
+            "report_type"
+          ]
+        },
+        "keyword_id": {
+          "type": "string"
+        }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": [
+        "lat",
+        "lon",
+        "provider"
+      ],
+      "properties": {
+        "lat": {
+          "type": "number",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "lon": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "acc_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "alt_m": {
+          "type": "number"
+        },
+        "v_acc_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "speed_mps": {
+          "type": "number",
+          "minimum": 0
+        },
+        "speed_acc_mps": {
+          "type": "number",
+          "minimum": 0
+        },
+        "bearing_deg": {
+          "$ref": "#/$defs/deg360"
+        },
+        "bearing_acc_deg": {
+          "type": "number",
+          "minimum": 0
+        },
+        "provider": {
+          "enum": [
+            "fused",
+            "gps",
+            "network",
+            "unknown"
+          ]
+        },
+        "fix_utc_ms": {
+          "type": "integer",
+          "description": "Location.getTime (not monotonic)"
+        },
+        "cum_dist_m": {
+          "type": "number",
+          "minimum": 0
+        },
+        "approximate": {
+          "type": "boolean",
+          "default": false
+        },
+        "mock": {
+          "type": "boolean",
+          "default": false
+        },
+        "mode": {
+          "enum": [
+            "idle",
+            "recording"
+          ]
+        }
+      }
+    },
+    "heading": {
+      "type": "object",
+      "required": [
+        "azimuth_mag_deg",
+        "source",
+        "accuracy"
+      ],
+      "properties": {
+        "azimuth_mag_deg": {
+          "$ref": "#/$defs/deg360"
+        },
+        "declination_deg": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "azimuth_true_deg": {
+          "$ref": "#/$defs/deg360"
+        },
+        "pitch_deg": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "roll_deg": {
+          "type": "number",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "accuracy": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "source": {
+          "enum": [
+            "rotation_vector",
+            "geomagnetic_rotation_vector"
+          ]
+        }
+      }
+    },
+    "activity": {
+      "type": "object",
+      "required": [
+        "activity",
+        "transition"
+      ],
+      "properties": {
+        "activity": {
+          "enum": [
+            "in_vehicle",
+            "on_bicycle",
+            "running",
+            "still",
+            "walking"
+          ]
+        },
+        "transition": {
+          "enum": [
+            "enter",
+            "exit"
+          ]
+        },
+        "source": {
+          "enum": [
+            "transition_api",
+            "speed_fallback"
+          ]
+        }
+      }
+    },
+    "route_change": {
+      "type": "object",
+      "required": [
+        "from",
+        "to",
+        "reason"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "device_added",
+            "device_removed",
+            "routing_callback",
+            "requested",
+            "route_failed",
+            "repinned_builtin"
+          ]
+        },
+        "latency_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "gap": {
+      "type": "object",
+      "required": [
+        "epoch",
+        "start_frame",
+        "cause"
+      ],
+      "properties": {
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "start_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "end_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "cause": {
+          "enum": [
+            "overrun",
+            "silenced",
+            "zero",
+            "read_error",
+            "route",
+            "process_death"
+          ]
+        }
+      }
+    },
+    "mic_state": {
+      "type": "object",
+      "required": [
+        "silenced",
+        "cause"
+      ],
+      "properties": {
+        "silenced": {
+          "type": "boolean"
+        },
+        "cause": {
+          "enum": [
+            "client_silenced",
+            "zero_run",
+            "call",
+            "permission"
+          ]
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "event": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "chunk": {
+      "type": "object",
+      "required": [
+        "chunk_seq",
+        "epoch",
+        "start_frame",
+        "frames"
+      ],
+      "properties": {
+        "chunk_seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "epoch": {
+          "$ref": "#/$defs/epoch"
+        },
+        "start_frame": {
+          "$ref": "#/$defs/frame"
+        },
+        "frames": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "description": "A closed audio chunk. chunk_seq, not seq: seq is the envelope's event counter."
+    },
+    "battery": {
+      "type": "object",
+      "required": [
+        "pct",
+        "charging"
+      ],
+      "properties": {
+        "pct": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "charging": {
+          "type": "boolean"
+        },
+        "power_save": {
+          "type": "boolean"
+        },
+        "temp_c": {
+          "type": "number"
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "required": [
+        "online"
+      ],
+      "properties": {
+        "online": {
+          "type": "boolean"
+        },
+        "transport": {
+          "enum": [
+            "wifi",
+            "cellular",
+            "ethernet",
+            "vpn",
+            "none"
+          ]
+        },
+        "metered": {
+          "type": "boolean"
+        },
+        "airplane": {
+          "type": "boolean"
+        }
+      }
+    },
+    "thermal": {
+      "type": "object",
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "none",
+            "light",
+            "moderate",
+            "severe",
+            "critical",
+            "emergency",
+            "shutdown"
+          ]
+        }
+      }
+    },
+    "clock_change": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "time_set",
+            "timezone"
+          ]
+        },
+        "old_tz": {
+          "type": "string"
+        },
+        "new_tz": {
+          "type": "string"
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "code"
+      ],
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    }
+  }
+}

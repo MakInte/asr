@@ -1,0 +1,75 @@
+<resources>
+    <string name="app_name">Field Crew</string>
+    <string name="shift_off">Shift not started</string>
+    <string name="shift_on">Shift on</string>
+    <string name="recording">Recording</string>
+    <string name="paused">Listening paused</string>
+    <string name="start_shift">Start shift</string>
+    <string name="stop_shift">Stop shift</string>
+    <string name="record">Record</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="grant_permissions">Allow notifications and microphone</string>
+    <string name="missing_permissions">Needed before a shift:</string>
+    <string name="location_warning">Location is off: reports will have no position.</string>
+    <string name="sessions_title">Recordings on this phone</string>
+    <string name="no_sessions">None yet</string>
+    <string name="pause_15">Pause 15 min</string>
+    <string name="resume">Resume</string>
+    <string name="hazard">Hazard</string>
+    <string name="mark_urgent">Mark urgent</string>
+    <string name="urgent_recording">Urgent. Sending while you record.</string>
+    <string name="wifi_only">Upload on Wi-Fi only (urgent reports always send)</string>
+    <string name="paused_call">Paused for a call. Listening resumes when it ends.</string>
+    <string name="paused_mic_in_use">Another app is using the microphone. Listening resumes when it lets go.</string>
+    <string name="paused_mic_blocked">The microphone is blocked in system settings. Turn microphone access back on.</string>
+    <string name="paused_fault">Microphone error. Tap Resume to try again.</string>
+    <string name="paused_storage">Storage is full. Free some space to resume.</string>
+    <string name="paused_battery">Battery low. Listening resumes when charging or above 15 %.</string>
+    <string name="paused_thermal">The phone is too hot. Listening resumes when it cools down.</string>
+    <string name="notification_hidden">The shift notification is hidden. The shift is still on: stop it here.</string>
+    <!-- Consent and location notice (T2.8; draft until the legal review, 07 §7). Bump
+         consent_notice_version whenever any of this text changes: Start shift is blocked until the
+         worker accepts the new version, and every Session records the version it was made under. -->
+    <string name="consent_notice_version" translatable="false">us-pilot-2026-12-1</string>
+    <string name="consent_notice_title">Before your first shift</string>
+    <string name="consent_notice_p1">Field Crew records spoken field reports for your employer. It listens only during a shift that you start, and you can pause or stop it at any time from the notification, the Quick Settings tile or this app.</string>
+    <string name="consent_notice_p2">Audio: a recording starts only when you press Record (or, when it is turned on, say the wake word). A moment before the start (at most 2 seconds) is kept so your first word isn\'t cut off. Nothing else you or people near you say is stored or sent.</string>
+    <string name="consent_notice_p3">Location: while your shift is on, the app keeps a short trail of where the phone has been, and attaches the location to each report. It does not track you when your shift is off and never asks for background location.</string>
+    <string name="consent_notice_p4">Who sees it: your recordings, their transcripts, the report locations and times go to your employer\'s Field Crew server, where your supervisor and the people your company allows can see them.</string>
+    <string name="consent_notice_p5">Storage: recordings are encrypted on this phone, sent over an encrypted connection, and deleted from the phone after they are uploaded and confirmed (at most 7 days).</string>
+    <string name="consent_notice_p6">The microphone dot in the status bar and the shift notification are always shown while the app can hear you.</string>
+    <string name="consent_notice_agree">I agree</string>
+    <!-- Review conflict (T4.5, 08 §6.5): the server changed a report under the worker's review. -->
+    <string name="conflict_title">Your manager or the system updated this report</string>
+    <string name="conflict_yours">Yours</string>
+    <string name="conflict_theirs">Now</string>
+    <string name="conflict_keep_mine">Keep mine</string>
+    <string name="conflict_use_theirs">Use the updated report</string>
+    <string name="conflict_none">(none)</string>
+    <string name="conflict_key_status">Status</string>
+    <string name="conflict_key_type">Report type</string>
+    <string name="conflict_key_severity">Severity</string>
+    <string name="conflict_key_title">Title</string>
+    <string name="conflict_key_location">Location</string>
+    <string name="conflict_kind_confirm">You confirmed it</string>
+    <string name="conflict_kind_escalate">You confirmed it for dispatch</string>
+    <string name="conflict_kind_discard">You cancelled it</string>
+    <!-- T4.6 -->
+    <string name="reports">Reports</string>
+    <string name="reports_to_review">Reports: %1$d to review</string>
+    <!-- T5.6: the read gate on content screens (10 §4.4, §6.6) -->
+    <string name="gate_title">Reports are locked</string>
+    <string name="gate_needs_auth">Unlock with your fingerprint, PIN, pattern or password to see reports.</string>
+    <string name="gate_reenrolled">Your fingerprints or screen lock changed. Unlock with your PIN, pattern or password.</string>
+    <string name="gate_unlock">Unlock</string>
+    <string name="gate_prompt_title">Unlock reports</string>
+    <string name="gate_no_lock_screen">Set a screen lock on this phone to see reports.</string>
+    <string name="gate_set_lock">Set screen lock</string>
+    <plurals name="gate_offline">
+        <item quantity="one">This phone hasn\'t reached the server in %1$d day. Connect to the internet to see reports.</item>
+        <item quantity="other">This phone hasn\'t reached the server in %1$d days. Connect to the internet to see reports.</item>
+    </plurals>
+    <string name="gate_try_now">Try now</string>
+    <string name="gate_capture_continues">Recording and sending reports keep working.</string>
+    <string name="gate_back">Back</string>
+</resources>

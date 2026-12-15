@@ -1,0 +1,342 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fieldvoice:schema:session-open:1",
+  "title": "SessionOpen",
+  "description": "Body of PUT /sessions/{sid}: what the phone knows when a Session starts, so chunks can upload while it records (hazard fast path, 09 \u00a74.7). Every property is defined exactly as in session-manifest.schema.json (schemas/tests checks this); `audio` drops `chunks` and `gaps_ms_total`, `location` drops `trail_points`. The sealed manifest follows in POST /sessions/{sid}/finalize and must agree with this on the immutable fields.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "session_id",
+    "shift_id",
+    "purpose",
+    "tool",
+    "app",
+    "device",
+    "user_id",
+    "tz",
+    "boot",
+    "created_utc_ms",
+    "start",
+    "engines",
+    "privacy"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "shift_id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "purpose": {
+      "enum": [
+        "report",
+        "slot_answer"
+      ]
+    },
+    "parent_report_id": {
+      "type": "string",
+      "description": "required when purpose = slot_answer"
+    },
+    "slot": {
+      "type": "string"
+    },
+    "tool": {
+      "type": "object",
+      "required": [
+        "id",
+        "version",
+        "pipeline_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "pipeline_id": {
+          "type": "string"
+        },
+        "report_type_hint": {
+          "type": "string"
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "required": [
+        "package",
+        "version_name",
+        "version_code",
+        "sdk_version"
+      ],
+      "properties": {
+        "package": {
+          "type": "string"
+        },
+        "version_name": {
+          "type": "string"
+        },
+        "version_code": {
+          "type": "integer"
+        },
+        "sdk_version": {
+          "type": "string"
+        }
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": [
+        "device_id",
+        "manufacturer",
+        "model",
+        "android_sdk"
+      ],
+      "properties": {
+        "device_id": {
+          "type": "string",
+          "description": "server-issued device registration id, not a hardware id"
+        },
+        "manufacturer": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "android_sdk": {
+          "type": "integer"
+        },
+        "page_size": {
+          "type": "integer"
+        }
+      }
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "org_id": {
+      "type": "string"
+    },
+    "locale": {
+      "type": "string",
+      "description": "BCP-47 UI locale, e.g. en-US"
+    },
+    "tz": {
+      "type": "string",
+      "description": "IANA zone at session start"
+    },
+    "boot": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "created_utc_ms": {
+      "type": "integer"
+    },
+    "start": {
+      "type": "object",
+      "required": [
+        "trigger",
+        "mono_ns",
+        "epoch",
+        "frame",
+        "pre_roll_ms"
+      ],
+      "properties": {
+        "trigger": {
+          "enum": [
+            "app_button",
+            "notification",
+            "widget",
+            "tile",
+            "media_button",
+            "wake_word",
+            "voice_command",
+            "system"
+          ]
+        },
+        "mono_ns": {
+          "type": "integer"
+        },
+        "epoch": {
+          "type": "integer"
+        },
+        "frame": {
+          "type": "integer"
+        },
+        "pre_roll_ms": {
+          "type": "integer"
+        },
+        "speech_start_frame": {
+          "type": "integer",
+          "description": "wake end frame; server trims before this"
+        }
+      }
+    },
+    "urgent_hint": {
+      "type": "boolean",
+      "default": false
+    },
+    "audio": {
+      "type": "object",
+      "required": [
+        "codec",
+        "sample_rate",
+        "channels",
+        "bits",
+        "source",
+        "chunk_ms"
+      ],
+      "properties": {
+        "codec": {
+          "const": "flac"
+        },
+        "sample_rate": {
+          "const": 16000
+        },
+        "channels": {
+          "const": 1
+        },
+        "bits": {
+          "const": 16
+        },
+        "source": {
+          "enum": [
+            "voice_recognition",
+            "unprocessed",
+            "mic"
+          ]
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "epoch",
+              "device_type"
+            ],
+            "properties": {
+              "epoch": {
+                "type": "integer"
+              },
+              "device_type": {
+                "type": "string"
+              },
+              "device_name": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "chunk_ms": {
+          "const": 30000
+        }
+      }
+    },
+    "engines": {
+      "type": "object",
+      "required": [
+        "wake",
+        "vad"
+      ],
+      "properties": {
+        "wake": {
+          "type": "object",
+          "required": [
+            "id",
+            "model_id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "model_id": {
+              "type": "string"
+            }
+          }
+        },
+        "vad": {
+          "type": "object",
+          "required": [
+            "id",
+            "model_id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "model_id": {
+              "type": "string"
+            }
+          }
+        },
+        "draft_asr": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "model_id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "location": {
+      "type": "object",
+      "properties": {
+        "permission": {
+          "enum": [
+            "fine",
+            "coarse",
+            "none"
+          ]
+        },
+        "services_on": {
+          "type": "boolean"
+        },
+        "trail_from_mono_ns": {
+          "type": "integer"
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "required": [
+        "consent_notice_version",
+        "retention_class"
+      ],
+      "properties": {
+        "consent_notice_version": {
+          "type": "string"
+        },
+        "retention_class": {
+          "type": "string"
+        },
+        "legal_hold": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "purpose": {
+        "const": "slot_answer"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "parent_report_id",
+      "slot"
+    ]
+  }
+}

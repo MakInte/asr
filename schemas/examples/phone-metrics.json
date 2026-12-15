@@ -1,0 +1,100 @@
+{
+  "resourceMetrics": [
+    {
+      "resource": {
+        "attributes": [
+          { "key": "service.name", "value": { "stringValue": "fieldvoice-android" } },
+          { "key": "service.version", "value": { "stringValue": "0.1.0" } },
+          { "key": "os.version", "value": { "stringValue": "36" } }
+        ]
+      },
+      "scopeMetrics": [
+        {
+          "scope": { "name": "fieldvoice.phone", "version": "1" },
+          "metrics": [
+            {
+              "name": "fv.phone.speech_end_to_report",
+              "unit": "ms",
+              "histogram": {
+                "aggregationTemporality": 1,
+                "dataPoints": [
+                  {
+                    "attributes": [ { "key": "urgent", "value": { "boolValue": true } } ],
+                    "startTimeUnixNano": "1765390050000000000",
+                    "timeUnixNano": "1765390090000000000",
+                    "count": "2",
+                    "sum": 61200,
+                    "min": 21500,
+                    "max": 39700,
+                    "bucketCounts": ["0", "0", "0", "0", "0", "1", "1", "0", "0", "0", "0", "0", "0"],
+                    "explicitBounds": [1000, 2000, 5000, 10000, 20000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "fv.phone.upload_queue_lag",
+              "unit": "ms",
+              "histogram": {
+                "aggregationTemporality": 1,
+                "dataPoints": [
+                  {
+                    "attributes": [ { "key": "urgent", "value": { "boolValue": true } } ],
+                    "startTimeUnixNano": "1765390048000000000",
+                    "timeUnixNano": "1765390048000000000",
+                    "count": "1",
+                    "sum": 3400,
+                    "min": 3400,
+                    "max": 3400,
+                    "bucketCounts": ["0", "0", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0"],
+                    "explicitBounds": [1000, 2000, 5000, 10000, 20000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "fv.phone.shift_battery_used",
+              "unit": "%",
+              "histogram": {
+                "aggregationTemporality": 1,
+                "dataPoints": [
+                  {
+                    "attributes": [ { "key": "charged", "value": { "boolValue": false } } ],
+                    "startTimeUnixNano": "1765419000000000000",
+                    "timeUnixNano": "1765419000000000000",
+                    "count": "1",
+                    "sum": 11,
+                    "min": 11,
+                    "max": 11,
+                    "bucketCounts": ["0", "0", "0", "0", "1", "0", "0", "0", "0", "0"],
+                    "explicitBounds": [1, 2, 5, 10, 15, 20, 30, 50, 75]
+                  }
+                ]
+              }
+            },
+            {
+              "name": "fv.phone.shift_duration",
+              "unit": "min",
+              "histogram": {
+                "aggregationTemporality": 1,
+                "dataPoints": [
+                  {
+                    "attributes": [],
+                    "startTimeUnixNano": "1765419000000000000",
+                    "timeUnixNano": "1765419000000000000",
+                    "count": "1",
+                    "sum": 512,
+                    "min": 512,
+                    "max": 512,
+                    "bucketCounts": ["0", "0", "0", "0", "0", "0", "1", "0", "0"],
+                    "explicitBounds": [30, 60, 120, 240, 360, 480, 600, 720]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

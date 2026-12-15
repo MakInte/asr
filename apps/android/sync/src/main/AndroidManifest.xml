@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <!-- AppAuth's redirect catcher (T2.5). Replaces the library's declaration, which matches any host
+             of a `${appAuthRedirectScheme}` placeholder, with exactly the redirect URI registered on the
+             realm's fieldvoice-android client (AuthConfig.REDIRECT_URI). Exported because the browser
+             delivers the redirect; AppAuth checks `state` and the PKCE verifier binds the code to this
+             install. Allowlisted in the app's checkDebugMergedManifest. -->
+        <activity
+            android:name="net.openid.appauth.RedirectUriReceiverActivity"
+            android:exported="true"
+            tools:node="replace">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="fieldvoice" android:host="oauth2redirect" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -1,0 +1,78 @@
+# Development server (plan 13 T2.4, P9)
+
+Docker Compose on the Mac, reached by the phone through an HTTPS tunnel. Services: Postgres 18 + PostGIS 3.7 (`db`), Garage S3 (`s3`), Keycloak 26.8 with the dev realm (`idp`), the api (`api`, plus a one-shot `migrate`), and Caddy on `127.0.0.1:8088` routing `/api/*` and `/auth/*`.
+
+```sh
+deploy/gen-env.sh                 # once: deploy/.env with random secrets (gitignored)
+# edit FV_PUBLIC_URL in deploy/.env to the tunnel's https origin (see below)
+deploy/up.sh                      # compose up --build, Garage layout/key/bucket, waits for /healthz and Keycloak
+deploy/tunnel.sh cloudflare       # or: deploy/tunnel.sh tailscale
+docker compose -f deploy/docker-compose.yml down       # add -v to wipe the database and objects
+```
+
+The phone then uses `${FV_PUBLIC_URL}/api/v1` and the issuer `${FV_PUBLIC_URL}/auth/realms/fieldvoice`. Dev users `worker` and `supervisor` (password `FV_DEV_PASSWORD`) are members of the Keycloak organization `dev-org`, which `migrate` seeds as the api's org. A token for curl (dev realm only):
+
+```sh
+curl -s -X POST "$FV_PUBLIC_URL/auth/realms/fieldvoice/protocol/openid-connect/token" \
+  -d grant_type=password -d client_id=fieldvoice-dev-cli -d username=worker \
+  --data-urlencode "password=$FV_DEV_PASSWORD" -d 'scope=openid read organization'   # or: scope=upload organization
+```
+
+That token is a plain bearer token, which the api refuses while the dev org requires DPoP (below); run `fieldvoice-admin require-dpop dev-org off` in the `api` container to use it with curl.
+
+The phone (T2.5) signs in with the public PKCE client `fieldvoice-android` (redirect `fieldvoice://oauth2redirect`) and holds two grants: `openid read organization` (online session: idle 7 d, max 30 d) and `upload organization offline_access` (offline session: idle 30 d, max 90 d). For an emulator against a local stack, set `FV_PUBLIC_URL=http://localhost:8088` and run `adb reverse tcp:8088 tcp:8088` (the debug build's default `fv_public_url`).
+
+`fieldvoice-android` requires DPoP-bound tokens (T5.1): every token request carries a proof signed by the phone's device key, and Keycloak binds both grants to that key (`cnf.jkt`). `uv run python ../../deploy/dpop-spike.py` (from `services/api`) checks Keycloak's binding rules with the dev CLI client. The realm is imported only when Keycloak first starts, so a stack created before T5.1 needs the setting applied by hand:
+
+```sh
+KC=/opt/keycloak/bin/kcadm.sh; docker exec fieldvoice-idp-1 $KC config credentials --server http://localhost:8080/auth --realm master --user admin --password "$KC_ADMIN_PASSWORD"
+ID=$(docker exec fieldvoice-idp-1 $KC get clients -r fieldvoice -q clientId=fieldvoice-android --fields id --format csv --noquotes)
+docker exec fieldvoice-idp-1 $KC update clients/$ID -r fieldvoice -s 'attributes."dpop.bound.access.tokens"=true'
+```
+
+The API checks those tokens' proofs too (T5.2): calls come as `Authorization: DPoP <at>` with a proof naming `FV_PUBLIC_URL` plus the path, the key must be the one the device enrolled, and every response carries the `DPoP-Nonce` for the next proof. `migrate` turns DPoP on for the dev org, so bearer tokens are refused there; `FV_DEV_ORG_DPOP=off` (or `fieldvoice-admin require-dpop dev-org off`) turns it off. Each proof's `jti` is recorded in Postgres (`app.dpop_jti`), so a replay is refused by any worker; `FV_DPOP_NONCE_SECRET` signs the nonces and must be the same for every api worker and replica. An `.env` from before T5.2 lacks it: `echo "FV_DPOP_NONCE_SECRET=$(openssl rand -hex 32)" >> deploy/.env`.
+
+Enrolment checks the device key's attestation (T5.3). The phone fetches a challenge (`GET /api/v1/devices/attestation-challenge`, keyed from `FV_DPOP_NONCE_SECRET`) before it makes its key, and `POST /devices` verifies the chain: Google's roots (bundled in the api), Google's revocation list (fetched by the api, so it needs outbound HTTPS), the challenge, the key, the security level, the boot state and `FV_ATTESTATION_APPS`. The dev stack sets `FV_ATTESTATION_ALLOW_SOFTWARE=true` so the emulator's software attestation passes; never set it in production. A refused enrolment answers 403 `attestation_failed` with the reason and the install id; `fieldvoice-admin allow-unattested dev-org <install_id> <reason>` (in the `api` container) lets that install enrol once, and the api logs it. An `.env` from before T5.3 lacks `FV_ATTESTATION_APPS`: add `fieldvoice.app.fieldcrew:<digest>,fieldvoice.capture.sdk.test:<digest>`, where the digest is the lower-case hex SHA-256 of the debug keystore Gradle signs with (`keytool -list -v -keystore ~/.config/.android/debug.keystore -storepass android`, or `~/.android/debug.keystore`). A `wrong_app` refusal names the package and digest the phone attested.
+
+Finalize is signed both ways (T5.4). The phone sends `manifest_jws`, its device key's signature over the manifest's RFC 8785 (JCS) bytes, and the api refuses a manifest the session's device didn't sign (422 `manifest_signature_invalid`). The api signs each finalize receipt with the org's receipt key, derived from `FV_RECEIPT_KEY_SECRET`; the phone pins that key at enrolment and accepts no receipt signed by another. Never change the secret: every pinned phone would reject the receipts (the api refuses to sign with a key that no longer matches the stored kid). To rotate, run `fieldvoice-admin rotate-receipt-key dev-org` in the `api` container: the new key is endorsed by the old one, and phones follow the endorsement. An `.env` from before T5.4 lacks the secret: add `FV_RECEIPT_KEY_SECRET=$(openssl rand -hex 32)`.
+
+Hardened mode (T5.7, T5.8) is off until the org has an upload key. Make one in the unwrap service, the KMS stand-in that alone holds upload private keys (volume `unwrap-keys`, mode 0600), and register its public half:
+
+```sh
+made=$(docker compose exec -T unwrap fieldvoice-unwrap keygen)
+docker compose exec -T api fieldvoice-admin add-upload-key dev-org "$made"
+```
+
+Each later enrolment or check-in returns the newest key signed by the org's receipt key, and an API 35+ phone then seals each new Session's data key to its own `K_read` and to that key (the manifest's `enc`). Its chunks upload as FVE1 ciphertext; at completion the API sends the wrapped key to the unwrap service (`FV_UNWRAP_URL`, bearer `FV_UNWRAP_TOKEN`), decrypts every chunk, checks it against the manifest's plaintext digests, and only then signs the receipt. If the unwrap service is down, finalize answers 503 and the phone retries. `fieldvoice-admin create-upload-key SLUG PEM_OUT` still exists for tests and one-off keys; its PEM is of no use to the API unless it is placed in the unwrap volume as `<kid>.pem`. An existing `deploy/.env` needs `FV_UNWRAP_TOKEN=$(openssl rand -hex 32)` appended.
+
+`postgis/postgis` publishes amd64 images only; on Apple silicon `db` runs emulated (`platform: linux/amd64`).
+
+Metrics (T5.18): the `otel` service is an OpenTelemetry collector (contrib 0.166.0, `otel-collector.yaml`). The api sends it its own histograms over OTLP (`FV_OTEL_ENDPOINT`): `fv_speech_end_to_report_seconds` (the phone's end of speech, computed from the manifest exactly as the phone does, to the report committed) and `fv_session_e2e_seconds` (finalize to report). Phones post their own metrics to the api (`POST /api/v1/telemetry/metrics`), which refuses anything outside `schemas/phone-metrics.schema.json` and passes the rest on: `fv_phone_speech_end_to_report_milliseconds`, `fv_phone_upload_queue_lag_milliseconds`, `fv_phone_shift_battery_used_percent`, `fv_phone_shift_duration_minutes`. The phone sends delta histograms; the collector's `deltatocumulative` turns them into running totals. Read them on loopback: `curl -s http://127.0.0.1:8889/metrics | grep '^fv_'` (`FV_METRICS_PORT`). The totals live in the collector's memory and start again at zero when it restarts.
+
+## Environment (`deploy/.env`)
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `FV_PUBLIC_URL` | idp, api | Public https origin, no trailing slash. **Must be stable**: Keycloak puts it in every token's `iss`, and the api checks `iss` = `$FV_PUBLIC_URL/auth/realms/fieldvoice`. `http://localhost:8088` for local-only use |
+| `FV_HTTP_PORT` | caddy | Loopback port Caddy listens on (default 8088) |
+| `FV_METRICS_PORT` | otel | Loopback port of the collector's Prometheus page (default 8889) |
+| `FV_SITE_ADDRESS` | caddy | Only on a VM where Caddy terminates TLS: its hostname. Default `:80` (TLS ends at the tunnel) |
+| `FV_DB_SUPERUSER_PASSWORD` | db | Postgres superuser; used only by the init script |
+| `FV_DB_MIGRATE_PASSWORD` | db, migrate | `fv_migrate`, which runs Alembic as `fv_owner` |
+| `FV_DB_APP_PASSWORD` | db, api | `fv_app`: the api's runtime role. Not an owner, `NOBYPASSRLS`; the api refuses to start otherwise |
+| `KC_DB_PASSWORD`, `KC_ADMIN_PASSWORD` | db, idp | Keycloak's own database role, and the bootstrap admin (`admin`) |
+| `FV_DEV_PASSWORD` | idp | Password of the dev realm users (substituted into the realm import) |
+| `FV_DEV_ORG_ALIAS` | migrate | Keycloak organization alias seeded as the api's org (default `dev-org`) |
+| `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | s3 | Garage node secrets (32-byte hex; any string) |
+| `FV_S3_ACCESS_KEY_ID`, `FV_S3_SECRET_ACCESS_KEY` | s3, api | The api's Garage key (`GK` + 24 hex; 64 hex), imported by `garage-init.sh` |
+| `CLOUDFLARE_TUNNEL_TOKEN` | tunnel | Named Cloudflare Tunnel token; its public hostname routes to `http://caddy:80` |
+
+The api reads `FV_*` settings (`services/api/src/fieldvoice_api/settings.py`); Compose sets them from the table above. Others with defaults: `FV_URGENT_HINTS_PER_DEVICE_PER_HOUR` (10, 12 R7), `FV_MAX_CHUNK_BYTES` (8 MiB), `FV_MAX_NDJSON_BYTES` (5 MiB), `FV_STORE` (`s3` or `file` with `FV_FILE_STORE_ROOT`).
+
+## Tunnel
+
+Quick tunnels (`trycloudflare.com`) change hostname every run, which breaks the token issuer, so `tunnel.sh` supports only a **named Cloudflare Tunnel** (runs `cloudflared` as the Compose `tunnel` profile) or **Tailscale Funnel** (`https://<machine>.<tailnet>.ts.net`, runs on the Mac). Set `FV_PUBLIC_URL` first, then `up.sh`, then `tunnel.sh`.
+
+## Tests
+
+`cd services/api && uv run pytest -q`. DB tests use `FV_TEST_PG_URL` (a superuser URL, as in CI) or start a throwaway `postgis/postgis:18-3.7` container with the Docker CLI; without either they skip with the reason.

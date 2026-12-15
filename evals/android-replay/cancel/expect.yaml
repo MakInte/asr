@@ -1,0 +1,8 @@
+sessions:
+  - trigger: wake_word
+    start: {at: wake.onset, tol: 0.15}
+    end_reason: cancelled
+    events: {cancel: 1}
+shift:
+  final: idle
+  said: [discarded_undo]

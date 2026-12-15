@@ -1,0 +1,323 @@
+package fieldvoice.sync.api
+
+import fieldvoice.core.model.review.GeoPoint
+import fieldvoice.core.model.review.GeoVerdict
+import fieldvoice.core.model.review.ProcessingState
+import fieldvoice.core.model.review.ReviewBundle
+import fieldvoice.core.model.review.Severity
+import fieldvoice.core.model.session.FieldVoiceJson
+import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.core.model.session.SessionOpen
+import fieldvoice.core.model.session.TrailPoint
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ApiClientTest {
+    private val schemas = File(System.getProperty("fieldvoice.schemasDir") ?: error("fieldvoice.schemasDir not set"))
+    private val exampleSession = schemas.resolve("examples").listFiles()!!.single { it.name.startsWith("session-") }
+    private val sid = "01JF3Z8Q4K7M2N5P8R1S3T6V9W"
+
+    private lateinit var server: MockWebServer
+    private lateinit var upload: UploadClient
+    private lateinit var read: ReadClient
+    private val http = OkHttpClient.Builder().readTimeout(5, TimeUnit.SECONDS).build()
+
+    @Before fun setUp() {
+        server = MockWebServer().apply { start() }
+        upload = UploadClient(server.url("/api/v1/"), http) { "upload-token" }
+        read = ReadClient(server.url("/api/v1/"), http) { "read-token" }
+    }
+
+    @After fun tearDown() = server.close()
+
+    private fun respond(code: Int, body: String = "", contentType: String = "application/json", vararg headers: Pair<String, String>) =
+        server.enqueue(
+            MockResponse.Builder().code(code).body(body).addHeader("Content-Type", contentType)
+                .apply { headers.forEach { (k, v) -> addHeader(k, v) } }.build(),
+        )
+
+    private fun problem(status: Int, code: String) =
+        """{"type":"https://errors.fieldvoice.invalid/$code","title":"$code","status":$status,"code":"$code","request_id":"req_1"}"""
+
+    private fun taken(): RecordedRequest = server.takeRequest(5, TimeUnit.SECONDS)!!
+
+    private fun receipt(status: String, seq: Int = 3) = """{"status":"$status","seq":$seq,"sha256":"${"a".repeat(64)}"}"""
+
+    // ---- chunk upload --------------------------------------------------------------------------------
+
+    @Test fun `putChunk sends the RFC 9530 digest, the clock headers and the upload token`() {
+        respond(201, receipt("stored"))
+        val flac = "fLaC fake chunk bytes".toByteArray()
+
+        val result = upload.putChunk(sid, seq = 3, body = flac, offsetMs = 60_000, durationMs = 30_000)
+
+        assertIs<UploadResult.Stored<ChunkReceipt>>(result)
+        assertEquals(3, result.receipt.seq)
+        val req = taken()
+        assertEquals("PUT", req.method)
+        assertEquals("/api/v1/sessions/$sid/chunks/3", req.url.encodedPath)
+        val sha = MessageDigest.getInstance("SHA-256").digest(flac)
+        assertEquals("sha-256=:${Base64.getEncoder().encodeToString(sha)}:", req.headers["Repr-Digest"])
+        assertTrue(Regex("^sha-256=:[A-Za-z0-9+/]{43}=:$").matches(req.headers["Repr-Digest"]!!))
+        assertEquals("60000", req.headers["X-Chunk-Offset-Ms"])
+        assertEquals("30000", req.headers["X-Chunk-Duration-Ms"])
+        assertEquals("audio/flac", req.headers["Content-Type"])
+        assertEquals("Bearer upload-token", req.headers["Authorization"])
+        assertTrue(flac.contentEquals(req.body!!.toByteArray()))
+    }
+
+    @Test fun `reprDigest matches a known vector`() {
+        assertEquals("sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:", reprDigest("hello".toByteArray()))
+    }
+
+    @Test fun `200 is a duplicate, which is durable`() {
+        respond(200, receipt("duplicate"))
+        val result = upload.putChunk(sid, 3, byteArrayOf(1), 0, 1)
+        assertIs<UploadResult.Duplicate<ChunkReceipt>>(result)
+        assertEquals(ReceiptStatus.DUPLICATE, result.receipt.status)
+        assertTrue(result.isDurable)
+    }
+
+    @Test fun `409 is a conflict, not a retryable failure`() {
+        respond(409, problem(409, "chunk_digest_mismatch"), "application/problem+json")
+        val result = upload.putChunk(sid, 3, byteArrayOf(2), 0, 1)
+        assertIs<UploadResult.Conflict>(result)
+        assertEquals("chunk_digest_mismatch", result.problem?.code)
+        assertEquals("req_1", result.problem?.requestId)
+        assertTrue(!result.isDurable)
+    }
+
+    @Test fun `422 digest mismatch is a permanent failure, 503 is retryable with Retry-After`() {
+        respond(422, problem(422, "digest_mismatch"), "application/problem+json")
+        val bad = upload.putChunk(sid, 3, byteArrayOf(3), 0, 1)
+        assertIs<ApiFailure.Http>(bad)
+        assertEquals("digest_mismatch", bad.problem?.code)
+        assertTrue(!bad.retryable)
+
+        respond(503, problem(503, "dependency_unavailable"), "application/problem+json", "Retry-After" to "30")
+        val down = upload.putChunk(sid, 3, byteArrayOf(3), 0, 1)
+        assertIs<ApiFailure.Http>(down)
+        assertTrue(down.retryable)
+        assertEquals(30L, down.retryAfterSeconds)
+    }
+
+    @Test fun `a non-problem error body still gives a typed failure`() {
+        respond(502, "<html>bad gateway</html>", "text/html")
+        val result = upload.putChunk(sid, 1, byteArrayOf(0), 0, 1)
+        assertIs<ApiFailure.Http>(result)
+        assertNull(result.problem)
+        assertTrue(result.retryable)
+    }
+
+    @Test fun `network errors are retryable failures`() {
+        server.close()
+        val result = upload.putChunk(sid, 1, byteArrayOf(0), 0, 1)
+        assertIs<ApiFailure.Network>(result)
+        assertTrue(result.retryable)
+    }
+
+    @Test fun `an empty token slot sends nothing`() {
+        val noToken = UploadClient(server.url("/api/v1/"), http) { null }
+        assertEquals(ApiFailure.NoCredential, noToken.putChunk(sid, 1, byteArrayOf(0), 0, 1))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test fun `headChunk maps 200 and 404`() {
+        respond(200, "", "audio/flac", "Repr-Digest" to "sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:")
+        val present = upload.headChunk(sid, 1)
+        assertIs<HeadChunkResult.Present>(present)
+        assertEquals("sha-256=:LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ=:", present.reprDigest)
+        assertEquals("HEAD", taken().method)
+
+        respond(404)
+        assertEquals(HeadChunkResult.Absent, upload.headChunk(sid, 2))
+    }
+
+    // ---- session, events, trail, finalize ------------------------------------------------------------
+
+    @Test fun `putSession sends the start-time open body as written by core-model`() {
+        val openJson = exampleSession.resolve("open.json").readText()
+        val open = FieldVoiceJson.decodeFromString(SessionOpen.serializer(), openJson)
+        respond(201, """{"id":"$sid","state":"receiving","device_id":"dev_7Q2","user_id":"usr_41","urgent":true,"urgent_throttled":false}""")
+
+        val result = upload.putSession(open)
+
+        assertIs<ApiResult.Ok<ServerSession>>(result)
+        assertEquals(201, result.status)
+        assertEquals(false, result.value.urgentThrottled)
+        val req = taken()
+        assertEquals("/api/v1/sessions/$sid", req.url.encodedPath)
+        assertEquals(Json.parseToJsonElement(openJson), Json.parseToJsonElement(req.body!!.utf8()))
+    }
+
+    @Test fun `putEvents and putTrailBatch send NDJSON with a digest`() {
+        respond(201, """{"status":"stored","part":1,"sha256":"${"b".repeat(64)}"}""")
+        val events = exampleSession.resolve("events.jsonl").readBytes()
+        assertIs<UploadResult.Stored<PartReceipt>>(upload.putEvents(sid, 1, events))
+        taken().let {
+            assertEquals("/api/v1/sessions/$sid/events/1", it.url.encodedPath)
+            assertEquals("application/x-ndjson", it.headers["Content-Type"])
+            assertEquals(reprDigest(events), it.headers["Repr-Digest"])
+        }
+
+        val points = exampleSession.resolve("trail.jsonl").readLines().filter(String::isNotBlank)
+            .map { FieldVoiceJson.decodeFromString(TrailPoint.serializer(), it) }
+        val batch = "01JF3Z9A0B1C2D3E4F5G6H7J8K"
+        respond(200, """{"status":"duplicate","batch_id":"$batch","points":${points.size}}""")
+        assertIs<UploadResult.Duplicate<TrailReceipt>>(upload.putTrailBatch("dev_7Q2", batch, points))
+        taken().let {
+            assertEquals("/api/v1/devices/dev_7Q2/trail/$batch", it.url.encodedPath)
+            val lines = it.body!!.utf8().split("\n").filter(String::isNotEmpty)
+            assertEquals(points, lines.map { l -> FieldVoiceJson.decodeFromString(TrailPoint.serializer(), l) })
+            assertEquals(reprDigest(it.body!!.toByteArray()), it.headers["Repr-Digest"])
+        }
+    }
+
+    @Test fun `finalize sends the manifest signature and surfaces 202 missing parts and the signed receipt`() {
+        val session = """{"id":"$sid","state":"receiving","device_id":"d","user_id":"u","missing":[2]}"""
+        respond(202, """{"session":$session,"receipt":null}""")
+        val manifestJson = exampleSession.resolve("manifest.json").readText()
+        val request = FinalizeRequest(FieldVoiceJson.decodeFromString(SessionManifest.serializer(), manifestJson), manifestJws = "aGVhZGVy..c2ln", eventsParts = 1)
+        val partial = upload.finalizeSession(sid, request)
+        assertIs<ApiResult.Ok<FinalizeResponse>>(partial)
+        assertEquals(202, partial.status)
+        assertEquals(listOf(2), partial.value.session.missing)
+        assertNull(partial.value.receipt)
+        val sent = Json.parseToJsonElement(taken().body!!.utf8()).jsonObject
+        assertEquals(setOf("manifest", "manifest_jws", "events_parts"), sent.keys)
+        assertEquals("aGVhZGVy..c2ln", sent["manifest_jws"]!!.jsonPrimitive.content)
+        assertEquals(Json.parseToJsonElement(manifestJson), sent["manifest"])
+
+        val receipt = """{"session_id":"$sid","chunks":[{"seq":1,"sha256":"${"a".repeat(64)}"}],"manifest_sha256":"${"c".repeat(64)}","stored_at":"2026-12-10T12:00:00Z","jws":"h.p.s","endorsements":["e.f.g"]}"""
+        respond(200, """{"session":${session.replace("\"missing\":[2]", "\"missing\":[]")},"receipt":$receipt}""")
+        val done = upload.finalizeSession(sid, request)
+        assertIs<ApiResult.Ok<FinalizeResponse>>(done)
+        assertEquals(200, done.status)
+        assertEquals("h.p.s", done.value.receipt!!.jws)
+        assertEquals(listOf("e.f.g"), done.value.receipt!!.endorsements)
+    }
+
+    // ---- read side ----------------------------------------------------------------------------------
+
+    @Test fun `getSessionResult decodes the review-bundle fixtures`() {
+        val fixtures = schemas.resolve("fixtures/review-bundle").listFiles()!!.filter { it.extension == "json" }.sorted()
+        assertTrue(fixtures.isNotEmpty())
+        for (fixture in fixtures) {
+            respond(200, fixture.readText())
+            val result = read.getSessionResult(sid)
+            assertIs<ApiResult.Ok<ReviewBundle>>(result, fixture.name)
+            assertEquals(
+                FieldVoiceJson.decodeFromString(ReviewBundle.serializer(), fixture.readText()),
+                result.value,
+            )
+            val req = taken()
+            assertEquals("/api/v1/sessions/$sid/result", req.url.encodedPath)
+            assertEquals("Bearer read-token", req.headers["Authorization"])
+        }
+    }
+
+    @Test fun `hazard-pin fixture has the fields the review screen needs`() {
+        respond(200, schemas.resolve("fixtures/review-bundle/hazard-pin.json").readText())
+        val bundle = (read.getSessionResult(sid) as ApiResult.Ok).value
+        assertEquals(ProcessingState.PROCESSED, bundle.session.state)
+        val report = bundle.reports.single()
+        assertEquals(Severity.HIGH, report.severity)
+        assertEquals(GeoVerdict.PIN, report.location?.verdict)
+    }
+
+    @Test fun `a 2xx that breaks the contract is a BadResponse`() {
+        respond(200, """{"session":{"id":"x"}}""")
+        val result = read.getSessionResult(sid)
+        assertIs<ApiFailure.BadResponse>(result)
+        assertTrue(!result.retryable)
+    }
+
+    @Test fun `confirmReport sends If-Match and returns the new ETag`() {
+        val report = Json.parseToJsonElement(schemas.resolve("fixtures/review-bundle/hazard-pin.json").readText())
+            .jsonObject["reports"]!!.jsonArray[0].toString()
+        respond(200, report, "application/json", "ETag" to "\"2\"")
+
+        val result = read.confirmReport("rpt_1", reportEtag(1), ConfirmationRequest(ConfirmationAction.CONFIRM, ConfirmationChannel.VOICE), "idem-1")
+
+        assertIs<ApiResult.Ok<*>>(result)
+        assertEquals("\"2\"", result.etag)
+        val req = taken()
+        assertEquals("/api/v1/reports/rpt_1/confirmations", req.url.encodedPath)
+        assertEquals("\"1\"", req.headers["If-Match"])
+        assertEquals("idem-1", req.headers["Idempotency-Key"])
+        assertEquals("""{"action":"confirm","channel":"voice"}""", req.body!!.utf8())
+    }
+
+    @Test fun `412 on a stale ETag is a typed failure`() {
+        respond(412, problem(412, "version_conflict"), "application/problem+json")
+        val result = read.confirmReport("rpt_1", reportEtag(1), ConfirmationRequest(ConfirmationAction.CANCEL, ConfirmationChannel.SCREEN))
+        assertIs<ApiFailure.Http>(result)
+        assertEquals("version_conflict", result.problem?.code)
+    }
+
+    @Test fun `412 carries the current version and report`() {
+        val report = Json.parseToJsonElement(schemas.resolve("fixtures/review-bundle/hazard-pin.json").readText())
+            .jsonObject["reports"]!!.jsonArray[0].jsonObject
+        val body = Json.parseToJsonElement(problem(412, "version_conflict")).jsonObject +
+            mapOf("current_version" to JsonPrimitive(5), "report" to report)
+        respond(412, JsonObject(body).toString(), "application/problem+json")
+
+        val result = read.confirmReport("rpt_1", reportEtag(3), ConfirmationRequest(ConfirmationAction.CONFIRM, ConfirmationChannel.VOICE))
+
+        assertIs<ApiFailure.Http>(result)
+        assertEquals(5, result.problem?.currentVersion)
+        assertEquals(report, result.problem?.report)
+    }
+
+    @Test fun `revision ops use op as discriminator`() {
+        respond(202, """{"revision_id":"rev_1","version":2,"rerun":"extract"}""", "application/json", "ETag" to "\"2\"")
+        val ops = listOf(
+            RevisionOp.MovePin(GeoPoint("Point", listOf(-87.63, 41.88))),
+            RevisionOp.SetField("/fields/asset_id", JsonPrimitive("P-4471")),
+            RevisionOp.SetSeverity(Severity.CRITICAL),
+        )
+        val result = read.reviseReport("rpt_1", reportEtag(1), RevisionRequest(ops, reason = "worker_edit"))
+        assertIs<ApiResult.Ok<RevisionAccepted>>(result)
+        assertEquals("extract", result.value.rerun)
+        val sent = Json.parseToJsonElement(taken().body!!.utf8()).jsonObject["ops"]!!.jsonArray
+        assertEquals(listOf("move_pin", "set_field", "set_severity"), sent.map { it.jsonObject["op"]!!.jsonPrimitive.content })
+        assertEquals("critical", sent[2].jsonObject["severity"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `registerDevice and putPushToken`() {
+        respond(201, """{"device_id":"dev_7Q2","enrolled_at":"2026-12-10T12:00:00Z"}""")
+        val reg = DeviceRegistration("inst-1", "android", "Google", "Pixel 7a", 36, "0.1.0", "MFkw")
+        val result = read.registerDevice(reg, "idem-2")
+        assertIs<ApiResult.Ok<Device>>(result)
+        assertEquals("dev_7Q2", result.value.deviceId)
+        val sent = Json.parseToJsonElement(taken().body!!.utf8()).jsonObject
+        assertEquals("android", sent["platform"]!!.jsonPrimitive.content)
+        assertEquals(36, sent["os_sdk"]!!.jsonPrimitive.content.toInt())
+
+        respond(204)
+        assertIs<ApiResult.Ok<Unit>>(read.putPushToken("dev_7Q2", "fcm-abc"))
+        taken().let {
+            assertEquals("/api/v1/devices/dev_7Q2/push-token", it.url.encodedPath)
+            assertEquals("""{"fcm_token":"fcm-abc"}""", it.body!!.utf8())
+        }
+    }
+}

@@ -1,0 +1,232 @@
+"""T0.7: openapi.yaml lints, every $ref resolves, credentials follow 12 R5, and nothing remote can start capture (12 R10).
+
+Run: uv run --no-project --with pytest --with jsonschema --with pyyaml --with openapi-spec-validator pytest schemas
+"""
+import json
+import re
+from pathlib import Path
+from urllib.parse import urldefrag
+
+import pytest
+import yaml
+from openapi_spec_validator import validate as validate_openapi
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC_PATH = ROOT / "openapi.yaml"
+SPEC = yaml.safe_load(SPEC_PATH.read_text())
+METHODS = {"get", "put", "post", "delete", "patch", "head", "options", "trace"}
+
+
+def operations():
+    for path, item in SPEC["paths"].items():
+        for method, op in item.items():
+            if method in METHODS:
+                yield path, method, op
+
+
+OPS = list(operations())
+
+# The plan's minimum slice (13, T0.7). Adding an operation is a deliberate act: update this list.
+EXPECTED = {
+    ("put", "/sessions/{sid}"): "putSession",
+    ("get", "/sessions/{sid}"): "getSession",
+    ("put", "/sessions/{sid}/chunks/{seq}"): "putChunk",
+    ("head", "/sessions/{sid}/chunks/{seq}"): "headChunk",
+    ("put", "/sessions/{sid}/events/{part}"): "putEvents",
+    ("put", "/sessions/{sid}/partial-events"): "putPartialEvents",  # hazard fast path (T3.6)
+    ("put", "/sessions/{sid}/draft"): "putDraft",  # the phone's draft transcript (T5.17)
+    ("post", "/sessions/{sid}/finalize"): "finalizeSession",
+    ("get", "/sessions/{sid}/result"): "getSessionResult",
+    ("get", "/devices/attestation-challenge"): "getAttestationChallenge",  # unauthenticated (T5.3)
+    ("post", "/devices"): "registerDevice",
+    ("put", "/devices/{id}/trail/{batch_id}"): "putTrailBatch",
+    ("put", "/devices/{id}/push-token"): "putPushToken",
+    ("post", "/reports/{rid}/confirmations"): "confirmReport",
+    ("post", "/reports/{rid}/revisions"): "reviseReport",
+    ("post", "/telemetry/metrics"): "postMetrics",  # the phone's metrics, content-free (T5.18)
+}
+
+# 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
+# T3.6 and T5.17; and the phone's metrics, write-only and closed to content, sent by the uploader's worker, T5.18).
+UPLOAD_ONLY_ALLOWED = {"putSession", "putChunk", "headChunk", "putEvents", "putPartialEvents", "putDraft",
+                       "finalizeSession", "putTrailBatch", "postMetrics"}
+
+
+def test_operation_set_is_the_minimum_slice():
+    assert {(m, p): op["operationId"] for p, m, op in OPS} == EXPECTED
+
+
+def test_openapi_document_validates():
+    validate_openapi(SPEC, base_uri=SPEC_PATH.as_uri())
+
+
+# ---- $ref resolution ------------------------------------------------------------------------
+
+_docs: dict[Path, object] = {}
+
+
+def load(path: Path):
+    if path not in _docs:
+        text = path.read_text()
+        _docs[path] = yaml.safe_load(text) if path.suffix in {".yaml", ".yml"} else json.loads(text)
+    return _docs[path]
+
+
+def pointer(doc, frag: str):
+    node = doc
+    for raw in [p for p in frag.lstrip("/").split("/") if p] if frag else []:
+        key = raw.replace("~1", "/").replace("~0", "~")
+        node = node[int(key)] if isinstance(node, list) else node[key]
+    return node
+
+
+def refs(node):
+    if isinstance(node, dict):
+        if isinstance(node.get("$ref"), str):
+            yield node["$ref"]
+        for v in node.values():
+            yield from refs(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from refs(v)
+
+
+def resolve_all(path: Path, seen: set):
+    """Resolve every $ref in `path`, then follow refs into the files it points at."""
+    if path in seen:
+        return
+    seen.add(path)
+    for ref in refs(load(path)):
+        target, frag = urldefrag(ref)
+        file = (path.parent / target).resolve() if target else path
+        assert file.is_file(), f"{path.name}: {ref} -> missing file {file}"
+        try:
+            pointer(load(file), frag)
+        except (KeyError, IndexError, ValueError) as e:
+            raise AssertionError(f"{path.name}: {ref} does not resolve ({e!r})") from None
+        resolve_all(file, seen)
+
+
+def test_every_ref_resolves():
+    seen: set = set()
+    resolve_all(SPEC_PATH, seen)
+    names = {p.name for p in seen}
+    # payloads come from the shared schemas, not copies
+    assert {"session-manifest.schema.json", "session-open.schema.json", "review-bundle.schema.json",
+            "trail-point.schema.json", "session-event.schema.json"} <= names
+
+
+def test_shared_payloads_are_referenced_not_copied():
+    ops = {op["operationId"]: op for _, _, op in OPS}
+    body = lambda op, ct="application/json": op["requestBody"]["content"][ct]
+    # Session opens at start (start-time subset); the sealed manifest arrives with finalize (T2.4).
+    assert body(ops["putSession"])["schema"]["$ref"] == "./session-open.schema.json"
+    fin = SPEC["components"]["schemas"]["FinalizeRequest"]
+    assert body(ops["finalizeSession"])["schema"]["$ref"] == "#/components/schemas/FinalizeRequest"
+    assert fin["properties"]["manifest"]["$ref"] == "./session-manifest.schema.json"
+    assert "manifest" in fin["required"]
+    assert body(ops["putTrailBatch"], "application/x-ndjson")["x-item-schema"]["$ref"] == "./trail-point.schema.json"
+    assert body(ops["putEvents"], "application/x-ndjson")["x-item-schema"]["$ref"] == "./session-event.schema.json"
+    result = ops["getSessionResult"]["responses"]["200"]["content"]["application/json"]["schema"]
+    assert result["$ref"] == "./review-bundle.schema.json"
+
+
+# ---- errors ---------------------------------------------------------------------------------
+
+def test_every_error_is_problem_json():
+    for path, method, op in OPS:
+        for status, resp in op["responses"].items():
+            if int(status) < 400 or method == "head":
+                continue
+            if "$ref" in resp:
+                resp = pointer(SPEC, urldefrag(resp["$ref"])[1])
+            assert list(resp.get("content", {})) == ["application/problem+json"], f"{method} {path} {status}"
+
+
+# ---- credentials (12 R5) --------------------------------------------------------------------
+
+def scopes(op):
+    sec = op.get("security", SPEC["security"])
+    return {s for req in sec for scheme in req.values() for s in scheme}
+
+
+def test_every_operation_declares_security_explicitly():
+    for path, method, op in OPS:
+        assert "security" in op, f"{method} {path}: state which credentials are accepted"
+        assert scopes(op) <= {"upload", "read"}
+
+
+def test_read_only_operations_document_the_403_for_upload_only_tokens():
+    for path, method, op in OPS:
+        if op["security"] == []:
+            continue  # unauthenticated (getAttestationChallenge, T5.3): no token, so none is refused
+        if "upload" not in scopes(op) and method != "head":
+            assert "403" in op["responses"], f"{method} {path}: upload-only token gets 403"
+
+
+def test_upload_only_credential_is_limited_to_uploads():
+    accepts_upload = {op["operationId"] for _, _, op in OPS if "upload" in scopes(op)}
+    assert accepts_upload == UPLOAD_ONLY_ALLOWED
+    for path, method, op in OPS:
+        if method == "get":
+            assert "upload" not in scopes(op), f"upload-only token must not read: {method} {path}"
+
+
+# ---- 12 R10: nothing remote can start capture ----------------------------------------------
+
+FORBIDDEN = {
+    "start", "starts", "begin", "record", "records", "recording", "capture", "captures", "capturing",
+    "listen", "listens", "listening", "mic", "microphone", "unmute", "wake", "arm", "trigger", "remote",
+}
+
+
+def words(text: str) -> set[str]:
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)  # camelCase
+    return {w.lower() for w in re.split(r"[^A-Za-z0-9]+", text) if w}
+
+
+def test_no_operation_can_start_capture():
+    for path, method, op in OPS:
+        for text in (path, op["operationId"], op.get("summary", ""), *op.get("tags", [])):
+            hit = words(text) & FORBIDDEN
+            assert not hit, f"{method} {path}: {hit} in {text!r} (12 R10)"
+
+
+def test_no_server_initiated_channels():
+    # Webhooks and callbacks would let the server call into a client; none are allowed.
+    assert "webhooks" not in SPEC
+    assert "callbacks" not in json.dumps(SPEC)
+    for item in SPEC["paths"].values():
+        assert not (set(item) & {"servers"}), "per-path servers could point at the phone"
+
+
+def test_push_messages_only_ask_the_phone_to_fetch():
+    """10 §0.8: the one push is `{"t": "sync", "v": "1"}`. Any new field or value needs an R10 review."""
+    push = SPEC["components"]["schemas"]["PushMessage"]
+    assert push["additionalProperties"] is False
+    assert set(push["properties"]) == {"t", "v"}, "push content needs an R10 and 10 §7.4 review"
+    assert push["properties"]["t"] == {"const": "sync"}
+    assert not words(push["properties"]["t"]["const"]) & FORBIDDEN
+
+
+def test_no_inline_property_or_enum_mentions_capture():
+    def walk(node, where):
+        if isinstance(node, dict):
+            for key, v in node.items():
+                if where.endswith("properties"):
+                    assert not words(key) & FORBIDDEN, f"property {key!r} at {where}"
+                if key == "enum":
+                    for e in v:
+                        if isinstance(e, str):
+                            assert not words(e) & FORBIDDEN, f"enum value {e!r} at {where}"
+                walk(v, f"{where}/{key}")
+        elif isinstance(node, list):
+            for i, v in enumerate(node):
+                walk(v, f"{where}/{i}")
+    walk(SPEC["paths"], "paths")
+    walk(SPEC["components"], "components")
+
+
+@pytest.mark.parametrize("bad", ["startRecording", "/devices/{id}/listen", "captureNow", "armMic"])
+def test_r10_detector_catches_bad_names(bad):
+    assert words(bad) & FORBIDDEN

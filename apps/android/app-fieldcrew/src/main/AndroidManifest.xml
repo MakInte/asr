@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Explicitly NOT used (08 §8.1): strip them if any library merges them. dataSync has a 6 h/24 h
+         cap on 15+ and must never be used (F13); no background location (10 §0 item 10).
+         Checked on the merged manifest by checkDebugMergedManifest / checkReleaseMergedManifest. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" tools:node="remove" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" tools:node="remove" />
+    <!-- Play restricts it; only a future `enterprise` flavor may declare it (08 §8.2 step 6). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" tools:node="remove" />
+
+    <!-- T5.6: the read gate's unlock prompt (10 §4.4). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- 10 §0.9 / §4.6: no cloud backup and no device-to-device transfer.
+         10 §7.2: cleartext off, system CAs only (network_security_config; the debug build adds
+         loopback-only cleartext for local development, src/debug/res/xml).
+         08 §10: Intent filters are enforced on explicit intents too (36+). -->
+    <application
+        android:name=".FieldCrewApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="false"
+        android:intentMatchingFlags="enforceIntentFilter"
+        tools:targetApi="36">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <!-- Sign-in and "Sign in again" (T2.5). Opened by the app's screen and the notice's PendingIntent.
+             AppAuth's redirect activity is declared by :sync for fieldvoice://oauth2redirect only. -->
+        <activity
+            android:name=".auth.SignInActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+        <!-- FCM (T4.2, 10 §7.4): not exported; Firebase's receiver (guarded by c2dm SEND) starts it.
+             It only enqueues result fetches. -->
+        <service
+            android:name=".push.FieldVoiceMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+    </application>
+</manifest>

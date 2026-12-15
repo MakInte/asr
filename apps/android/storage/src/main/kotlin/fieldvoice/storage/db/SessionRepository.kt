@@ -1,0 +1,487 @@
+package fieldvoice.storage.db
+
+import androidx.room.withTransaction
+import fieldvoice.core.model.session.EndReason
+import fieldvoice.core.model.session.SessionLifecycle
+import fieldvoice.core.model.session.SessionStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.withContext
+
+/** Fields set together with a status change (null = leave as is). */
+data class SessionPatch(
+    val endFrame: Long? = null,
+    val durationMs: Long? = null,
+    val endReason: EndReason? = null,
+    val closingReason: EndReason? = null,
+    val manifestSha256: String? = null,
+    val committedUtcMs: Long? = null,
+    val reportId: String? = null,
+    val lastError: String? = null,
+    val purgeAfterUtcMs: Long? = null,
+    /** T5.5: the receipt JWS, set together with [ackedUtcMs] only after the signature verified. */
+    val receiptJws: String? = null,
+    val ackedUtcMs: Long? = null,
+)
+
+private enum class ReportWrite { NEW, UPDATED, KEPT }
+
+/** What [SessionRepository.storeResult] did. */
+data class StoredResult(
+    /** Reports seen for the first time. */
+    val newReports: List<String>,
+    /** Reports stored at a newer version. */
+    val updatedReports: List<String>,
+    /** The Session moved UPLOADED → RESULT_READY. */
+    val resultReady: Boolean,
+    /** No report: the Session went on to DONE. */
+    val done: Boolean,
+)
+
+/** A chunk whose FLAC is written and hashed (`EncodedChunk` in core-audio, which storage can't see). */
+data class RecordedChunk(
+    val seq: Int,
+    val epoch: Int,
+    val startFrame: Long,
+    val frames: Long,
+    val flacPath: String,
+    val bytes: Long,
+    val sha256: String,
+)
+
+/**
+ * Session rows and their lifecycle (08 §1.6, §3.1). Every status change is a compare-and-set
+ * ([transition]); an illegal `from → to` (not in [SessionLifecycle]) is reported to [onIllegal] and
+ * refused without touching the database. Leases ([acquireLease]) decide which of the two uploaders
+ * (in-service and WorkManager, F4) works on a Session.
+ *
+ * [nowUtcMs] is the wall clock: leases and purge times are wall-clock times as in 08 §3.3.
+ */
+class SessionRepository(
+    private val db: FieldVoiceDatabase,
+    private val nowUtcMs: () -> Long = System::currentTimeMillis,
+    private val onIllegal: (String) -> Unit = {},
+) {
+    private val sessions = db.sessions()
+    private val chunks = db.chunks()
+
+    /** The phone's measurements until they are exported (T5.18). */
+    val metrics: MetricStore = MetricStore(db.metrics())
+
+    /** Inserts a RECORDING row. Returns false if the Session already exists (idempotent restart). */
+    suspend fun createRecording(row: SessionEntity): Boolean {
+        require(row.status == SessionStatus.RECORDING) { "a new Session starts RECORDING, not ${row.status}" }
+        return sessions.insert(row) != -1L
+    }
+
+    suspend fun get(id: String): SessionEntity? = sessions.get(id)
+
+    /**
+     * Compare-and-set: moves [id] to [to] if its status is in [from], applying [patch] in the same
+     * statement. With [leaseOwner], the caller must also hold an unexpired lease. Returns whether the
+     * row changed. Never forces: a lost race just returns false.
+     */
+    suspend fun transition(
+        id: String,
+        from: Set<SessionStatus>,
+        to: SessionStatus,
+        patch: SessionPatch = SessionPatch(),
+        leaseOwner: String? = null,
+    ): Boolean {
+        val illegal = from.filterNot { SessionLifecycle.isLegal(it, to) }
+        if (from.isEmpty() || illegal.isNotEmpty()) {
+            onIllegal("illegal session transition $illegal -> $to for $id")
+            return false
+        }
+        val now = nowUtcMs()
+        return sessions.cas(
+            id = id, from = from.toList(), to = to, now = now, trashPurgeAt = now + TRASH_RETENTION_MS,
+            leaseOwner = leaseOwner, endFrame = patch.endFrame, durationMs = patch.durationMs,
+            endReason = patch.endReason, closingReason = patch.closingReason, manifestSha256 = patch.manifestSha256,
+            committedUtcMs = patch.committedUtcMs, reportId = patch.reportId, lastError = patch.lastError,
+            purgeAfterUtcMs = patch.purgeAfterUtcMs, receiptJws = patch.receiptJws, ackedUtcMs = patch.ackedUtcMs,
+        ) == 1
+    }
+
+    /** CLOSING → SEALED with the manifest digest. Idempotent: true if it is already sealed with that digest. */
+    suspend fun seal(id: String, manifestSha256: String, patch: SessionPatch = SessionPatch()): Boolean {
+        if (transition(id, setOf(SessionStatus.CLOSING), SessionStatus.SEALED, patch.copy(manifestSha256 = manifestSha256))) return true
+        val row = sessions.get(id) ?: return false
+        return row.manifestSha256 == manifestSha256 && row.status != SessionStatus.RECORDING && row.status != SessionStatus.CLOSING
+    }
+
+    /** T5.18: when the Session was first sealed, and the manifest's end of speech (null: unknown). */
+    suspend fun setTiming(id: String, sealedUtcMs: Long = nowUtcMs(), speechEndUtcMs: Long?) {
+        sessions.setTiming(id, sealedUtcMs, speechEndUtcMs)
+    }
+
+    /** Records an encoded chunk and refreshes the Session's totals, atomically. Idempotent per (id, seq). */
+    suspend fun recordChunk(id: String, c: RecordedChunk) = db.withTransaction {
+        val existing = chunks.get(id, c.seq)
+        if (existing?.status == ChunkStatus.UPLOADED) {
+            check(existing.sha256 == c.sha256) { "chunk $id/${c.seq} already uploaded with another digest" }
+        } else {
+            chunks.upsert(
+                AudioChunkEntity(
+                    sessionId = id, seq = c.seq, epoch = c.epoch, startFrame = c.startFrame, frames = c.frames,
+                    status = ChunkStatus.ENCODED, flacPath = c.flacPath, bytes = c.bytes, sha256 = c.sha256,
+                    attempts = existing?.attempts ?: 0,
+                ),
+            )
+        }
+        sessions.refreshChunkTotals(id)
+    }
+
+    /**
+     * Takes the upload lease for [ttlMs] (08 §3.5: 2 min, renewed per chunk). True if [owner] now holds
+     * it. Re-entrant for the same owner; only uploadable statuses (RECORDING, SEALED, UPLOADING) can be leased.
+     */
+    suspend fun acquireLease(id: String, owner: String, ttlMs: Long = LEASE_TTL_MS): Boolean {
+        val now = nowUtcMs()
+        return sessions.acquireLease(id, owner, now, now + ttlMs) == 1
+    }
+
+    /** Extends a lease [owner] still holds; false if it lapsed (stop working on the Session). */
+    suspend fun renewLease(id: String, owner: String, ttlMs: Long = LEASE_TTL_MS): Boolean {
+        val now = nowUtcMs()
+        return sessions.renewLease(id, owner, now, now + ttlMs) == 1
+    }
+
+    suspend fun releaseLease(id: String, owner: String): Boolean = sessions.releaseLease(id, owner) == 1
+
+    /** Sessions with a free or expired lease, urgent first, then oldest first. */
+    suspend fun uploadable(): List<SessionEntity> = sessions.uploadable(nowUtcMs())
+
+    suspend fun openSessions(): List<SessionEntity> = sessions.openSessions()
+
+    fun observeQueue(): Flow<List<SessionEntity>> = sessions.observeQueue()
+
+    // ---- shifts (the session row's foreign key) -------------------------------------------------
+
+    /** Inserts the shift row if it doesn't exist yet. Returns true if inserted. */
+    suspend fun openShift(s: ShiftEntity): Boolean = db.withTransaction {
+        if (db.shifts().get(s.id) != null) false else { db.shifts().upsert(s); true }
+    }
+
+    suspend fun endShift(id: String, status: ShiftStatus = ShiftStatus.ENDED, reason: String? = null): Boolean =
+        db.shifts().end(id, status, nowUtcMs(), reason) == 1
+
+    suspend fun shift(id: String): ShiftEntity? = db.shifts().get(id)
+
+    /** The capture service is alive (08 §2.5 E7): written every 60 s during a shift. */
+    suspend fun heartbeat(id: String, utcMs: Long, monoNs: Long): Boolean = db.shifts().heartbeat(id, utcMs, monoNs) == 1
+
+    suspend fun activeShifts(): List<ShiftEntity> = db.shifts().active()
+
+    suspend fun shiftsEndedBefore(cutoffUtcMs: Long): List<ShiftEntity> = db.shifts().endedBefore(cutoffUtcMs)
+
+    // ---- retention (T2.9, 08 §3.5 RetentionWorker) ------------------------------------------------
+
+    /** TRASHED Sessions whose 24 h undo window is over. */
+    suspend fun purgeDue(): List<SessionEntity> = sessions.purgeDue(nowUtcMs())
+
+    /** Acked Sessions (verified receipt) whose local copy is due: DONE, or acked before [cutoffUtcMs] (T5.5). */
+    suspend fun ackedDue(cutoffUtcMs: Long): List<SessionEntity> = sessions.ackedDue(cutoffUtcMs)
+
+    suspend fun markShredded(id: String): Boolean = sessions.markShredded(id, nowUtcMs()) == 1
+
+    suspend fun deleteDraft(id: String): Int = db.drafts().delete(id)
+
+    /** The on-device draft transcript (T5.16), one per Session; a re-run replaces it. */
+    suspend fun saveDraft(d: DraftTranscriptEntity) = db.drafts().upsert(d)
+
+    suspend fun draft(id: String): DraftTranscriptEntity? = db.drafts().get(id)
+
+    /**
+     * Moves the WAL into the main file and truncates it (10 §4.10 step 4), so deleted rows don't linger
+     * in the log. Returns false if a reader kept part of the WAL busy (the next run tries again).
+     */
+    suspend fun checkpoint(): Boolean = withContext(Dispatchers.IO) {
+        db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").use { c -> c.moveToFirst() && c.getInt(0) == 0 }
+    }
+
+    /** Deletes PURGED tombstones older than [cutoffUtcMs] with their file rows (chunk rows cascade). */
+    suspend fun deleteTombstones(cutoffUtcMs: Long): Int = db.withTransaction {
+        val ids = sessions.tombstonesBefore(cutoffUtcMs)
+        if (ids.isNotEmpty()) db.files().deleteFor(ids)
+        sessions.deleteTombstones(cutoffUtcMs)
+    }
+
+    /** Trail rows older than [cutoffUtcMs] (08 §3.5: shift end + 12 h). */
+    suspend fun deleteTrailBefore(cutoffUtcMs: Long) = db.trail().deleteOlderThan(cutoffUtcMs)
+
+    // ---- upload bookkeeping (T2.6) ----------------------------------------------------------------
+
+    suspend fun chunks(id: String): List<AudioChunkEntity> = chunks.all(id)
+
+    /** ENCODED → UPLOADED once the server holds the chunk (201 or 200 duplicate). */
+    suspend fun markChunkUploaded(id: String, seq: Int): Boolean = chunks.markUploaded(id, seq, nowUtcMs()) == 1
+
+    /** `PUT /sessions/{sid}` was accepted: chunks may follow. */
+    suspend fun markServerAcked(id: String, urgentSent: Boolean = false): Boolean = sessions.markServerAcked(id, urgentSent) == 1
+
+    /** The urgent hint came after the start: the next upload run re-opens the Session with it (T3.6). */
+    suspend fun markUrgent(id: String): Boolean = sessions.markUrgent(id) == 1
+
+    /** A failed upload attempt: count it and keep the error and the next attempt time for support and UI. */
+    suspend fun recordAttempt(id: String, error: String?, nextAttemptUtcMs: Long? = null): Boolean =
+        sessions.recordAttempt(id, error?.take(500), nextAttemptUtcMs) == 1
+
+    suspend fun file(id: String, name: String): SessionFileEntity? = db.files().get(id, name)
+
+    /** Records that [name] (an events part or the trail batch) is stored on the server with [sha256]. */
+    suspend fun markFileUploaded(id: String, name: String, sha256: String, bytes: Long) {
+        val now = nowUtcMs()
+        db.files().upsert(SessionFileEntity(id, name, sha256, bytes, FileStatus.UPLOADED, now))
+    }
+
+    /** The sealed manifest was rewritten (adopted after enrolment): keep the row's digest in step. */
+    suspend fun setManifestSha256(id: String, sha256: String): Boolean = sessions.setManifestSha256(id, sha256) == 1
+
+    /** Sessions in [statuses], leased or not, urgent first (shift-end hand-off, sweep). */
+    suspend fun inStatus(statuses: Set<SessionStatus>): List<SessionEntity> = sessions.inStatus(statuses.toList())
+
+    /** Stores a fetched report unless the same or a newer version is already stored (08 §3.3 ReportDao note). */
+    suspend fun storeReport(r: ReportEntity): Boolean = db.withTransaction { storeReportLocked(r) != ReportWrite.KEPT }
+
+    /**
+     * A fetched report is not stored over one whose revisions aren't settled with the server yet: the
+     * phone's outcome stands, and the outbox stores the server's copy as it sends them (T4.5).
+     */
+    private suspend fun storeReportLocked(r: ReportEntity): ReportWrite {
+        val stored = db.reports().get(r.reportId)
+        if (stored != null && stored.version >= r.version) return ReportWrite.KEPT
+        if (stored != null && db.revisions().unsent(r.reportId) > 0) return ReportWrite.KEPT
+        db.reports().upsert(
+            if (stored != null) {
+                r.copy(
+                    reviewState = stored.reviewState, reviewAttempts = stored.reviewAttempts,
+                    reviewDeadlineUtcMs = stored.reviewDeadlineUtcMs,
+                )
+            } else {
+                r
+            },
+        )
+        return if (stored == null) ReportWrite.NEW else ReportWrite.UPDATED
+    }
+
+    suspend fun report(reportId: String): ReportEntity? = db.reports().get(reportId)
+
+    // ---- voice review (T4.4) -------------------------------------------------------------------------
+
+    /** Reports the voice review may read out, oldest first (the coordinator orders them). */
+    fun observeVoiceQueue(): Flow<List<ReportEntity>> = db.reports().observeVoiceQueue()
+
+    /** A report is being voiced: ANNOUNCED, one more attempt. */
+    suspend fun voiceAnnounced(reportId: String): Boolean = db.reports().setReview(reportId, VoiceReviewState.ANNOUNCED) == 1
+
+    /** Left for later: QUEUED_VOICE (voiced again), or DEFERRED (the screen). Not a new attempt. */
+    suspend fun voiceDeferred(reportId: String, voiceAgain: Boolean): Boolean =
+        db.reports().setReviewState(reportId, if (voiceAgain) VoiceReviewState.QUEUED_VOICE else VoiceReviewState.DEFERRED) == 1
+
+    /** A Q&A answer was read out: the voice review is done with it. */
+    suspend fun voiceDone(reportId: String): Boolean = db.reports().setReviewState(reportId, VoiceReviewState.DONE) == 1
+
+    /**
+     * The review's outcome (08 §6.5): the revision into the outbox (its id is the `Idempotency-Key`, so
+     * a second insert of the same one is ignored) and the report's local [status], in one transaction.
+     * T4.5's `RevisionOutboxWorker` sends it.
+     */
+    suspend fun submitRevision(r: RevisionOutboxEntity, status: ReportStatus): Boolean = db.withTransaction {
+        val added = db.revisions().enqueue(r) != -1L
+        if (added) db.reports().resolve(r.reportId, status, VoiceReviewState.DONE)
+        added
+    }
+
+    suspend fun pendingRevisions(): List<RevisionOutboxEntity> = db.revisions().pending()
+
+    /**
+     * A screen edit (T4.6) into the outbox. Unlike [submitRevision] it decides nothing: the report's
+     * status and review state stay. False if the same revision is already there.
+     */
+    suspend fun submitEdit(r: RevisionOutboxEntity): Boolean = db.revisions().enqueue(r) != -1L
+
+    /** The queue screen (T4.6, 04 §2.4): Sessions newest first, every report and every outbox row. */
+    fun observeQueueWithReports(): Flow<QueueRows> =
+        combine(sessions.observeQueue(), db.reports().observeAll(), db.revisions().observeAll(), db.drafts().observeTexts()) { s, r, v, d ->
+            QueueRows(s, r, v, d)
+        }
+
+    /** A Session's on-device draft as it appears (T5.17): the review screen previews it until the server's transcript is there. */
+    fun observeDraft(id: String): Flow<DraftTranscriptEntity?> = db.drafts().observe(id)
+
+    /** A report with its outbox rows, for the review screen (T4.6): both change as edits are made and sent. */
+    fun observeReportWithRevisions(reportId: String): Flow<Pair<ReportEntity?, List<RevisionOutboxEntity>>> =
+        db.reports().observe(reportId).combine(db.revisions().observeForReport(reportId)) { r, rows -> r to rows }
+
+    // ---- revision outbox (T4.5, 08 §6.5) -----------------------------------------------------------
+
+    suspend fun revision(id: String): RevisionOutboxEntity? = db.revisions().get(id)
+
+    /** A report's revisions, oldest first, in every status. */
+    suspend fun revisionsFor(reportId: String): List<RevisionOutboxEntity> = db.revisions().forReport(reportId)
+
+    /** About to send: SENDING, one more attempt. A SENDING row after a crash is sent again under the same key. */
+    suspend fun revisionSending(id: String): Boolean = db.revisions().markSending(id) == 1
+
+    /** Not sent for now (network, 5xx, sign-in): PENDING again with the reason. */
+    suspend fun revisionRetryLater(id: String, error: String?): Boolean = db.revisions().retryLater(id, error?.take(500)) == 1
+
+    /** The server refused it for good (a bug or a report that is gone): FAILED, never sent again. */
+    suspend fun revisionFailed(id: String, error: String): Boolean =
+        db.revisions().settle(id, OutboxStatus.FAILED, error.take(500), null, null) == 1
+
+    /**
+     * The server applied revision [id] (or already had it): ACKED at [version]. [report] is the server's
+     * copy after it, stored over the phone's unless the phone holds a newer one; while other revisions of
+     * the report are unsent the phone's outcome (status) stays. With none left and the report no longer
+     * waiting for review, its Session is DONE.
+     */
+    suspend fun revisionAcked(id: String, version: Int, report: ReportEntity?): Boolean = db.withTransaction {
+        val row = db.revisions().get(id) ?: return@withTransaction false
+        db.revisions().settle(id, OutboxStatus.ACKED, null, version, null)
+        val unsent = db.revisions().unsent(row.reportId)
+        if (report != null) storeServerCopy(report, keepOutcome = unsent > 0)
+        val stored = db.reports().get(row.reportId)
+        if (unsent == 0 && stored != null && stored.status != ReportStatus.NEEDS_REVIEW) {
+            transition(stored.sessionId, setOf(SessionStatus.RESULT_READY, SessionStatus.REVIEWING), SessionStatus.DONE)
+        }
+        true
+    }
+
+    /**
+     * A 412 the outbox can rebase (08 §6.5): the server's [current] copy is stored keeping the phone's
+     * outcome, and the report's unsent revisions made against [from] now go against `current.version`.
+     */
+    suspend fun revisionRebased(reportId: String, from: Int, current: ReportEntity): Int = db.withTransaction {
+        require(current.reportId == reportId) { "report ${current.reportId} for $reportId" }
+        storeServerCopy(current, keepOutcome = true)
+        db.revisions().rebase(reportId, from, current.version)
+    }
+
+    /**
+     * A 412 the outbox can't rebase: the server changed what revision [id] is about. It waits as
+     * CONFLICT with the server's report ([theirsJson]) until the user picks ([keepMine] or [takeTheirs]);
+     * the report's later revisions wait behind it. The report goes back to review, on the screen.
+     */
+    suspend fun revisionConflict(id: String, theirsJson: String): Boolean = db.withTransaction {
+        val row = db.revisions().get(id) ?: return@withTransaction false
+        db.revisions().settle(id, OutboxStatus.CONFLICT, "the report changed on the server", null, theirsJson)
+        db.reports().resolve(row.reportId, ReportStatus.NEEDS_REVIEW, VoiceReviewState.DEFERRED)
+        true
+    }
+
+    fun observeRevisionConflicts(): Flow<List<RevisionOutboxEntity>> = db.revisions().observeConflicts()
+
+    /**
+     * The user keeps their revision [id] over the server's [theirs]: it is sent again on top of it, with
+     * the report's other unsent revisions, and the phone shows [mine] (its outcome) meanwhile. An edit
+     * has no outcome ([mine] null): the phone's status and review state stay.
+     */
+    suspend fun keepMine(id: String, theirs: ReportEntity, mine: ReportStatus?): Boolean = db.withTransaction {
+        val row = db.revisions().get(id)?.takeIf { it.status == OutboxStatus.CONFLICT } ?: return@withTransaction false
+        db.revisions().settle(id, OutboxStatus.PENDING, null, null, null)
+        db.revisions().rebase(row.reportId, row.baseVersion, theirs.version)
+        storeServerCopy(theirs, keepOutcome = mine == null)
+        if (mine != null) db.reports().resolve(row.reportId, mine, VoiceReviewState.DONE)
+        true
+    }
+
+    /**
+     * The user takes the server's [theirs]: revision [id] and the report's other unsent revisions are
+     * dropped (FAILED), and the server's copy is stored as it is. A report that still waits for review
+     * stays on the screen (DEFERRED), never read out again.
+     */
+    suspend fun takeTheirs(id: String, theirs: ReportEntity): Boolean = db.withTransaction {
+        val row = db.revisions().get(id)?.takeIf { it.status == OutboxStatus.CONFLICT } ?: return@withTransaction false
+        db.revisions().forReport(row.reportId)
+            .filter { it.status in setOf(OutboxStatus.PENDING, OutboxStatus.SENDING, OutboxStatus.CONFLICT) }
+            .forEach { db.revisions().settle(it.id, OutboxStatus.FAILED, DROPPED_FOR_SERVER, null, null) }
+        storeServerCopy(theirs, keepOutcome = false)
+        val review = if (theirs.status == ReportStatus.NEEDS_REVIEW) VoiceReviewState.DEFERRED else VoiceReviewState.DONE
+        db.reports().resolve(row.reportId, theirs.status, review)
+        if (theirs.status != ReportStatus.NEEDS_REVIEW) {
+            transition(theirs.sessionId, setOf(SessionStatus.RESULT_READY, SessionStatus.REVIEWING), SessionStatus.DONE)
+        }
+        true
+    }
+
+    /** The server's copy of a report, unless the phone has a newer one; [keepOutcome] keeps the phone's status. */
+    private suspend fun storeServerCopy(r: ReportEntity, keepOutcome: Boolean) {
+        val stored = db.reports().get(r.reportId)
+        if (stored != null && stored.version > r.version) return
+        db.reports().upsert(
+            if (stored == null) {
+                r
+            } else {
+                r.copy(
+                    status = if (keepOutcome) stored.status else r.status, sessionId = stored.sessionId,
+                    reviewState = stored.reviewState, reviewAttempts = stored.reviewAttempts,
+                    reviewDeadlineUtcMs = stored.reviewDeadlineUtcMs, fetchedUtcMs = stored.fetchedUtcMs,
+                )
+            },
+        )
+    }
+
+    /**
+     * A processed result arrived for Session [id] (T4.2, 08 §3.5 `FetchResultWorker`), stored atomically:
+     * each report unless a newer version is already here; `urgentServer` if the server judged it urgent;
+     * then UPLOADED → RESULT_READY with the report id. A result with no report (an empty Session, a
+     * command) goes on to DONE. A Session already past UPLOADED (a refetch after a push) keeps its status.
+     * The phone keeps one report per Session (`report.sessionId` is unique); the server sends one.
+     */
+    suspend fun storeResult(id: String, reports: List<ReportEntity>, urgentServer: Boolean): StoredResult = db.withTransaction {
+        require(reports.all { it.sessionId == id }) { "reports of another Session" }
+        require(reports.size <= 1) { "one report per Session, got ${reports.size}" }
+        val writes = reports.map { it to storeReportLocked(it) }
+        if (urgentServer) sessions.markUrgentServer(id)
+        val first = reports.firstOrNull()
+        val ready = transition(id, setOf(SessionStatus.UPLOADED), SessionStatus.RESULT_READY, SessionPatch(reportId = first?.reportId))
+        val done = first == null && ready && transition(id, setOf(SessionStatus.RESULT_READY), SessionStatus.DONE)
+        StoredResult(
+            newReports = writes.filter { it.second == ReportWrite.NEW }.map { it.first.reportId },
+            updatedReports = writes.filter { it.second == ReportWrite.UPDATED }.map { it.first.reportId },
+            resultReady = ready,
+            done = done,
+        )
+    }
+
+    /** Sessions a result fetch can still change (T4.2): waiting for one, or with a report not yet done. */
+    suspend fun fetchable(): List<SessionEntity> = sessions.inStatus(FETCHABLE.toList())
+
+    // ---- push token (T4.2, 08 §6.6) ------------------------------------------------------------------
+
+    suspend fun pushToken(): PushTokenEntity? = db.pushTokens().get()
+
+    /** FCM issued [token]: store it unacknowledged unless it is the one the server already has. True if it changed. */
+    suspend fun savePushToken(token: String): Boolean = db.withTransaction {
+        val stored = db.pushTokens().get()
+        if (stored?.token == token) {
+            false
+        } else {
+            db.pushTokens().upsert(PushTokenEntity(token = token, registeredUtcMs = null, serverAck = false))
+            true
+        }
+    }
+
+    suspend fun markPushTokenAcked(token: String): Boolean = db.pushTokens().markAcked(token, nowUtcMs()) == 1
+
+    companion object {
+        /** Statuses whose result a fetch can still change: before it, and while its report is reviewed. */
+        val FETCHABLE: Set<SessionStatus> = setOf(SessionStatus.UPLOADED, SessionStatus.RESULT_READY, SessionStatus.REVIEWING)
+        const val LEASE_TTL_MS: Long = 2 * 60_000L
+        const val TRASH_RETENTION_MS: Long = 24 * 60 * 60_000L
+
+        /** `lastError` of a revision the user dropped for the server's version. */
+        const val DROPPED_FOR_SERVER = "dropped: the user kept the server's version"
+    }
+}
+
+/** [SessionRepository.observeQueueWithReports]'s rows. */
+data class QueueRows(
+    val sessions: List<SessionEntity>,
+    val reports: List<ReportEntity>,
+    val revisions: List<RevisionOutboxEntity>,
+    val drafts: List<DraftText> = emptyList(),
+)

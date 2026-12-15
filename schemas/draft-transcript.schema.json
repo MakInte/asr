@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fieldvoice:schema:draft-transcript:1",
+  "title": "DraftTranscript",
+  "description": "draft.json: the phone's on-device draft transcript of a Session (plan T5.16, T5.17). A preview made by a small model; the server stores it but never uses it for extraction. Word times are ms from the first sample of the Session's audio (chunk 1, frame 0).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "session_id",
+    "engine",
+    "created_utc_ms",
+    "audio_ms",
+    "text",
+    "words"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "session_id": {
+      "type": "string",
+      "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+    },
+    "engine": {
+      "type": "object",
+      "required": [
+        "id",
+        "model_id"
+      ],
+      "description": "the same pair as the manifest's engines.draft_asr",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "model_id": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    },
+    "created_utc_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "audio_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "length of the audio transcribed"
+    },
+    "compute_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "wall time the phone spent transcribing"
+    },
+    "text": {
+      "type": "string",
+      "maxLength": 200000,
+      "description": "the words joined by single spaces"
+    },
+    "words": {
+      "type": "array",
+      "maxItems": 20000,
+      "items": {
+        "type": "object",
+        "required": [
+          "w",
+          "start_ms",
+          "end_ms"
+        ],
+        "properties": {
+          "w": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "start_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "conf": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        }
+      }
+    }
+  }
+}

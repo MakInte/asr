@@ -1,0 +1,10 @@
+sessions:
+  - trigger: wake_word
+    start: {at: wake.onset, tol: 0.15}
+    end_reason: end_phrase
+    end: end.offset .. end.offset+1.5
+    epochs: [0, 1]
+    events: {audio_epoch: 1, gap: 1, route_change: 1}
+shift:
+  final: idle
+  said: [earbud_lost]

@@ -1,0 +1,8 @@
+# Build context is the repo root; send only what the api image needs.
+*
+!packages/fieldvoice-core
+!services/api
+!schemas/fixtures/review-bundle
+**/.venv
+**/__pycache__
+**/.pytest_cache

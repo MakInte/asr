@@ -1,0 +1,459 @@
+{
+    "ticket": "T1.9",
+    "engine": "sherpa-kws",
+    "model_id": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/int8",
+    "sherpa_onnx": "v2.0.4 (sherpa-onnx-jvm + native-lib, same release as the Android AAR)",
+    "host": "Mac OS X aarch64",
+    "config": {
+        "num_threads": 1,
+        "max_active_paths": 4,
+        "num_trailing_blanks": 1,
+        "feed_block_frames": 640,
+        "start_margin_frames": 16000
+    },
+    "audio": {
+        "source": "macOS `say` TTS via apps/android/tools/make-kws-fixtures.sh; synthetic, NOT the 03 §2.2 field set",
+        "voices": 12,
+        "keyword_clips": 132,
+        "speech_clips": 120,
+        "background": "gaussian floor sigma 30 LSB under all audio; noise runs: white noise sigma 1000 LSB"
+    },
+    "notes": [
+        "end_latency_ms = endFrame - end of speech in the clip (energy threshold); start_error_ms = startFrame - start of speech (negative = early).",
+        "score is absent: sherpa-onnx KWS exposes no confidence.",
+        "False accepts per hour from a few minutes of TTS and white noise are not field rates; M1 uses shift logs."
+    ],
+    "positives": [
+        {
+            "keyword_id": "start.hey_fieldnote",
+            "phrase": "hey field note",
+            "set": "idle",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 2,
+            "miss_rate": 0.833,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 233,
+                "p50": 366,
+                "p95": 366,
+                "max": 366
+            },
+            "start_error_ms": {
+                "min": -618,
+                "p50": -529,
+                "p95": -529,
+                "max": -529
+            }
+        },
+        {
+            "keyword_id": "end.end_report",
+            "phrase": "end report",
+            "set": "recording",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 4,
+            "miss_rate": 0.667,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 44,
+                "p50": 271,
+                "p95": 316,
+                "max": 316
+            },
+            "start_error_ms": {
+                "min": -611,
+                "p50": -416,
+                "p95": -354,
+                "max": -354
+            }
+        },
+        {
+            "keyword_id": "end.over_and_out",
+            "phrase": "over and out",
+            "set": "recording",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 4,
+            "miss_rate": 0.667,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 172,
+                "p50": 245,
+                "p95": 277,
+                "max": 277
+            },
+            "start_error_ms": {
+                "min": -543,
+                "p50": -311,
+                "p95": -299,
+                "max": -299
+            }
+        },
+        {
+            "keyword_id": "cancel.cancel_report",
+            "phrase": "cancel report",
+            "set": "recording",
+            "threshold": 0.3499999940395355,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 2,
+            "miss_rate": 0.833,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 229,
+                "p50": 411,
+                "p95": 411,
+                "max": 411
+            },
+            "start_error_ms": {
+                "min": -288,
+                "p50": -186,
+                "p95": -186,
+                "max": -186
+            }
+        },
+        {
+            "keyword_id": "urgent.urgent",
+            "phrase": "urgent",
+            "set": "recording",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 8,
+            "miss_rate": 0.333,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 146,
+                "p50": 325,
+                "p95": 565,
+                "max": 565
+            },
+            "start_error_ms": {
+                "min": -486,
+                "p50": -374,
+                "p95": -191,
+                "max": -191
+            }
+        },
+        {
+            "keyword_id": "continue.continue",
+            "phrase": "continue",
+            "set": "closing",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 6,
+            "miss_rate": 0.5,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 256,
+                "p50": 375,
+                "p95": 485,
+                "max": 485
+            },
+            "start_error_ms": {
+                "min": -639,
+                "p50": -370,
+                "p95": -315,
+                "max": -315
+            }
+        },
+        {
+            "keyword_id": "confirm.confirm",
+            "phrase": "confirm",
+            "set": "review",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 7,
+            "miss_rate": 0.417,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 249,
+                "p50": 465,
+                "p95": 508,
+                "max": 508
+            },
+            "start_error_ms": {
+                "min": -612,
+                "p50": -246,
+                "p95": -89,
+                "max": -89
+            }
+        },
+        {
+            "keyword_id": "change.location",
+            "phrase": "change location",
+            "set": "review",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 5,
+            "miss_rate": 0.583,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 85,
+                "p50": 133,
+                "p95": 214,
+                "max": 214
+            },
+            "start_error_ms": {
+                "min": -341,
+                "p50": -312,
+                "p95": -173,
+                "max": -173
+            }
+        },
+        {
+            "keyword_id": "repeat.repeat",
+            "phrase": "repeat",
+            "set": "review",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 4,
+            "miss_rate": 0.667,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 226,
+                "p50": 417,
+                "p95": 453,
+                "max": 453
+            },
+            "start_error_ms": {
+                "min": -546,
+                "p50": -329,
+                "p95": -230,
+                "max": -230
+            }
+        },
+        {
+            "keyword_id": "later.later",
+            "phrase": "later",
+            "set": "review",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 4,
+            "miss_rate": 0.667,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 149,
+                "p50": 256,
+                "p95": 359,
+                "max": 359
+            },
+            "start_error_ms": {
+                "min": -523,
+                "p50": -385,
+                "p95": -311,
+                "max": -311
+            }
+        },
+        {
+            "keyword_id": "details.details",
+            "phrase": "details",
+            "set": "review",
+            "threshold": 0.25,
+            "boost": 1.5,
+            "utterances": 12,
+            "detected": 4,
+            "miss_rate": 0.667,
+            "other_detections": 0,
+            "end_latency_ms": {
+                "min": 204,
+                "p50": 331,
+                "p95": 385,
+                "max": 385
+            },
+            "start_error_ms": {
+                "min": -591,
+                "p50": -553,
+                "p95": -406,
+                "max": -406
+            }
+        }
+    ],
+    "false_accepts": [
+        {
+            "set": "idle",
+            "audio": "speech",
+            "seconds": 818.054,
+            "by_keyword": {
+                "start.hey_fieldnote": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                }
+            },
+            "wake_lines_logged": 0
+        },
+        {
+            "set": "idle",
+            "audio": "noise",
+            "seconds": 305.5,
+            "by_keyword": {
+                "start.hey_fieldnote": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                }
+            },
+            "wake_lines_logged": 0
+        },
+        {
+            "set": "recording",
+            "audio": "speech",
+            "seconds": 818.054,
+            "by_keyword": {
+                "end.end_report": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "end.over_and_out": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "cancel.cancel_report": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "urgent.urgent": {
+                    "false_accepts": 3,
+                    "per_hour": 13.202
+                }
+            },
+            "wake_lines_logged": 3
+        },
+        {
+            "set": "recording",
+            "audio": "noise",
+            "seconds": 305.5,
+            "by_keyword": {
+                "end.end_report": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "end.over_and_out": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "cancel.cancel_report": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "urgent.urgent": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                }
+            },
+            "wake_lines_logged": 0
+        },
+        {
+            "set": "closing",
+            "audio": "speech",
+            "seconds": 818.054,
+            "by_keyword": {
+                "continue.continue": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "start.hey_fieldnote": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "cancel.cancel_report": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                }
+            },
+            "wake_lines_logged": 0
+        },
+        {
+            "set": "closing",
+            "audio": "noise",
+            "seconds": 305.5,
+            "by_keyword": {
+                "continue.continue": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "start.hey_fieldnote": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "cancel.cancel_report": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                }
+            },
+            "wake_lines_logged": 0
+        },
+        {
+            "set": "review",
+            "audio": "speech",
+            "seconds": 818.054,
+            "by_keyword": {
+                "confirm.confirm": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "change.location": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "cancel.cancel_report": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "repeat.repeat": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "later.later": {
+                    "false_accepts": 3,
+                    "per_hour": 13.202
+                },
+                "details.details": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                }
+            },
+            "wake_lines_logged": 3
+        },
+        {
+            "set": "review",
+            "audio": "noise",
+            "seconds": 305.5,
+            "by_keyword": {
+                "confirm.confirm": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "change.location": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "cancel.cancel_report": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "repeat.repeat": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "later.later": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                },
+                "details.details": {
+                    "false_accepts": 0,
+                    "per_hour": 0.0
+                }
+            },
+            "wake_lines_logged": 0
+        }
+    ]
+}

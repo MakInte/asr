@@ -1,0 +1,1050 @@
+openapi: 3.1.0
+info:
+  title: FieldVoice API
+  version: 1.0.0
+  summary: Minimum v1 slice used by the phone (plan 13, T0.7).
+  description: |
+    Taken from docs/android-research/09-server-model.md §2 and changed by 12-reconciliation.md
+    (R4, R5, R7, R10) and the implementation plan (13). Payloads that already have a JSON Schema in
+    this directory are referenced, never copied: the session open body, the session manifest, the
+    trail point, the session event and the review bundle.
+
+    Upload order (T2.4): `putSession` with the open body when the Session begins; chunks and event
+    parts whenever they are ready (also during recording, for the hazard fast path); then
+    `finalizeSession` with the sealed manifest.
+
+    Credentials (12 R5, ADR-0002). The phone holds two bearer tokens. The **read** token is the user's
+    normal OIDC token. The **upload-only** token can only push a Session package and the location trail;
+    it is rejected with 403 `forbidden` by every operation whose `security` lists only `read`. Each operation's `security`
+    says which tokens it accepts: `oidc: [upload]` means the upload-only token is accepted.
+
+    Nothing remote can make the phone listen (12 R10): there is no operation, push message or callback
+    that turns on the microphone. `schemas/tests/test_openapi.py` enforces this.
+
+    Errors are `application/problem+json` (RFC 9457) with a stable `code` (09 §2.5). Another
+    organisation's IDs return 404, never 403.
+servers:
+  - url: https://{host}/api/v1
+    variables:
+      host:
+        default: pilot.example.invalid
+security:
+  - oidc: [read]
+tags:
+  - name: sessions
+  - name: devices
+  - name: reports
+  - name: telemetry
+
+paths:
+  /sessions/{sid}:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    put:
+      operationId: putSession
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: Open the session at its beginning, before it is sealed (idempotent)
+      description: |
+        Sent when the Session starts, so chunks and event parts can upload while it is still being
+        kept (hazard fast path, 09 §4.7). The body is the start-time subset of the manifest
+        (`session-open.schema.json`); the sealed `manifest.json` follows in `finalizeSession`.
+        `session_id` in the body must equal `{sid}`, and `device.device_id` must be a device the
+        caller enrolled (else 403 `device_not_owned`). A repeat PUT with the same immutable fields
+        (shift, purpose, device, user, tool, `start`) returns 200; a repeat that changes them returns
+        409 `session_conflict`. `urgent_hint` is a hint only (12 R7): it is rate-limited per device.
+        Over the limit the session is still created and stays urgent, but `urgent_throttled` is set
+        and supervisors are not notified again (11 §4.6: a hazard is never dropped).
+        A repeat PUT may turn `urgent_hint` on (the hint came after the start, T3.6) while the session is
+        `receiving`: the session becomes urgent, counts toward the same limit and gets its placeholder.
+        The hint never turns off.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './session-open.schema.json'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '200':
+          description: Already exists with the same immutable fields
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: getSession
+      security:
+        - oidc: [read]
+      tags: [sessions]
+      summary: Read the session state, stage and missing parts
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sessions/{sid}/chunks/{seq}:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+      - $ref: '#/components/parameters/Seq'
+    put:
+      operationId: putChunk
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: Upload one audio chunk
+      description: |
+        The session must have been opened with `putSession` (else 404); chunks may arrive before or
+        after `finalizeSession`. The 2xx comes only after the object and its row are both durable. The same `(sid, seq)` with
+        the same sha256 returns 200 `duplicate`; with a different sha256 it returns 409
+        `chunk_digest_mismatch` (a seq is never reused for other content). A body that does not
+        match its `Repr-Digest` returns 422 `digest_mismatch`. Maximum 8 MiB.
+
+        Hardened mode (T5.8, 12 R3): when the sealed manifest carries `enc`, every chunk is sent as the
+        phone stores it, an FVE1 file (`application/vnd.fieldvoice.fve1`), and `Repr-Digest` and the
+        receipt's `sha256` are over that ciphertext. A session's chunks are all encrypted or all
+        plaintext, matching the manifest (else 409 `session_conflict`). The plaintext digest the manifest
+        lists is checked by the test decrypt at completion (`finalizeSession`). 503
+        `hardened_unavailable` when this server can't open hardened sessions.
+      parameters:
+        - $ref: '#/components/parameters/ReprDigest'
+        - name: X-Chunk-Offset-Ms
+          in: header
+          required: true
+          description: Offset of the chunk's first frame on the session clock.
+          schema: { type: integer, minimum: 0 }
+        - name: X-Chunk-Duration-Ms
+          in: header
+          required: true
+          schema: { type: integer, minimum: 1 }
+      requestBody:
+        required: true
+        content:
+          audio/flac:
+            schema: { type: string, contentMediaType: audio/flac }
+          application/vnd.fieldvoice.fve1:
+            schema: { type: string, contentMediaType: application/vnd.fieldvoice.fve1 }
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChunkReceipt' }
+        '200':
+          description: Duplicate (same sha256 already stored)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ChunkReceipt' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    head:
+      operationId: headChunk
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: Check whether a chunk is already stored (upload resume)
+      responses:
+        '200':
+          description: Present
+          headers:
+            Repr-Digest: { $ref: '#/components/headers/ReprDigest' }
+        '404':
+          description: Absent
+        '401':
+          description: Unauthenticated (HEAD has no body)
+
+  /sessions/{sid}/events/{part}:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+      - name: part
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    put:
+      operationId: putEvents
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: Upload one part of events.jsonl (NDJSON)
+      description: Same duplicate and digest rules as `putChunk`, keyed on `(sid, part)`.
+      parameters:
+        - $ref: '#/components/parameters/ReprDigest'
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema: { type: string }
+            x-item-schema:
+              $ref: './session-event.schema.json'
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartReceipt' }
+        '200':
+          description: Duplicate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartReceipt' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sessions/{sid}/partial-events:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    put:
+      operationId: putPartialEvents
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: The events of an urgent session so far, before its seal (replaceable)
+      description: |
+        Hazard fast path (09 §4.7, 08 §3.5): while an urgent session is still open, the phone sends its
+        `events.jsonl` so far, each time replacing the last copy, so the server sees the context before
+        the seal. Not part of the sealed upload: the numbered parts follow at finalize, and events already
+        stored are not duplicated. Accepted only while the session is `receiving` and before finalize
+        (else 409 `invalid_transition`). `Repr-Digest` and the event schema as for `putEvents`.
+      parameters:
+        - $ref: '#/components/parameters/ReprDigest'
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema: { type: string }
+            x-item-schema:
+              $ref: './session-event.schema.json'
+      responses:
+        '200':
+          description: Stored (replacing any earlier copy)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PartialEventsReceipt' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sessions/{sid}/draft:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    put:
+      operationId: putDraft
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: The phone's on-device draft transcript (`draft.json`, idempotent)
+      description: |
+        Plan T5.17. Sent before finalize when the sealed manifest lists it (`files.draft`); the body must be
+        those exact bytes (`Repr-Digest`, else 422 `digest_mismatch`) and valid against
+        draft-transcript.schema.json with `session_id` equal to the path (else 422). Once the session is
+        finalized, a draft the manifest doesn't list, or lists with another digest, is 409 `session_conflict`;
+        finalize likewise refuses a manifest that disagrees with a stored draft. The same bytes again are
+        200 `duplicate`, other bytes 409 `chunk_digest_mismatch`. A hardened session (T5.8) never sends a
+        plaintext draft: 409 `session_conflict`. Accepted while the session is `receiving` or `queued`
+        (else 409 `invalid_transition`). The draft is optional: it never holds up completion or the
+        receipt. **The server keeps it as the phone's preview and never extracts from it** (the pipeline
+        transcribes the audio itself).
+      parameters:
+        - $ref: '#/components/parameters/ReprDigest'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './draft-transcript.schema.json'
+      responses:
+        '200':
+          description: Already stored with the same digest
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftReceipt' }
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftReceipt' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sessions/{sid}/finalize:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    post:
+      operationId: finalizeSession
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: Declare the upload complete and queue the pipeline (idempotent)
+      description: |
+        Carries the sealed manifest and `manifest_jws`, the device key's signature over it (T5.4, 10 §6.4):
+        a detached compact JWS (RFC 7515 Appendix F), ES256, header `typ` `fv-manifest+jws`, whose payload is
+        the manifest's RFC 8785 (JCS) bytes. It must verify with the key the session's device enrolled with,
+        else 422 `manifest_signature_invalid`. Its immutable fields must equal those given to `putSession`, and
+        a chunk already stored must have the digest the manifest lists, else 409 (`session_conflict`,
+        `chunk_digest_mismatch`). Chunk seqs must be 1..n (else 422). Idempotent: calling it again with
+        the same manifest returns the current answer; a different manifest after the first finalize is
+        409 `session_conflict`. 200 when every chunk and event part is stored (pipeline queued,
+        `receipt` present); 202 when parts are missing (`missing`, `missing_event_parts`; `receipt`
+        is null). The receipt is signed with the org's receipt key (12 R4, see `FinalizeReceipt`).
+
+        A hardened session (manifest `enc`, T5.8) gets its receipt only after a test decrypt (10 §4.10):
+        the server opens `enc.wrapped_dek` through its unwrap service (`enc.kid` must be one of the org's
+        upload keys, else 422 `schema_invalid_fields`), decrypts every chunk, and checks the FLAC header
+        and the manifest's plaintext digest. A key that doesn't open or a chunk that doesn't decrypt is
+        422 `decrypt_failed`; decrypted audio that isn't what the manifest lists is 422
+        `chunk_plaintext_mismatch`; an unwrap service that can't be reached is 503
+        `hardened_unavailable`. On any of these the session stays `receiving` and may be finalized
+        again. The receipt's chunk digests are then the manifest's plaintext digests.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FinalizeRequest' }
+      responses:
+        '200':
+          description: Complete; pipeline queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinalizeResponse' }
+        '202':
+          description: Accepted, but parts are missing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinalizeResponse' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sessions/{sid}/result:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    get:
+      operationId: getSessionResult
+      security:
+        - oidc: [read]
+      tags: [sessions]
+      summary: Fetch the review bundle for the session
+      description: |
+        While the pipeline runs, `session.state` is not `processed` and `session.poll_after_s`
+        says when to ask again. An urgent session's placeholder report (09 §4.7) is listed from the
+        moment the session opens.
+
+        Development only (plan 13 P7, off in production): with the server's stub mode on, the first
+        fetch stores a canned fixture from `schemas/fixtures/review-bundle/` as the result, named by
+        the `X-Stub-Fixture` request header or picked round robin, and echoes the name in the
+        `X-Stub-Fixture` response header. Later fetches return the stored reports at their current versions.
+      responses:
+        '200':
+          description: Review bundle
+          content:
+            application/json:
+              schema:
+                $ref: './review-bundle.schema.json'
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /devices/attestation-challenge:
+    get:
+      operationId: getAttestationChallenge
+      security: []
+      tags: [devices]
+      summary: A key-attestation challenge for a new device key
+      description: |
+        Unauthenticated (T5.3, 10 §6.1 step 1): the phone fetches it before it makes its device key, because
+        that key signs the DPoP proof of its first token request. Pass the decoded bytes to
+        `setAttestationChallenge`; `registerDevice` accepts the resulting `attestation_chain` until
+        `expires_in` seconds after issue. Stateless, not single-use.
+      responses:
+        '200':
+          description: A challenge
+          headers:
+            Cache-Control: { schema: { type: string, enum: [no-store] } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttestationChallenge' }
+
+  /devices:
+    post:
+      operationId: registerDevice
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: Enrol this app install
+      description: |
+        Idempotent on `install_id` (and `Idempotency-Key`). A known `install_id` returns 200.
+
+        A new install's `attestation_chain` (T5.3) must verify: Google root, not revoked, a challenge from
+        `getAttestationChallenge`, the key in `public_key_spki`, hardware-backed, a locked and verified boot,
+        and a configured package and signing digest. Otherwise 403 `attestation_failed` with `reason`
+        (missing, bad_chain, expired, revoked, challenge, key_mismatch, not_generated, wrong_app,
+        untrusted_root, software, boot_state) and `install_id`, unless an admin allowed that install with
+        `fieldvoice-admin allow-unattested`. 503 when Google's revocation list can't be had.
+      parameters:
+        - $ref: '#/components/parameters/IdemKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeviceRegistration' }
+      responses:
+        '201':
+          description: Enrolled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        '200':
+          description: Already enrolled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Device' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /devices/{id}/trail/{batch_id}:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+      - name: batch_id
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Ulid' }
+    put:
+      operationId: putTrailBatch
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [devices]
+      summary: Upload a batch of location trail points (NDJSON)
+      description: Points are deduplicated on `(device_id, boot, t_mono_ns)`. Same `batch_id` and digest returns 200.
+      parameters:
+        - $ref: '#/components/parameters/ReprDigest'
+      requestBody:
+        required: true
+        content:
+          application/x-ndjson:
+            schema: { type: string }
+            x-item-schema:
+              $ref: './trail-point.schema.json'
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrailReceipt' }
+        '200':
+          description: Duplicate batch
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TrailReceipt' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /devices/{id}/push-token:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    put:
+      operationId: putPushToken
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: Rotate the FCM token
+      description: The server only ever sends the content-free data message in `PushMessage`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PushTokenRequest' }
+      responses:
+        '204':
+          description: Stored
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /reports/{rid}/confirmations:
+    parameters:
+      - $ref: '#/components/parameters/Rid'
+    post:
+      operationId: confirmReport
+      security:
+        - oidc: [read]
+      tags: [reports]
+      summary: Confirm, cancel or dispute the location of a report
+      description: |
+        Author only (403 otherwise). `confirm` → `confirmed` (with `channel: auto`, `auto_accepted`, only for
+        an auto-accept-eligible implicit report); `cancel` → `withdrawn` (an urgent report stays urgent and
+        visible to supervisors); `location_wrong` → `pending_review`; `location_ok` keeps the state. Each
+        change bumps `version`. A stale `If-Match` is 412 `version_conflict` with `current_version` and the
+        current `report` in the problem body. 409 `invalid_transition`: the report was withdrawn, or it is
+        an answer (never confirmed). A replay under the same `Idempotency-Key` returns the current report.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdemKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmationRequest' }
+      responses:
+        '200':
+          description: Applied
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema:
+                $ref: './review-bundle.schema.json#/$defs/report'
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+
+  /reports/{rid}/revisions:
+    parameters:
+      - $ref: '#/components/parameters/Rid'
+    post:
+      operationId: reviseReport
+      security:
+        - oidc: [read]
+      tags: [reports]
+      summary: Edit a report's fields, words, pin, type or severity
+      description: |
+        Author or supervisor. Lowering severity needs a supervisor (403); raising is allowed for anyone.
+        All ops apply or none (422 with `/ops/<i>` pointers). The server may re-run from `extract`.
+        A stale `If-Match` is 412 `version_conflict` as for confirmations; 409 `invalid_transition` when a
+        field worker revises a withdrawn report.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdemKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RevisionRequest' }
+      responses:
+        '202':
+          description: Revision stored; a rerun is scheduled if `rerun` is set
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionAccepted' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+
+  /telemetry/metrics:
+    post:
+      operationId: postMetrics
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [telemetry]
+      summary: The phone's metrics, passed on to the OpenTelemetry collector
+      description: |
+        Plan T5.18 (07 §7). A batch of the phone's measurements (end of speech → result, upload queue lag,
+        battery per shift) in the OTLP/HTTP JSON encoding, cut down to phone-metrics.schema.json: a closed
+        list of metric names and units, boolean attributes only, and a resource that names the app version
+        and Android level but never the phone or its user. Anything else is 422 `schema_invalid_fields`, so
+        nothing the phone heard or where it was can reach the metrics store. A valid batch is sent on to
+        the collector unchanged and answered 202; without a collector configured it is accepted and dropped
+        (`forwarded: false`), so phones don't hoard it. 503 when the collector is down: the phone keeps the
+        batch and retries. Not idempotent: a retried batch the collector already took counts twice, which a
+        latency histogram tolerates.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './phone-metrics.schema.json'
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricsReceipt' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+components:
+  securitySchemes:
+    oidc:
+      type: openIdConnect
+      description: |
+        Keycloak OIDC access token. Scope `read`: the user's normal token. Scope `upload`: the
+        upload-only credential held by the in-service uploader (12 R5, R6), which cannot read anything.
+
+        DPoP (RFC 9449; 10 §6.3): a token bound to a key (`cnf.jkt`) is sent as `Authorization: DPoP <at>`
+        with a `DPoP` proof (ES256, `htm`, `htu`, `iat`, `jti`, `ath`, and the server's nonce) signed by
+        the key of a device the user enrolled. Every response carries `DPoP-Nonce`; a proof without a
+        current nonce gets 401 `use_dpop_nonce` with a fresh one, to retry once. A bound token sent as
+        `Bearer` is refused (`invalid_token`), and so is any bearer token in an org that requires DPoP
+        (`dpop_required`). `registerDevice` must register the key that signed the proof.
+      openIdConnectUrl: https://pilot.example.invalid/auth/realms/fieldvoice/.well-known/openid-configuration
+
+  parameters:
+    Sid:
+      name: sid
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    Seq:
+      name: seq
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1, maximum: 9999 }
+    Rid:
+      name: rid
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    DeviceId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 64 }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: The report's ETag, `"<version>"`.
+      schema: { type: string }
+    IdemKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string, maxLength: 64 }
+    ReprDigest:
+      name: Repr-Digest
+      in: header
+      required: true
+      description: RFC 9530, `sha-256=:<base64>:`. Same value as the hex sha256 in the manifest.
+      schema: { $ref: '#/components/schemas/ReprDigestValue' }
+
+  headers:
+    ETag:
+      schema: { type: string }
+    ReprDigest:
+      schema: { $ref: '#/components/schemas/ReprDigestValue' }
+    RetryAfter:
+      description: Seconds to wait before retrying.
+      schema: { type: integer, minimum: 0 }
+
+  responses:
+    Problem:
+      description: RFC 9457 problem
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: Rate limited (`rate_limited`)
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unavailable:
+      description: A dependency is down (`dependency_unavailable`); retry with backoff
+      headers:
+        Retry-After: { $ref: '#/components/headers/RetryAfter' }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Ulid:
+      type: string
+      pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
+    Sha256Hex:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+    ReprDigestValue:
+      type: string
+      pattern: '^sha-256=:[A-Za-z0-9+/]{43}=:$'
+
+    AttestationChallenge:
+      type: object
+      additionalProperties: false
+      required: [challenge, expires_in]
+      properties:
+        challenge: { type: string, pattern: '^[A-Za-z0-9_-]{16,171}$', description: base64url, no padding }
+        expires_in: { type: integer, minimum: 1 }
+
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code:
+          type: string
+          description: |
+            Stable machine string (09 §2.5): invalid_request, unauthenticated, forbidden, org_missing,
+            device_not_owned, device_revoked, not_found, session_conflict, chunk_digest_mismatch,
+            invalid_transition, version_conflict, payload_too_large, unsupported_media_type,
+            digest_mismatch, idempotency_key_reused, incomplete_session, schema_invalid_fields,
+            precondition_required, rate_limited, dependency_unavailable; DPoP (T5.2): use_dpop_nonce,
+            invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch;
+            attestation (T5.3): attestation_failed; signed manifest (T5.4): manifest_signature_invalid;
+            hardened mode (T5.8): decrypt_failed, chunk_plaintext_mismatch, hardened_unavailable.
+            Clients must accept unknown codes.
+        request_id: { type: string }
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              pointer: { type: string }
+              message: { type: string }
+
+    SessionState:
+      type: string
+      enum: [receiving, queued, processing, processed, failed, abandoned, purged]
+
+    Session:
+      type: object
+      required: [id, state, device_id, user_id]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        state: { $ref: '#/components/schemas/SessionState' }
+        stage: { type: [string, 'null'] }
+        outcome:
+          type: [string, 'null']
+          enum: [report, answer, command, empty, null]
+        urgent: { type: boolean }
+        urgent_throttled:
+          type: boolean
+          description: The device was over its urgent-hint limit (12 R7); the session is urgent but not re-notified.
+        device_id: { type: string }
+        user_id: { type: string }
+        t0_utc: { type: string, format: date-time }
+        chunks_received: { type: integer, minimum: 0 }
+        chunks_expected: { type: [integer, 'null'] }
+        missing:
+          type: array
+          items: { type: integer, minimum: 1 }
+        missing_event_parts:
+          type: array
+          items: { type: integer, minimum: 1 }
+
+    ChunkReceipt:
+      type: object
+      required: [status, seq, sha256]
+      properties:
+        status: { enum: [stored, duplicate] }
+        seq: { type: integer, minimum: 1 }
+        sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        received_at: { type: string, format: date-time }
+        encrypted:
+          type: boolean
+          description: The chunk was stored as FVE1 ciphertext (hardened mode); `sha256` is over the ciphertext.
+
+    PartReceipt:
+      type: object
+      required: [status, part, sha256]
+      properties:
+        status: { enum: [stored, duplicate] }
+        part: { type: integer, minimum: 1 }
+        sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        received_at: { type: string, format: date-time }
+
+    PartialEventsReceipt:
+      type: object
+      required: [status, events, sha256]
+      properties:
+        status: { const: stored }
+        events: { type: integer, minimum: 0, description: Lines in this copy }
+        sha256: { $ref: '#/components/schemas/Sha256Hex' }
+
+    DraftReceipt:
+      type: object
+      required: [status, sha256, words]
+      properties:
+        status: { enum: [stored, duplicate] }
+        sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        words: { type: integer, minimum: 0 }
+        received_at: { type: string, format: date-time }
+
+    MetricsReceipt:
+      type: object
+      required: [points, forwarded]
+      properties:
+        points: { type: integer, minimum: 1, description: histogram data points in the batch }
+        forwarded: { type: boolean, description: false when no collector is configured and the batch was dropped }
+
+    FinalizeRequest:
+      type: object
+      required: [manifest, manifest_jws, events_parts]
+      description: |
+        The sealed manifest, the device's signature over it, and the number of `events.jsonl` parts. The
+        expected chunk set is `manifest.audio.chunks`.
+      properties:
+        manifest:
+          $ref: './session-manifest.schema.json'
+        manifest_jws:
+          type: string
+          maxLength: 4096
+          pattern: '^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+$'
+          description: Detached ES256 JWS by the device key over the manifest's JCS bytes (T5.4)
+        events_parts: { type: integer, minimum: 0 }
+
+    FinalizeResponse:
+      type: object
+      required: [session, receipt]
+      properties:
+        session: { $ref: '#/components/schemas/Session' }
+        receipt:
+          oneOf:
+            - $ref: '#/components/schemas/FinalizeReceipt'
+            - type: 'null'
+
+    FinalizeReceipt:
+      type: object
+      description: |
+        What the server holds for the session (12 R4). `manifest_sha256` is the sha256 of the manifest in
+        RFC 8785 (JCS) canonical form, so the phone can recompute it from its own copy. `jws` is a compact
+        JWS (ES256, `typ` `fv-receipt+jws`, `kid` the receipt key's RFC 7638 thumbprint) by the org's receipt
+        key, whose payload is the JCS form of `session_id`, `chunks`, `manifest_sha256` and `stored_at` (T5.4).
+        The phone verifies it with the key it pinned at enrolment and trusts only the payload.
+
+        `endorsements` makes key rotation a signed update: one compact JWS per rotation, oldest first
+        (ES256, `typ` `fv-receipt-key+jws`, `kid` the previous key's), by key n over the JCS form of key
+        n+1's `{org_id, version, kid, jwk}`. A phone that meets an unknown `kid` walks them from the key it
+        pinned and trusts a new key only through that chain. Empty until the org's first rotation.
+      required: [session_id, chunks, manifest_sha256, stored_at, jws, endorsements]
+      properties:
+        session_id: { $ref: '#/components/schemas/Ulid' }
+        chunks:
+          type: array
+          items:
+            type: object
+            required: [seq, sha256]
+            properties:
+              seq: { type: integer, minimum: 1 }
+              sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        manifest_sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        stored_at: { type: string, format: date-time }
+        jws: { type: string }
+        endorsements:
+          type: array
+          items: { type: string }
+
+    DeviceRegistration:
+      type: object
+      required: [install_id, platform, manufacturer, model, os_sdk, app_version, public_key_spki]
+      properties:
+        install_id: { type: string, minLength: 1, maxLength: 64 }
+        platform: { const: android }
+        manufacturer: { type: string }
+        model: { type: string }
+        os_sdk: { type: integer, minimum: 29 }
+        app_version: { type: string }
+        public_key_spki: { type: string, contentEncoding: base64 }
+        attestation_chain:
+          type: array
+          maxItems: 10
+          description: The device key's Keystore certificate chain, leaf first, DER in base64 (T5.3).
+          items: { type: string, contentEncoding: base64 }
+        fcm_token: { type: string }
+
+    Device:
+      type: object
+      required: [device_id, receipt_key]
+      properties:
+        device_id: { type: string }
+        enrolled_at: { type: string, format: date-time }
+        receipt_key:
+          description: The org's current receipt key, which the phone pins (T5.4, 12 R4)
+          type: object
+          required: [kid, jwk]
+          properties:
+            kid: { type: string }
+            jwk: { $ref: '#/components/schemas/EcJwk' }
+        upload_key:
+          description: |
+            The org's current upload key, when it has one (hardened mode, T5.7, 10 §4.3, 12 R3). An API 35+
+            phone seals each new Session's data key to it (the manifest's `enc`). `jws` is a compact ES256 JWS,
+            `typ` `fv-upload-key+jws`, by the org's receipt key over the JCS of `{org_id, kid, jwk, alg}`;
+            `endorsements` lead from older receipt keys to the signer, as on a receipt. The phone takes the key
+            only if that signature verifies through the receipt key it pinned.
+          type: object
+          required: [kid, jwk, alg, jws, endorsements]
+          properties:
+            kid: { type: string }
+            jwk: { $ref: '#/components/schemas/EcJwk' }
+            alg: { const: HPKE-Base-P256-SHA256-AES256GCM }
+            jws: { type: string }
+            endorsements: { type: array, items: { type: string } }
+
+    EcJwk:
+      type: object
+      required: [kty, crv, x, y]
+      properties:
+        kty: { const: EC }
+        crv: { const: P-256 }
+        x: { type: string }
+        y: { type: string }
+
+    PushTokenRequest:
+      type: object
+      required: [fcm_token]
+      properties:
+        fcm_token: { type: string, minLength: 1 }
+
+    PushMessage:
+      type: object
+      description: |
+        The only FCM data message the server sends (10 §0.8, §7.4; plan 13 T4.2): "fetch over your
+        authenticated channel". It carries no ids, names, places, severities or text, because FCM is not
+        end-to-end encrypted, and nothing in it can make the phone listen (12 R10). FCM data values are
+        strings, hence `"1"`. Priority is FCM metadata, not content: high when there is something to review
+        (08 F9), normal otherwise. The phone ignores any other message.
+      required: [t, v]
+      additionalProperties: false
+      properties:
+        t: { const: sync }
+        v: { const: "1" }
+
+    TrailReceipt:
+      type: object
+      required: [status, batch_id, points]
+      properties:
+        status: { enum: [stored, duplicate] }
+        batch_id: { $ref: '#/components/schemas/Ulid' }
+        points: { type: integer, minimum: 0, description: Points stored after deduplication }
+
+    ConfirmationRequest:
+      type: object
+      required: [action, channel]
+      properties:
+        action: { enum: [confirm, cancel, location_ok, location_wrong] }
+        channel: { enum: [voice, screen, auto] }
+        utterance_session_id:
+          $ref: '#/components/schemas/Ulid'
+        note: { type: string, maxLength: 2000 }
+
+    RevisionOp:
+      oneOf:
+        - type: object
+          required: [op, transcript_id, segment, from_word, to_word, text]
+          properties:
+            op: { const: fix_words }
+            transcript_id: { type: string }
+            segment: { type: integer, minimum: 0 }
+            from_word: { type: integer, minimum: 0 }
+            to_word: { type: integer, minimum: 0 }
+            text: { type: string }
+        - type: object
+          required: [op, path, value]
+          properties:
+            op: { const: set_field }
+            path: { type: string, description: JSON pointer under /fields or /title }
+            value: {}
+        - type: object
+          required: [op, point]
+          properties:
+            op: { const: move_pin }
+            point:
+              $ref: './review-bundle.schema.json#/$defs/point'
+        - type: object
+          required: [op, report_type]
+          properties:
+            op: { const: change_type }
+            report_type: { type: string }
+        - type: object
+          required: [op, severity]
+          properties:
+            op: { const: set_severity }
+            severity: { enum: [info, low, medium, high, critical] }
+            justification: { type: string }
+      discriminator:
+        propertyName: op
+
+    RevisionRequest:
+      type: object
+      required: [ops]
+      properties:
+        reason: { type: string }
+        ops:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { $ref: '#/components/schemas/RevisionOp' }
+
+    RevisionAccepted:
+      type: object
+      required: [revision_id, version, rerun]
+      properties:
+        revision_id: { type: string }
+        version: { type: integer, minimum: 1 }
+        rerun:
+          type: [string, 'null']
+          enum: [extract, validate, null]

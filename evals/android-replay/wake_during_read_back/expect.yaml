@@ -1,0 +1,12 @@
+sessions:
+  - trigger: wake_word
+    # Under the read-back the VAD hears speech from its start, so it can't mark the wake's onset: the
+    # spotter's own estimate (up to 1 s early, on purpose) stands. More pre-roll, never less.
+    start: wake.onset-0.8 .. wake.onset+0.3
+    end_reason: end_phrase
+review:
+  commands: []
+  revisions: []
+  # Voiced again 2 s after the new report; as attempt 2 a silence leaves it for the screen with no re-prompt (T4.3).
+  deferred: [voice_again, screen]
+  lines: ["Tree on lines", "Tree on lines"]

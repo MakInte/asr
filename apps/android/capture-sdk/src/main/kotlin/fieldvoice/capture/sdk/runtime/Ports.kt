@@ -1,0 +1,87 @@
+package fieldvoice.capture.sdk.runtime
+
+import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.Effect
+import fieldvoice.context.sensors.trail.LocationTrail
+import fieldvoice.core.audio.AudioSignal
+import fieldvoice.core.model.session.LocationMode
+import fieldvoice.core.model.session.SessionManifest
+import java.util.concurrent.ConcurrentLinkedQueue
+
+/** The location trail as the effect runner drives it: `LocationTrailSource` on the phone, a fake in tests. */
+interface TrailControl {
+    val trail: LocationTrail
+
+    /** `fine`, `coarse` or `none` (session-open `location.permission`). */
+    val permission: String
+
+    /** False when there is no location permission (the shift still runs, without a trail). */
+    fun start(mode: LocationMode): Boolean
+    fun setMode(mode: LocationMode)
+    fun stop()
+}
+
+/** What only the service can do. */
+interface CaptureHost {
+    /** Show [model]: notification and UI. Called when the state changes and on `Notify`. */
+    fun publish(model: CaptureModel)
+
+    /** Partial wake lock; [timeoutMs] bounds a hold (the recording cap + 60 s). */
+    fun wakeLock(on: Boolean, timeoutMs: Long)
+    fun stopService()
+
+    /**
+     * Earcon, Speak, Haptic and Alert effects. Not built yet (earcons and alerts come with the review
+     * and hands-free milestones), so the default drops them.
+     */
+    fun cue(effect: Effect) {}
+
+    /**
+     * The worker swiped the ongoing notification away (Android 14+, F6; reducer row 60 → `Notify(COMPACT)`).
+     * The service re-posts a compact one once, then leaves it and shows the home banner (08 §2.5 E13).
+     */
+    fun notificationDismissed() {}
+}
+
+/** Audio signals raised since the last call (the capture thread's tap must never block). */
+fun interface SignalSource {
+    fun drain(): List<AudioSignal>
+}
+
+/** Lock-free hand-off from `AndroidAudioCapture`'s `onSignal` tap (capture thread) to the state thread. */
+class SignalQueue : SignalSource {
+    private val q = ConcurrentLinkedQueue<AudioSignal>()
+
+    fun offer(s: AudioSignal) {
+        q.offer(s)
+    }
+
+    override fun drain(): List<AudioSignal> {
+        if (q.isEmpty()) return emptyList()
+        val out = ArrayList<AudioSignal>()
+        while (true) out += q.poll() ?: break
+        return out
+    }
+}
+
+/**
+ * Who and what records: the start-time manifest fields that don't come from the capture itself.
+ * [deviceId]/[userId] are placeholders until enrolment (T2.5).
+ */
+data class CaptureIdentity(
+    val tool: SessionManifest.Tool,
+    val app: SessionManifest.App,
+    val device: SessionManifest.Device,
+    val userId: String,
+    val privacy: SessionManifest.Privacy,
+    val engines: SessionManifest.Engines = SessionManifest.Engines(NO_ENGINE, NO_ENGINE),
+    val locale: String? = null,
+    val orgId: String? = null,
+) {
+    companion object {
+        /** The wake word is off in T1.7 (button trigger only) and there is no VAD yet. */
+        val NO_ENGINE = SessionManifest.EngineId("none", "none")
+        const val UNENROLLED_DEVICE = "unenrolled"
+        const val UNENROLLED_USER = "unenrolled"
+    }
+}

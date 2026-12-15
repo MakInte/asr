@@ -1,0 +1,872 @@
+package fieldvoice.capture.sdk
+
+import android.Manifest
+import android.app.Activity
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.system.Os
+import android.system.OsConstants
+import androidx.annotation.VisibleForTesting
+import androidx.work.WorkManager
+import fieldvoice.capture.sdk.bench.BenchConfig
+import fieldvoice.capture.sdk.export.DiagnosticsExport
+import fieldvoice.capture.sdk.kws.Listening
+import fieldvoice.capture.sdk.stt.DraftStt
+import fieldvoice.capture.sdk.onboarding.Onboarding
+import fieldvoice.capture.sdk.onboarding.OnboardingPlan
+import fieldvoice.capture.sdk.onboarding.OnboardingStep
+import fieldvoice.capture.sdk.onboarding.OnboardingStore
+import fieldvoice.capture.sdk.runtime.CaptureIdentity
+import fieldvoice.capture.sdk.runtime.ExitKind
+import fieldvoice.capture.sdk.runtime.RecoveryOutcome
+import fieldvoice.capture.sdk.runtime.RoomSessionIndex
+import fieldvoice.capture.sdk.runtime.SessionCatalog
+import fieldvoice.capture.sdk.runtime.SnapshotStore
+import fieldvoice.capture.sdk.runtime.StartupRecovery
+import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.CaptureParams
+import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.trigger.EntryPoint
+import fieldvoice.capture.sdk.trigger.TriggerCommand
+import fieldvoice.capture.sdk.trigger.TriggerContext
+import fieldvoice.capture.sdk.trigger.TriggerPolicy
+import fieldvoice.capture.sdk.trigger.TriggerRoute
+import fieldvoice.capture.sdk.work.MaintenanceWork
+import fieldvoice.context.sensors.trail.LocationTrail
+import fieldvoice.core.audio.AudioCapture
+import fieldvoice.core.audio.AudioSignal
+import fieldvoice.core.audio.android.AndroidMonoClock
+import fieldvoice.core.model.MonoClock
+import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.core.model.session.Trigger
+import fieldvoice.core.security.ConsentRecord
+import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.FileServerContact
+import fieldvoice.core.security.ReadGate
+import fieldvoice.core.security.ReadGateConfig
+import fieldvoice.core.security.ServerContact
+import fieldvoice.core.telemetry.DefaultRedactor
+import fieldvoice.core.telemetry.MetricPoint
+import fieldvoice.core.telemetry.Metrics
+import fieldvoice.core.telemetry.MetricsResource
+import fieldvoice.core.telemetry.Telemetry
+import fieldvoice.security.AndroidSecurity
+import fieldvoice.security.KeyScope
+import fieldvoice.security.KeystoreGateKey
+import fieldvoice.security.LogcatTelemetry
+import fieldvoice.storage.PrivacyDefaults
+import fieldvoice.storage.Retention
+import fieldvoice.storage.RetentionReport
+import fieldvoice.storage.SessionFileStore
+import fieldvoice.storage.db.FieldVoiceDatabase
+import fieldvoice.storage.db.SessionRepository
+import fieldvoice.sync.api.ReadClient
+import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.metrics.MetricsExportScheduler
+import fieldvoice.sync.metrics.MetricsExporter
+import fieldvoice.sync.metrics.MetricsWorkers
+import fieldvoice.sync.trust.ReceiptKeyPins
+import fieldvoice.sync.trust.UploadKeyPins
+import fieldvoice.sync.trust.UploadTrust
+import fieldvoice.sync.result.AndroidReviewNotifier
+import fieldvoice.sync.result.PushHandler
+import fieldvoice.sync.result.PushTokenRegistrar
+import fieldvoice.sync.result.ResultFetchScheduler
+import fieldvoice.sync.result.ResultFetcher
+import fieldvoice.sync.result.ResultWorkers
+import fieldvoice.sync.review.AndroidConflictNotifier
+import fieldvoice.sync.review.ConflictResolver
+import fieldvoice.core.model.review.RevisionConflict
+import fieldvoice.sync.review.RevisionOutboxScheduler
+import fieldvoice.sync.review.RevisionSender
+import fieldvoice.sync.review.RevisionWorkers
+import fieldvoice.capture.sdk.review.AndroidPlaybackController
+import fieldvoice.capture.sdk.review.QueueSnapshot
+import fieldvoice.capture.sdk.review.ReviewView
+import fieldvoice.capture.sdk.review.ScreenReview
+import fieldvoice.capture.sdk.review.SessionAudio
+import fieldvoice.capture.sdk.review.SessionPcm
+import fieldvoice.core.model.RevisionId
+import fieldvoice.core.model.SessionId
+import fieldvoice.core.model.UlidGenerator
+import fieldvoice.core.model.review.PlaybackController
+import fieldvoice.core.model.review.Revision
+import fieldvoice.core.model.session.TrailPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import fieldvoice.sync.upload.InServiceUploader
+import fieldvoice.sync.upload.SessionUploader
+import fieldvoice.sync.upload.SyncWorkers
+import fieldvoice.sync.upload.UploadIdentity
+import fieldvoice.sync.upload.WorkUploadScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+
+/** What a vertical tells the SDK (08 §7, reduced to what T1.7 needs). */
+data class CaptureSdkConfig(
+    val tool: SessionManifest.Tool,
+    /**
+     * Version of the consent and location notice the app shows in onboarding (T2.8). Start shift stays
+     * blocked until the worker accepted this version; it is written into every Session's
+     * `privacy.consent_notice_version`. Bump it whenever the notice text changes.
+     */
+    val consentNoticeVersion: String,
+    /** Placeholders while [enrolment] gives nothing (not signed in or not registered yet). */
+    val userId: String = CaptureIdentity.UNENROLLED_USER,
+    val deviceId: String = CaptureIdentity.UNENROLLED_DEVICE,
+    /**
+     * Enrolment (T2.5), read at each shift start: the signed-in user (Keycloak `sub`) and the server's id
+     * for this install. Every Session of that shift carries them in `open.json` and the manifest.
+     */
+    val enrolment: () -> EnrolledIdentity? = { null },
+    /** Recording length cap for this tool (12 R2): 5 min by default; clamped to the compiled 15 min. */
+    val maxRecordingMs: Long = CaptureParams.DEFAULT_MAX_DURATION_MS,
+    /**
+     * Headset media-button trigger (10 §3 T3, `media_button_trigger_allowed`). **Off by default**
+     * (12 open question 2): any app can inject media keys. When on: double press, only while a headset
+     * is the route, only toggles recording in a running shift, logged as a `button` event.
+     */
+    val mediaButtonTrigger: Boolean = false,
+    /**
+     * F7: notifications are required before Start shift. Only an MDM fleet admin may turn this off
+     * (the notification is then visible in Task Manager only).
+     */
+    val notificationsRequired: Boolean = true,
+    /**
+     * The upload-only API client (T2.5 `ApiClients.upload`, 12 R5/R6), or null while uploads are not set
+     * up. It is the only credential the uploader sees; Sessions wait on the phone until it exists.
+     */
+    val uploadClient: () -> UploadClient? = { null },
+    /**
+     * Signs each sealed manifest with the device key and verifies the server's signed receipt against the
+     * pinned org key (T5.4). Null until both exist; a sealed Session then waits before its commit.
+     */
+    val uploadTrust: () -> UploadTrust? = { null },
+    /**
+     * The read API client (T2.5 `ApiClients.read`), or null while signed out. Only the result fetch and the
+     * push-token registration use it (T4.2), on their own workers; the capture service and the uploader
+     * never see it (12 R5/R6).
+     */
+    val readClient: () -> ReadClient? = { null },
+    /**
+     * Logging (08 §10, T2.10): every SDK log line goes here, redacted; nothing in the SDK calls
+     * `android.util.Log` itself.
+     */
+    val telemetry: Telemetry = LogcatTelemetry(),
+    /**
+     * Bench builds only (T1.10, 08 §9.4): the battery sampler's settings; null (debug, release) = no
+     * sampler. While the capture service runs it logs a `bench_sample` event every 5 min.
+     */
+    val bench: BenchConfig? = null,
+    /**
+     * The tool's report type (08 §7 `ReportTypeConfig`, reduced to T3.6): its id goes into `tool.report_type_hint`
+     * unless the tool sets one, and [ReportTypePreset.urgentByDefault] starts every Session with the urgent
+     * hint (`via = report_type`), so it uploads at once and the server shows an unconfirmed placeholder.
+     */
+    val reportType: ReportTypePreset? = null,
+    /**
+     * Voice review (T4.4, 08 §6): during a shift, read new reports back and take "yes confirm", "change
+     * location", "cancel recording". Only with the wake-word models on the device; off = screen review only.
+     */
+    val voiceReview: Boolean = true,
+    /**
+     * The read gate for content screens (T5.6, 10 §4.4, §6.6): idle timeout (default 5 min) and the
+     * lock after days without server contact (default 7). Org settings; compiled defaults until managed
+     * config delivers them. Capture and the voice review never consult it.
+     */
+    val readGate: ReadGateConfig = ReadGateConfig(),
+    /**
+     * On-device draft transcript of each sealed Session (T5.16, 08 `ToolConfig.draftAsr`). Only when the
+     * draft STT model is on the device; off, or without the model, there is no draft and nothing else changes.
+     */
+    val draftStt: Boolean = true,
+)
+
+/** 08 §7 `ReportTypeConfig`, the part capture needs. [id] must exist in the server's pack, e.g. `generic.hazard@1.0.0`. */
+data class ReportTypePreset(val id: String, val urgentByDefault: Boolean = false)
+
+/** Who a shift records for, once signed in and registered (T2.5). */
+data class EnrolledIdentity(val userId: String, val deviceId: String)
+
+enum class UiPhase { OFF, LISTENING, RECORDING, PAUSED }
+
+/** What the home screen shows (08 §1.9 `ShiftUiState`, T1.7 subset). */
+data class ShiftUiState(
+    val phase: UiPhase = UiPhase.OFF,
+    val shiftId: String? = null,
+    val sessionId: String? = null,
+    /** `SystemClock.elapsedRealtime()` ms when recording started (for an elapsed timer). */
+    val recordingSinceElapsedMs: Long? = null,
+    /**
+     * The worker swiped the shift notification away twice (F6): it is not re-posted, so the home screen
+     * shows a banner that the shift is still on (08 §2.5 E13).
+     */
+    val notificationHidden: Boolean = false,
+    /** Why listening is paused (`PauseReason.wire`: `user`, `phone_call`, `mic_blocked`, …). */
+    val pauseReason: String? = null,
+    /** `SystemClock.elapsedRealtime()` ms when a timed user pause ends. */
+    val resumeAtElapsedMs: Long? = null,
+    /** The report being recorded carries the urgent hint (T3.6): it uploads as it records. */
+    val urgent: Boolean = false,
+)
+
+/** A sealed Session on this device. */
+data class SessionSummary(
+    val id: String,
+    val shiftId: String,
+    val createdUtcMs: Long,
+    val durationMs: Long,
+    val chunks: Int,
+    val trigger: String,
+    val endReason: String,
+)
+
+/**
+ * 08 §1.8 `Preflight`: [missing] blocks Start shift, [warnings] don't. [blocking] are the onboarding
+ * steps behind [missing] (T2.8); the app reopens onboarding at the first.
+ */
+data class Preflight(val missing: List<String>, val warnings: List<String>, val blocking: List<OnboardingStep> = emptyList()) {
+    val canStart: Boolean get() = missing.isEmpty()
+}
+
+sealed interface StartResult {
+    data object Started : StartResult
+    data class Blocked(val preflight: Preflight) : StartResult
+    data class Failed(val error: Throwable) : StartResult
+}
+
+/**
+ * The capture SDK facade (08 §1.8). [configure] once from `Application.onCreate`; [startShift] only
+ * from a visible Activity (F11). Nothing exported, and nothing driven by FCM or the server, can start
+ * capture (10 §0 item 2): see [CaptureIntents].
+ */
+object CaptureSdk {
+    /** Where the SDK logs (08 §10): the configured [CaptureSdkConfig.telemetry], logcat before [configure]. */
+    val telemetry: Telemetry get() = runtime?.config?.telemetry ?: fallbackTelemetry
+    private val fallbackTelemetry: Telemetry by lazy { LogcatTelemetry() }
+
+    internal class Runtime(
+        val app: Application,
+        val clock: MonoClock,
+        val store: SessionFileStore,
+        val cipher: FileCipher,
+        val trail: LocationTrail,
+        val identity: CaptureIdentity,
+        val catalog: SessionCatalog,
+        val params: CaptureParams,
+        val mediaButtonTrigger: Boolean,
+        val config: CaptureSdkConfig,
+        val onboarding: OnboardingStore,
+        val uploads: Uploads,
+        val security: AndroidSecurity,
+        /** The recovery snapshot (08 §2.6, T2.9). */
+        val snapshots: SnapshotStore,
+        /** The wake word's models directory, or null when they aren't on the device (T3.2). */
+        val listenModels: File? = null,
+        /** The models directory when the draft STT model is on the device and [CaptureSdkConfig.draftStt] is on (T5.16). */
+        val draftModels: File? = null,
+    ) {
+        /** When an authenticated API call last succeeded (10 §6.6); the app's API clients record it. */
+        val serverContact: ServerContact = FileServerContact(File(app.noBackupFilesDir, "server_contact"))
+
+        /** Lazy: the gate key is made on first use, off the main thread. */
+        val readGate: ReadGate by lazy {
+            ReadGate(KeystoreGateKey(app, config.readGate.keyTimeoutSec), serverContact, { config.readGate })
+        }
+    }
+
+    /**
+     * Room and the uploaders (T2.6). Lazy: the SQLCipher key is unwrapped on first use, on a worker or
+     * the io/capture thread, never in `configure`.
+     */
+    internal class Uploads(app: Application, store: SessionFileStore, security: AndroidSecurity, config: CaptureSdkConfig) {
+        val repo: SessionRepository by lazy {
+            SessionRepository(FieldVoiceDatabase.open(app, security.database.supportFactory()), onIllegal = { config.telemetry.event("session_transition_illegal", mapOf("detail" to it)) })
+        }
+        val index = RoomSessionIndex({ repo }, store) { m, t -> config.telemetry.error("session_index_failed", t, mapOf("detail" to m)) }
+        val uploader: SessionUploader by lazy {
+            SessionUploader(
+                repo, store, config.uploadClient,
+                trust = config.uploadTrust,
+                identity = { runCatching { config.enrolment() }.getOrNull()?.let { UploadIdentity(it.userId, it.deviceId) } },
+                log = { config.telemetry.event("uploader", mapOf("detail" to it)) },
+                // An urgent Session's events while it records (T3.6): only the running service has them.
+                liveEvents = { id -> service?.liveEvents(id) },
+                afterCommit = { id -> results.afterUpload(id) },
+                metrics = metrics,
+            )
+        }
+        // Metrics (T5.18): stored in Room as they happen, exported by a worker once the phone is online.
+        val metricsWork: MetricsExportScheduler by lazy { MetricsExportScheduler.forContext(app) }
+        private val metricsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val metrics: Metrics = Metrics { metric, value, attrs ->
+            val point = MetricPoint.of(metric, value, attrs, System.currentTimeMillis()) ?: return@Metrics
+            metricsScope.launch {
+                runCatching { repo.metrics.add(point); metricsWork.kick() }
+                    .onFailure { config.telemetry.error("metrics_store_failed", it) }
+            }
+        }
+        val exporter: MetricsExporter by lazy {
+            MetricsExporter(
+                { repo.metrics }, config.uploadClient, MetricsResource(
+                    runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "unknown",
+                    Build.VERSION.SDK_INT,
+                ),
+                DefaultRedactor,
+                log = { config.telemetry.event("metrics_export", mapOf("detail" to it)) },
+            )
+        }
+        val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo, wifiOnly = { UploadPrefs.wifiOnly(app) }) }
+
+        // Results and pushes (T4.2): the read client stays on these workers.
+        val results: ResultFetchScheduler by lazy { ResultFetchScheduler.forContext(app, repo) }
+        val fetcher: ResultFetcher by lazy {
+            ResultFetcher(repo, config.readClient, log = { config.telemetry.event("result_fetch", mapOf("detail" to it)) }, metrics = metrics)
+        }
+        val tokens: PushTokenRegistrar by lazy {
+            PushTokenRegistrar(
+                repo, { WorkManager.getInstance(app) }, config.readClient,
+                deviceId = { runCatching { config.enrolment() }.getOrNull()?.deviceId },
+                log = { config.telemetry.event("push_token", mapOf("detail" to it)) },
+            )
+        }
+        val notifier = AndroidReviewNotifier(app) { _shift.value.phase != UiPhase.OFF }
+
+        // The revision outbox (T4.5): the capture service writes rows; the read client sends them from the worker.
+        val outbox: RevisionOutboxScheduler by lazy { RevisionOutboxScheduler.forContext(app) { repo } }
+        val revisions: RevisionSender by lazy {
+            RevisionSender(repo, config.readClient, log = { config.telemetry.event("revision_outbox", mapOf("detail" to it)) })
+        }
+        val conflicts = AndroidConflictNotifier(app)
+        val resolver: ConflictResolver by lazy { ConflictResolver({ repo }, { outbox.kick(expedited = false) }) }
+
+        // The review and queue screens (T4.6): outbox writes like the voice review's, and the evidence audio.
+        val screen: ScreenReview by lazy { ScreenReview({ repo }, { store }, { outbox.kick(it) }) }
+        val sessionAudio: (SessionId) -> SessionPcm? = { SessionAudio.read(store, it) }
+    }
+
+    @Volatile private var runtime: Runtime? = null
+
+    /**
+     * Device tests only (T4.7's scripted run): the microphone the next shift's service opens instead of
+     * `AudioRecord`, given the runtime clock and the controller's signal sink. Null in the app.
+     */
+    @VisibleForTesting @Volatile internal var micForTests: ((MonoClock, (AudioSignal) -> Unit) -> AudioCapture)? = null
+    @Volatile private var service: CaptureService? = null
+
+    private val _shift = MutableStateFlow(ShiftUiState())
+    val shift: StateFlow<ShiftUiState> = _shift.asStateFlow()
+
+    private val _sessions = MutableStateFlow<List<SessionSummary>>(emptyList())
+    val sessions: StateFlow<List<SessionSummary>> = _sessions.asStateFlow()
+
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "fv-sdk-io").also { it.isDaemon = true } }
+
+    /**
+     * Held while recovery seals packages (startup, sweep). The capture service waits for it before its
+     * first shift, so recovery never seals a package a live shift is writing (08 §2.6).
+     */
+    private val recoveryGate = Semaphore(1)
+
+    private val _lastRecovery = MutableStateFlow<RecoveryOutcome?>(null)
+
+    /**
+     * The last startup or sweep recovery (08 §2.6). The app can show what the notification says when
+     * notifications are off ([RecoveryOutcome.alertPosted] false, E12).
+     */
+    val lastRecovery: StateFlow<RecoveryOutcome?> = _lastRecovery.asStateFlow()
+
+    @Volatile private var notificationHidden = false
+
+    @Synchronized
+    fun configure(app: Application, config: CaptureSdkConfig) {
+        if (runtime != null) return
+        val clock = AndroidMonoClock(app)
+        // Encryption at rest (10 §4.1–4.2): one Tink StreamingAead key per Session/shift, wrapped by the
+        // Keystore. Lazy: the Keystore is first touched on the io thread (recovery), not here.
+        // no_backup keeps files and keys out of every backup (10 §4.6).
+        // Hardened mode (10 §4.3, T5.7): on API 35+, once enrolment pinned the org's upload key, each new
+        // Session key is sealed to K_read (needs the device unlocked) and to that key (the manifest's `enc`).
+        val security = AndroidSecurity.create(app, uploadKey = { secrets -> UploadKeyPins(secrets, ReceiptKeyPins(secrets)).current() })
+        val cipher: FileCipher = security.fileCipher
+        val store = SessionFileStore(
+            File(app.noBackupFilesDir, "fieldvoice"), cipher,
+            encFor = { security.keys.uploadWrap(KeyScope.session(it.value)) },
+        )
+        val uploads = Uploads(app, store, security, config)
+        val snapshots = PrefsSnapshotStore(app)
+        // The wake word (T3.2) when its models are on the device; checked once per process. With it the
+        // VAD drives the silence knock and stop too (CaptureParams.vad); without it, buttons only.
+        val models = File(app.noBackupFilesDir, "models")
+        val listening = Listening.available(models)
+        val drafting = config.draftStt && DraftStt.available(models)
+        // The engines each Session records (open.json and the manifest): the draft engine too when it will run (T5.17).
+        val identity = identity(app, config).let { id ->
+            val engines = if (listening) Listening.engines else id.engines
+            id.copy(engines = engines.copy(draftAsr = DraftStt.engine.takeIf { drafting }))
+        }
+        val rt = Runtime(
+            app, clock, store, cipher, LocationTrail(), identity, SessionCatalog(store),
+            CaptureParams(maxDurationMs = config.maxRecordingMs, vad = listening, urgentByDefault = config.reportType?.urgentByDefault == true),
+            config.mediaButtonTrigger, config, OnboardingStore(app), uploads, security, snapshots,
+            listenModels = models.takeIf { listening },
+            draftModels = models.takeIf { drafting },
+        )
+        config.telemetry.event("wake_word", mapOf("available" to listening))
+        config.telemetry.event("draft_stt", mapOf("available" to (rt.draftModels != null)))
+        config.telemetry.event("hardened_mode", mapOf("capable" to security.hardened))
+        runtime = rt
+        // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
+        SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }
+        ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.tokens) }
+        RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
+        MetricsWorkers.exporter = { uploads.exporter }
+        // Revisions a killed process left unsent go now rather than at the next sweep.
+        uploads.outbox.kickIfPending()
+        // Measurements a killed process left (T5.18) go out once the phone is online.
+        uploads.metricsWork.kick()
+        // The snapshot of the process that died is read now, before any new shift can write its own.
+        val snapshot = runCatching { snapshots.load() }.getOrNull()
+        recoveryGate.acquireUninterruptibly()
+        io.execute {
+            try {
+                val exit = runCatching { ExitReasons.lastExit(app, snapshots) }.getOrDefault(ExitKind.UNKNOWN)
+                val outcome = recovery(rt).run(snapshot, exit)
+                outcome.sealed.forEach { (_, r) -> config.telemetry.event("recovery_sealed", mapOf("result" to r.javaClass.simpleName)) }
+                if (outcome.snapshot != null) {
+                    config.telemetry.event(
+                        "startup_recovery",
+                        mapOf("exit" to exit, "state" to outcome.snapshot.state, "alert" to outcome.plan.alert, "shift_interrupted" to outcome.plan.shiftInterrupted, "posted" to outcome.alertPosted),
+                    )
+                }
+                _lastRecovery.value = outcome
+            } catch (t: Exception) {
+                config.telemetry.error("startup_recovery_failed", t)
+            } finally {
+                recoveryGate.release()
+            }
+            runCatching { MaintenanceWork.schedule(app) }.onFailure { config.telemetry.error("maintenance_schedule_failed", it) }
+            refreshSessions()
+        }
+    }
+
+    /**
+     * 08 §2.6 `StartupRecovery` over this runtime: seal unsealed packages (JVM FLAC encoder), Room catches
+     * up, every pending Session gets WorkManager work (F4 fallback), then the snapshot's shift and alert.
+     */
+    private fun recovery(rt: Runtime) = StartupRecovery(
+        snapshots = rt.snapshots,
+        recoverPackages = { rt.catalog.recoverUnsealed(rt.trail) { _, t -> rt.config.telemetry.error("recover_package_failed", t) } },
+        index = rt.uploads.index,
+        kickUploads = {
+            rt.uploads.work.kickAll()
+            // Results whose fetch was lost with the process (T4.2).
+            rt.uploads.results.syncAll(expedited = false, includeReviewing = false)
+        },
+        alerts = { a, saved -> CaptureNotifications(rt.app).postRecoveryAlert(a, saved) },
+        bootCount = { PrefsSnapshotStore.bootCount(rt.app).takeIf { it >= 0 } ?: rt.clock.bootCount() },
+        monoNowNs = { rt.clock.mono().value },
+        micGranted = { rt.app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+        log = { m, t -> rt.config.telemetry.error("recovery_step_failed", t, mapOf("detail" to m)) },
+    )
+
+    /**
+     * Waits until startup recovery has finished (≤ [timeoutMs]); true if it has. The capture service calls
+     * it on its thread before the first shift; the boot receiver before it returns.
+     */
+    fun awaitRecovery(timeoutMs: Long): Boolean {
+        if (runtime == null) return true
+        if (!recoveryGate.tryAcquire(timeoutMs, TimeUnit.MILLISECONDS)) return false
+        recoveryGate.release()
+        return true
+    }
+
+    val isConfigured: Boolean get() = runtime != null
+
+    /**
+     * `SweepWorker` (08 §3.5, every 15 min): (c) a shift whose service is gone without its process (no
+     * service here, snapshot still active, heartbeat older than 3 min) gets the recovery a cold start would
+     * have run, alert included (E7); (a) pending Sessions are re-kicked; (b) Sessions still waiting for their
+     * result are fetched; (e) unsent revisions are sent. Never starts capture.
+     */
+    internal fun sweep(nowUtcMs: Long = System.currentTimeMillis()): RecoveryOutcome? {
+        val rt = runtime ?: return null
+        var outcome: RecoveryOutcome? = null
+        if (recoveryGate.tryAcquire(SWEEP_GATE_WAIT_S, TimeUnit.SECONDS)) {
+            try {
+                val snap = rt.snapshots.load()
+                if (service == null && snap != null && snap.active && nowUtcMs - snap.heartbeatUtcMs >= SWEEP_STALE_MS) {
+                    outcome = recovery(rt).run(snap, ExitKind.KILLED).also { _lastRecovery.value = it }
+                    rt.config.telemetry.event("sweep_recovery", mapOf("alert" to outcome.plan.alert, "shift_interrupted" to outcome.plan.shiftInterrupted, "posted" to outcome.alertPosted))
+                    refreshSessions()
+                }
+            } finally {
+                recoveryGate.release()
+            }
+        }
+        runCatching { rt.uploads.work.kickAll() }.onFailure { rt.config.telemetry.error("sweep_kick_failed", it) }
+        // (b) results still missing (T4.2): a fetch that gave up, or FCM unavailable (08 §6.6).
+        runCatching { rt.uploads.results.syncAll(expedited = false, includeReviewing = false) }.onFailure { rt.config.telemetry.error("sweep_fetch_failed", it) }
+        // (e) unsent revisions (T4.5): a run that is waiting for sign-in or was never started.
+        runCatching { rt.uploads.outbox.kickIfPending() }.onFailure { rt.config.telemetry.error("sweep_revisions_failed", it) }
+        return outcome
+    }
+
+    /**
+     * `RetentionWorker` (08 §3.5, every 6 h): PCM parts covered by a sealed manifest, trash past 24 h, acked
+     * Sessions (verified receipt) once DONE or 24 h after the receipt (T5.5, 10 §4.10), shift logs (with
+     * their location events) 12 h after the shift ended, old tombstones. Purged Sessions and shift logs are
+     * crypto-shredded (10 §4.1): the data key first, then the files. Un-acked Sessions are never deleted here.
+     */
+    internal suspend fun runRetention(): RetentionReport? {
+        val rt = runtime ?: return null
+        val parts = rt.catalog.releaseSealedParts()
+        val report = Retention(
+            repo = rt.uploads.repo, store = rt.store,
+            shredSession = { rt.security.keys.deleteKey(KeyScope.session(it.value)) },
+            shredShift = { rt.security.keys.deleteKey(KeyScope.shift(it.value)) },
+            liveShift = { _shift.value.shiftId },
+            log = { m, t -> rt.config.telemetry.error("retention_step_failed", t, mapOf("detail" to m)) },
+        ).run()
+        rt.config.telemetry.event(
+            "retention",
+            mapOf(
+                "parts" to parts, "trash_purged" to report.trashPurged.size, "acked_shredded" to report.ackedShredded.size,
+                "shift_logs_deleted" to report.shiftLogsDeleted.size, "tombstones_deleted" to report.tombstonesDeleted,
+            ),
+        )
+        if (report.trashPurged.isNotEmpty() || report.ackedShredded.isNotEmpty()) refreshSessions()
+        return report
+    }
+
+    /**
+     * 04 §1.2 verbose mode: earcons plus short speech (the default). False is quiet mode: earcons, and
+     * speech only where a sound alone can't explain (errors, pauses).
+     */
+    var verboseFeedback: Boolean
+        get() = runtime?.app?.let { fieldvoice.capture.sdk.feedback.FeedbackPrefs.verbose(it) } ?: true
+        set(v) = fieldvoice.capture.sdk.feedback.FeedbackPrefs.setVerbose(runtime().app, v)
+
+    /** F6: the service stopped re-posting its notification after a second swipe. */
+    internal fun setNotificationHidden(hidden: Boolean) {
+        notificationHidden = hidden
+        _shift.value = _shift.value.copy(notificationHidden = hidden && _shift.value.phase != UiPhase.OFF)
+    }
+
+    internal fun runtime(): Runtime = checkNotNull(runtime) { "CaptureSdk.configure was not called" }
+
+    /** The onboarding state (T2.8): which 08 §8.2 step to show, and what blocks Start shift. */
+    fun onboarding(ctx: Context): OnboardingPlan {
+        val rt = runtime()
+        return Onboarding.plan(ctx, rt.onboarding, rt.config.consentNoticeVersion, rt.config.notificationsRequired)
+    }
+
+    /**
+     * The read gate for content screens (T5.6): the report list, transcript, playback and map ask it
+     * before showing anything. Its `state()` uses the Keystore: call it off the main thread.
+     */
+    val readGate: ReadGate get() = runtime().readGate
+
+    /** Where the app's API clients record accepted authenticated calls (`ApiClients(contact = …)`). */
+    val serverContact: ServerContact get() = runtime().serverContact
+
+    /** Onboarding's bookkeeping: consent, skipped steps, battery confirmation. */
+    val onboardingStore: OnboardingStore get() = runtime().onboarding
+
+    /** The worker tapped "I agree" on the notice the app shows ([CaptureSdkConfig.consentNoticeVersion]). */
+    fun acceptConsentNotice(): ConsentRecord = runtime().let { it.onboarding.record(it.config.consentNoticeVersion) }
+
+    /**
+     * Start shift's gate, shared by the app button and the trampoline (tile, widget, notification):
+     * the consent notice, notifications (F7, unless the MDM override) and the microphone. Location is a
+     * warning only (no trail without it).
+     */
+    fun preflight(ctx: Context): Preflight = preflight(onboarding(ctx))
+
+    internal fun preflight(plan: OnboardingPlan): Preflight {
+        val missing = plan.blocking.flatMap { step ->
+            when (step) {
+                OnboardingStep.CONSENT -> listOf(MISSING_CONSENT)
+                OnboardingStep.NOTIFICATIONS ->
+                    if (plan.inputs.notificationsGranted) listOf(MISSING_NOTIFICATIONS_ENABLED) else listOf(Manifest.permission.POST_NOTIFICATIONS)
+                else -> Onboarding.permissions(step)
+            }
+        }
+        val warnings = if (plan.noLocation) listOf(Manifest.permission.ACCESS_FINE_LOCATION) else emptyList()
+        return Preflight(missing, warnings, plan.blocking)
+    }
+
+    /**
+     * Must be called from a visible Activity (F11). Starts `CaptureService` as FGS microphone|location.
+     * [source] is the entry point that led to the Activity: the app button, or the tile, widget or
+     * notification through [StartShiftTrampolineActivity].
+     */
+    fun startShift(from: Activity, source: Trigger = Trigger.APP_BUTTON): StartResult {
+        runtime()
+        val p = preflight(from)
+        if (!p.canStart) return StartResult.Blocked(p)
+        return try {
+            CaptureIntents.startShift(from, source)
+            StartResult.Started
+        } catch (t: RuntimeException) {
+            telemetry.error("start_shift_failed", t)
+            StartResult.Failed(t)
+        }
+    }
+
+    /** Opens the visible trampoline that starts a shift; for a widget's or launcher's own PendingIntent. */
+    fun startShiftIntent(context: Context, source: Trigger): Intent = CaptureIntents.trampoline(context, source)
+
+    /**
+     * One entry point's press, routed by [TriggerPolicy] against the current shift. [TriggerRoute.Deliver]
+     * is carried out here (into the running service, so into the reducer); every other route is returned
+     * for the caller to carry out with its own platform API (open the trampoline, post the prompt).
+     * Never starts the service.
+     */
+    fun handle(entry: EntryPoint, command: TriggerCommand, headsetActive: Boolean = false): TriggerRoute {
+        val ctx = TriggerContext(shift.value.phase, mediaButtonEnabled = runtime?.mediaButtonTrigger == true, headsetActive = headsetActive)
+        val route = TriggerPolicy.route(entry, command, ctx)
+        if (route is TriggerRoute.Deliver) {
+            val s = service ?: return TriggerRoute.Ignore(TriggerPolicy.NO_SHIFT)
+            val t = entry.trigger
+            when (route.command) {
+                TriggerCommand.RECORD -> s.post { it.recordNow(t) }
+                TriggerCommand.STOP_RECORDING -> s.post { it.stopRecording(t) }
+                TriggerCommand.STOP_SHIFT -> s.post { it.stopShift(t) }
+                else -> error("TriggerPolicy resolves toggles and never delivers Start shift: $route")
+            }
+        }
+        telemetry.event("trigger", mapOf("entry" to entry, "command" to command, "route" to route.javaClass.simpleName))
+        return route
+    }
+
+    /** App Record button; ignored unless a shift is running. */
+    fun recordNow(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.recordNow(source) }
+    }
+
+    fun stopRecording(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.stopRecording(source) }
+    }
+
+    fun stopShift(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.stopShift(source) }
+    }
+
+    /**
+     * Pause listening for [forMs] (null: until [resume]); 04 §2.5 offers 15 min, 1 h and "until I
+     * resume". Says how long, and resumes by itself when the time is up. Ignored without a shift.
+     */
+    fun pause(forMs: Long? = CaptureIntents.DEFAULT_PAUSE_MS) {
+        service?.post { it.pause(forMs) }
+    }
+
+    /** Ends a pause early (also retries after a microphone fault). */
+    fun resume(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.resume(source) }
+    }
+
+    /**
+     * The Hazard button (T3.6, 12 R7): starts a report with the urgent hint, or marks the one being recorded
+     * urgent. Its chunks and events upload as it records, on any network, and the server shows an unconfirmed
+     * hazard at once. Ignored without a shift; while paused it is refused like Record (a call, a blocked mic).
+     */
+    fun hazard(source: Trigger = Trigger.APP_BUTTON) {
+        service?.post { it.recordNow(source, urgent = true) }
+    }
+
+    /**
+     * Upload only on Wi-Fi (08 §3.5): Sessions wait for an unmetered network, except urgent ones (T3.6).
+     * Takes effect for the next upload request.
+     */
+    var wifiOnlyUploads: Boolean
+        get() = runtime?.app?.let { UploadPrefs.wifiOnly(it) } ?: false
+        set(v) = UploadPrefs.setWifiOnly(runtime().app, v)
+
+    /**
+     * Sign-in or registration finished (T2.5): Sessions held for a credential, or recorded before
+     * registration (`unenrolled`), can upload now.
+     */
+    fun onCredentialsChanged() {
+        val rt = runtime ?: return
+        val s = service
+        if (s != null) s.uploads.onCredentialsChanged() else io.execute { runCatching { rt.uploads.work.onCredentialsChanged() } }
+        io.execute {
+            runCatching {
+                rt.uploads.tokens.kick()
+                rt.uploads.results.syncAll(expedited = false, includeReviewing = false)
+                rt.uploads.outbox.kickIfPending(replace = true)
+            }.onFailure { rt.config.telemetry.error("result_kick_failed", it) }
+        }
+    }
+
+    /**
+     * Review revisions the server's changes stopped (T4.5, 08 §6.5): the app shows both values and lets
+     * the worker pick ([resolveConflict]). Empty before [configure].
+     */
+    fun revisionConflicts(): Flow<List<RevisionConflict>> {
+        val rt = runtime ?: return flowOf(emptyList())
+        // The repository opens the encrypted database: never on the caller's (main) thread.
+        return flow { emitAll(rt.uploads.resolver.observe()) }.flowOn(Dispatchers.IO)
+    }
+
+    /** The worker keeps their revision ([keepMine]: sent again on top of the server's version) or takes the server's. */
+    fun resolveConflict(revisionId: String, keepMine: Boolean) {
+        val rt = runtime ?: return
+        io.execute {
+            runCatching { runBlocking { if (keepMine) rt.uploads.resolver.keepMine(revisionId) else rt.uploads.resolver.takeTheirs(revisionId) } }
+                .onFailure { rt.config.telemetry.error("conflict_resolve_failed", it) }
+        }
+    }
+
+    /**
+     * The queue screen (T4.6, 04 §2.4): every Session with its report and stage, and when the phone last
+     * synced. Empty before [configure].
+     */
+    fun reviewQueue(): Flow<QueueSnapshot> {
+        val rt = runtime ?: return flowOf(QueueSnapshot(emptyList(), null))
+        return flow { emitAll(rt.uploads.screen.queue()) }.flowOn(Dispatchers.IO)
+    }
+
+    /** One report for the review screen, with the worker's unsent edits on it; null once it is gone. */
+    fun review(reportId: String): Flow<ReviewView?> {
+        val rt = runtime ?: return flowOf(null)
+        return flow { emitAll(rt.uploads.screen.observe(reportId)) }.flowOn(Dispatchers.IO)
+    }
+
+    /** A revision from the review screen (08 §6.4) into the outbox; never blocks on the network. */
+    fun submitReview(revision: Revision) {
+        val rt = runtime ?: return
+        io.execute {
+            runCatching { runBlocking { rt.uploads.screen.submit(revision) } }
+                .onFailure { rt.config.telemetry.error("screen_review_failed", it, mapOf("kind" to revision.javaClass.simpleName)) }
+        }
+    }
+
+    /** A new revision id (ULID): the outbox's Idempotency-Key. */
+    fun newRevisionId(): RevisionId = runtime().let { UlidGenerator(it.clock).revision() }
+
+    /** The worker's track around Session [session]'s recording, for the review map (04 §2.3). */
+    suspend fun reviewTrail(session: SessionId): List<TrailPoint> {
+        val rt = runtime ?: return emptyList()
+        return withContext(Dispatchers.IO) { rt.uploads.screen.trail(session) }
+    }
+
+    /** A player for one review screen's evidence audio; [PlaybackController.release] it when the screen goes. */
+    fun playback(): PlaybackController = AndroidPlaybackController { id -> runtime?.uploads?.sessionAudio?.invoke(id) }
+
+    /**
+     * FCM (T4.2): the app's messaging service (`FieldVoiceMessagingService`) hands every data message and new token here. Only
+     * `{"t": "sync"}` does anything (fetch results); nothing a push says can start capture (10 §0 item 2).
+     */
+    val push: PushHandler = PushHandler({ runtime?.uploads?.results }, { runtime?.uploads?.tokens })
+
+    /** Shift end or service death: the in-service uploader's work goes to WorkManager (off the main thread). */
+    internal fun handOff(uploader: InServiceUploader) {
+        io.execute { runCatching { runBlocking { uploader.close() } }.onFailure { telemetry.error("upload_handoff_failed", it) } }
+    }
+
+    /**
+     * Debug and bench builds only (T1.10): the decrypted Sessions and shift logs as a zip. Release code
+     * never calls it (R8 drops it there); the app's `DevTools` shares the file. Blocking: not on main.
+     */
+    fun diagnosticsExport(): DiagnosticsExport = DiagnosticsExport(runtime().store)
+
+    /** Re-reads the sealed Sessions (off the caller's thread). */
+    fun refreshSessions() {
+        val rt = runtime ?: return
+        io.execute {
+            _sessions.value = runCatching { rt.catalog.sealed() }.onFailure { rt.config.telemetry.error("list_sessions_failed", it) }.getOrDefault(emptyList())
+        }
+    }
+
+    internal fun attach(s: CaptureService) {
+        service = s
+    }
+
+    internal fun detach(s: CaptureService) {
+        if (service === s) service = null
+        notificationHidden = false
+        if (_shift.value.phase != UiPhase.OFF) {
+            _shift.value = ShiftUiState()
+            onPhaseChanged(UiPhase.OFF)
+        }
+    }
+
+    internal fun publish(model: CaptureModel) {
+        val shift = model.shift?.id?.value
+        val before = _shift.value.phase
+        _shift.value = when (val s = model.state) {
+            CaptureState.Off -> ShiftUiState()
+            is CaptureState.Recording -> ShiftUiState(UiPhase.RECORDING, shift, s.session.value, s.startedAt.value / 1_000_000, urgent = s.urgentHint)
+            is CaptureState.Closing -> ShiftUiState(UiPhase.RECORDING, shift, s.rec.session.value, s.rec.startedAt.value / 1_000_000, urgent = s.rec.urgentHint)
+            is CaptureState.Paused -> ShiftUiState(
+                UiPhase.PAUSED, shift, pauseReason = s.reason.wire, resumeAtElapsedMs = s.resumeAt?.let { it.value / 1_000_000 },
+            )
+            is CaptureState.Starting, is CaptureState.Idle, is CaptureState.Finalizing, is CaptureState.Stopping ->
+                ShiftUiState(UiPhase.LISTENING, shift)
+        }.let { if (it.phase == UiPhase.OFF) it.also { notificationHidden = false } else it.copy(notificationHidden = notificationHidden) }
+        if (_shift.value.phase != before) onPhaseChanged(_shift.value.phase)
+    }
+
+    /** The tile redraws itself. (The recovery snapshot replaced T2.7's shift marker: the controller writes it.) */
+    @Suppress("UNUSED_PARAMETER")
+    private fun onPhaseChanged(phase: UiPhase) {
+        val app = runtime?.app ?: return
+        ShiftTileService.requestUpdate(app)
+    }
+
+    private fun identity(app: Application, config: CaptureSdkConfig): CaptureIdentity {
+        val pi = app.packageManager.getPackageInfo(app.packageName, 0)
+        val versionCode = pi.longVersionCode.toInt()
+        return CaptureIdentity(
+            tool = config.reportType?.let { rt -> config.tool.copy(reportTypeHint = config.tool.reportTypeHint ?: rt.id) } ?: config.tool,
+            app = SessionManifest.App(app.packageName, pi.versionName ?: "0", versionCode, SDK_VERSION),
+            device = SessionManifest.Device(
+                deviceId = config.deviceId, manufacturer = Build.MANUFACTURER, model = Build.MODEL,
+                androidSdk = Build.VERSION.SDK_INT, pageSize = Os.sysconf(OsConstants._SC_PAGESIZE).toInt(),
+            ),
+            userId = config.userId,
+            // Replaced at each shift start by [identityForShift] with the accepted notice version.
+            privacy = PrivacyDefaults.placeholder(),
+            locale = Locale.getDefault().toLanguageTag(),
+        )
+    }
+
+    /**
+     * The identity a new shift's Sessions carry: the consent notice version is read now, so a shift
+     * started after the worker accepted a new notice records that version (T2.8).
+     */
+    internal fun identityForShift(): CaptureIdentity {
+        val rt = runtime()
+        val base = rt.identity.copy(privacy = PrivacyDefaults.of(rt.onboarding.current()))
+        // A broken credential store must never block a shift: record as unenrolled and upload later.
+        val e = runCatching { rt.config.enrolment() }.getOrNull() ?: return base
+        return base.copy(userId = e.userId, device = base.device.copy(deviceId = e.deviceId))
+    }
+
+    const val SDK_VERSION = "0.1.0"
+    /** 08 §3.5 sweep (c): a heartbeat older than this with no service means the shift died. */
+    const val SWEEP_STALE_MS = 3 * 60_000L
+    private const val SWEEP_GATE_WAIT_S = 30L
+    const val MISSING_CONSENT = "consent_notice"
+    const val MISSING_NOTIFICATIONS_ENABLED = "notifications_enabled"
+}

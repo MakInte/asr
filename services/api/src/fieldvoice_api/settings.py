@@ -1,0 +1,93 @@
+"""Process settings (09 §7.4): `FV_` environment variables; secrets may come from /run/secrets files."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_SECRETS = "/run/secrets"
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="FV_", secrets_dir=_SECRETS if Path(_SECRETS).is_dir() else None, extra="ignore"
+    )
+
+    # Postgres as the runtime role fv_app (never an owner, never BYPASSRLS).
+    database_url: str = "postgresql://fv_app@localhost:5432/fieldvoice"
+    db_pool_max: int = 10
+    # Refuse to start as a superuser, BYPASSRLS role or table owner (09 §7.4). Only tests turn it off.
+    check_db_role: bool = True
+
+    # OIDC (Keycloak). JWKS defaults to the issuer's Keycloak certs endpoint.
+    oidc_issuer: str = "http://localhost:8080/auth/realms/fieldvoice"
+    oidc_audience: str = "fieldvoice-api"
+    oidc_jwks_url: str | None = None
+    oidc_algorithms: list[str] = ["RS256", "ES256"]
+
+    # DPoP at the API (RFC 9449, T5.2). `public_url` is the origin clients call (the DPoP `htu`); unset = the
+    # URL this process sees. The nonce secret must be shared by every replica; unset = random per process.
+    public_url: str | None = None
+    dpop_iat_window_s: int = 60
+    dpop_nonce_ttl_s: int = 300
+    dpop_require_nonce: bool = True
+    dpop_nonce_secret: str | None = None
+
+    # Key attestation at enrolment (T5.3). Required: an enrolment without a valid attestation is refused
+    # unless an admin override exists (`fieldvoice-admin allow-unattested`). `attestation_apps` is
+    # `package:sha256-of-signing-cert[,…]`, set per environment. `allow_software` is for development only:
+    # it accepts the emulator's software attestation. Challenges are keyed from `dpop_nonce_secret`.
+    attestation_required: bool = True
+    attestation_allow_software: bool = False
+    attestation_apps: str = ""
+    attestation_challenge_ttl_s: int = 86400
+    attestation_status_url: str = "https://android.googleapis.com/attestation/status"
+
+    # Signed receipts (T5.4). Each org's receipt keys are derived from this secret (signing.py): it must be
+    # shared by every replica and never change, or receipts stop verifying on the phones that pinned the keys.
+    receipt_key_secret: str | None = None
+
+    # Hardened mode (T5.8): the unwrap service (a KMS stand-in) that opens Session keys wrapped to the orgs'
+    # upload keys. Unset: encrypted chunks are refused (503), so the phone keeps them and retries.
+    unwrap_url: str | None = None
+    unwrap_token: str | None = None
+
+    # OpenTelemetry (T5.18, 09 §8): the collector's OTLP/HTTP root, e.g. http://otel:4318. Unset: the API's
+    # instruments are no-ops and the phone's metric batches are accepted and dropped.
+    otel_endpoint: str | None = None
+    otel_export_interval_ms: int = 10_000
+
+    # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
+    store: Literal["s3", "file"] = "s3"
+    s3_endpoint: str | None = None
+    s3_region: str = "garage"
+    s3_bucket: str = "fv-audio"
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: str | None = None
+    file_store_root: str = "./.objects"
+
+    # Limits
+    max_chunk_bytes: int = 8 * 1024 * 1024        # openapi putChunk
+    max_ndjson_bytes: int = 5 * 1024 * 1024       # 11 §4.2
+    urgent_hints_per_device_per_hour: int = 10    # 12 R7, 11 §4.6
+
+    # Stub report endpoint (plan 13 P7, T4.1): GET /result serves canned review-bundle fixtures. Development
+    # only; off unless set (Compose turns it on). `X-Stub-Fixture: <name>` picks one, else round robin.
+    stub_reports: bool = False
+    stub_fixtures_dir: str | None = None          # default: schemas/fixtures/review-bundle found upwards
+    # Comma-separated fixture names the round robin cycles through; empty = all (T4.7's scripted run sets one).
+    stub_rotation: str = ""
+
+    @property
+    def stub_rotation_names(self) -> list[str]:
+        return [n.strip() for n in self.stub_rotation.split(",") if n.strip()]
+
+    # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent
+    # (no FCM sender until there is a Firebase project); `none` drops them.
+    push_sender: Literal["log", "none"] = "log"
+
+    @property
+    def jwks_url(self) -> str:
+        return self.oidc_jwks_url or self.oidc_issuer.rstrip("/") + "/protocol/openid-connect/certs"

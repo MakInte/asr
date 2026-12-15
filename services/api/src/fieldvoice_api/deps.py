@@ -1,0 +1,114 @@
+"""Request dependencies: who is calling, and which credential they used (12 R5)."""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import Callable
+from uuid import UUID
+
+from fastapi import Depends, Request
+
+from .auth import KNOWN_ROLES, Token, Verifier
+from .db import Database, Principal
+from .dpop import CHALLENGE, error
+from .problems import ApiError
+from .store import ObjectStore
+
+
+def db(request: Request) -> Database:
+    return request.app.state.db
+
+
+def store(request: Request) -> ObjectStore:
+    return request.app.state.store
+
+
+def request_id(request: Request) -> str:
+    return request.state.request_id
+
+
+def target_uri(request: Request) -> str:
+    """The URI the client called, for the DPoP `htu` check: `FV_PUBLIC_URL` plus the path when the API sits
+    behind a proxy or tunnel, else the URL this process saw."""
+    public: str | None = request.app.state.settings.public_url
+    if public:
+        return public.rstrip("/") + request.url.path
+    return str(request.url.replace(query="", fragment=""))
+
+
+def token(request: Request) -> Token:
+    verifier: Verifier = request.app.state.verifier
+    return verifier.verify(request.headers.get("authorization"), proofs=request.headers.getlist("dpop"),
+                           method=request.method, uri=target_uri(request))
+
+
+async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool = False) -> Principal:
+    """Token → (org, user). The org must exist; the user row is created on first use (09 M1).
+
+    DPoP (T5.2): an org with `settings.dpop_required` refuses bearer tokens. A DPoP proof's `jti` is used
+    once (`app.dpop_jti`, shared by every worker). Its key must be the key of a device this user enrolled
+    and nobody revoked, except on enrolment itself, which checks the key it registers
+    (devices.register_device).
+    """
+    async with database.tx(request_id=rid) as conn:
+        row = await (await conn.execute("SELECT app.resolve_org(%s, %s) AS id",
+                                        (tok.org_id_claim, tok.org_alias))).fetchone()
+        org_id: UUID | None = row["id"]
+        if org_id is None:
+            raise ApiError(403, "org_missing", "unknown organization")
+        await conn.execute("SELECT set_config('app.org_id', %s, true)", (str(org_id),))
+        user = await (await conn.execute(
+            "SELECT id, roles, status FROM app.app_user WHERE kc_sub = %s", (tok.sub,))).fetchone()
+        if user is None:
+            roles = [r for r in tok.roles if r in KNOWN_ROLES] or ["field_worker"]
+            user = await (await conn.execute(
+                """INSERT INTO app.app_user (org_id, kc_sub, display_name, roles) VALUES (%s, %s, %s, %s)
+                   ON CONFLICT (org_id, kc_sub) DO UPDATE SET kc_sub = EXCLUDED.kc_sub
+                   RETURNING id, roles, status""",
+                (org_id, tok.sub, tok.name[:200], roles))).fetchone()
+        if user["status"] != "active":
+            raise ApiError(403, "forbidden", "user disabled")
+        if tok.jkt is None:
+            org = await (await conn.execute("SELECT settings FROM app.org WHERE id = %s", (org_id,))).fetchone()
+            if org is not None and org["settings"].get("dpop_required") is True:
+                raise ApiError(401, "dpop_required", "this organization requires DPoP-bound tokens",
+                               headers={"WWW-Authenticate": f'{CHALLENGE}, error="invalid_token"'})
+        else:
+            await use_jti(conn, org_id, tok)
+        if tok.jkt is not None and not enrolment:
+            device = await (await conn.execute(
+                """SELECT revoked_at FROM app.device WHERE user_id = %s AND jkt = %s
+                   ORDER BY revoked_at NULLS FIRST LIMIT 1""", (user["id"], tok.jkt))).fetchone()
+            if device is None:
+                raise ApiError(403, "device_key_unknown", "no device of this user is enrolled with this DPoP key")
+            if device["revoked_at"] is not None:
+                raise ApiError(403, "device_revoked", "the device holding this DPoP key was revoked")
+    return Principal(org_id=org_id, user_id=user["id"], roles=tuple(user["roles"]), scopes=tok.scopes, sub=tok.sub,
+                     jkt=tok.jkt)
+
+
+async def use_jti(conn, org_id: UUID, tok: Token) -> None:
+    """Records the proof's `jti` for its whole `iat` window; a second use is a replay (RFC 9449 §11.1)."""
+    p = tok.proof
+    assert p is not None
+    cur = await conn.execute(
+        """INSERT INTO app.dpop_jti (org_id, jkt, jti, expires_at)
+           VALUES (%s, %s, %s, now() + make_interval(secs => %s)) ON CONFLICT DO NOTHING""",
+        (org_id, p.jkt, p.jti, p.replay_ttl_s))
+    if cur.rowcount != 1:
+        raise error("invalid_dpop_proof", "DPoP proof replayed")
+    if secrets.randbelow(64) == 0:  # prune now and then; the primary key keeps lookups cheap meanwhile
+        await conn.execute("DELETE FROM app.dpop_jti WHERE expires_at < now() - interval '1 minute'")
+
+
+def require(*accepted: str, enrolment: bool = False) -> Callable:
+    """A route's accepted scopes, as in its OpenAPI `security`. The upload-only token on a read route → 403.
+    `enrolment`: the route registers the DPoP key, so it can't require it to be registered already."""
+
+    async def dep(request: Request, tok: Token = Depends(token)) -> Principal:
+        if not tok.scopes & set(accepted):
+            raise ApiError(403, "forbidden", f"this operation needs scope {' or '.join(accepted)}")
+        return await resolve(request.app.state.db, tok, request.state.request_id, enrolment=enrolment)
+
+    dep.accepted_scopes = frozenset(accepted)  # type: ignore[attr-defined]
+    return dep

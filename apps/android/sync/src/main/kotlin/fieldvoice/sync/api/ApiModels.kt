@@ -1,0 +1,195 @@
+package fieldvoice.sync.api
+
+import fieldvoice.core.model.review.GeoPoint
+import fieldvoice.core.model.review.Severity
+import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.sync.trust.EcJwk
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+
+// Wire types from schemas/openapi.yaml `components.schemas` that have no JSON Schema of their own.
+// Manifest, trail point and review bundle come from core-model. Encode and decode with FieldVoiceJson.
+
+/**
+ * RFC 9457 problem with the stable `code` from 09 §2.5. Unknown codes are kept as strings.
+ *
+ * A 412 `version_conflict` on a report also carries [currentVersion] and the current [report]
+ * (openapi.yaml `confirmReport`), kept as JSON so a report the phone can't read doesn't hide the code.
+ * A 403 `attestation_failed` carries [reason] and [installId] (T5.3).
+ */
+@Serializable
+data class Problem(
+    val type: String,
+    val title: String,
+    val status: Int,
+    val code: String,
+    val detail: String? = null,
+    val instance: String? = null,
+    val requestId: String? = null,
+    val currentVersion: Int? = null,
+    val report: JsonObject? = null,
+    val reason: String? = null,
+    val installId: String? = null,
+)
+
+/** The server's view of a Session (`Session`), not the review bundle's `SessionState`. */
+@Serializable
+data class ServerSession(
+    val id: String,
+    val state: String,
+    val deviceId: String,
+    val userId: String,
+    val stage: String? = null,
+    val outcome: String? = null,
+    val urgent: Boolean? = null,
+    /** Over the per-device urgent-hint limit (12 R7): still urgent, but supervisors aren't re-notified. */
+    val urgentThrottled: Boolean? = null,
+    val t0Utc: String? = null,
+    val chunksReceived: Int? = null,
+    val chunksExpected: Int? = null,
+    val missing: List<Int>? = null,
+    val missingEventParts: List<Int>? = null,
+)
+
+@Serializable enum class ReceiptStatus { @SerialName("stored") STORED, @SerialName("duplicate") DUPLICATE }
+
+@Serializable
+data class ChunkReceipt(
+    val status: ReceiptStatus,
+    val seq: Int,
+    val sha256: String,
+    val receivedAt: String? = null,
+    /** Stored as FVE1 ciphertext (T5.8); [sha256] is then over the ciphertext. */
+    val encrypted: Boolean = false,
+)
+
+@Serializable
+data class PartReceipt(val status: ReceiptStatus, val part: Int, val sha256: String, val receivedAt: String? = null)
+
+/** `putPartialEvents`: how many lines the server now holds in its copy. */
+@Serializable
+data class PartialEventsReceipt(val status: String, val events: Int, val sha256: String)
+
+/** `putDraft` (T5.17): the draft transcript is stored (or was already). */
+@Serializable
+data class DraftReceipt(val status: ReceiptStatus, val sha256: String, val words: Int, val receivedAt: String? = null)
+
+/** `postMetrics` (T5.18): how many histogram points the API took; `forwarded` false when it has no collector. */
+@Serializable
+data class MetricsReceipt(val points: Int, val forwarded: Boolean)
+
+@Serializable
+data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val points: Int)
+
+@Serializable data class ChunkDigest(val seq: Int, val sha256: String)
+
+/**
+ * The sealed manifest, its signature by the device key (T5.4: a detached ES256 JWS over the manifest's JCS
+ * bytes, [fieldvoice.sync.trust.UploadTrust.signManifest]); the expected chunk set is `manifest.audio.chunks`.
+ */
+@Serializable
+data class FinalizeRequest(val manifest: SessionManifest, val manifestJws: String, val eventsParts: Int)
+
+@Serializable
+data class FinalizeResponse(val session: ServerSession, val receipt: FinalizeReceipt? = null)
+
+/**
+ * 12 R4 receipt (T5.4). [jws] is the org receipt key's signature over the other four fields; only its
+ * verified payload counts ([fieldvoice.sync.trust.UploadTrust.verifyReceipt]), never the unsigned copies
+ * here. [endorsements] are the org's key rotations, each signed by the key before. [manifestSha256] is over
+ * the manifest's RFC 8785 (JCS) form.
+ */
+@Serializable
+data class FinalizeReceipt(
+    val sessionId: String,
+    val chunks: List<ChunkDigest>,
+    val manifestSha256: String,
+    val storedAt: String,
+    val jws: String? = null,
+    val endorsements: List<String> = emptyList(),
+)
+
+/** What a receipt's JWS signs (its payload). */
+@Serializable
+data class SignedReceipt(val sessionId: String, val chunks: List<ChunkDigest>, val manifestSha256: String, val storedAt: String)
+
+/** The org's receipt-signing key, pinned at enrolment (T5.4). [kid] is [jwk]'s RFC 7638 thumbprint. */
+@Serializable data class ReceiptKey(val kid: String, val jwk: EcJwk)
+
+@Serializable
+data class DeviceRegistration(
+    val installId: String,
+    val platform: String,
+    val manufacturer: String,
+    val model: String,
+    val osSdk: Int,
+    val appVersion: String,
+    /** Base64 SubjectPublicKeyInfo of the Keystore key. */
+    val publicKeySpki: String,
+    val attestationChain: List<String>? = null,
+    val fcmToken: String? = null,
+)
+
+@Serializable data class Device(
+    val deviceId: String,
+    val enrolledAt: String? = null,
+    val receiptKey: ReceiptKey? = null,
+    val uploadKey: UploadKey? = null,
+)
+
+/**
+ * The org's upload key (hardened mode, T5.7, 12 R3), present once the org has one. [jws] is the org receipt
+ * key's signature over `{org_id, kid, jwk, alg}`; [endorsements] lead to that key from older ones. Taken only
+ * through [fieldvoice.sync.trust.UploadKeyPins.pin], never from these unsigned fields alone.
+ */
+@Serializable
+data class UploadKey(val kid: String, val jwk: EcJwk, val alg: String, val jws: String, val endorsements: List<String> = emptyList())
+
+/** `GET /devices/attestation-challenge` (T5.3): [challenge] is base64url without padding. */
+@Serializable data class AttestationChallenge(val challenge: String, val expiresIn: Int)
+
+@Serializable data class PushTokenRequest(val fcmToken: String)
+
+@Serializable
+enum class ConfirmationAction {
+    @SerialName("confirm") CONFIRM, @SerialName("cancel") CANCEL,
+    @SerialName("location_ok") LOCATION_OK, @SerialName("location_wrong") LOCATION_WRONG,
+}
+
+@Serializable enum class ConfirmationChannel { @SerialName("voice") VOICE, @SerialName("screen") SCREEN, @SerialName("auto") AUTO }
+
+@Serializable
+data class ConfirmationRequest(
+    val action: ConfirmationAction,
+    val channel: ConfirmationChannel,
+    val utteranceSessionId: String? = null,
+    val note: String? = null,
+)
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+@JsonClassDiscriminator("op")
+sealed interface RevisionOp {
+    @Serializable @SerialName("fix_words")
+    data class FixWords(val transcriptId: String, val segment: Int, val fromWord: Int, val toWord: Int, val text: String) : RevisionOp
+
+    @Serializable @SerialName("set_field")
+    data class SetField(val path: String, val value: JsonElement) : RevisionOp
+
+    @Serializable @SerialName("move_pin")
+    data class MovePin(val point: GeoPoint) : RevisionOp
+
+    @Serializable @SerialName("change_type")
+    data class ChangeType(val reportType: String) : RevisionOp
+
+    @Serializable @SerialName("set_severity")
+    data class SetSeverity(val severity: Severity, val justification: String? = null) : RevisionOp
+}
+
+@Serializable data class RevisionRequest(val ops: List<RevisionOp>, val reason: String? = null)
+
+@Serializable data class RevisionAccepted(val revisionId: String, val version: Int, val rerun: String? = null)

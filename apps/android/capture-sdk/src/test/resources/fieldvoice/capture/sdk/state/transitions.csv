@@ -1,0 +1,152 @@
+row,from,env,event,to,effects,note
+1,off,-,StartShift(app_button visible)@+0,Starting,OpenShift; StartForeground(mic location); Notify(STARTING),OpenShift opens the shift log (T1.6)
+1,off,noLocation,StartShift(notification)@+0,Starting,OpenShift; StartForeground(mic); Notify(STARTING),F11: a notification tap may start the FGS
+2,off,-,StartShift(tile)@+0,Off,Alert(START_FAILED); StopSelf,not visible and not an allowed source; StopSelf because the service was started
+2,off,noMic,StartShift(app_button visible)@+0,Off,Alert(START_FAILED); StopSelf,
+2,off,free=150MB,StartShift(app_button visible)@+0,Off,Alert(START_FAILED); StopSelf,below minFreeToStart (200 MB)
+3,starting,-,ServiceStarted,Starting,StartAudio(shift_start); Sensing(idle),Log(shift_start) is the off->starting state event
+4,starting,-,AudioStarted(0)@+500,Idle,KeywordSet(idle); Earcon(ARMED); Haptic(TICK); Speak(listening_on verbose); Notify(LISTENING); ForceClockAnchor(state),
+5,starting,-,ServiceStartFailed,Off,Log(error:service_start_failed); Alert(START_FAILED); StopAudio; Sensing(off); CloseShift; StopForeground; StopSelf,
+5,starting,-,AudioFailed(-3),Off,Log(error:audio_start_failed); Alert(START_FAILED); StopAudio; Sensing(off); CloseShift; StopForeground; StopSelf,
+6,starting,-,Tick@+5250,Off,Log(error:start_timeout); Alert(START_FAILED); StopAudio; Sensing(off); CloseShift; StopForeground; StopSelf,watchdog
+6,starting,-,Tick@+5000,Starting,-,not yet > 5 s
+7,idle_refractory,-,KW(START)@+1000,Idle(refractory@+1500),Log(wake:refractory),
+8,idle,inCall,KW(START),Paused(phone_call),Log(wake:blocked); KeywordSet(none); Notify(PAUSED),Earcon/Speak dropped in a call (invariant 4)
+8,idle,free=50MB,KW(START),Paused(storage_full),Log(wake:blocked); Earcon(ERROR); Haptic(THREE); KeywordSet(none); Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
+8,idle,noMic,KW(START),Paused(permission_missing),Log(wake:blocked); Earcon(ERROR); Haptic(THREE); Speak(mic_permission_missing); KeywordSet(none); StopAudio; Alert(PERMISSION_LOST); Notify(PAUSED),
+9,idle,-,KW(START),Recording(S2 active),WakeLock(on 360000); OpenSession(S2 wake_word frame=150000 preroll=250 epoch=0); Log(wake); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),start = det.start; the runner keeps 250 ms before it
+9,idle,earbud,KW(START),Recording(S2 active routing=pending),WakeLock(on 360000); OpenSession(S2 wake_word frame=150000 preroll=250 epoch=0); Log(wake); KeywordSet(recording); Sensing(recording); RouteMic(earbud); Haptic(ONE_FIRM); Notify(RECORDING),earcon waits for RouteReady
+10,idle,-,RecordNow(app_button),Recording(S2 active),WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0); Log(button:record); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),pre-roll 500 ms (plan T1.2 default over 08's 1 s)
+10,idle,battery=2,RecordNow(app_button),Paused(low_battery),Earcon(ERROR); Haptic(THREE); KeywordSet(none); StopAudio; Speak(battery_low_paused); Alert(LOW_BATTERY); Notify(PAUSED),blocked press: as row 8
+11,idle,-,Call(true),Paused(phone_call),KeywordSet(none); Notify(PAUSED),
+12,idle,-,Silenced(true),Paused(mic_in_use),KeywordSet(none); Earcon(PAUSED); Haptic(ONE); Speak(mic_in_use); Notify(PAUSED),
+12,idle,inCall,Silenced(true),Idle,-,a call silences us too: row 11 covers it
+13,idle,-,ZeroRun(3000),Paused(mic_blocked),KeywordSet(none); Earcon(ERROR); Haptic(THREE); Speak(mic_blocked); Alert(MIC_BLOCKED); Notify(PAUSED),
+13,idle,silenced,ZeroRun(3000),Idle,-,
+14,idle,-,Pause,Paused(user),KeywordSet(none); StopAudio; Sensing(paused); Earcon(PAUSED); Haptic(ONE); Speak(paused_until_resume verbose); Notify(PAUSED),
+14,idle,-,Pause(60000)@+1000,Paused(user resume@+61000),KeywordSet(none); StopAudio; Sensing(paused); Earcon(PAUSED); Haptic(ONE); Speak(paused_for verbose); Notify(PAUSED),
+15,idle,-,Storage(50MB),Paused(storage_full),KeywordSet(none); Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
+16,idle,-,Battery(10),Paused(low_battery),KeywordSet(none); StopAudio; Speak(battery_low_paused); Alert(LOW_BATTERY); Notify(PAUSED),
+16,idle,-,Battery(10 charging),Idle,-,
+17,idle,-,Thermal(CRITICAL),Paused(thermal),KeywordSet(none); StopAudio; Notify(PAUSED),
+17,idle,-,Thermal(SEVERE),Idle,-,
+18,idle,-,AudioReadError(-6),Idle,StopAudio; StartAudio(read_error),
+19,idle,audioErrors=2,AudioReadError(-6),Paused(audio_fault),KeywordSet(none); StopAudio; Alert(TAP_TO_RESUME); Notify(PAUSED),the third error
+20,idle,-,ShiftHoursEnded,Off,StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Haptic(ONE); Speak(listening_off); Notify(STOPPING); WakeLock(off); KickUpload(all); CloseShift; StopForeground; StopSelf,nothing to seal: straight through Stopping
+21,rec_endcand,-,VadStart,Recording(S1 active),Log(end_rejected); Log(vad:true),
+21,rec_endcand,-,VadEnd(169201),Recording(S1 active),Log(end_rejected); Log(vad:false),T3.3: speech ran on > 700 ms past the end phrase (ends 158000): said mid-sentence
+21,rec_endcand,-,VadEnd(169200),Recording(S1 end_candidate),Log(vad:false),T3.3: speech ended 700 ms after the phrase: still the end of the utterance
+22,rec,-,VadStart,Recording(S1 active),Log(vad:true),
+22,rec,-,VadEnd,Recording(S1 active),Log(vad:false),
+23,rec,-,KW(END),Recording(S1 end_candidate),Log(end_candidate),
+24,rec_endcand,-,Tick@+10700,Closing(S1 end_phrase until@+13700),CloseSession(S1 end_phrase end=331200 phrase); KeywordSet(closing); Earcon(STOP); Haptic(TWO_SHORT),CloseSession writes Log(end)
+24,rec_endcand,-,Tick@+10500,Recording(S1 end_candidate),-,
+24,rec_endcand,speaking,Tick@+10700,Recording(S1 end_candidate),-,
+25,rec,-,Tick@+8000,Recording(S1 silence_warned),Earcon(KNOCK); Haptic(TWO); Speak(still_recording verbose),
+25,rec,novad,Tick@+8000,Recording(S1 active),-,no VAD: no silence rules
+26,rec_warned,-,Tick@+28000,Closing(S1 silence_timeout until@+31000),CloseSession(S1 silence_timeout end=608000); KeywordSet(closing); Earcon(STOP); Haptic(TWO_SHORT); Speak(stopped_after_pause),
+26,rec_warned,-,Tick@+27750,Recording(S1 silence_warned),-,
+27,rec,speaking,Tick@+270000,Recording(S1 active capWarned),Earcon(CAP_WARN); Haptic(TWO),
+27,rec,speaking,Tick@+269750,Recording(S1 active),-,
+28,rec,speaking,Tick@+300000,Finalizing(S1 max_duration),CloseSession(S1 max_duration end=4960000); Earcon(STOP); Seal(S1 max_duration); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),default cap 5 min
+29,rec,silenced,Tick@+5000,Paused(mic_in_use),CloseSession(S1 mic_lost end=head); Earcon(STOP); Seal(S1 mic_lost); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); Earcon(ERROR); Haptic(THREE); Speak(mic_lost_saved); KeywordSet(none); Earcon(PAUSED); Haptic(ONE); Speak(mic_in_use); Notify(PAUSED),
+29,rec,zero,Tick@+5000,Paused(mic_blocked),CloseSession(S1 mic_lost end=head); Earcon(STOP); Seal(S1 mic_lost); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); Earcon(ERROR); Haptic(THREE); Speak(mic_lost_saved); KeywordSet(none); Earcon(ERROR); Haptic(THREE); Speak(mic_blocked); Alert(MIC_BLOCKED); Notify(PAUSED),
+29,rec,silenced,Tick@+4750,Recording(S1 active),-,
+30,rec,-,StopRecording(notification),Finalizing(S1 button),Log(button:stop); CloseSession(S1 button end=176000); Earcon(STOP); Seal(S1 button); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),
+31,rec,-,KW(CANCEL),Idle,Log(cancel:phrase); CloseSession(S1 cancelled end=head); Trash(S1); WakeLock(off); KeywordSet(idle); Sensing(idle); Earcon(DISCARDED); Speak(discarded_undo); Notify(LISTENING),
+31,rec,-,Discard(notification),Idle,Log(cancel:notification); CloseSession(S1 cancelled end=head); Trash(S1); WakeLock(off); KeywordSet(idle); Sensing(idle); Earcon(DISCARDED); Speak(discarded_undo); Notify(LISTENING),
+32,rec,-,KW(URGENT_HINT),Recording(S1 active urgent),Log(urgent_hint:keyword); Speak(urgent_marked verbose); KickUpload(S1 urgent),T3.6: the row is marked urgent before the kick; the next upload run re-opens the session with urgent_hint
+32,rec,-,MarkUrgent,Recording(S1 active urgent),Log(urgent_hint:button); Speak(urgent_marked verbose); KickUpload(S1 urgent),the notification's Mark urgent
+33,rec_earbud,earbud,RouteReady(bt_sco),Recording(S1 active routing=ready),Earcon(WAKE),route_change is logged by the runner from the audio signal
+34,rec_earbud,earbud,RouteFailed,Recording(S1 active routing=failed),Earcon(WAKE); Speak(route_failed_phone_mic verbose); Log(error:route_failed),
+35,rec,-,RouteChanged(bt_sco),Recording(S1 active),-,logged by the runner; core-audio re-pins built-in (E3)
+36,rec,-,Silenced(true),Recording(S1 active),-,gap logged by the runner; row 29 acts after 5 s
+36,rec,-,ZeroRun(3000),Recording(S1 active),-,
+37,rec,-,Call(true),Paused(phone_call cut=S1),CloseSession(S1 phone_call end=head); Seal(S1 phone_call); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); Notify(PAUSED),
+38,rec,-,Pause,Paused(user),CloseSession(S1 pause end=head); Earcon(STOP); Seal(S1 pause); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); StopAudio; Sensing(paused); Earcon(PAUSED); Haptic(ONE); Speak(paused_until_resume verbose); Notify(PAUSED),
+39,rec,-,Storage(20MB),Paused(storage_full),CloseSession(S1 storage end=head); Earcon(STOP); Seal(S1 storage); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
+39,rec,-,Storage(50MB),Recording(S1 active),-,
+40,rec,-,Battery(3),Paused(low_battery),CloseSession(S1 battery end=head); Earcon(STOP); Seal(S1 battery); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); StopAudio; Speak(battery_low_paused); Alert(LOW_BATTERY); Notify(PAUSED),
+40,rec,-,Battery(3 charging),Recording(S1 active),-,
+41,rec,-,AudioReadError(-6),Recording(S1 active),StopAudio; StartAudio(read_error),gap logged by the runner
+42,rec,-,ShiftHoursEnded,Recording(S1 active),-,never cut a report; see x5
+43,closing,-,KW(CONTINUE)@+2000,Recording(S1 active),ReopenSession(S1 at=192000); Log(continue); KeywordSet(recording); Earcon(WAKE),
+43,closing,-,KW(CONTINUE)@+3250,Closing(S1 end_phrase until@+3000),-,too late (end epoch unknown: judged by when it was heard)
+43,closing_e0,-,KW(CONTINUE)@+2000,Recording(S1 active),ReopenSession(S1 at=160000); Log(continue); KeywordSet(recording); Earcon(WAKE),T3.3: reopens from the old end; the audio has no hole
+43,closing_e0,-,KW(CONTINUE start=208000)@+4000,Recording(S1 active),ReopenSession(S1 at=160000); Log(continue); KeywordSet(recording); Earcon(WAKE),T3.3: started at 3 s (frame 160000 + 48000) and heard late: still in the window
+43,closing_e0,-,KW(CONTINUE start=208001)@+3250,Closing(S1 end_phrase until@+3000),-,T3.3: started after 3 s
+44,closing,-,Tick@+4750,Finalizing(S1 end_phrase),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),the window + continueGraceMs (1.5 s) for a late "continue"
+44,closing,-,Tick@+4500,Closing(S1 end_phrase until@+3000),-,
+45,closing,-,RecordNow(app_button),Recording(S2 active),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0); Log(button:record); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),
+46,closing,-,Discard(app_button),Idle,Log(cancel:button); Trash(S1); WakeLock(off); KeywordSet(idle); Sensing(idle); Earcon(DISCARDED); Speak(discarded_undo); Notify(LISTENING),
+47,finalizing,-,FinalizeDone(S0 ok)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(SAVED); Speak(saved verbose); KickUpload(S0); Notify(LISTENING),
+47,finalizing,offline,FinalizeDone(S0 ok)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(QUEUED_OFFLINE); Speak(queued_offline verbose); KickUpload(S0); Notify(LISTENING),
+48,finalizing,-,FinalizeDone(S0 err)@+500,Idle(refractory@+1500),WakeLock(off); Earcon(ERROR); Haptic(THREE); Speak(save_failed); Alert(SAVE_FAILED); Notify(LISTENING),the sweeper retries the seal (T2.3)
+49,finalizing,-,RecordNow(app_button)@+500,Recording(S2 active),WakeLock(on 360000); OpenSession(S2 app_button frame=168000 preroll=500 epoch=0); Log(button:record); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),a button is never blocked by the refractory
+49,finalizing,-,KW(START)@+1000,Finalizing(S0 button),Log(wake:refractory),
+49,finalizing,-,KW(START)@+1500,Recording(S2 active),WakeLock(on 360000); OpenSession(S2 wake_word frame=150000 preroll=250 epoch=0); Log(wake); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),
+49,rec,-,FinalizeDone(S0 ok),Recording(S1 active),KickUpload(S0),global rule: feedback deferred while recording
+49,idle,-,FinalizeDone(S0 ok),Idle,WakeLock(off); Earcon(SAVED); Speak(saved verbose); KickUpload(S0),global rule
+50,rec,-,StopShift(app_button),Stopping(user S1),CloseSession(S1 shift_stop end=head); Seal(S1 shift_stop); StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Haptic(ONE); Speak(listening_off); Notify(STOPPING),
+50,idle,-,StopShift(app_button),Off,StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Haptic(ONE); Speak(listening_off); Notify(STOPPING); WakeLock(off); KickUpload(all); CloseShift; StopForeground; StopSelf,
+50,closing,-,StopShift(notification),Stopping(user S1),Seal(S1 end_phrase); StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Haptic(ONE); Speak(listening_off); Notify(STOPPING),
+50,finalizing,-,StopShift(app_button),Stopping(user S0),StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Haptic(ONE); Speak(listening_off); Notify(STOPPING),
+50,off,-,StopShift(notification),Off,StopSelf,a stray action after the shift
+51,stopping1,-,FinalizeDone(S1 ok),Off,WakeLock(off); KickUpload(all); CloseShift; StopForeground; StopSelf,
+51,stopping2,-,FinalizeDone(S1 ok),Stopping(user S0),-,
+52,stopping1,-,Tick@+10250,Off,WakeLock(off); KickUpload(all); CloseShift; StopForeground; StopSelf,recovery finishes the seal (08 §2.6)
+52,stopping1,-,Tick@+10000,Stopping(user S1),-,
+53,paused_call,-,Call(false)@+2000,Idle(refractory@+3000),Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),1 s before the wake word re-arms
+54,paused_mic_in_use,-,Silenced(false),Idle,Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
+55,paused_mic_blocked,-,ZeroRunEnd,Idle,Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); AlertCancel(MIC_BLOCKED); Speak(listening_resumed verbose); Notify(LISTENING),
+56,paused_user,-,Resume,Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
+56,paused_user_timed,-,Tick@+60000,Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
+56,paused_user_timed,-,Tick@+59750,Paused(user resume@+60000),-,
+56,paused_user,noMic,Resume,Paused(user),Alert(PERMISSION_LOST),
+57,paused_storage,-,Storage(250MB),Idle,Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),the recorder kept running
+57,paused_storage,-,Storage(150MB),Paused(storage_full),-,below 200 MB
+57,paused_battery,-,Battery(15),Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
+57,paused_battery,-,Battery(9 charging),Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
+57,paused_thermal,-,Thermal(MODERATE),Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
+58,paused_user,-,RecordNow(app_button),Recording(S2 active),StartAudio(resume); WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=new); Log(button:record); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),the recorder was off: start at the new epoch's head
+58,paused_storage,-,RecordNow(app_button),Paused(storage_full),Earcon(ERROR); Haptic(THREE); Speak(storage_full),still blocked
+58,paused_call,-,RecordNow(app_button),Paused(phone_call),-,not over a call (earcon dropped in the call)
+58,paused_mic_blocked,-,RecordNow(app_button),Paused(mic_blocked),Earcon(ERROR); Haptic(THREE); Speak(mic_blocked),not over a blocked mic
+59,paused_fault,-,Resume,Idle,StartAudio(manual); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
+60,idle,-,NotifDismissed,Idle,Notify(COMPACT),
+60,off,-,NotifDismissed,Off,-,
+61,rec,-,Clock(TIME_SET),Recording(S1 active),Log(clock_change); ForceClockAnchor(clock_change),
+62,idle,-,Net(online),Idle,Log(network); KickUpload(all),
+62,idle,-,Net(offline),Idle,Log(network),
+63,rec,-,Perm(mic false),Stopping(permission_lost S1),CloseSession(S1 shift_stop end=head); Seal(S1 shift_stop); StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Haptic(ONE); Speak(listening_off); Notify(STOPPING); Alert(PERMISSION_LOST),
+63,idle,-,Perm(mic false),Off,StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Haptic(ONE); Speak(listening_off); Notify(STOPPING); WakeLock(off); KickUpload(all); CloseShift; StopForeground; StopSelf; Alert(PERMISSION_LOST),
+64,rec,-,Perm(fine false),Recording(S1 active),Sensing(off); Log(error:location_revoked); Alert(PERMISSION_LOST),recording continues without a trail
+x1,off,-,RecordNow(notification),Off,StopSelf,stray notification action after the shift (T1.7)
+x2,idle,-,AudioFailed(-3),Paused(audio_fault),KeywordSet(none); StopAudio; Alert(TAP_TO_RESUME); Notify(PAUSED),the recorder could not be reopened
+x3,rec,-,AudioFailed(-3),Paused(audio_fault),CloseSession(S1 mic_lost end=head); Earcon(STOP); Seal(S1 mic_lost); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); StopAudio; Alert(TAP_TO_RESUME); Notify(PAUSED),
+x4,rec,-,SessionOpenFailed(S1),Finalizing(S1 mic_lost),Log(error:session_open_failed); CloseSession(S1 mic_lost end=head); Earcon(STOP); Seal(S1 mic_lost); KeywordSet(idle); Sensing(idle); WakeLock(on 30000),sealing keeps invariant 2
+x5,finalizing,hoursEnded,FinalizeDone(S0 ok),Off,WakeLock(off); Earcon(SAVED); Speak(saved verbose); KickUpload(S0); Notify(LISTENING); StopAudio; Sensing(off); KeywordSet(none); ClearRoute; Earcon(OFF); Haptic(ONE); Speak(listening_off); Notify(STOPPING); WakeLock(off); KickUpload(all); CloseShift; StopForeground; StopSelf,row 42: shift hours end on the way back to Idle
+x6,idle,-,AudioStarted(3),Idle,-,the shift's epoch follows the recorder
+x7,paused_perm,-,Perm(mic true),Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
+x8,closing,-,Call(true),Paused(phone_call cut=S1),Seal(S1 end_phrase); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); Notify(PAUSED),T3.5: a call in the continue window seals the report it closed
+x9,paused_call_cut,-,FinalizeDone(S1 ok),Paused(phone_call cut=S1:saved),WakeLock(off); KickUpload(S1),"T3.5: the seal's earcon and line are dropped in the call, its outcome is kept"
+x9,paused_call_cut,-,FinalizeDone(S1 err),Paused(phone_call cut=S1:failed),WakeLock(off); Alert(SAVE_FAILED),
+x10,paused_call_saved,-,Call(false)@+2000,Idle(refractory@+3000),Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(call_report_saved); Notify(LISTENING),T3.5: said after the call because nothing could be said in it; not verbose-only
+x10,paused_call_failed,-,Call(false)@+2000,Idle(refractory@+3000),Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(call_report_not_saved); Notify(LISTENING),the SAVE_FAILED alert was posted at the seal
+x11,paused_mic_in_use,-,Call(true),Paused(phone_call),KeywordSet(none); Notify(PAUSED),T3.5: the call silenced us before its mode change arrived; resumes at the call's end
+x11,paused_mic_blocked,-,Call(true),Paused(phone_call),AlertCancel(MIC_BLOCKED); KeywordSet(none); Notify(PAUSED),the zeros were the call's
+x12,starting,inCall,AudioStarted(0)@+500,Paused(phone_call),KeywordSet(idle); Notify(LISTENING); ForceClockAnchor(state); KeywordSet(none); Notify(PAUSED),T3.5: a shift started during a call waits for it to end
+x13,paused_user,inCall,Resume,Paused(phone_call),StartAudio(resume); Sensing(idle); KeywordSet(idle); Notify(LISTENING); KeywordSet(none); Notify(PAUSED),T3.5: resumed into a call already known
+x14,rec,-,RouteChanged(bt_sco builtin),Recording(S1 active),Speak(earbud_lost verbose); Haptic(TWO),"T3.5, E3a: the earbud mic went away; the runner records on in a new epoch. Spoken only through a private output"
+x14,rec,-,RouteChanged(builtin wired),Recording(S1 active),-,a headset plugged in: core-audio re-pins the built-in mic (E3b)
+x15,idle,-,Silenced(true system),Paused(mic_blocked),KeywordSet(none); Earcon(ERROR); Haptic(THREE); Speak(mic_blocked); Alert(MIC_BLOCKED); Notify(PAUSED),"T3.5, E2: silenced while no other app records: the system mic toggle (Android 12+ silences, no zeros)"
+x15,rec,silencedBySystem,Tick@+5000,Paused(mic_blocked),CloseSession(S1 mic_lost end=head); Earcon(STOP); Seal(S1 mic_lost); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); Earcon(ERROR); Haptic(THREE); Speak(mic_lost_saved); KeywordSet(none); Earcon(ERROR); Haptic(THREE); Speak(mic_blocked); Alert(MIC_BLOCKED); Notify(PAUSED),
+x15,paused_mic_blocked,-,Silenced(false),Idle,Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); AlertCancel(MIC_BLOCKED); Speak(listening_resumed verbose); Notify(LISTENING),the toggle turned back off
+x16,idle,-,RecordNow(app_button urgent),Recording(S2 active urgent),WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0 urgent); Log(button:urgent); Log(urgent_hint:button); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Speak(urgent_marked verbose); Notify(RECORDING); KickUpload(S2 urgent),"T3.6, 12 R7: the Hazard button starts an urgent report; open.json carries the hint and the upload starts now"
+x16,rec,-,RecordNow(app_button urgent),Recording(S1 active urgent),Log(urgent_hint:button); Speak(urgent_marked verbose); KickUpload(S1 urgent),Hazard while recording marks this report
+x16,rec_urgent,-,RecordNow(app_button urgent),Recording(S1 active urgent),-,already urgent: once
+x16,rec_urgent,-,KW(URGENT_HINT),Recording(S1 active urgent),-,
+x16,rec,-,RecordNow(app_button),Recording(S1 active),-,a plain Record press while recording does nothing
+x16,paused_user,-,RecordNow(app_button urgent),Recording(S2 active urgent),StartAudio(resume); WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=new urgent); Log(button:urgent); Log(urgent_hint:button); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Speak(urgent_marked verbose); Notify(RECORDING); KickUpload(S2 urgent),a Hazard press during a user pause starts the recorder like Record (row 58)
+x16,paused_call,-,RecordNow(app_button urgent),Paused(phone_call),-,not over a call (row 58)
+x17,idle,urgentByDefault,RecordNow(app_button),Recording(S2 active urgent),WakeLock(on 360000); OpenSession(S2 app_button frame=176000 preroll=500 epoch=0 urgent); Log(button:record); Log(urgent_hint:report_type); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Speak(urgent_marked verbose); Notify(RECORDING); KickUpload(S2 urgent),"T3.6: the tool's report type is urgent by default (08 §7 urgentByDefault)"

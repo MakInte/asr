@@ -1,0 +1,84 @@
+<resources>
+    <string name="fv_channel_capture">Shift status</string>
+    <string name="fv_notif_shift_on">Shift on</string>
+    <string name="fv_notif_shift_on_text">Tap Record to capture a report</string>
+    <string name="fv_notif_recording">Recording</string>
+    <string name="fv_notif_paused">Listening paused</string>
+    <string name="fv_notif_paused_until">Resumes at %1$s</string>
+    <string name="fv_notif_paused_call">Paused for a call. Resumes when it ends.</string>
+    <string name="fv_notif_paused_mic_in_use">Another app is using the microphone</string>
+    <string name="fv_notif_paused_mic_blocked">Microphone blocked in system settings</string>
+    <string name="fv_notif_paused_fault">Microphone error. Tap Resume to try again.</string>
+    <string name="fv_notif_urgent_text">Urgent. Sending while you record.</string>
+    <string name="fv_action_record">Record</string>
+    <string name="fv_action_stop_recording">Stop recording</string>
+    <string name="fv_action_stop_shift">Stop shift</string>
+    <string name="fv_action_pause">Pause 15 min</string>
+    <string name="fv_action_resume">Resume</string>
+    <string name="fv_action_mark_urgent">Mark urgent</string>
+    <string name="fv_channel_alerts">Shift alerts</string>
+    <string name="fv_prompt_restart_title">Shift interrupted by restart</string>
+    <string name="fv_prompt_restart_text">Tap to start your shift again</string>
+    <string name="fv_action_start_shift">Start shift</string>
+    <string name="fv_tile_label">Shift</string>
+    <string name="fv_tile_on">On</string>
+    <string name="fv_tile_recording">Recording</string>
+    <string name="fv_tile_off">Off</string>
+    <string name="fv_alert_tap_to_resume_title">Listening stopped</string>
+    <string name="fv_alert_tap_to_resume_text">Tap to resume your shift</string>
+    <string name="fv_alert_recording_interrupted_saved">Recording interrupted — saved %1$s of audio</string>
+    <string name="fv_alert_recording_interrupted">Recording interrupted</string>
+    <string name="fv_alert_resume_listening">Tap to resume listening</string>
+    <string name="fv_alert_permission_lost_title">Microphone permission was removed</string>
+    <string name="fv_alert_permission_lost_text">Open the app to restore it</string>
+    <string name="fv_alert_paused_title">Listening paused</string>
+    <string name="fv_alert_mic_blocked">Microphone is blocked in system settings</string>
+    <string name="fv_alert_mic_in_use">Another app is using the microphone</string>
+    <string name="fv_alert_storage_full">Storage is almost full</string>
+    <string name="fv_alert_low_battery">Battery low, listening paused</string>
+    <string name="fv_alert_start_failed">The shift could not start</string>
+    <string name="fv_alert_save_failed">A recording could not be saved</string>
+    <string name="fv_alert_open_app">Open the app for details</string>
+    <!-- Lock-screen (public) version of every alert (10 §2.6, SEC-13, T2.10): generic text only. -->
+    <string name="fv_notif_public_title">FieldVoice</string>
+    <string name="fv_notif_public_text">Unlock to see details</string>
+    <!-- Spoken feedback (04 §1.2 verbose mode, T3.4), US English. Keys are the reducer's Speak keys.
+         Never say a keyword here ("stop recording", "continue"…): the mic hears the speaker. -->
+    <string name="fv_say_listening_on">Listening on.</string>
+    <string name="fv_say_listening_off">Listening off.</string>
+    <string name="fv_say_listening_resumed">Listening resumed.</string>
+    <string name="fv_say_still_recording">Still recording.</string>
+    <string name="fv_say_stopped_after_pause">Stopped after a long pause. Saved.</string>
+    <string name="fv_say_saved">Saved.</string>
+    <string name="fv_say_queued_offline">Saved. Will send when online.</string>
+    <string name="fv_say_save_failed">Recording not saved. Open the app for details.</string>
+    <string name="fv_say_mic_lost_saved">Mic lost. Recording saved up to %1$s.</string>
+    <string name="fv_say_discarded_undo">Discarded. You can restore it in the app for a day.</string>
+    <string name="fv_say_route_failed_phone_mic">Earbud mic not available. Recording on the phone.</string>
+    <string name="fv_say_mic_in_use">Another app is using the microphone. Listening paused.</string>
+    <string name="fv_say_mic_blocked">The microphone is blocked. Listening paused.</string>
+    <string name="fv_say_storage_full">Storage is full. Listening paused.</string>
+    <string name="fv_say_battery_low_paused">Battery low. Listening paused.</string>
+    <!-- Interruptions (T3.5). -->
+    <string name="fv_say_mic_blocked_toggle">The microphone is blocked in system settings. Listening paused.</string>
+    <string name="fv_say_paused_for">Listening paused for %1$s.</string>
+    <string name="fv_say_paused_until_resume">Listening paused until you resume.</string>
+    <string name="fv_say_paused">Listening is paused.</string>
+    <string name="fv_say_call_report_saved">Call ended. Your report from before the call was saved. Listening again.</string>
+    <string name="fv_say_call_report_not_saved">Call ended. Your report from before the call was not saved. Open the app for details.</string>
+    <string name="fv_say_earbud_lost">Earbud lost. Recording on the phone.</string>
+    <string name="fv_say_urgent_marked">Marked urgent.</string>
+    <string name="fv_say_in_call">You are on a call. Recording is off until it ends.</string>
+    <string name="fv_say_battery_low">Battery too low to record.</string>
+    <string name="fv_say_too_hot">The phone is too hot to record.</string>
+    <string name="fv_say_mic_permission_missing">Microphone permission is off. Open the app to fix it.</string>
+    <string name="fv_say_mic_fault">Microphone error. Tap the notification to resume.</string>
+    <plurals name="fv_say_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <plurals name="fv_say_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+</resources>
