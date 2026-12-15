@@ -189,6 +189,9 @@ class Pipeline:
         pieces = [(a, b, names[label]) for a, b, label in labelled]
 
         folder = self.cfg.output / when.strftime("%Y-%m-%d") / source.stem
+        day = (self.cfg.output / when.strftime("%Y-%m-%d")).resolve()
+        if folder.resolve().parent != day:
+            raise ValueError(f"unsafe recording name: {source.name!r}")
         clips_dir = folder / "clips"
         if folder.exists():
             shutil.rmtree(folder)

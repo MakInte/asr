@@ -26,7 +26,9 @@ from urllib.parse import parse_qs, urlparse
 from .config import Config
 from .pipeline import Pipeline
 
-_SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]{1,120}\.(wav|m4a|mp3|flac|ogg|opus)$", re.IGNORECASE)
+# The first character is a letter or digit: a name of only dots ("...wav") has the stem "..",
+# which would make the output folder a parent of the day folder.
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(wav|m4a|mp3|flac|ogg|opus)$", re.IGNORECASE)
 _MAX_UPLOAD = 4 * 1024 ** 3
 
 
