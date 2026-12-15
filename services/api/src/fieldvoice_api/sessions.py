@@ -149,11 +149,22 @@ def missing_of(row, chunks: dict[int, bytes], parts: set[int]) -> tuple[list[int
             sorted(set(range(1, row["events_parts"] + 1)) - parts))
 
 
-async def mark_complete_if_done(conn, request: Request, row, chunks: dict[int, bytes], parts: set[int]):
+async def mark_complete_if_done(conn, request: Request, row, chunks: dict[int, bytes], parts: set[int],
+                                *, strict: bool = False):
     """receiving → queued when the finalized set is all here (09 §5.1). Returns the current row. A hardened
-    session completes only after its test decrypt (10 §4.10): no receipt for audio the server can't read."""
+    session completes only after its test decrypt (10 §4.10): no receipt for audio the server can't read.
+    Nor for events the signed manifest doesn't name: the parts must join into its `files.events` digest,
+    and only then become the session's context events. A mismatch keeps the session open; with [strict]
+    (finalize) it is also an error, so the phone hears why it gets no receipt."""
     missing, missing_parts = missing_of(row, chunks, parts)
     if row["manifest"] is not None and not missing and not missing_parts and row["state"] == "receiving":
+        events = await verified_events(conn, request, row)
+        if events is None:
+            if strict:
+                raise ApiError(409, "events_digest_mismatch",
+                               "the stored event parts don't join into the manifest's files.events digest")
+            return row
+        await replace_context_events(conn, row["org_id"], row["id"], events)
         tested = hardened(row) and await test_decrypt(conn, request, row)
         # The assemble job is deferred here once the pipeline exists (separate server plan).
         row = await (await conn.execute(
@@ -161,6 +172,23 @@ async def mark_complete_if_done(conn, request: Request, row, chunks: dict[int, b
                    test_decrypted_at = CASE WHEN %s THEN now() END
                WHERE id = %s RETURNING *""", (tested, row["id"]))).fetchone()
     return row
+
+
+async def verified_events(conn, request: Request, row) -> list | None:
+    """The sealed events, if the stored parts, joined in order, are byte for byte the `events.jsonl` the
+    signed manifest names; None otherwise. Parts are unsigned on arrival (anyone holding the upload token
+    can send one first), so nothing from them is trusted until this check passes."""
+    listed = row["manifest"]["files"]["events"]
+    rows = await (await conn.execute(
+        "SELECT part, object_key FROM app.session_events_part WHERE session_id = %s ORDER BY part",
+        (row["id"],))).fetchall()
+    body = b"".join([await request.app.state.store.get(r["object_key"]) for r in rows])
+    if len(body) != listed["bytes"] or hashlib.sha256(body).hexdigest() != listed["sha256"]:
+        return None
+    try:
+        return [parse_event(obj) for _, obj in ndjson_lines(body)]
+    except (ValidationError, ApiError):
+        return None
 
 
 async def test_decrypt(conn, request: Request, row) -> bool:
@@ -477,7 +505,6 @@ async def put_events(
                 "SELECT sha256, received_at FROM app.session_events_part WHERE session_id = %s AND part = %s",
                 (sid, part))).fetchone()
             return part_dup_or_conflict(part, bytes(dup["sha256"]), actual, dup["received_at"])
-        await insert_context_events(conn, p, sid, events)
         done = await mark_complete_if_done(conn, request, row, await stored_chunks(conn, sid),
                                            await stored_parts(conn, sid))
         token = await result_push_token(conn, request, row, done)
@@ -503,8 +530,14 @@ async def read_events(request: Request, declared: bytes):
     return body, actual, events
 
 
-async def insert_context_events(conn, p: Principal, sid: str, events) -> None:
-    """Context events, keyed so a repeat (a later part, or a partial copy sent again) is a no-op."""
+async def replace_context_events(conn, org_id, sid: str, events) -> None:
+    """The verified sealed events become the session's context events, replacing any urgent preview."""
+    await conn.execute("DELETE FROM app.context_event WHERE session_id = %s", (sid,))
+    await insert_context_events(conn, org_id, sid, events)
+
+
+async def insert_context_events(conn, org_id, sid: str, events) -> None:
+    """Context events, keyed so a repeat (a partial copy sent again) is a no-op."""
     async with conn.cursor() as cur:
         await cur.executemany(
             """INSERT INTO app.context_event (org_id, session_id, kind, t_mono_ns, boot, seq, utc, payload,
@@ -513,7 +546,7 @@ async def insert_context_events(conn, p: Principal, sid: str, events) -> None:
                        CASE WHEN %s::float8 IS NULL THEN NULL
                             ELSE ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography END)
                ON CONFLICT DO NOTHING""",
-            [event_row(p, sid, e) for e in events])
+            [event_row(org_id, sid, e) for e in events])
 
 
 # ---- PUT /sessions/{sid}/partial-events ------------------------------------------------------
@@ -536,11 +569,14 @@ async def put_partial_events(
     await objects.put(f"{object_prefix(p, sid)}/events/partial.jsonl", body, "application/x-ndjson")
     async with database.as_principal(p, rid) as conn:
         check_partial_allowed(await load_session(conn, p, sid, own=True, lock=True))
-        await insert_context_events(conn, p, sid, events)
+        await insert_context_events(conn, p.org_id, sid, events)
     return JSONResponse({"status": "stored", "events": len(events), "sha256": actual.hex()}, status_code=200)
 
 
 def check_partial_allowed(row) -> None:
+    # A preview for dispatch while an urgent report records (T3.6); the sealed events replace it.
+    if not row["urgent_hint"]:
+        raise ApiError(409, "invalid_transition", "partial events are only for an urgent session")
     if row["state"] != "receiving" or row["manifest"] is not None:
         raise ApiError(409, "invalid_transition", f"session is {row['state']}{' and finalized' if row['manifest'] is not None else ''}")
 
@@ -635,10 +671,10 @@ def draft_receipt(status: str, row) -> dict[str, Any]:
             "received_at": iso(row["received_at"])}
 
 
-def event_row(p: Principal, sid: str, e) -> tuple:
+def event_row(org_id, sid: str, e) -> tuple:
     d = dump(e)
     lat, lon = (d.get("lat"), d.get("lon")) if e.type == "location" else (None, None)
-    return (p.org_id, sid, e.type, e.t_mono_ns, e.boot, e.seq, e.t_utc_ms, psycopg.types.json.Jsonb(d),
+    return (org_id, sid, e.type, e.t_mono_ns, e.boot, e.seq, e.t_utc_ms, psycopg.types.json.Jsonb(d),
             d.get("acc_m") if e.type == "location" else None, lon, lon, lat)
 
 
@@ -719,7 +755,7 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
                 raise ApiError(409, "chunk_digest_mismatch", f"chunk {seq} is stored with another digest")
         if any(part > body.events_parts for part in parts):
             raise ApiError(409, "session_conflict", "more event parts are stored than declared")
-        before, row = row, await mark_complete_if_done(conn, request, row, chunks, parts)
+        before, row = row, await mark_complete_if_done(conn, request, row, chunks, parts, strict=True)
         token = await result_push_token(conn, request, before, row)
         view = session_view(row, chunks, parts)
         keys = request.app.state.receipt_keys

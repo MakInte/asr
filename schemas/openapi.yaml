@@ -234,8 +234,10 @@ paths:
         Hazard fast path (09 §4.7, 08 §3.5): while an urgent session is still open, the phone sends its
         `events.jsonl` so far, each time replacing the last copy, so the server sees the context before
         the seal. Not part of the sealed upload: the numbered parts follow at finalize, and events already
-        stored are not duplicated. Accepted only while the session is `receiving` and before finalize
-        (else 409 `invalid_transition`). `Repr-Digest` and the event schema as for `putEvents`.
+        stored are not duplicated. Accepted only for a session opened (or upgraded) with `urgent_hint`,
+        while it is `receiving` and before finalize (else 409 `invalid_transition`). A preview only: once
+        the session completes, its verified sealed events replace these. `Repr-Digest` and the event
+        schema as for `putEvents`.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
       requestBody:
@@ -325,7 +327,10 @@ paths:
         a chunk already stored must have the digest the manifest lists, else 409 (`session_conflict`,
         `chunk_digest_mismatch`). Chunk seqs must be 1..n (else 422). Idempotent: calling it again with
         the same manifest returns the current answer; a different manifest after the first finalize is
-        409 `session_conflict`. 200 when every chunk and event part is stored (pipeline queued,
+        409 `session_conflict`. Event parts are unsigned on arrival: once all are stored they must join, in
+        part order, into exactly the `files.events` the manifest lists (bytes and SHA-256), else 409
+        `events_digest_mismatch` and no receipt; only then do they become the session's context events.
+        200 when every chunk and event part is stored (pipeline queued,
         `receipt` present); 202 when parts are missing (`missing`, `missing_event_parts`; `receipt`
         is null). The receipt is signed with the org's receipt key (12 R4, see `FinalizeReceipt`).
 

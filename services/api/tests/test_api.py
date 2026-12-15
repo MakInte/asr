@@ -154,13 +154,18 @@ def test_chunk_for_a_session_never_opened_is_404(worker):
 # ---- events ----------------------------------------------------------------------------------
 
 def test_event_part_stored_duplicate_conflict_and_rows(worker, superuser):
-    sid, _, _ = open_session(worker)
+    sid, body, _ = open_session(worker)
     data = events_ndjson()
     r = put_events(worker, sid, 1, data)
     assert r.status_code == 201, r.text
     conforms(r.json(), "PartReceipt")
     assert put_events(worker, sid, 1, data).json()["status"] == "duplicate"
     assert put_events(worker, sid, 1, data + b"\n{}").status_code == 409
+    q = "SELECT count(*) FROM app.context_event WHERE session_id = %s"
+    # unsigned on arrival: no context events until the parts match the signed manifest
+    assert superuser.execute(q, (sid,)).fetchone()[0] == 0
+    assert put_chunk(worker, sid, 1, flac("x")).status_code == 201
+    assert finalize(worker, sid, manifest(body, [flac("x")], data)).status_code == 200
     rows = superuser.execute(
         "SELECT kind, ST_X(geom::geometry) AS lon FROM app.context_event WHERE session_id = %s ORDER BY t_mono_ns",
         (sid,)).fetchall()
@@ -195,8 +200,11 @@ def test_partial_events_replace_while_recording_and_parts_do_not_duplicate_them(
 
 
 def test_partial_events_checks(worker):
-    sid, body, _ = open_session(worker)
     data = events_ndjson()
+    plain, _, _ = open_session(worker)
+    r = put_partial(worker, plain, data)
+    assert (r.status_code, r.json()["code"]) == (409, "invalid_transition"), "partial events are for urgent sessions"
+    sid, body, _ = open_session(worker, urgent=True)
     bad = worker.client.put(f"/api/v1/sessions/{sid}/partial-events", content=data,
                             headers={**worker.upload, "Repr-Digest": digest(b"x"), "Content-Type": "application/x-ndjson"})
     assert (bad.status_code, bad.json()["code"]) == (422, "digest_mismatch")
@@ -206,6 +214,21 @@ def test_partial_events_checks(worker):
     finalize(worker, sid, manifest(body, [flac("x")]))
     r = put_partial(worker, sid, data)
     assert (r.status_code, r.json()["code"]) == (409, "invalid_transition")
+
+
+def test_forged_event_part_gets_no_receipt_and_no_context_rows(worker, superuser):
+    """Red team: a part sent before the phone's (by anyone holding the upload token) is not trusted. The
+    signed manifest names the real events.jsonl, so finalize refuses and no forged location is stored."""
+    sid, body, _ = open_session(worker)
+    real = events_ndjson()
+    forged = b"".join(real.splitlines(keepends=True)[:-1])  # valid events, one dropped
+    assert put_events(worker, sid, 1, forged).status_code == 201
+    assert put_events(worker, sid, 1, real).status_code == 409  # the phone's own part is refused
+    assert put_chunk(worker, sid, 1, flac("x")).status_code == 201
+    r = finalize(worker, sid, manifest(body, [flac("x")], real))
+    assert (r.status_code, r.json()["code"]) == (409, "events_digest_mismatch")
+    assert superuser.execute("SELECT count(*) FROM app.context_event WHERE session_id = %s", (sid,)).fetchone()[0] == 0
+    assert superuser.execute("SELECT completed_at FROM app.session WHERE id = %s", (sid,)).fetchone()[0] is None
 
 
 def test_invalid_events_are_422_with_pointers(worker):
