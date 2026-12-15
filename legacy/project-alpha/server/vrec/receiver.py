@@ -29,6 +29,8 @@ from .pipeline import Pipeline
 # The first character is a letter or digit: a name of only dots ("...wav") has the stem "..",
 # which would make the output folder a parent of the day folder.
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(wav|m4a|mp3|flac|ogg|opus)$", re.IGNORECASE)
+_PLACEHOLDER_TOKENS = {"", "change-me"}
+_MIN_TOKEN_LEN = 16
 _MAX_UPLOAD = 4 * 1024 ** 3
 
 
@@ -63,6 +65,12 @@ class Receiver:
                     shutil.move(f, dest / f.name)
 
     def serve(self) -> None:
+        token = self.cfg.token
+        if token in _PLACEHOLDER_TOKENS or len(token) < _MIN_TOKEN_LEN:
+            raise SystemExit(
+                f"Refusing to start: set [server] token in config.toml to a random value of at least "
+                f"{_MIN_TOKEN_LEN} characters (e.g. `openssl rand -hex 16`) and put the same value in the firmware."
+            )
         # Pick up anything that arrived while the server was stopped.
         for leftover in sorted(self.cfg.inbox.iterdir()):
             if leftover.is_file() and _SAFE_NAME.match(leftover.name):

@@ -4,7 +4,8 @@
 # The recorder uploads finished recordings here. 0.0.0.0 accepts connections from your home network.
 host = "0.0.0.0"
 port = 8765
-# Shared secret. Put the same value in the firmware's "Upload token" setting.
+# Shared secret, at least 16 characters (e.g. `openssl rand -hex 16`); the receiver refuses to start
+# with "change-me". Put the same value in the firmware's "Upload token" setting.
 token = "change-me"
 
 [paths]
