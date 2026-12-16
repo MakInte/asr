@@ -136,3 +136,26 @@ def test_a_manifest_without_seal_still_finalizes(client, superuser):
     del m["seal"]
     assert phone.finalize(sid, m).status_code == 200
     assert superuser.execute("SELECT count(*) FROM app.device_seal WHERE session_id = %s", (sid,)).fetchone()[0] == 0
+
+
+def test_integrity_report_shows_gaps_discards_links_and_flags(client, pg, monkeypatch, capsys):
+    from fieldvoice_api import admin
+
+    from .test_discard import discard
+
+    phone = Phone(client)
+    s1, m1 = phone.seal(created=NOW - 5 * H, mono_ms=0)
+    s2, m2 = phone.seal(created=NOW - 4 * H, mono_ms=H)
+    _lost = phone.seal(created=NOW - 3 * H, mono_ms=2 * H)  # sealed, never sent: seq 3
+    s4, m4 = phone.seal(created=NOW - 30 * H, mono_ms=3 * H)  # backdated
+    assert phone.finalize(s1, m1).status_code == 200
+    assert discard(phone, s2, m2).status_code == 200
+    assert phone.finalize(s4, m4).status_code == 200
+    report = admin.integrity("org-a", url=pg["migrate"])["devices"][phone.device]
+    assert report["highest_seq"] == 4 and report["gaps"] == [3]
+    assert report["discarded"] == [{"seq": 2, "session_id": s2}]
+    assert report["broken_links"] == []
+    assert [f["seq"] for f in report["flagged"]] == [4]
+    assert {f["code"] for f in report["flagged"][0]["flags"]} == {"sealed_before_previous", "clock_jump"}
+    monkeypatch.setenv("FV_MIGRATE_DATABASE_URL", pg["migrate"])
+    assert admin.main(["integrity", "org-a"]) == 0 and phone.device in capsys.readouterr().out

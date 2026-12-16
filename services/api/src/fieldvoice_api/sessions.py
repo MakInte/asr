@@ -348,8 +348,9 @@ def seal_flags(m: SessionManifest, sha: bytes, received_ms: int, prev, nxt) -> l
     The server can't read the phone's clock at recording time, so it checks what the phone can't hide:
     - `future`: the manifest's times are ahead of the server's clock when it arrives (a clock set forward);
     - `sealed_before_created`: the Session ended before it started on the wall clock (set back mid-way);
-    - `sealed_before_previous` / `sealed_after_next`: seal times out of seq order (the counter can't be
-      set back, the wall clock can: the usual sign of a backdated Session);
+    - `sealed_before_previous` / `sealed_after_next`: seal times out of seq order against the nearest
+      seals the server has on either side (the counter can't be set back, the wall clock can: the usual
+      sign of a backdated Session);
     - `clock_jump`: on the same boot, the wall clock between two Sessions moved more than the monotonic
       clock did (both are in the manifest), so the time was changed in between;
     - `prev_mismatch` / `next_prev_mismatch`: the hash link to the neighbouring seal doesn't hold.
@@ -381,14 +382,15 @@ def seal_flags(m: SessionManifest, sha: bytes, received_ms: int, prev, nxt) -> l
     if prev is not None:
         if prev["sealed_utc_ms"] > seal.sealed_utc_ms:
             flag("sealed_before_previous", f"sealed before seq {prev['seq']}")
-        if seal.prev_sha256 is not None and bytes.fromhex(seal.prev_sha256) != bytes(prev["manifest_sha256"]):
+        if (prev["seq"] == seal.seq - 1 and seal.prev_sha256 is not None
+                and bytes.fromhex(seal.prev_sha256) != bytes(prev["manifest_sha256"])):
             flag("prev_mismatch", f"prev_sha256 is not seq {prev['seq']}'s manifest")
         if (d := jump(prev)) is not None:
             flag("clock_jump", f"the wall clock moved {d // 1000} s more than the monotonic clock since seq {prev['seq']}")
     if nxt is not None:
         if nxt["sealed_utc_ms"] < seal.sealed_utc_ms:
             flag("sealed_after_next", f"sealed after seq {nxt['seq']}")
-        if nxt["prev_sha256"] is not None and bytes(nxt["prev_sha256"]) != sha:
+        if nxt["seq"] == seal.seq + 1 and nxt["prev_sha256"] is not None and bytes(nxt["prev_sha256"]) != sha:
             flag("next_prev_mismatch", f"seq {nxt['seq']} links to another manifest")
         if (d := jump(nxt)) is not None:
             flag("clock_jump", f"the wall clock moved {-d // 1000} s more than the monotonic clock until seq {nxt['seq']}")
@@ -412,12 +414,16 @@ async def record_seal(conn, p: Principal, device_id: UUID, m: SessionManifest, s
         if mine["disposition"] == "discarded":
             raise SessionAbandoned()
         raise ApiError(409, "invalid_transition", "session is finalized and can't be discarded")
-    near = {r["seq"]: r for r in await (await conn.execute(
-        "SELECT * FROM app.device_seal WHERE device_id = %s AND seq BETWEEN %s AND %s",
-        (device_id, seal.seq - 1, seal.seq + 1))).fetchall()}
-    if seal.seq in near:
-        raise SealConflict(device_id, seal.seq, near[seal.seq]["session_id"])
-    flags = seal_flags(m, sha, int(datetime.now(UTC).timestamp() * 1000), near.get(seal.seq - 1), near.get(seal.seq + 1))
+    held = await (await conn.execute("SELECT session_id FROM app.device_seal WHERE device_id = %s AND seq = %s",
+                                     (device_id, seal.seq))).fetchone()
+    if held is not None:
+        raise SealConflict(device_id, seal.seq, held["session_id"])
+    # The nearest seals on either side that the server has: a gap between doesn't hide a backdated one.
+    prev = await (await conn.execute("SELECT * FROM app.device_seal WHERE device_id = %s AND seq < %s "
+                                     "ORDER BY seq DESC LIMIT 1", (device_id, seal.seq))).fetchone()
+    nxt = await (await conn.execute("SELECT * FROM app.device_seal WHERE device_id = %s AND seq > %s "
+                                    "ORDER BY seq LIMIT 1", (device_id, seal.seq))).fetchone()
+    flags = seal_flags(m, sha, int(datetime.now(UTC).timestamp() * 1000), prev, nxt)
     ins = await (await conn.execute(
         """INSERT INTO app.device_seal (org_id, device_id, seq, session_id, manifest_sha256, prev_sha256, sealed_utc_ms,
                created_utc_ms, boot, start_mono_ns, disposition, flags)

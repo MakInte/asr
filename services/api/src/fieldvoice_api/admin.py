@@ -17,6 +17,8 @@
                                                  exit 1 on a break
   fieldvoice-admin audit-anchor SLUG             copy the chain head to the object store (audit-anchors/),
                                                  under S3 Object Lock when FV_AUDIT_LOCK_DAYS is set
+  fieldvoice-admin integrity SLUG                per device, as JSON: seal seqs never received (gaps),
+                                                 discarded seqs, broken hash links, clock flags
 """
 
 from __future__ import annotations
@@ -267,6 +269,41 @@ def audit_anchor(slug: str, objects=None, lock_days: int | None = None, url: str
     return anchor
 
 
+def integrity(slug: str, url: str | None = None) -> dict:
+    """The org's seal sequences, per device registration: what the phones sealed and the server never got
+    (`gaps`: below the highest seq seen, so a Session dropped after the last upload shows once the next
+    one arrives), what the worker trashed (`discarded`), hash links that don't hold, and clock flags."""
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"], row_factory=dict_row) as conn, \
+            conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,)).fetchone()
+        if org is None:
+            raise SystemExit(f"no org {slug!r}")
+        rows = conn.execute(
+            "SELECT * FROM app.device_seal WHERE org_id = %s ORDER BY device_id, seq", (org["id"],)).fetchall()
+    devices: dict[str, dict] = {}
+    for r in rows:
+        d = devices.setdefault(str(r["device_id"]), {"seqs": {}, "gaps": [], "discarded": [], "broken_links": [],
+                                                      "flagged": []})
+        d["seqs"][r["seq"]] = r
+    for d in devices.values():
+        seqs = d.pop("seqs")
+        top = max(seqs)
+        d["highest_seq"] = top
+        d["gaps"] = [n for n in range(1, top + 1) if n not in seqs]
+        for n, r in seqs.items():
+            if r["disposition"] == "discarded":
+                d["discarded"].append({"seq": n, "session_id": r["session_id"]})
+            prev = seqs.get(n - 1)
+            if prev is not None and (r["prev_sha256"] is None or bytes(r["prev_sha256"]) != bytes(prev["manifest_sha256"])):
+                d["broken_links"].append(n)
+            if r["flags"]:
+                d["flagged"].append({"seq": n, "session_id": r["session_id"], "flags": r["flags"]})
+    return {"org": slug, "devices": devices}
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["migrate"]:
@@ -289,6 +326,10 @@ def main(argv: list[str] | None = None) -> int:
             print(p, file=sys.stderr)
         print(f"{n} events, {'BROKEN' if problems else 'intact'}")
         return 1 if problems else 0
+    elif args[:1] == ["integrity"] and len(args) == 2:
+        import json
+
+        print(json.dumps(integrity(args[1]), indent=2))
     elif args[:1] == ["audit-anchor"] and len(args) == 2:
         import json
 
