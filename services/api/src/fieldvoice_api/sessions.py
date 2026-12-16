@@ -550,7 +550,7 @@ async def put_chunk(
     # 1–2. The session is the caller's and accepts chunks; an existing row decides 200 or 409.
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True)
-        check_chunk_allowed(row, seq, declared, encrypted, await stored_encryption(conn, sid), limit)
+        check_chunk_allowed(row, seq, declared, encrypted, limit)
         dup = await (await conn.execute(
             "SELECT sha256, received_at, encrypted FROM app.audio_chunk WHERE session_id = %s AND seq = %s",
             (sid, seq))).fetchone()
@@ -574,7 +574,7 @@ async def put_chunk(
     # 5. Row + state change in one transaction; 6. commit, then answer.
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True, lock=True)
-        check_chunk_allowed(row, seq, actual, encrypted, await stored_encryption(conn, sid), limit)
+        check_chunk_allowed(row, seq, actual, encrypted, limit)
         ins = await (await conn.execute(
             """INSERT INTO app.audio_chunk (org_id, session_id, seq, object_key, sha256, bytes, offset_ms, dur_ms,
                    encrypted)
@@ -593,15 +593,14 @@ async def put_chunk(
                          "encrypted": encrypted}, status_code=201)
 
 
-def check_chunk_allowed(row, seq: int, digest: bytes, encrypted: bool, stored: dict[int, bool], limit: int) -> None:
+def check_chunk_allowed(row, seq: int, digest: bytes, encrypted: bool, limit: int) -> None:
     refuse_abandoned(row)
     if row["state"] not in ("receiving", "queued"):
         raise ApiError(409, "invalid_transition", f"session is {row['state']}")
     check_before_manifest(row, seq, limit, "chunk")
-    # One session, one mode: a mix of encrypted and plaintext chunks is refused (12 R3).
-    if any(e != encrypted for s, e in stored.items() if s != seq):
-        raise ApiError(409, "session_conflict", "the session's other chunks were uploaded "
-                       + ("in plaintext" if encrypted else "encrypted"))
+    # One session, one mode (12 R3). Before the manifest the server can't tell which mode is the phone's,
+    # and refusing the second mode would let whoever uploaded first block the session; finalize drops what
+    # the manifest disowns. After it, a chunk in the other mode is refused.
     expected = expected_digests(row)
     if row["manifest"] is not None:
         if seq not in expected:
@@ -943,14 +942,9 @@ async def finalize_tx(request: Request, p: Principal, database: Database, sid: s
         expected = expected_digests(row)
         if hardened(row):
             await check_upload_key(conn, row["manifest"]["enc"]["kid"])
-        for seq, sha in chunks.items():
-            if seq not in expected:
-                raise ApiError(409, "session_conflict", f"chunk {seq} is stored but not in the manifest")
-            if encryption[seq] != hardened(row):
-                raise ApiError(409, "session_conflict", f"chunk {seq} was stored {'encrypted' if encryption[seq] else 'in plaintext'}"
-                               f" but the manifest {'declares' if hardened(row) else 'has no'} hardened mode")
-            if not encryption[seq] and expected[seq] != sha:
-                raise ApiError(409, "chunk_digest_mismatch", f"chunk {seq} is stored with another digest")
+        dropped = await drop_disowned(conn, p, row, chunks, encryption, rid)
+        for seq in dropped:
+            del chunks[seq]
         if any(part > body.events_parts for part in parts):
             raise ApiError(409, "session_conflict", "more event parts are stored than declared")
         before, row = row, await mark_complete_if_done(conn, request, row, chunks, parts, strict=True)
@@ -959,8 +953,41 @@ async def finalize_tx(request: Request, p: Principal, database: Database, sid: s
         keys = request.app.state.receipt_keys
         key = await keys.current(conn, p.org_id) if row["completed_at"] else None
         rcpt = receipt(row, chunks, key, await keys.endorsements(conn) if key else [])
+    for key_ in dropped.values():  # after the commit; their ledger rows are gone, so nothing points at them
+        await request.app.state.store.delete(key_)
     await push_result_ready(request, token)
     return JSONResponse({"session": view, "receipt": rcpt}, status_code=200 if rcpt else 202)
+
+
+async def drop_disowned(conn, p: Principal, row, chunks: dict[int, bytes], encryption: dict[int, bool],
+                        rid: str) -> dict[int, str]:
+    """Chunks the signed manifest disowns, deleted so the phone can upload its own (contract §4). Before
+    the manifest, anyone holding the upload token could store a chunk first; the ledger keeps the first
+    one per seq, so a squatted chunk used to block the session for good. Disowned: a seq the manifest
+    doesn't list; in a hardened session every plaintext chunk; otherwise every encrypted chunk and every
+    plaintext one with another digest. (An encrypted chunk of a hardened session is judged by the test
+    decrypt instead.) Returns {seq: object key}; the session then answers 202 with them in `missing`."""
+    expected, hard = expected_digests(row), hardened(row)
+    bad = [seq for seq, sha in chunks.items()
+           if seq not in expected or encryption[seq] != hard or (not hard and expected[seq] != sha)]
+    return await delete_chunks(conn, p, row, {seq: chunks[seq] for seq in bad}, encryption, rid,
+                               "the signed manifest lists other content")
+
+
+async def delete_chunks(conn, p: Principal, row, bad: dict[int, bytes], encryption: dict[int, bool], rid: str,
+                        reason: str) -> dict[int, str]:
+    if not bad:
+        return {}
+    rows = await (await conn.execute(
+        "DELETE FROM app.audio_chunk WHERE session_id = %s AND seq = ANY(%s) RETURNING seq, sha256, object_key",
+        (row["id"], list(bad)))).fetchall()
+    gone = {r["seq"]: r["object_key"] for r in rows if bytes(r["sha256"]) == bad[r["seq"]]}
+    if len(gone) != len(bad):  # the restrictive policy refused one: never expected, so stop here
+        raise ApiError(409, "chunk_digest_mismatch", "a stored chunk differs from the manifest and can't be replaced")
+    await audit.record(conn, p.org_id, str(p.user_id), "session.chunks_dropped", row["id"],
+                       {"reason": reason, "chunks": [{"seq": s, "sha256": bad[s].hex(), "encrypted": encryption[s]}
+                                                     for s in sorted(bad)]}, rid)
+    return gone
 
 
 async def check_upload_key(conn, kid: str) -> None:

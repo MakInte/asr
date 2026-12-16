@@ -12,6 +12,7 @@ from .problems import unavailable
 class ObjectStore(Protocol):
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
     async def get(self, key: str) -> bytes: ...
+    async def delete(self, key: str) -> None: ...
     async def delete_prefix(self, prefix: str) -> None: ...
     async def list_prefix(self, prefix: str) -> list[str]: ...
     async def put_locked(self, key: str, data: bytes, content_type: str, days: int) -> None: ...
@@ -29,6 +30,9 @@ class MemoryStore:
 
     async def get(self, key: str) -> bytes:
         return self.objects[key]
+
+    async def delete(self, key: str) -> None:
+        self.objects.pop(key, None)
 
     async def delete_prefix(self, prefix: str) -> None:
         for key in [k for k in self.objects if k.startswith(prefix + "/")]:
@@ -70,6 +74,9 @@ class FileStore:
 
     async def get(self, key: str) -> bytes:
         return await asyncio.to_thread(self._path(key).read_bytes)
+
+    async def delete(self, key: str) -> None:
+        await asyncio.to_thread(self._path(key).unlink, missing_ok=True)
 
     async def delete_prefix(self, prefix: str) -> None:
         import shutil
@@ -126,6 +133,9 @@ class S3Store:
     async def get(self, key: str) -> bytes:
         r = await self._call(self.client.get_object, Key=key)
         return await asyncio.to_thread(r["Body"].read)
+
+    async def delete(self, key: str) -> None:
+        await self._call(self.client.delete_object, Key=key)
 
     async def delete_prefix(self, prefix: str) -> None:
         """Every object under `prefix/`, a page (≤ 1000 keys, the DeleteObjects limit) at a time."""

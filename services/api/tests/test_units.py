@@ -147,6 +147,9 @@ def delete_prefix_contract(s) -> None:
     run(s.delete_prefix("org/x/s/1"))  # nothing left: a no-op
     assert run(s.list_prefix("org/x/s/1")) == []
     assert run(s.list_prefix("org/x/s/10")) == ["org/x/s/10/audio/00001-ef.flac"]
+    run(s.delete("org/x/s/10/audio/00001-ef.flac"))  # one object (a dropped squatted chunk)
+    run(s.delete("org/x/s/10/audio/00001-ef.flac"))  # gone already: a no-op
+    assert run(s.list_prefix("org/x/s/10")) == []
 
 
 def test_delete_prefix_memory_and_file(tmp_path):

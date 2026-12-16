@@ -151,13 +151,16 @@ paths:
         The session must have been opened with `putSession` (else 404); chunks may arrive before or
         after `finalizeSession`. The 2xx comes only after the object and its row are both durable. The same `(sid, seq)` with
         the same sha256 returns 200 `duplicate`; with a different sha256 it returns 409
-        `chunk_digest_mismatch` (a seq is never reused for other content). A body that does not
-        match its `Repr-Digest` returns 422 `digest_mismatch`. Maximum 8 MiB.
+        `chunk_digest_mismatch` (stored content is never overwritten). Before the manifest that 409 can
+        mean someone else stored that seq first: the phone goes on to `finalizeSession`, whose signed
+        manifest makes the server drop the chunk and list the seq in `missing`, and then uploads it again.
+        A body that does not match its `Repr-Digest` returns 422 `digest_mismatch`. Maximum 8 MiB.
 
         Hardened mode (T5.8, 12 R3): when the sealed manifest carries `enc`, every chunk is sent as the
         phone stores it, an FVE1 file (`application/vnd.fieldvoice.fve1`), and `Repr-Digest` and the
         receipt's `sha256` are over that ciphertext. A session's chunks are all encrypted or all
-        plaintext, matching the manifest (else 409 `session_conflict`). The plaintext digest the manifest
+        plaintext, matching the manifest: after it, a chunk in the other mode is 409 `session_conflict`;
+        one stored before it is dropped at finalize and listed in `missing`. The plaintext digest the manifest
         lists is checked by the test decrypt at completion (`finalizeSession`). 503
         `hardened_unavailable` when this server can't open hardened sessions.
       parameters:
@@ -418,9 +421,12 @@ paths:
         Carries the sealed manifest and `manifest_jws`, the device key's signature over it (T5.4, 10 §6.4):
         a detached compact JWS (RFC 7515 Appendix F), ES256, header `typ` `fv-manifest+jws`, whose payload is
         the manifest's RFC 8785 (JCS) bytes. It must verify with the key the session's device enrolled with,
-        else 422 `manifest_signature_invalid`. Its immutable fields must equal those given to `putSession`, and
-        a chunk already stored must have the digest the manifest lists, else 409 (`session_conflict`,
-        `chunk_digest_mismatch`). Chunk seqs must be 1..n (else 422). Idempotent: calling it again with
+        else 422 `manifest_signature_invalid`. Its immutable fields must equal those given to `putSession`,
+        else 409 `session_conflict`. Chunk seqs must be 1..n (else 422). The signed manifest is the
+        authority over chunks stored before it: one it doesn't list, one with another digest, or one in
+        the other mode (encrypted vs plaintext) was not the phone's (anyone holding the upload token could
+        store a seq first), so it is deleted, kept in the audit log, and listed in `missing` for the phone
+        to upload again (202). Idempotent: calling it again with
         the same manifest returns the current answer; a different manifest after the first finalize is
         409 `session_conflict`. Event parts are unsigned on arrival: once all are stored they must join, in
         part order, into exactly the `files.events` the manifest lists (bytes and SHA-256), else 409

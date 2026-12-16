@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 
+import psycopg
 import pytest
 import yaml
 from jsonschema import Draft202012Validator
@@ -12,6 +13,7 @@ from jsonschema import Draft202012Validator
 from fastapi.testclient import TestClient
 
 from fieldvoice_api.auth import StaticKeySource
+from fieldvoice_api.db import SET_CTX_SQL
 from fieldvoice_api.digest import jcs
 from fieldvoice_api.main import create_app
 
@@ -312,9 +314,6 @@ def test_finalize_conflicts(worker):
     # the manifest must agree with the open body's immutable fields
     wrong = manifest({**opened, "start": {**opened["start"], "frame": 1}}, [flac("a")])
     assert finalize(worker, sid, wrong).json()["code"] == "session_conflict"
-    # and with what is stored
-    r = finalize(worker, sid, manifest(opened, [flac("not what was uploaded")]))
-    assert (r.status_code, r.json()["code"]) == (409, "chunk_digest_mismatch")
     # seqs must be 1..n
     gap = manifest(opened, [flac("a"), flac("b")])
     gap["audio"]["chunks"][1]["seq"] = 3
@@ -333,6 +332,40 @@ def test_finalize_conflicts(worker):
     assert put_chunk(worker, sid, 2, flac("other")).json()["code"] == "chunk_digest_mismatch"
     assert put_chunk(worker, sid, 3, flac("c")).json()["code"] == "session_conflict"
     assert put_chunk(worker, sid, 2, flac("b")).status_code == 201
+
+
+def test_a_squatted_chunk_is_replaced_once_the_signed_manifest_arrives(worker, store, superuser):
+    """Someone with the upload token stores chunks first (contract §4). The phone's PUT gets 409; its
+    signed manifest then disowns them, the server drops them, and the phone's own chunks go in."""
+    sid, opened, _ = open_session(worker)
+    assert put_chunk(worker, sid, 1, flac("squatted")).status_code == 201
+    assert put_chunk(worker, sid, 7, flac("beyond the manifest")).status_code == 201
+    assert err(put_chunk(worker, sid, 1, flac("phone"))) == (409, "chunk_digest_mismatch")
+    assert put_events(worker, sid, 1, events_ndjson()).status_code == 201
+
+    m = manifest(opened, [flac("phone")], events_ndjson())
+    r = finalize(worker, sid, m)
+    assert r.status_code == 202, r.text
+    assert r.json()["session"]["missing"] == [1] and r.json()["receipt"] is None
+    assert not any(f"/s/{sid}/audio/" in k for k in store.objects)  # objects gone with their rows
+    dropped = superuser.execute("SELECT detail FROM app.audit_event WHERE action = 'session.chunks_dropped' "
+                                "AND subject = %s", (sid,)).fetchone()[0]
+    assert [c["seq"] for c in dropped["chunks"]] == [1, 7]
+
+    assert put_chunk(worker, sid, 1, flac("phone")).status_code == 201
+    r = finalize(worker, sid, m)
+    assert r.status_code == 200 and r.json()["receipt"], r.text
+
+
+def test_a_matching_chunk_can_never_be_deleted(worker, superuser):
+    """The ledger's DELETE policy: only what the manifest disowns, and only before completion."""
+    sid, opened, _ = open_session(worker)
+    assert put_chunk(worker, sid, 1, flac("a")).status_code == 201
+    assert finalize(worker, sid, manifest(opened, [flac("a"), flac("b")])).status_code == 202
+    org = superuser.execute("SELECT org_id FROM app.session WHERE id = %s", (sid,)).fetchone()[0]
+    with psycopg.connect(worker.client.app.state.settings.database_url) as conn, conn.transaction():
+        conn.execute(SET_CTX_SQL, (str(org), "", "supervisor", "test"))  # as fv_app, in the right org
+        assert conn.execute("DELETE FROM app.audio_chunk WHERE session_id = %s", (sid,)).rowcount == 0
 
 
 def test_finalize_body_must_be_valid(worker):

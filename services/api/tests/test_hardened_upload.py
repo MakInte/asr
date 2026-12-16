@@ -152,26 +152,26 @@ def test_ciphertext_that_doesnt_match_the_plaintext_hash(phone):
     assert finalize(phone, sid, m).json()["code"] == "chunk_plaintext_mismatch"
 
 
-def test_a_session_is_all_encrypted_or_all_plaintext(phone):
+def test_a_session_is_all_encrypted_or_all_plaintext(phone, store):
+    """12 R3: one session, one mode. The signed manifest decides which: before it arrives either mode is
+    taken (refusing the second would let whoever uploads first block the session, contract §4); finalize
+    then drops every chunk in the other mode and asks for it again."""
     sid, plain, files, m = hardened_session(phone)
     assert put_fve1(phone, sid, 1, files[0]).status_code == 201
-    r = put_chunk(phone, sid, 2, plain[1])  # plaintext next to an encrypted chunk
-    assert (r.status_code, r.json()["code"]) == (409, "session_conflict"), r.text
-
-    # Plaintext first, then the manifest declares hardened mode: finalize refuses the mix.
-    sid, plain, files, m = hardened_session(phone)
-    assert put_chunk(phone, sid, 1, plain[0]).status_code == 201
+    assert put_chunk(phone, sid, 2, plain[1]).status_code == 201  # plaintext next to an encrypted chunk
+    assert put_events(phone, sid, 1, events_ndjson()).status_code == 201
     r = finalize(phone, sid, m)
-    assert (r.status_code, r.json()["code"]) == (409, "session_conflict"), r.text
+    assert (r.status_code, r.json()["session"]["missing"]) == (202, [2]), r.text
+    assert not any(f"/s/{sid}/audio/00002-" in k for k in store.objects)  # no plaintext kept beside it
+    assert put_fve1(phone, sid, 2, files[1]).status_code == 201
+    assert finalize(phone, sid, m).json()["session"]["state"] == "queued"
 
-    # A baseline manifest (no enc) takes no encrypted chunk, before or after finalize.
+    # A baseline manifest (no enc) drops an encrypted chunk the same way, and takes none after.
     sid, plain, files, m = hardened_session(phone)
     del m["enc"]
     assert put_fve1(phone, sid, 1, files[0]).status_code == 201
-    assert finalize(phone, sid, m).json()["code"] == "session_conflict"
-    sid, plain, files, m = hardened_session(phone)
-    del m["enc"]
-    assert finalize(phone, sid, m).status_code == 202
+    r = finalize(phone, sid, m)
+    assert (r.status_code, r.json()["session"]["missing"]) == (202, [1, 2]), r.text
     assert put_fve1(phone, sid, 1, files[0]).json()["code"] == "session_conflict"
     assert put_chunk(phone, sid, 1, plain[0]).status_code == 201  # plaintext is what it expects
 
