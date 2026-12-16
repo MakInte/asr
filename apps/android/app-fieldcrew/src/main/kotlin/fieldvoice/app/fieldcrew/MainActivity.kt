@@ -208,6 +208,7 @@ class MainActivity : ComponentActivity() {
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
         var wifiOnly by remember { mutableStateOf(CaptureSdk.wifiOnlyUploads) }
         val conflicts by remember { CaptureSdk.revisionConflicts() }.collectAsState(emptyList())
+        val queue by remember { CaptureSdk.reviewQueue() }.collectAsState(QueueSnapshot(emptyList(), null))
         // The conflict cards show report fields: only while the read gate is open (T5.6).
         val gate by rememberGateState(refresh.intValue)
         ShiftHome(
@@ -244,7 +245,35 @@ class MainActivity : ComponentActivity() {
                 markUrgent = stringResource(R.string.mark_urgent),
                 urgent = stringResource(R.string.urgent_recording),
                 wifiOnly = stringResource(R.string.wifi_only),
+                startedBy = mapOf(
+                    "app_button" to stringResource(R.string.started_app_button),
+                    "notification" to stringResource(R.string.started_notification),
+                    "widget" to stringResource(R.string.started_widget),
+                    "tile" to stringResource(R.string.started_tile),
+                    "media_button" to stringResource(R.string.started_media_button),
+                    "wake_word" to stringResource(R.string.started_wake_word),
+                    "voice_command" to stringResource(R.string.started_voice_command),
+                ),
+                startedOther = stringResource(R.string.started_other),
+                endedBy = mapOf(
+                    "end_phrase" to stringResource(R.string.ended_end_phrase),
+                    "silence_timeout" to stringResource(R.string.ended_silence_timeout),
+                    "max_duration" to stringResource(R.string.ended_max_duration),
+                    "button" to stringResource(R.string.ended_button),
+                    "cancelled" to stringResource(R.string.ended_cancelled),
+                    "phone_call" to stringResource(R.string.ended_phone_call),
+                    "mic_lost" to stringResource(R.string.ended_mic_lost),
+                    "storage" to stringResource(R.string.ended_storage),
+                    "battery" to stringResource(R.string.ended_battery),
+                    "thermal" to stringResource(R.string.ended_thermal),
+                    "pause" to stringResource(R.string.ended_pause),
+                    "shift_stop" to stringResource(R.string.ended_shift_stop),
+                    "process_death" to stringResource(R.string.ended_process_death),
+                ),
+                duration = { s -> if (s >= 60) getString(R.string.duration_min_sec, s / 60, s % 60) else getString(R.string.duration_sec, s) },
+                urgentSession = stringResource(R.string.session_urgent),
             ),
+            urgentSessions = queue.items.filter { it.urgent }.mapTo(HashSet()) { it.sessionId },
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
             // A blocked preflight reopens onboarding on the next refresh.
             onGrantPermissions = { refresh.intValue++ },

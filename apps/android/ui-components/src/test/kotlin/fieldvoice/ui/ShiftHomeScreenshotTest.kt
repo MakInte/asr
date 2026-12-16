@@ -2,7 +2,10 @@ package fieldvoice.ui
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
 import fieldvoice.capture.sdk.Preflight
@@ -21,6 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.util.Locale
 import java.util.TimeZone
+import kotlin.test.assertEquals
 
 /** The home screen (ShiftHome) off, listening and recording; captured like the review screens. */
 @RunWith(RobolectricTestRunner::class)
@@ -48,6 +52,7 @@ class ShiftHomeScreenshotTest {
                     labels = HomeFixtures.LABELS,
                     elapsedRealtimeMs = { 72_000L },
                     onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = {},
+                    urgentSessions = setOf(HomeFixtures.SESSIONS.first().id),
                 )
             }
         }
@@ -78,6 +83,18 @@ class ShiftHomeScreenshotTest {
         capture("home_recording_high")
     }
 
+    @Test fun `a recording reads as words, never wire names or ids`() {
+        show(ShiftUiState(UiPhase.OFF))
+        compose.onNodeWithText("· 1 min 5 sec", substring = true).assertExists()
+        compose.onNodeWithText("You pressed Record · You stopped it").assertExists()
+        compose.onNodeWithText("Wake word · Stopped after you went quiet").assertExists()
+        for (raw in listOf("wake_word", "app_button", "chunk", HomeFixtures.SESSIONS[0].id)) {
+            compose.onAllNodesWithText(raw, substring = true).assertCountEquals(0)
+        }
+        val odd = HomeFixtures.SESSIONS[0].copy(trigger = "system", endReason = "something_new")
+        assertEquals("Started by the app", ShiftHomeText.howItWent(odd, HomeFixtures.LABELS))
+    }
+
     private fun capture(name: String) {
         Targets.assertAllClickable(compose)
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
@@ -102,5 +119,10 @@ object HomeFixtures {
         pause = "Pause 15 min", resume = "Resume",
         hazard = "Hazard", markUrgent = "Mark urgent", urgent = "Urgent. Sending while you record.",
         wifiOnly = "Upload on Wi-Fi only (urgent reports always send)",
+        startedBy = mapOf("app_button" to "You pressed Record", "wake_word" to "Wake word"),
+        startedOther = "Started by the app",
+        endedBy = mapOf("button" to "You stopped it", "silence_timeout" to "Stopped after you went quiet"),
+        duration = { if (it >= 60) "${it / 60} min ${it % 60} sec" else "$it sec" },
+        urgentSession = "Urgent",
     )
 }

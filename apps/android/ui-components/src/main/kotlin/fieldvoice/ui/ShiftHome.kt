@@ -58,7 +58,25 @@ data class ShiftHomeLabels(
     val markUrgent: String = "",
     val urgent: String = "",
     val wifiOnly: String = "",
+    /**
+     * A recording's row in words: how it started (keyed by `SessionSummary.trigger`, [startedOther] for
+     * any other) and how it ended (keyed by `endReason`; none shown for an unknown one), its length from
+     * whole seconds, and [urgentSession] on an urgent one.
+     */
+    val startedBy: Map<String, String> = emptyMap(),
+    val startedOther: String = "",
+    val endedBy: Map<String, String> = emptyMap(),
+    val duration: (seconds: Long) -> String = { "%d:%02d".format(it / 60, it % 60) },
+    val urgentSession: String = "",
 )
+
+/** The words the home screen shows for the SDK's values; pure, so they can be tested on their own. */
+object ShiftHomeText {
+    /** "You pressed Record · You stopped it": never the wire names (`app_button`, `user_stop`…). */
+    fun howItWent(s: SessionSummary, labels: ShiftHomeLabels): String =
+        listOfNotNull((labels.startedBy[s.trigger] ?: labels.startedOther).ifEmpty { null }, labels.endedBy[s.endReason])
+            .joinToString(" · ")
+}
 
 /**
  * T1.7 home screen (08 §1.9 `ShiftHome`, reduced): Start shift / Record / Stop recording / Stop shift
@@ -88,6 +106,8 @@ fun ShiftHome(
     conflictLabels: ConflictLabels? = null,
     onKeepMine: (revisionId: String) -> Unit = {},
     onTakeTheirs: (revisionId: String) -> Unit = {},
+    /** Sessions marked urgent (the queue knows; a [SessionSummary] doesn't). */
+    urgentSessions: Set<String> = emptySet(),
 ) {
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val title = when (state.phase) {
@@ -161,7 +181,7 @@ fun ShiftHome(
         Text(labels.sessionsTitle, style = MaterialTheme.typography.titleMedium)
         if (sessions.isEmpty()) Text(labels.noSessions, style = MaterialTheme.typography.bodyMedium)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(sessions, key = { it.id }) { SessionRow(it) }
+            items(sessions, key = { it.id }) { SessionRow(it, labels, urgent = it.id in urgentSessions) }
         }
     }
 }
@@ -180,18 +200,16 @@ private fun timer(sinceMs: Long, now: () -> Long): String {
 }
 
 @Composable
-private fun SessionRow(s: SessionSummary) {
+private fun SessionRow(s: SessionSummary, labels: ShiftHomeLabels, urgent: Boolean) {
     Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text(DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.createdUtcMs)), style = MaterialTheme.typography.titleSmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val sec = s.durationMs / 1000
-                Text("%d:%02d".format(sec / 60, sec % 60))
-                Text("${s.chunks} chunk(s)")
-                Text(s.trigger)
-                Text(s.endReason)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val time = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.createdUtcMs))
+            Text("$time · " + labels.duration(s.durationMs / 1000), style = MaterialTheme.typography.titleMedium)
+            val how = ShiftHomeText.howItWent(s, labels)
+            if (how.isNotEmpty()) Text(how, style = MaterialTheme.typography.bodyLarge)
+            if (urgent && labels.urgentSession.isNotEmpty()) {
+                Text(labels.urgentSession, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.error)
             }
-            Text(s.id, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
