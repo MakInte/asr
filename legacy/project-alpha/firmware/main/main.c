@@ -18,6 +18,7 @@
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_event.h"
+#include "esp_flash_encrypt.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_system.h"
@@ -297,6 +298,11 @@ void app_main(void)
         err = nvs_flash_init();
     }
     ESP_ERROR_CHECK(err);
+    if (!esp_flash_encryption_enabled()) {
+        ESP_LOGW(TAG, "Flash encryption is off: secrets on this board can be read from its flash chip");
+    } else if (esp_get_flash_encryption_mode() != ESP_FLASH_ENC_MODE_RELEASE) {
+        ESP_LOGW(TAG, "Flash encryption is in development mode (bench only; see README)");
+    }
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     settings_load();  /* also sets the time zone */

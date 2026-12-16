@@ -3,6 +3,8 @@ CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# Room for the larger bootloader that flash encryption needs (it overflows 0x8000).
+CONFIG_PARTITION_TABLE_OFFSET=0x10000
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 CONFIG_FREERTOS_HZ=1000
 
@@ -57,3 +59,14 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 # Project Alpha: its own Drive folder and file-name prefix, separate from the voice recorder.
 CONFIG_VREC_DRIVE_FOLDER="Project Alpha"
 CONFIG_VREC_DEVICE_NAME="alpha1"
+
+# Flash and NVS encryption (README "Flash and NVS encryption": read it before flashing, the first
+# boot burns eFuses for good). Development mode is for the bench: the board can still be
+# reflashed with `idf.py encrypted-flash`. For a board that leaves the bench, build with
+# -D VREC_EXTRA_DEFAULTS=sdkconfig.release (release mode).
+CONFIG_SECURE_FLASH_ENC_ENABLED=y
+CONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT=y
+# NVS (settings, the Drive refresh token and the device secrets) is encrypted too, with keys kept
+# in the flash-encrypted nvs_keys partition (partitions.csv).
+CONFIG_NVS_ENCRYPTION=y
+CONFIG_NVS_SEC_KEY_PROTECT_USING_FLASH_ENC=y

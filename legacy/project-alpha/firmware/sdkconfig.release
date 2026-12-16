@@ -1,0 +1,10 @@
+# Release build: flash encryption in RELEASE mode. Read README "Flash and NVS encryption" first.
+#
+#   idf.py -B build-release -D SDKCONFIG=build-release/sdkconfig -D VREC_EXTRA_DEFAULTS=sdkconfig.release build
+#
+# On its first boot a release build permanently disables reading or writing plaintext flash over
+# USB, JTAG and manual encryption in download mode, and switches the ROM loader to Secure Download
+# mode. This firmware has no over-the-air updates, so unless you burned your own flash encryption
+# key beforehand (README), the firmware on that board can never be replaced.
+CONFIG_SECURE_FLASH_ENCRYPTION_MODE_RELEASE=y
+CONFIG_SECURE_ENABLE_SECURE_ROM_DL_MODE=y

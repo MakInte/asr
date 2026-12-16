@@ -7,3 +7,4 @@ dependencies.lock
 
 # The partition table is source, not data (the repo ignores *.csv by default).
 !partitions.csv
+build-*/

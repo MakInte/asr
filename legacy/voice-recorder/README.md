@@ -106,22 +106,103 @@ the aluminium-case 1.75C. To check which board you have, connect it and run
    After flashing, the USB log shows `Uploads only to the Mac whose certificate has SHA-256 …`:
    it must match the fingerprint the Mac printed.
 2. Connect the board by USB-C and find its port with `ls /dev/cu.usbmodem*`.
-3. Back up the factory firmware, then build and flash:
+3. **Read "Flash and NVS encryption" below first: the first boot burns eFuses for good.**
+   Back up the factory firmware, erase the board (this also wipes any plain-text secrets an
+   older build left in flash), then build and flash:
 
    ```bash
    cd ~/PycharmProjects/asr/legacy/voice-recorder/firmware
    source ~/esp/esp-idf/export.sh
-   esptool --port /dev/cu.usbmodem1101 read-flash 0 0x1000000 factory-backup.bin
-   idf.py -p /dev/cu.usbmodem1101 flash monitor
+   esptool --port /dev/cu.usbmodem1101 read-flash 0 0x1000000 factory-backup.bin   # before the first encrypted boot
+   idf.py -p /dev/cu.usbmodem1101 erase-flash
+   idf.py -p /dev/cu.usbmodem1101 flash monitor        # first time only: the board encrypts itself
    ```
 
-   Press `Ctrl+]` to leave the monitor. If flashing hangs at "Connecting", hold **BOOT**
-   while plugging the board in. To restore the factory firmware later:
-   `esptool --port /dev/cu.usbmodem1101 write-flash 0 factory-backup.bin`.
+   The first boot takes about a minute while the board encrypts its flash: don't unplug it.
+   From then on, flash new builds with `idf.py -p /dev/cu.usbmodem1101 encrypted-flash monitor`
+   (plain `flash` writes unencrypted data the board can no longer run). Press `Ctrl+]` to leave
+   the monitor. If flashing hangs at "Connecting", hold **BOOT** while plugging the board in.
+   To restore the factory firmware later (development mode only):
+   `esptool --port /dev/cu.usbmodem1101 write-flash --encrypt 0 factory-backup.bin`.
 
 4. Send the device secrets to the board (below). The board starts without Wi-Fi until you do.
 
 Insert a microSD card (32 GB, FAT32) before recording.
+
+### Flash and NVS encryption
+
+Without encryption, anyone holding the board can copy its flash chip with `esptool read-flash`
+and read whatever is in it. The firmware is therefore built with **flash encryption** and
+**NVS encryption** on (`sdkconfig.defaults`):
+
+- The bootloader, partition table, app and the `nvs_keys` partition are stored encrypted
+  (XTS-AES) with a key the chip generates on first boot and keeps in a read-protected eFuse.
+  Software, esptool and JTAG can't read that key.
+- NVS (settings, the Google Drive sign-in, the device secrets) is encrypted with keys the board
+  generates on first boot into `nvs_keys` (`partitions.csv`), which flash encryption protects.
+- The USB log says `Flash encryption is off` or `… in development mode` at start when the
+  board isn't fully protected.
+
+**The eFuse burns are permanent.** On the first boot of this firmware the bootloader burns the
+key into a free eFuse key block and sets `SPI_BOOT_CRYPT_CNT`, then encrypts the flash in place. The
+key can never be read or changed and the eFuse block is used for good. From then on the board
+only runs firmware written with `idf.py encrypted-flash` (or `esptool --encrypt`), and
+`esptool read-flash` returns ciphertext. In development mode encryption can be turned off again
+with `espefuse.py burn_efuse SPI_BOOT_CRYPT_CNT`, but that counter has three bits, so the board
+can only switch between encrypted and plain a few times in its life.
+
+**Development mode** (the normal build) is for the bench. It stops someone reading secrets from
+a copied flash chip, but not someone with the board and a USB cable: ROM download mode can still
+write firmware that the chip encrypts for them, which could then read NVS, and JTAG stays on.
+
+**Release mode** is for a board that leaves your hands:
+
+```bash
+idf.py -B build-release -D SDKCONFIG=build-release/sdkconfig -D VREC_EXTRA_DEFAULTS=sdkconfig.release build
+idf.py -B build-release -p /dev/cu.usbmodem1101 encrypted-flash monitor   # onto a development-mode board
+```
+
+Its first boot also permanently disables JTAG, manual encryption in ROM download mode and reading
+plain flash, and switches the ROM loader to Secure Download mode (`sdkconfig.release`). None of
+this can be undone, and **this firmware has no over-the-air updates**, so a release board whose
+key the chip generated itself can never be given new firmware. If you might need to update it,
+make the key on the Mac and burn it **before** the board's first encrypted boot, then keep
+`flash_key.bin` offline (anyone holding it can decrypt that board's flash):
+
+```bash
+espsecure.py generate_flash_encryption_key flash_key.bin
+espefuse.py --port /dev/cu.usbmodem1101 burn_key BLOCK_KEY0 flash_key.bin XTS_AES_128_KEY
+# later updates: encrypt on the Mac, then write the result as-is
+espsecure.py encrypt_flash_data --aes_xts --keyfile flash_key.bin --address 0x20000 \
+    --output app-encrypted.bin build-release/voice_recorder.bin
+```
+
+**Moving a board from older firmware.** Older builds had the Wi-Fi passwords, upload and tracker
+tokens and the Google client secret in plain text in flash, and the Drive sign-in in plain NVS.
+If such a board was ever out of your hands, change those Wi-Fi passwords and tokens, reset the
+Google client secret (Cloud Console → Clients → your client → reset secret; update
+`secrets.defaults` on the Mac too), and remove the recorder at **myaccount.google.com →
+Security → Third-party apps**. Always `erase-flash` before the first encrypted flash (step 3)
+so no plain copies stay behind; settings return to their defaults and Drive needs signing in
+again.
+
+**What this doesn't cover.**
+
+- Recordings and GPS logs on the SD card are not encrypted: whoever has the card can play them.
+- Secure Boot is not enabled, so firmware isn't signed. In release mode a foreign app can't be
+  encrypted for the board, but Secure Boot V2 (with a signing key you keep) would also make the
+  chip refuse it outright.
+- Anyone with the board and a USB cable can still *replace* device secrets over the console
+  (`secret set …`), though never read them.
+- **The Google client secret is still on the board** (now in encrypted NVS rather than the
+  image). Google's sign-in for "TVs and Limited Input devices" requires the client secret both
+  when the board exchanges its sign-in code and every hour when it refreshes its access token,
+  so the board can't work without it. Taking it off the device needs a redesign: for example
+  the Mac (or a small token service) keeps the secret and the refresh token and hands the board
+  only short-lived access tokens. Google treats secrets of installed apps as not truly
+  confidential; the valuable item is the refresh token (Drive access limited to files the
+  recorder created), which is in encrypted NVS and is revoked by removing the app in your Google
+  account.
 
 ### Device secrets
 
@@ -334,7 +415,7 @@ name and run with `--force`.
 | "Google sign-in expired" | Access was removed or the app is still in Testing (step 4 above). Approve the new code. |
 | Mac grey (Mac mode) | Is `vrec serve` running? Are the Mac and board on the same network? Try the Mac's IP address instead of `.local` for `CONFIG_VREC_SERVER_HOST`. |
 | "Upload token doesn't match the Mac" | Make `token` in `config.toml` and `CONFIG_VREC_UPLOAD_TOKEN` identical, then send the device secrets again. |
-| "Mac certificate not set in firmware" | Paste the line `uv run vrec cert` prints into `secrets.defaults`, delete `firmware/sdkconfig`, rebuild and flash. |
+| "Mac certificate not set in firmware" | Paste the line `uv run vrec cert` prints into `secrets.defaults`, delete `firmware/sdkconfig`, rebuild and `idf.py encrypted-flash`. |
 | Mac grey, `vrec serve` prints "Refused a connection" | The board has a different certificate than this Mac (e.g. `server/tls/` was deleted and remade). Rebuild the firmware with the current `vrec cert` line. |
 | No SD card | Reinsert the card; it must be FAT32. |
 
