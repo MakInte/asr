@@ -44,6 +44,7 @@ import fieldvoice.core.model.session.LocationMode
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionPurpose
+import fieldvoice.core.model.session.ThermalStatus
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.core.security.FileCipher
@@ -61,6 +62,7 @@ import fieldvoice.wakeword.api.VadTransition
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.IOException
 
 /**
  * The capture state machine's effect runner (08 §1.8 `CaptureController` + `EffectRunner`):
@@ -98,6 +100,13 @@ import kotlinx.coroutines.flow.asStateFlow
  * set (`review`, `review_tts` while it talks) and takes the review commands the listener hears; a wake
  * still goes to the reducer, and the new report interrupts the dialog.
  *
+ * Environment (red team): [battery] and [thermal] come from the service's receivers;
+ * free space ([freeBytes], the recording volume) is read every [storageEveryNs] on the heartbeat and
+ * right before a shift or a recording starts. They feed the reducer's storage, battery and thermal
+ * guards (rows 15–17, 39–40, E17). A write error while recording (a full
+ * or failing disk) is not left to repeat every tick: it re-reads the free space and, if the report is
+ * still recording, raises `AudioFailed`, which seals what was saved and stops the recorder.
+ *
  * Not built yet, so dropped here: earbud routing (`RouteMic` answers `RouteFailed`; T1.8).
  * `PersistSnapshot` goes to [snapshots] (T2.9). Earcons, speech, haptics and alerts go to [CaptureHost.cue].
  */
@@ -130,6 +139,9 @@ class CaptureController(
     private val review: ReviewCoordinator? = null,
     /** Battery % per shift (T5.18): measured at the shift's start and its normal end. */
     private val shiftBattery: ShiftBattery = ShiftBattery(BatteryGauge.None, Metrics.NONE),
+    /** Free bytes on the volume that holds the Session packages; null when unknown. */
+    private val freeBytes: () -> Long? = { null },
+    private val storageEveryNs: Long = 5 * MonoNanos.PER_SECOND,
 ) {
     private var listener: KeywordListener? = listener
 
@@ -155,6 +167,11 @@ class CaptureController(
     private var lastFlush = 0L
     private var lastHeartbeat = 0L
     private var trailMode: LocationMode? = null
+
+    /** Environment readings already given to the reducer (repeats are dropped). */
+    private var lastBattery: CaptureEvent.Battery? = null
+    private var lastThermal: ThermalStatus? = null
+    private var lastStorageAt: Long? = null
 
     private class OpenRecording(
         val id: SessionId,
@@ -203,12 +220,15 @@ class CaptureController(
 
     /** The service is already in the foreground (F11): only a visible Activity or a notification starts it. */
     /** [fromVisibleUi]: started by a resumed Activity (app or trampoline), not a background path (F11). */
-    fun startShift(source: Trigger, fromVisibleUi: Boolean = source == Trigger.APP_BUTTON) =
+    fun startShift(source: Trigger, fromVisibleUi: Boolean = source == Trigger.APP_BUTTON) {
+        checkStorage(force = true) // row 1 needs room to start
         dispatch(CaptureEvent.StartShift(clock.mono(), source, fromVisibleUi))
+    }
 
     /** [urgent]: the Hazard button (T3.6): starts an urgent report, or marks the one recording now urgent. */
     fun recordNow(source: Trigger, urgent: Boolean = false) {
         drainSignals()
+        if (_model.value.state != CaptureState.Off) checkStorage(force = true) // row 10 refuses a full disk
         dispatch(CaptureEvent.RecordNow(clock.mono(), source, capture.ring.writePos(), urgent))
     }
 
@@ -245,12 +265,48 @@ class CaptureController(
         router?.emit(p.tMonoNs, p.boot, p.toLocationEvent())
     }
 
+    /** `ACTION_BATTERY_CHANGED` (sticky, so the first comes at once). Only a change reaches the reducer. */
+    fun battery(pct: Int, charging: Boolean, powerSave: Boolean) {
+        val prev = lastBattery
+        if (prev != null && prev.pct == pct && prev.charging == charging && prev.powerSave == powerSave) return
+        val e = CaptureEvent.Battery(clock.mono(), pct.coerceIn(0, 100), charging, powerSave)
+        lastBattery = e
+        dispatch(e)
+    }
+
+    /** The thermal status listener (`PowerManager.addThermalStatusListener`). Only a change reaches the reducer. */
+    fun thermal(status: ThermalStatus) {
+        if (status == lastThermal) return
+        lastThermal = status
+        dispatch(CaptureEvent.ThermalChanged(clock.mono(), status))
+    }
+
+    /** Free space as a `Storage` event, at most every [storageEveryNs] unless [force]d. */
+    private fun checkStorage(force: Boolean) {
+        val now = clock.mono().value
+        val last = lastStorageAt
+        if (!force && last != null && now - last < storageEveryNs) return
+        lastStorageAt = now
+        val free = try {
+            freeBytes()
+        } catch (e: Exception) {
+            log("free space", e)
+            null
+        } ?: return
+        dispatch(CaptureEvent.Storage(clock.mono(), free))
+    }
+
     /** The 250 ms heartbeat. */
     fun tick() {
         drainSignals()
         if (_model.value.state == CaptureState.Off) return
+        checkStorage(force = false)
         listen()
-        pumpRecording()
+        try {
+            pumpRecording()
+        } catch (e: IOException) {
+            recordingWriteFailed(e)
+        }
         router?.let { r ->
             anchors?.poll(0)?.let { r.emit(it.tMonoNs, it.boot, it.body, it.tUtcMs) }
             val now = clock.mono().value
@@ -346,6 +402,29 @@ class CaptureController(
         }
     }
 
+    /**
+     * Audio could not be written: the mic must not stay live for a report that saves nothing. A full disk
+     * seals it as `storage` (row 39); anything else as a mic fault, which stops the recorder until a tap.
+     */
+    private fun recordingWriteFailed(e: IOException) {
+        log("recording write failed", e)
+        emit(EventBody.Error("write_failed", "${e.javaClass.simpleName}: ${e.message}".take(500)))
+        checkStorage(force = true)
+        if (_model.value.state is CaptureState.Recording) {
+            dispatch(CaptureEvent.AudioFailed(clock.mono(), WRITE_FAILED, "write_failed: ${e.message}".take(500)))
+        }
+    }
+
+    /** Runs a write of [what]; an [IOException] is logged and swallowed so closing a Session still finishes. */
+    private inline fun writeOrLog(what: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: IOException) {
+            log("$what failed", e)
+            emit(EventBody.Error("write_failed", "$what: ${e.javaClass.simpleName}: ${e.message}".take(500)))
+        }
+    }
+
     private fun emit(body: EventBody, tUtcMs: Long? = null) {
         router?.emit(clock.mono().value, clock.bootCount(), body, tUtcMs)
     }
@@ -424,6 +503,7 @@ class CaptureController(
         router?.flush(true)
         router = null
         anchors = null
+        lastStorageAt = null
         shiftLog?.close()
         shiftLog = null
         runCatching { shiftBattery.closed(clock.mono().value) }.onFailure { log("shift battery", it) }
@@ -497,14 +577,17 @@ class CaptureController(
         }
         val hint = e.endFrame?.value
         val epochNow = capture.epoch.value
-        if (hint == null || epochNow?.index != r.writer.cursorEpoch || !capture.isRunning) pumpRecording()
+        if (hint == null || epochNow?.index != r.writer.cursorEpoch || !capture.isRunning) writeOrLog("pump at close") { pumpRecording() }
         val endEpoch = r.writer.cursorEpoch
         val live = epochNow?.index == endEpoch && capture.isRunning
         val head = if (live) capture.ring.writePos().value else r.writer.position
         val endFrame = if (live && hint != null) hint.coerceIn(r.writer.position, head) else head
-        val fin = r.writer.finish(endFrame)
-        logLost(fin)
-        fin.closed.forEach { encode(r, it) }
+        // A failing disk must not leave the Session open (capability live, writer attached): close it anyway.
+        writeOrLog("finish at close") {
+            val fin = r.writer.finish(endFrame)
+            logLost(fin)
+            fin.closed.forEach { encode(r, it) }
+        }
         emit(EventBody.End(e.reason, endEpoch, endFrame, phrase = e.phrase))
         index.sessionClosing(e.id, e.reason, endFrame)
         emitAnchor(AnchorReason.SESSION_CLOSE)
@@ -657,6 +740,11 @@ class CaptureController(
 
     private fun logLost(p: SessionAudioWriter.PumpResult) {
         p.lost.forEach { emit(EventBody.Gap(it.epoch, it.fromFrame, GapCause.OVERRUN, endFrame = it.fromFrame + it.frames)) }
+    }
+
+    private companion object {
+        /** `AudioFailed.code` when the recorder ran but its audio could not be written. */
+        const val WRITE_FAILED = -2
     }
 
     private fun encode(r: OpenRecording, part: ClosedPart) {

@@ -95,6 +95,8 @@ class CaptureService : Service(), CaptureHost {
     /** Voice review (T4.4): Room's voice queue is watched here; its writes go to [reviewIo]. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var reviewIo: ExecutorService? = null
+    /** Battery, thermal status and clock changes into the controller (red team). */
+    private var environment: EnvironmentReceivers? = null
 
     /** Draft STT (T5.16): one low-priority thread, so a draft never competes with capture or upload. */
     private val draftIo: ExecutorService? by lazy {
@@ -203,7 +205,9 @@ class CaptureService : Service(), CaptureHost {
                 LazyListener(Listening.engines.wake.id!!, Listening.engines.wake.modelId!!) { Listening.create(models) }
             },
             review = review,
+            freeBytes = { EnvironmentReceivers.freeBytes(rt.store.baseDir) },
         )
+        environment = EnvironmentReceivers(this, executor, ::post).also { it.start() }
         if (review != null) watchVoiceQueue(rt)
         executor.scheduleWithFixedDelay({ guarded { controller.tick() } }, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
         CaptureSdk.attach(this)
@@ -246,6 +250,8 @@ class CaptureService : Service(), CaptureHost {
     override fun onDestroy() {
         mediaButton?.stop()
         mediaButton = null
+        environment?.stop()
+        environment = null
         // A draft in progress finishes in this process if it lives on; an unstarted one is dropped (it is a preview).
         draftIo?.shutdown()
         executor.submit { guarded { if (controller.model.value.state != CaptureState.Off) controller.stopShift(Trigger.SYSTEM) } }
