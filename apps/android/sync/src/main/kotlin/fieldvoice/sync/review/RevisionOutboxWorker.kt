@@ -23,6 +23,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import fieldvoice.core.security.isKeyLocked
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.sync.api.RetryAfter
 import fieldvoice.sync.result.AndroidReviewNotifier
@@ -102,7 +103,12 @@ class RevisionOutboxScheduler(
 class RevisionOutboxWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val graph = RevisionWorkers.graph?.invoke() ?: return Result.retry()
-        val run = graph.sender.sendAll()
+        // Red team: hardened revisions an earlier process stored open only on an unlocked device; try later.
+        val run = try {
+            graph.sender.sendAll()
+        } catch (e: Exception) {
+            if (isKeyLocked(e)) return Result.retry() else throw e
+        }
         if (run.conflicts > 0) graph.notifier.conflicts(run.conflicts)
         return when (val o = run.outcome) {
             OutboxRun.Outcome.Drained -> Result.success()
