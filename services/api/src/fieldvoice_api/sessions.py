@@ -448,9 +448,10 @@ async def put_chunk(
     if actual != declared:
         raise ApiError(422, "digest_mismatch", "body does not match Repr-Digest")
 
-    # The key carries the digest, so a racing PUT with other bytes can never overwrite stored evidence.
+    # The key carries the whole digest, so a racing PUT with other bytes can never overwrite stored evidence
+    # (a 64-bit prefix could be collided on purpose: about 2^32 hashes).
     ext, ctype = ("fve1", FVE1_TYPE) if encrypted else ("flac", "audio/flac")
-    key = f"{object_prefix(p, sid)}/audio/{seq:05d}-{actual.hex()[:16]}.{ext}"
+    key = f"{object_prefix(p, sid)}/audio/{seq:05d}-{actual.hex()}.{ext}"
     await objects.put(key, body, ctype)
 
     # 5. Row + state change in one transaction; 6. commit, then answer.
@@ -541,7 +542,7 @@ async def put_events(
 
     body, actual, events = await read_events(request, declared)
 
-    key = f"{object_prefix(p, sid)}/events/{part:04d}-{actual.hex()[:16]}.jsonl"
+    key = f"{object_prefix(p, sid)}/events/{part:04d}-{actual.hex()}.jsonl"
     await objects.put(key, body, "application/x-ndjson")
 
     async with database.as_principal(p, rid) as conn:
@@ -669,7 +670,7 @@ async def put_draft(
     if draft.session_id != sid:
         raise ApiError(422, "schema_invalid_fields", "session_id must equal the path id")
 
-    key = f"{object_prefix(p, sid)}/draft-{actual.hex()[:16]}.json"
+    key = f"{object_prefix(p, sid)}/draft-{actual.hex()}.json"
     await objects.put(key, body, "application/json")
 
     async with database.as_principal(p, rid) as conn:

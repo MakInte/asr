@@ -110,6 +110,7 @@ def test_chunk_stored_then_duplicate_then_conflict(worker, store):
     assert r.json()["status"] == "stored" and r.json()["sha256"] == hashlib.sha256(data).hexdigest()
     [key] = [k for k in store.objects if f"/s/{sid}/audio/00001-" in k]
     assert store.objects[key] == data
+    assert key.endswith(f"-{hashlib.sha256(data).hexdigest()}.flac")  # the whole digest, not a prefix
 
     dup = put_chunk(worker, sid, 1, data)
     assert dup.status_code == 200 and dup.json()["status"] == "duplicate"
