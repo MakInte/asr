@@ -82,13 +82,25 @@ def test_after_finalize_only_the_listed_draft_is_accepted(worker, case):
     assert r.status_code == 409 and r.json()["code"] == "session_conflict"
 
 
-def test_finalize_refuses_a_manifest_that_disagrees_with_the_stored_draft(worker):
+@pytest.mark.parametrize("listed", ["none", "another"])
+def test_a_draft_the_signed_manifest_disowns_is_dropped_at_finalize(worker, superuser, store, listed):
+    """Red team: a draft sent before the phone's (by anyone holding the upload token) used to make every
+    finalize 409. The signed manifest is the authority: finalize deletes the stored draft, completes the
+    session, and the phone's own draft can follow."""
     sid, m, body = uploaded(worker)
-    assert put_draft(worker, sid, body).status_code == 201
-    for bad in (with_draft(m, None), with_draft(m, draft_for(sid, text="another"))):
-        r = finalize(worker, sid, bad)
-        assert r.status_code == 409 and r.json()["code"] == "session_conflict", r.text
-    assert finalize(worker, sid, m).status_code == 200
+    planted = draft_for(sid, text="planted words")
+    assert put_draft(worker, sid, planted).status_code == 201
+    assert put_draft(worker, sid, body).status_code == 409  # the phone's own is refused for now
+    signed = with_draft(m, None) if listed == "none" else m
+    r = finalize(worker, sid, signed)
+    assert r.status_code == 200 and r.json()["receipt"] is not None, r.text
+    assert planted not in store.objects.values()
+    assert superuser.execute("SELECT count(*) FROM app.session_draft WHERE session_id = %s", (sid,)).fetchone()[0] == 0
+    detail = superuser.execute("SELECT detail FROM app.audit_event WHERE action = 'session.draft_dropped' "
+                               "AND subject = %s", (sid,)).fetchone()[0]
+    assert detail["sha256"] == hashlib.sha256(planted).hexdigest()
+    r = put_draft(worker, sid, body)
+    assert r.status_code == (201 if listed == "another" else 409)  # only the listed draft may follow
 
 
 @pytest.mark.parametrize("change, status, code", [

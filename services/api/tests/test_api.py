@@ -231,18 +231,54 @@ def test_partial_events_checks(worker):
     assert (r.status_code, r.json()["code"]) == (409, "invalid_transition")
 
 
-def test_forged_event_part_gets_no_receipt_and_no_context_rows(worker, superuser):
+def test_a_forged_event_part_is_dropped_and_the_phones_own_is_asked_for(worker, superuser, store):
     """Red team: a part sent before the phone's (by anyone holding the upload token) is not trusted. The
-    signed manifest names the real events.jsonl, so finalize refuses and no forged location is stored."""
+    signed manifest names the real events.jsonl, so finalize stores no forged location, drops the part,
+    and asks the phone for its own (202), which then completes the session."""
     sid, body, _ = open_session(worker)
     real = events_ndjson()
     forged = b"".join(real.splitlines(keepends=True)[:-1])  # valid events, one dropped
     assert put_events(worker, sid, 1, forged).status_code == 201
-    assert put_events(worker, sid, 1, real).status_code == 409  # the phone's own part is refused
+    assert put_events(worker, sid, 1, real).status_code == 409  # the phone's own part is refused for now
+    assert put_chunk(worker, sid, 1, flac("x")).status_code == 201
+    m = manifest(body, [flac("x")], real)
+    r = finalize(worker, sid, m)
+    assert r.status_code == 202 and r.json()["session"]["missing_event_parts"] == [1]
+    assert superuser.execute("SELECT count(*) FROM app.context_event WHERE session_id = %s", (sid,)).fetchone()[0] == 0
+    assert not any("/events/" in k and store.objects[k] == forged for k in store.objects), "the forged object is gone"
+    detail = superuser.execute("SELECT detail FROM app.audit_event WHERE action = 'session.event_parts_dropped' "
+                               "AND subject = %s", (sid,)).fetchone()[0]
+    assert detail["parts"] == [{"part": 1, "sha256": hashlib.sha256(forged).hexdigest()}]
+    assert put_events(worker, sid, 1, real).status_code == 201
+    r = finalize(worker, sid, m)
+    assert r.status_code == 200 and r.json()["receipt"] is not None
+    assert superuser.execute("SELECT count(*) FROM app.context_event WHERE session_id = %s", (sid,)).fetchone()[0] > 0
+
+
+def test_an_extra_event_part_is_dropped(worker, superuser):
+    sid, body, _ = open_session(worker)
+    real = events_ndjson()
+    assert put_events(worker, sid, 1, real).status_code == 201
+    assert put_events(worker, sid, 2, real).status_code == 201  # the manifest will declare one part
     assert put_chunk(worker, sid, 1, flac("x")).status_code == 201
     r = finalize(worker, sid, manifest(body, [flac("x")], real))
+    assert r.status_code == 200, r.json()
+    assert superuser.execute("SELECT array_agg(part) FROM app.session_events_part WHERE session_id = %s",
+                             (sid,)).fetchone()[0] == [1]
+
+
+def test_event_parts_that_never_match_are_an_error_after_three_resets(worker, superuser):
+    sid, body, _ = open_session(worker)
+    real = events_ndjson()
+    wrong = b"".join(real.splitlines(keepends=True)[:-1])
+    assert put_chunk(worker, sid, 1, flac("x")).status_code == 201
+    m = manifest(body, [flac("x")], real)
+    for _ in range(3):
+        assert put_events(worker, sid, 1, wrong).status_code == 201
+        assert finalize(worker, sid, m).status_code == 202
+    assert put_events(worker, sid, 1, wrong).status_code == 201
+    r = finalize(worker, sid, m)
     assert (r.status_code, r.json()["code"]) == (409, "events_digest_mismatch")
-    assert superuser.execute("SELECT count(*) FROM app.context_event WHERE session_id = %s", (sid,)).fetchone()[0] == 0
     assert superuser.execute("SELECT completed_at FROM app.session WHERE id = %s", (sid,)).fetchone()[0] is None
 
 

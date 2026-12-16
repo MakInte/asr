@@ -857,13 +857,21 @@ def check_draft_allowed(row, digest: bytes, encryption: dict[int, bool]) -> None
             raise ApiError(409, "session_conflict", "the sealed manifest lists another draft digest")
 
 
-def check_manifest_draft(manifest: dict[str, Any], draft) -> None:
-    """Finalize: a stored draft must be the one the manifest lists."""
-    if draft is None:
-        return
-    listed = (manifest.get("files") or {}).get("draft")
-    if listed is None or bytes.fromhex(listed["sha256"]) != bytes(draft["sha256"]):
-        raise ApiError(409, "session_conflict", "a draft is stored that the manifest does not list")
+async def drop_disowned_draft(conn, p: Principal, row, draft, rid: str) -> list[str]:
+    """Finalize: a stored draft the signed manifest doesn't list, or lists with another digest, was sent by
+    someone else before the phone (anyone holding the upload token can). It used to make every finalize
+    409 for good; the draft is optional, so it is deleted instead and the phone may send its own. Returns
+    the object keys to delete after the commit."""
+    if draft is None or row["manifest"] is None or row["state"] not in ("receiving", "queued"):
+        return []
+    listed = (row["manifest"].get("files") or {}).get("draft")
+    if listed is not None and bytes.fromhex(listed["sha256"]) == bytes(draft["sha256"]):
+        return []
+    await conn.execute("DELETE FROM app.session_draft WHERE session_id = %s", (row["id"],))
+    await audit.record(conn, p.org_id, str(p.user_id), "session.draft_dropped", row["id"],
+                       {"reason": "the signed manifest lists another draft or none",
+                        "sha256": bytes(draft["sha256"]).hex()}, rid)
+    return [draft["object_key"]]
 
 
 def draft_dup_or_conflict(dup, sent: bytes) -> JSONResponse:
@@ -965,7 +973,6 @@ async def finalize_tx(request: Request, p: Principal, database: Database, sid: s
         conflicts = open_conflicts(row["open_body"], dump(manifest))
         if conflicts:
             raise ApiError(409, "session_conflict", f"manifest differs from the session open: {', '.join(conflicts)}")
-        check_manifest_draft(body.manifest, await stored_draft(conn, sid))
         if row["manifest"] is not None:
             if bytes(row["manifest_sha256"]) != manifest_sha or row["events_parts"] != body.events_parts:
                 raise ApiError(409, "session_conflict", "the session was already finalized with another manifest")
@@ -990,15 +997,18 @@ async def finalize_tx(request: Request, p: Principal, database: Database, sid: s
                                        encryption, rid, "it doesn't decrypt under the session key")
         for seq in dropped:
             del chunks[seq]
-        if any(part > body.events_parts for part in parts):
-            raise ApiError(409, "session_conflict", "more event parts are stored than declared")
+        dropped_draft = await drop_disowned_draft(conn, p, row, await stored_draft(conn, sid), rid)
+        dropped_parts = await drop_disowned_parts(conn, request, p, row, parts, rid)
+        parts -= set(dropped_parts)
+        if dropped_parts:
+            row = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
         before, row = row, await mark_complete_if_done(conn, request, row, chunks, parts, strict=True, tested=tested)
         token = await result_push_token(conn, request, before, row)
         view = session_view(row, chunks, parts)
         keys = request.app.state.receipt_keys
         key = await keys.current(conn, p.org_id) if row["completed_at"] else None
         rcpt = receipt(row, chunks, key, await keys.endorsements(conn) if key else [])
-    for key_ in dropped.values():  # after the commit; their ledger rows are gone, so nothing points at them
+    for key_ in [*dropped.values(), *dropped_parts.values(), *dropped_draft]:  # after the commit; no ledger row points at them now
         await request.app.state.store.delete(key_)
     await push_result_ready(request, token)
     return JSONResponse({"session": view, "receipt": rcpt}, status_code=200 if rcpt else 202)
@@ -1017,6 +1027,42 @@ async def drop_disowned(conn, p: Principal, row, chunks: dict[int, bytes], encry
            if seq not in expected or encryption[seq] != hard or (not hard and expected[seq] != sha)]
     return await delete_chunks(conn, p, row, {seq: chunks[seq] for seq in bad}, encryption, rid,
                                "the signed manifest lists other content")
+
+
+MAX_EVENT_RESETS = 3
+
+
+async def drop_disowned_parts(conn, request: Request, p: Principal, row, parts: set[int], rid: str) -> dict[int, str]:
+    """Event parts the signed manifest disowns, deleted so the phone can send its own (contract §4, for
+    events). Parts are unsigned on arrival, and the ledger keeps the first one per part number, so a part
+    someone else sent first used to block the session for good. Disowned: every part numbered beyond the
+    manifest's `events_parts`; and, once parts 1..n are all here, all of them when they don't join into
+    the manifest's `files.events`. The session then answers 202 with them in `missing_event_parts`.
+    After [MAX_EVENT_RESETS] resets the phone's own parts are what's wrong, so it gets the error instead
+    (409 `session_conflict` or `events_digest_mismatch`). Returns {part: object key}."""
+    if row["manifest"] is None or row["state"] != "receiving":
+        return {}
+    n = row["events_parts"]
+    bad = {x for x in parts if x > n}
+    reason = "more event parts are stored than the manifest declares"
+    if not bad and parts == set(range(1, n + 1)) and n > 0 and await verified_events(conn, request, row) is None:
+        bad, reason = set(parts), "the stored event parts don't join into the manifest's files.events digest"
+    if not bad:
+        return {}
+    if row["event_resets"] >= MAX_EVENT_RESETS:
+        code = "session_conflict" if any(x > n for x in bad) else "events_digest_mismatch"
+        raise ApiError(409, code, f"{reason}, after {MAX_EVENT_RESETS} requests for them again")
+    rows = await (await conn.execute(
+        "DELETE FROM app.session_events_part WHERE session_id = %s AND part = ANY(%s) RETURNING part, sha256, object_key",
+        (row["id"], sorted(bad)))).fetchall()
+    if len(rows) != len(bad):  # the restrictive policy refused one: never expected, so stop here
+        raise ApiError(409, "events_digest_mismatch", "a stored event part differs from the manifest and can't be replaced")
+    await conn.execute("UPDATE app.session SET event_resets = event_resets + 1 WHERE id = %s", (row["id"],))
+    await audit.record(conn, p.org_id, str(p.user_id), "session.event_parts_dropped", row["id"],
+                       {"reason": reason, "reset": row["event_resets"] + 1,
+                        "parts": [{"part": r["part"], "sha256": bytes(r["sha256"]).hex()}
+                                  for r in sorted(rows, key=lambda r: r["part"])]}, rid)
+    return {r["part"]: r["object_key"] for r in rows}
 
 
 async def delete_chunks(conn, p: Principal, row, bad: dict[int, bytes], encryption: dict[int, bool], rid: str,

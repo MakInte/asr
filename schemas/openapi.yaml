@@ -314,7 +314,8 @@ paths:
         those exact bytes (`Repr-Digest`, else 422 `digest_mismatch`) and valid against
         draft-transcript.schema.json with `session_id` equal to the path (else 422). Once the session is
         finalized, a draft the manifest doesn't list, or lists with another digest, is 409 `session_conflict`;
-        finalize likewise refuses a manifest that disagrees with a stored draft. The same bytes again are
+        a draft stored before finalize that the signed manifest doesn't list (or lists with another digest)
+        was not the phone's, so finalize deletes it and the listed one may follow. The same bytes again are
         200 `duplicate`, other bytes 409 `chunk_digest_mismatch`. A hardened session (T5.8) never sends a
         plaintext draft: 409 `session_conflict`. Accepted while the session is `receiving` or `queued`
         (else 409 `invalid_transition`). The draft is optional: it never holds up completion or the
@@ -429,8 +430,12 @@ paths:
         to upload again (202). Idempotent: calling it again with
         the same manifest returns the current answer; a different manifest after the first finalize is
         409 `session_conflict`. Event parts are unsigned on arrival: once all are stored they must join, in
-        part order, into exactly the `files.events` the manifest lists (bytes and SHA-256), else 409
-        `events_digest_mismatch` and no receipt; only then do they become the session's context events.
+        part order, into exactly the `files.events` the manifest lists (bytes and SHA-256); only then do
+        they become the session's context events. Parts that don't (someone holding the upload token sent
+        one first), or that are numbered beyond `events_parts`, are deleted and the answer is 202 with them
+        in `missing_event_parts`, so the phone sends its own. After three such resets the phone's own
+        parts are what's wrong: 409 `events_digest_mismatch` (or `session_conflict` for extra parts) and
+        no receipt.
         200 when every chunk and event part is stored (pipeline queued,
         `receipt` present); 202 when parts are missing (`missing`, `missing_event_parts`; `receipt`
         is null). The receipt is signed with the org's receipt key (12 R4, see `FinalizeReceipt`).
