@@ -36,6 +36,8 @@ EXPECTED = {
     ("put", "/sessions/{sid}/partial-events"): "putPartialEvents",  # hazard fast path (T3.6)
     ("put", "/sessions/{sid}/draft"): "putDraft",  # the phone's draft transcript (T5.17)
     ("post", "/sessions/{sid}/finalize"): "finalizeSession",
+    ("delete", "/sessions/{sid}"): "cancelSession",  # the worker trashed it before it was sealed
+    ("post", "/sessions/{sid}/discard"): "discardSession",  # the worker trashed it after it was sealed
     ("get", "/sessions/{sid}/result"): "getSessionResult",
     ("get", "/devices/attestation-challenge"): "getAttestationChallenge",  # unauthenticated (T5.3)
     ("post", "/devices"): "registerDevice",
@@ -47,9 +49,10 @@ EXPECTED = {
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
-# T3.6 and T5.17; and the phone's metrics, write-only and closed to content, sent by the uploader's worker, T5.18).
+# T3.6 and T5.17; and the phone's metrics, write-only and closed to content, sent by the uploader's worker, T5.18;
+# and taking back what the worker trashed, which only deletes the caller's own uploads).
 UPLOAD_ONLY_ALLOWED = {"putSession", "putChunk", "headChunk", "putEvents", "putPartialEvents", "putDraft",
-                       "finalizeSession", "putTrailBatch", "postMetrics"}
+                       "finalizeSession", "cancelSession", "discardSession", "putTrailBatch", "postMetrics"}
 
 
 def test_operation_set_is_the_minimum_slice():

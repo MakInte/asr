@@ -357,7 +357,7 @@ paths:
         - oidc: [upload]
         - oidc: [read]
       tags: [sessions]
-      summary: Record that the worker trashed a sealed Session (idempotent)
+      summary: Discard a sealed Session the worker trashed (idempotent)
       description: |
         For a Session the phone had sealed (its manifest has `seal`) and the worker then trashed, whether
         or not anything of it uploaded. The signed manifest tells the server which `seal.seq` of the
