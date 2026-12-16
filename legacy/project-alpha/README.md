@@ -84,6 +84,16 @@ recording state there every minute:
 - Firmware settings (`idf.py menuconfig` → Project Alpha → Device tracker): host
   `your-mac.local` (found with mDNS), port 8010, and the device token, which lives in
   `secrets.defaults` as `CONFIG_VREC_TRACKER_TOKEN` (same as `DEVICE_TOKENS` in the tracker's `.env`).
+- Reports go only over TLS, trusting only the certificate in `CONFIG_VREC_TRACKER_CERT`
+  (one base64 DER line), checked for the name `CONFIG_VREC_TRACKER_CERT_NAME`. Anyone on the
+  same Wi-Fi can answer to `your-mac.local`; without the tracker's key they can't finish the
+  handshake, so they never get the token or your position. The tracker (outside this repo)
+  must therefore serve its device port over HTTPS. The simplest way is a TLS proxy on port
+  8010 (stunnel, Caddy or nginx) using the receiver's `server/tls/receiver-cert.pem` and
+  `receiver-key.pem`, forwarding to the tracker on localhost; then paste the value of the
+  `vrec cert` line as `CONFIG_VREC_TRACKER_CERT` and keep the name `vrec-receiver`. With no
+  certificate set, live reports stay off ("Tracker certificate not set" on screen) and the
+  track fills in from the day's GPS log.
 - Over USB the log shows `Live reports reaching …` once it works. A wrong token shows
   "Tracker token doesn't match" on screen.
 

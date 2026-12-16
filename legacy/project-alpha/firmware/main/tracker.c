@@ -1,10 +1,15 @@
 /* Live position reports to the device tracker on the Mac (~/dockerapps/device-tracker).
  *
  * Every SET_LIVE_REPORT seconds (default 60, 0 = off), while on Wi-Fi, the device POSTs its
- * position, battery and recording state as JSON to http://<CONFIG_VREC_TRACKER_HOST>:<PORT>/v1/position
+ * position, battery and recording state as JSON to https://<CONFIG_VREC_TRACKER_HOST>:<PORT>/v1/position
  * with "Authorization: Bearer <CONFIG_VREC_TRACKER_TOKEN>". A host name ending in .local is
  * found with mDNS, so it keeps working when the Mac's address changes. Reports that can't be sent
  * are dropped: the day's GPS log, uploaded after midnight, fills in the track anyway.
+ *
+ * Reports go only over TLS to the certificate pinned as CONFIG_VREC_TRACKER_CERT. Anyone on the
+ * same Wi-Fi can answer the mDNS lookup; without the tracker's key they can't finish the
+ * handshake, so they never see the token or the live position. With no certificate set, live
+ * reports are off.
  */
 #include <math.h>
 #include <stdio.h>
@@ -17,6 +22,7 @@
 #include "esp_netif_ip_addr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mbedtls/base64.h"
 #include "mdns.h"
 
 #include "app.h"
@@ -26,6 +32,16 @@ static char s_ip[48];
 static bool s_ok_logged, s_fail_logged;
 
 #if CONFIG_VREC_TRACKER_ENABLE
+
+static uint8_t s_cert[1024];  /* the pinned tracker certificate (DER) */
+static size_t s_cert_len;
+
+static bool load_pinned_cert(void)
+{
+    const char *b64 = CONFIG_VREC_TRACKER_CERT;
+    return b64[0] && mbedtls_base64_decode(s_cert, sizeof(s_cert), &s_cert_len, (const unsigned char *)b64,
+                                           strlen(b64)) == 0 && s_cert_len > 0;
+}
 
 static bool resolve(void)
 {
@@ -59,8 +75,17 @@ static int send_report(const char *body)
         .path = "/v1/position",
         .method = HTTP_METHOD_POST,
         .timeout_ms = 8000,
+        /* TLS only, trusting only the pinned certificate (no CA bundle), checked for its name. */
+        .transport_type = HTTP_TRANSPORT_OVER_SSL,
+        .cert_pem = (const char *)s_cert,
+        .cert_len = s_cert_len,
+        .common_name = CONFIG_VREC_TRACKER_CERT_NAME,
+        .disable_auto_redirect = true,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) {
+        return -1;
+    }
     esp_http_client_set_header(c, "Content-Type", "application/json");
     esp_http_client_set_header(c, "Authorization", auth);
     esp_http_client_set_post_field(c, body, strlen(body));
@@ -149,6 +174,11 @@ void tracker_start(void)
 {
     if (!CONFIG_VREC_TRACKER_TOKEN[0]) {
         ESP_LOGW(TAG, "No tracker token set; live position reports are off");
+        return;
+    }
+    if (!load_pinned_cert()) {
+        /* Never send the position or the token where it could be read or answered by anyone. */
+        app_message("Tracker certificate not set - live position off");
         return;
     }
     xTaskCreatePinnedToCore(tracker_task, "tracker", 6 * 1024, NULL, 3, NULL, 0);

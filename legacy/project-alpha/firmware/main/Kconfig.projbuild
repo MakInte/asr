@@ -91,6 +91,22 @@ menu "Project Alpha"
             string "Device token (DEVICE_TOKENS in the tracker's .env)"
             depends on VREC_TRACKER_ENABLE
             default ""
+        config VREC_TRACKER_CERT
+            string "Tracker TLS certificate (base64 DER)"
+            depends on VREC_TRACKER_ENABLE
+            default ""
+            help
+                The certificate the tracker's device port serves, as one base64 DER line.
+                Reports go over TLS and trust only this certificate; with none set, live
+                position reports are off. If the tracker's port is put behind TLS with the
+                receiver's certificate (server/tls/), this is the line "vrec cert" prints.
+        config VREC_TRACKER_CERT_NAME
+            string "Name in the tracker's certificate"
+            depends on VREC_TRACKER_ENABLE
+            default "vrec-receiver"
+            help
+                The device connects by IP address, so it checks the certificate for this name
+                instead. "vrec-receiver" is the name in the receiver's certificate.
     endmenu
 
     config VREC_DEVICE_NAME
