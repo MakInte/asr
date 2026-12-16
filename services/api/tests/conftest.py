@@ -121,9 +121,10 @@ def pg(pg_superuser_url):
     orgs = {
         "A": admin.seed_org("org-a", "Org A", "kc-org-a", url=mig),
         "B": admin.seed_org("org-b", "Org B", "kc-org-b", url=mig),
-        "C": admin.seed_org("org-c", "Org C", "kc-org-c", url=mig),  # requires DPoP (T5.2)
+        "C": admin.seed_org("org-c", "Org C", "kc-org-c", url=mig),  # requires DPoP (T5.2), the default
     }
-    admin.require_dpop("org-c", True, url=mig)
+    for slug in ("org-a", "org-b"):  # these tests call with plain bearer tokens: an explicit opt-out
+        admin.require_dpop(slug, False, url=mig)
     return {"super": pg_superuser_url, "migrate": mig, "app": _with_user(pg_superuser_url, "fv_app", APP_PW),
             "orgs": orgs}
 
@@ -141,6 +142,7 @@ def jwks() -> dict:
 
 ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-b"}},
               "C": {"org-c": {"id": "kc-org-c"}},
+              "D": {"org-d": {"id": "kc-org-d"}},  # seeded by test_dpop with no settings at all
               "R": {"org-r": {"id": "kc-org-r"}},  # seeded by test_signing, which rotates its receipt key
               "U": {"org-u": {"id": "kc-org-u"}}, "V": {"org-v": {"id": "kc-org-v"}}}  # test_signing's upload keys
 

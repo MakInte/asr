@@ -127,6 +127,7 @@ def test_a_tampered_receipt_or_another_orgs_key_is_rejected(client):
 
 def test_rotation_is_endorsed_by_the_previous_key(pg, client):
     admin.seed_org("org-r", "Org R", "kc-org-r", url=pg["migrate"])
+    admin.require_dpop("org-r", False, url=pg["migrate"])
     early = Caller(client, "R")
     sid, m = completed(early)
     first = finalize(early, sid, m).json()["receipt"]
@@ -173,6 +174,7 @@ def test_no_upload_key_until_the_admin_makes_one(pg, client, tmp_path):
     from fieldvoice_api.signing import HPKE_ALG, UPLOAD_KEY_TYP
 
     admin.seed_org("org-u", "Org U", "kc-org-u", url=pg["migrate"])
+    admin.require_dpop("org-u", False, url=pg["migrate"])
     early = Caller(client, "U")
     early.enrol()
     assert early.upload_key is None  # baseline: hardened mode stays off
@@ -205,6 +207,7 @@ def test_upload_key_signed_after_a_receipt_key_rotation_walks_from_the_pin(pg, c
     from fieldvoice_api.signing import UPLOAD_KEY_TYP
 
     admin.seed_org("org-v", "Org V", "kc-org-v", url=pg["migrate"])
+    admin.require_dpop("org-v", False, url=pg["migrate"])
     phone = Caller(client, "V")
     phone.enrol()
     pinned = phone.receipt_key

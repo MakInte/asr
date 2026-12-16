@@ -649,7 +649,8 @@ components:
         the key of a device the user enrolled. Every response carries `DPoP-Nonce`; a proof without a
         current nonce gets 401 `use_dpop_nonce` with a fresh one, to retry once. A bound token sent as
         `Bearer` is refused (`invalid_token`), and so is any bearer token in an org that requires DPoP
-        (`dpop_required`). `registerDevice` must register the key that signed the proof.
+        (`dpop_required`), which is every org that hasn't explicitly opted out. `registerDevice` must
+        register the key that signed the proof.
       openIdConnectUrl: https://pilot.example.invalid/auth/realms/fieldvoice/.well-known/openid-configuration
 
   parameters:

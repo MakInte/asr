@@ -45,7 +45,8 @@ def token(request: Request) -> Token:
 async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool = False) -> Principal:
     """Token → (org, user). The org must exist; the user row is created on first use (09 M1).
 
-    DPoP (T5.2): an org with `settings.dpop_required` refuses bearer tokens. A DPoP proof's `jti` is used
+    DPoP (T5.2): an org refuses bearer tokens unless its `settings.dpop_required` is explicitly false
+    (`fieldvoice-admin require-dpop SLUG off`), so a newly seeded org is DPoP-only. A DPoP proof's `jti` is used
     once (`app.dpop_jti`, shared by every worker). Its key must be the key of a device this user enrolled
     and nobody revoked, except on enrolment itself, which checks the key it registers
     (devices.register_device).
@@ -76,7 +77,7 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
             raise ApiError(403, "forbidden", "user disabled")
         if tok.jkt is None:
             org = await (await conn.execute("SELECT settings FROM app.org WHERE id = %s", (org_id,))).fetchone()
-            if org is not None and org["settings"].get("dpop_required") is True:
+            if org is not None and org["settings"].get("dpop_required") is not False:
                 raise ApiError(401, "dpop_required", "this organization requires DPoP-bound tokens",
                                headers={"WWW-Authenticate": f'{CHALLENGE}, error="invalid_token"'})
         else:

@@ -2,7 +2,8 @@
 
   fieldvoice-admin migrate                       alembic upgrade head (FV_MIGRATE_DATABASE_URL)
   fieldvoice-admin seed-org SLUG NAME [KC_ORG_ID]  idempotent; links a Keycloak organization
-  fieldvoice-admin require-dpop SLUG on|off        bearer tokens refused for the org (T5.2)
+  fieldvoice-admin require-dpop SLUG on|off        bearer tokens refused for the org (T5.2); on unless
+                                                 turned off, so off is an explicit opt-out
   fieldvoice-admin allow-unattested SLUG INSTALL_ID REASON…
                                                  one enrolment of INSTALL_ID without a valid key
                                                  attestation (T5.3, 10 §6.5); logged with $USER

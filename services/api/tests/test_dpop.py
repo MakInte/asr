@@ -9,6 +9,7 @@ import uuid
 import pytest
 from fastapi.testclient import TestClient
 
+from fieldvoice_api import admin
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.dpop import DpopChecker, Nonces, normalize_uri
 from fieldvoice_api.main import create_app
@@ -206,6 +207,11 @@ def test_an_org_that_requires_dpop_refuses_bearer_tokens(client):
     c.enrol()
     assert c.call("GET", sid_path(ulid())).status_code == 404
     assert client.get(sid_path(ulid()), headers=Caller(client).read).status_code == 404
+
+
+def test_a_newly_seeded_org_refuses_bearer_tokens(client, pg):
+    admin.seed_org("org-d", "Org D", "kc-org-d", url=pg["migrate"])  # no require-dpop call
+    assert err(client.get(sid_path(ulid()), headers=Caller(client, org="D").read)) == (401, "dpop_required")
 
 
 def test_dpop_key_must_belong_to_an_enrolled_unrevoked_device(client, superuser):
