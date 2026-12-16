@@ -43,12 +43,17 @@ class SessionTrash(
     private val discard: (String) -> Unit,
     private val log: (String) -> Unit = {},
 ) {
-    /** True if [id] went to the trash now. A Session capture still has open, or one already there, is left alone. */
+    /**
+     * True if [id] went to the trash now. A Session capture still has open, or one already there, is left
+     * alone. Throws `KeyLockedException` for a hardened Session while the phone is locked.
+     */
     suspend fun trash(id: String): Boolean {
         val before = repo.get(id) ?: return false
         if (before.status !in TRASHABLE) return false
         val sid = SessionId(id)
-        val manifest = runCatching { store.readManifest(sid) }.getOrNull()
+        // Throws while a hardened Session's key is locked (T5.7): nothing changes, the caller retries after an
+        // unlock. Never guessed as "unsealed", which would pick the DELETE path for a sealed Session.
+        val manifest = store.readManifest(sid)
         val discardable = manifest?.seal != null
         // Saved before the row changes: a death in between leaves a body nobody sends (harmless), never a
         // trashed sealed Session with nothing to send.
