@@ -2,6 +2,10 @@ package fieldvoice.ui.review
 
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -76,6 +80,24 @@ class ReviewScreenTest {
         show(ReviewFixtures.view("hazard-pin"))
         compose.onNodeWithTag(ReviewTags.CONFIRM).performSemanticsAction(SemanticsActions.OnClick)
         assertIs<Revision.Confirm>(revisions.single())
+    }
+
+    @Test fun `a shaky report says best guess, a sure one shows no badge, and neither a bare percentage`() {
+        show(ReviewFixtures.view("candidates"), "candidates") // overall 0.7
+        compose.onNodeWithContentDescription("Best guess, 70% sure. Check it.").assertExists()
+        compose.onAllNodesWithText("% sure", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun `a sure report has no confidence badge`() {
+        show(ReviewFixtures.view("hazard-pin")) // overall 0.9
+        compose.onAllNodesWithText("Best guess", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun `movement says how far, never how fast`() {
+        show(ReviewFixtures.view("corridor"), "corridor")
+        compose.onNodeWithTag(ReviewTags.LIST).performScrollToNode(hasText("while recording", substring = true))
+        compose.onNodeWithText("while recording", substring = true).assertExists()
+        compose.onAllNodesWithText("mph", substring = true).assertCountEquals(0)
     }
 
     @Test fun `escalation is offered when the policy offers it`() {

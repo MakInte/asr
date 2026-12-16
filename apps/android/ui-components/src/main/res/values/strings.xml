@@ -53,7 +53,8 @@
     <string name="review_acknowledged">Seen by your manager</string>
     <string name="review_conflict">Updated by your manager. See the home screen.</string>
     <string name="review_urgent">Urgent</string>
-    <string name="review_sure">%1$d%% sure</string>
+    <string name="review_best_guess">Best guess · check it</string>
+    <string name="review_best_guess_a11y">Best guess, %1$d%% sure. Check it.</string>
     <string name="review_severity">Severity</string>
     <string name="review_edited">edited</string>
     <string name="review_unsure">check this</string>
@@ -76,7 +77,6 @@
     <string name="review_speed">Speed %1$s</string>
     <string name="review_no_audio">The recording isn\'t on this phone any more.</string>
     <string name="review_moved">Moved %1$s while recording</string>
-    <string name="review_moved_speed">Moved %1$s while recording, about %2$d mph</string>
     <string name="review_confirm">Confirm and send</string>
     <string name="review_hold_confirm">Press and hold to confirm</string>
     <string name="review_escalate">Confirm and alert dispatch</string>

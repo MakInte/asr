@@ -60,6 +60,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
@@ -214,7 +215,7 @@ fun ReviewScreen(
             }
             item { TranscriptSection(view, playback, canEdit, onPlayback, onFix = { s, t -> fixing = s to t }) }
             item { AudioBar(playback, onPlayback) }
-            ReviewModel.movement(track)?.let { m -> item { ContextStrip(m) } }
+            ReviewModel.movement(track)?.let { (meters, _) -> item { ContextStrip(meters) } }
         }
         if (ReviewModel.canDecide(view)) {
             ActionBar(
@@ -299,13 +300,17 @@ private fun Header(v: ReviewView, onClose: () -> Unit) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Badge(stateLabel(v), strong = true)
             if (r.urgent) Badge("⚠ " + stringResource(R.string.review_urgent), strong = true, error = true)
-            Badge(stringResource(R.string.review_sure, (r.confidence.overall * 100).toInt()), strong = false)
+            // A percentage reads as precision nobody has: below the bar, say it's a guess; above, nothing.
+            if (ReviewModel.bestGuess(r.confidence.overall)) {
+                val said = stringResource(R.string.review_best_guess_a11y, (r.confidence.overall * 100).toInt())
+                Badge(stringResource(R.string.review_best_guess), strong = false, modifier = Modifier.clearAndSetSemantics { contentDescription = said })
+            }
         }
     }
 }
 
 @Composable
-private fun Badge(text: String, strong: Boolean, error: Boolean = false) {
+private fun Badge(text: String, strong: Boolean, error: Boolean = false, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val bg = when {
         error -> cs.errorContainer
@@ -319,7 +324,7 @@ private fun Badge(text: String, strong: Boolean, error: Boolean = false) {
     }
     Text(
         text, color = fg, style = MaterialTheme.typography.labelLarge,
-        modifier = Modifier.background(bg, RoundedCornerShape(8.dp)).border(1.dp, cs.outline.copy(alpha = 0.4f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
+        modifier = modifier.background(bg, RoundedCornerShape(8.dp)).border(1.dp, cs.outline.copy(alpha = 0.4f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
     )
 }
 
@@ -522,14 +527,12 @@ private val TIGHT = androidx.compose.foundation.layout.PaddingValues(horizontal 
 
 private fun clock(ms: Long): String = "%d:%02d".format(Locale.US, ms / 60_000, (ms / 1000) % 60)
 
+/** How far the worker moved while recording, to help place the report; never how fast (it isn't a speed check). */
 @Composable
-private fun ContextStrip(m: Pair<Double, Double?>) {
-    val (meters, mps) = m
+private fun ContextStrip(meters: Double) {
     if (meters < 15) return
-    val dist = GeometryView.distance(meters)
-    val mph = mps?.let { (it * 2.23694).toInt() }
     Text(
-        if (mph != null && mph >= 3) stringResource(R.string.review_moved_speed, dist, mph) else stringResource(R.string.review_moved, dist),
+        stringResource(R.string.review_moved, GeometryView.distance(meters)),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

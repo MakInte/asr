@@ -48,6 +48,11 @@ object ReviewModel {
     /** A slot below this confidence is flagged "check this" (04 §1.4 confidence gating). */
     const val UNSURE_SLOT = 0.6
 
+    /** Below this overall confidence the header says "Best guess · check it"; at or above, nothing. */
+    const val BEST_GUESS_BELOW = 0.8
+
+    fun bestGuess(overall: Double) = overall < BEST_GUESS_BELOW
+
     /** Played from this long before a tapped word (04 §2.3 item 4). */
     const val PRE_ROLL_MS = 1000L
 
