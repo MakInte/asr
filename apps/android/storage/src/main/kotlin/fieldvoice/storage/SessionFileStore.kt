@@ -10,6 +10,12 @@ import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.security.FileCipher
 import fieldvoice.core.security.runCatchingUnlessLocked
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import java.io.File
 
 /**
@@ -26,9 +32,19 @@ class SessionFileStore(
     private val nanoTime: () -> Long = System::nanoTime,
     /** The manifest `enc` block of a hardened Session (T5.7): its key as wrapped for the org's upload key. */
     val encFor: (SessionId) -> SessionManifest.Enc? = { null },
+    /**
+     * The device key's detached JWS over a manifest (`UploadTrust.signManifest`, red team), or null while
+     * there is no device key yet. Called at seal and whenever a sealed manifest is rewritten.
+     */
+    private val signManifest: (SessionManifest) -> String? = { null },
+    /** Wall clock for `seal.sealed_utc_ms`. */
+    val nowUtcMs: () -> Long = System::currentTimeMillis,
 ) {
     val sessionsDir: File get() = File(baseDir, "sessions")
     val shiftsDir: File get() = File(baseDir, "shifts")
+
+    /** Seal sequence per device registration (red team): one per store, so every sealer shares it. */
+    val sealChain = SealChain(File(baseDir, "seal_chain.json"))
 
     fun dir(id: SessionId) = SessionDir(id, File(sessionsDir, id.value))
 
@@ -118,6 +134,20 @@ class SessionFileStore(
         require(userId != UNENROLLED && deviceId != UNENROLLED) { "adopting needs a real identity" }
         val d = dir(id)
         var changed = false
+        // The manifest first: the uploader looks only at open.json to decide whether to adopt.
+        readManifest(id)?.let { m ->
+            var adopted = m.copy(
+                userId = if (m.userId == UNENROLLED) userId else m.userId,
+                device = if (m.device.deviceId == UNENROLLED) m.device.copy(deviceId = deviceId) else m.device,
+            )
+            if (adopted != m) {
+                // Sealed before enrolment: it joins the registration's seal sequence now (red team).
+                if (adopted.seal == null) adopted = assignSeal(adopted)
+                writeManifest(d, adopted)
+                sign(id, adopted)
+                changed = true
+            }
+        }
         readOpen(id)?.let { open ->
             val adopted = open.copy(
                 userId = if (open.userId == UNENROLLED) userId else open.userId,
@@ -129,18 +159,58 @@ class SessionFileStore(
                 changed = true
             }
         }
-        readManifest(id)?.let { m ->
-            val adopted = m.copy(
-                userId = if (m.userId == UNENROLLED) userId else m.userId,
-                device = if (m.device.deviceId == UNENROLLED) m.device.copy(deviceId = deviceId) else m.device,
-            )
-            if (adopted != m) {
-                val bytes = (FieldVoiceJson.encodeToString(SessionManifest.serializer(), adopted) + "\n").toByteArray()
-                PackageIo.writeAtomically(cipher, d.manifest, d.aad(PackageFiles.MANIFEST), bytes)
-                changed = true
-            }
-        }
         return changed
+    }
+
+    /**
+     * [unsealed] with its place in its registration's seal sequence (the counter is durable when this
+     * returns). Unenrolled, or the counter can't be read: unchanged, sealed without the block.
+     */
+    fun assignSeal(unsealed: SessionManifest): SessionManifest {
+        if (unsealed.device.deviceId == UNENROLLED) return unsealed
+        return try {
+            sealChain.assign(unsealed, nowUtcMs())
+        } catch (e: java.io.IOException) {
+            unsealed
+        }
+    }
+
+    /**
+     * Signs [m] with the device key and keeps the JWS beside it (`manifest.jws`). Null when there is no key
+     * yet, the Session is unenrolled, or signing failed: the uploader signs then.
+     */
+    fun sign(id: SessionId, m: SessionManifest): String? {
+        if (m.device.deviceId == UNENROLLED || m.userId == UNENROLLED) return null
+        val jws = try {
+            signManifest(m)
+        } catch (e: RuntimeException) {
+            null
+        } ?: return null
+        // Not kept (disk, locked key): the uploader signs again; the seal itself must not fail for it.
+        runCatching { saveSignature(id, m, jws) }
+        return jws
+    }
+
+    fun saveSignature(id: SessionId, m: SessionManifest, jws: String) {
+        val d = dir(id)
+        val body = buildJsonObject { put("manifest_sha256", manifestJcsSha256(m)); put("jws", jws) }.toString() + "\n"
+        PackageIo.writeAtomically(cipher, d.signature, d.aad(PackageFiles.MANIFEST_JWS), body.toByteArray())
+    }
+
+    /** The stored JWS if it was made over exactly [m]; null if there is none or the manifest changed since. */
+    fun signature(id: SessionId, m: SessionManifest): String? {
+        val d = dir(id)
+        if (!d.signature.exists()) return null
+        val stored = runCatchingUnlessLocked {
+            Json.parseToJsonElement(String(PackageIo.readPlain(cipher, d.signature, d.aad(PackageFiles.MANIFEST_JWS)), Charsets.UTF_8)).jsonObject
+        }.getOrNull() ?: return null
+        val sha = (stored["manifest_sha256"] as? JsonPrimitive)?.contentOrNull
+        return if (sha == manifestJcsSha256(m)) (stored["jws"] as? JsonPrimitive)?.contentOrNull else null
+    }
+
+    private fun writeManifest(d: SessionDir, m: SessionManifest) {
+        val bytes = (FieldVoiceJson.encodeToString(SessionManifest.serializer(), m) + "\n").toByteArray()
+        PackageIo.writeAtomically(cipher, d.manifest, d.aad(PackageFiles.MANIFEST), bytes)
     }
 
     /**
@@ -164,8 +234,9 @@ class SessionFileStore(
         val dg = PackageIo.digest(bytes)
         val amended = m.copy(files = m.files.copy(draft = SessionManifest.FileRef(PackageFiles.DRAFT, dg.bytes, dg.sha256)))
         if (amended != m) {
-            val mb = (FieldVoiceJson.encodeToString(SessionManifest.serializer(), amended) + "\n").toByteArray()
-            PackageIo.writeAtomically(cipher, d.manifest, d.aad(PackageFiles.MANIFEST), mb)
+            writeManifest(d, amended)
+            runCatching { sealChain.amended(m, amended) }
+            sign(id, amended)
         }
         return amended
     }

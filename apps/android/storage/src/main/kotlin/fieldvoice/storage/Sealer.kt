@@ -44,7 +44,15 @@ sealed interface SealResult {
  * 4. Trail (step c): `trail.jsonl` = [trail] slice of the Session's boot over
  *    `[t_start − 90 min, t_end]`, written atomically; an existing file is kept (the trail store keeps
  *    compacting, so a re-slice could differ).
- * 5. Manifest (step e), written atomically and last.
+ * 5. Manifest (step e), written atomically and last. Before it, the Session takes the next `seal.seq` of its
+ *    device registration ([SealChain], red team), durably; after it, the device key signs it and the JWS
+ *    is kept beside it (`manifest.jws`), so finalize and discard send what was signed at the seal.
+ *
+ * A Session recorded before enrolment (`device_id` = [SessionFileStore.UNENROLLED]) is sealed without a
+ * `seal` block and unsigned: its device id isn't known, so it can't be placed in any registration's
+ * sequence, and the manifest is rewritten when it is adopted anyway. Adoption
+ * ([SessionFileStore.adopt]) gives it the next seq of the enrolled registration (with the adoption time
+ * as `sealed_utc_ms`) and signs it. Without a device key yet, the uploader signs at finalize.
  *
  * Step (d) (draft STT) is not done yet; (f)/(g) (Room, upload) are the caller's (T2.3/T2.6).
  * Deviation from 08 §2.6's order: the trail is written before the log is closed, because the end time
@@ -65,7 +73,13 @@ class Sealer(
         var log = liveLog
         try {
             val d = store.dir(id)
-            store.readManifest(id)?.let { if (verify(d, it)) return SealResult.Sealed(it, alreadySealed = true) }
+            store.readManifest(id)?.let {
+                if (verify(d, it)) {
+                    // A death between the manifest and its signature: sign now (the uploader would too).
+                    if (store.signature(id, it) == null) store.sign(id, it)
+                    return SealResult.Sealed(it, alreadySealed = true)
+                }
+            }
             val open = store.readOpen(id) ?: return SealResult.Unrecoverable("no ${PackageFiles.OPEN}")
             if (log == null) log = store.openEventLog(id)
             val idx = log.index
@@ -111,9 +125,12 @@ class Sealer(
 
             val eventsRef = ref(d, PackageFiles.EVENTS)
             val trailRef = ref(d, PackageFiles.TRAIL)
-            val manifest = manifest(open, idx, end, endMono, chunks, eventsRef, trailRef, trailFrom).copy(enc = store.encFor(id))
+            val unsealed = manifest(open, idx, end, endMono, chunks, eventsRef, trailRef, trailFrom).copy(enc = store.encFor(id))
+            // The seq is durable before the manifest exists: a death here skips a number, never repeats one.
+            val manifest = store.assignSeal(unsealed)
             val bytes = (FieldVoiceJson.encodeToString(SessionManifest.serializer(), manifest) + "\n").toByteArray()
             PackageIo.writeAtomically(store.cipher, d.manifest, d.aad(PackageFiles.MANIFEST), bytes)
+            store.sign(id, manifest)
             return SealResult.Sealed(manifest, alreadySealed = false)
         } finally {
             log?.close()

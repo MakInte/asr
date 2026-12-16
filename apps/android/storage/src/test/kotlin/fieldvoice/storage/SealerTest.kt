@@ -106,6 +106,94 @@ class SealerTest {
         assertEquals(m.files.events.lines, events.size)
     }
 
+    @Test fun `each seal takes the registration's next seq, chained to the previous manifest, and is signed`() {
+        val signed = mutableListOf<SessionManifest>()
+        var now = 1_765_843_200_000L
+        val s = SessionFileStore(tmp.root, cipher, signManifest = { signed += it; "jws-${it.sessionId}" }, nowUtcMs = { now })
+        val first = Sealer(s, audio, defaultTrail).seal(id, record()) as SealResult.Sealed
+        assertEquals(SessionManifest.Seal(1, null, now), first.manifest.seal)
+        assertEquals(listOf(first.manifest), signed, "signed at the seal, exactly what was written")
+        assertEquals("jws-$SID", s.signature(id, first.manifest))
+        Schemas.assertValidPackage(dir().root)
+
+        now += 60_000
+        val other = SessionId("01JF3Z8Q4K7M2N5P8R1S3T6V9X")
+        s.create(sampleOpen(sid = other.value))
+        val second = Sealer(s, audio, trailOf()).seal(other) as SealResult.Sealed
+        assertEquals(SessionManifest.Seal(2, manifestJcsSha256(first.manifest), now), second.manifest.seal)
+        assertEquals(2L, s.sealChain.lastSeq("dev_7Q2"))
+
+        // Already sealed: nothing new is handed out.
+        assertEquals(second.manifest, (Sealer(s, audio, trailOf()).seal(other) as SealResult.Sealed).manifest)
+        assertEquals(2L, s.sealChain.lastSeq("dev_7Q2"))
+    }
+
+    @Test fun `a new registration starts at 1, and an older one goes on with its own count`() {
+        val base = (sealer().seal(id, record()) as SealResult.Sealed).manifest.copy(seal = null)
+        val chain = SealChain(File(tmp.root, "chain.json"))
+        val a1 = chain.assign(base, 1)
+        val a2 = chain.assign(base.copy(sessionId = "01JF3Z8Q4K7M2N5P8R1S3T6V9X"), 2)
+        val b1 = chain.assign(base.copy(device = base.device.copy(deviceId = "dev_new")), 3)
+        val a3 = chain.assign(base.copy(sessionId = "01JF3Z8Q4K7M2N5P8R1S3T6V9Y"), 4)
+        assertEquals(listOf(1L, 2L, 1L, 3L), listOf(a1, a2, b1, a3).map { it.seal!!.seq })
+        assertEquals(null, b1.seal!!.prevSha256)
+        assertEquals(manifestJcsSha256(a2), a3.seal!!.prevSha256)
+        // Durable: a new instance (process) reads the same heads.
+        assertEquals(3L, SealChain(File(tmp.root, "chain.json")).lastSeq(base.device.deviceId))
+        assertEquals(1L, SealChain(File(tmp.root, "chain.json")).lastSeq("dev_new"))
+        assertFalse(File(tmp.root, "chain.json.tmp").exists())
+        assertFailsWith<IllegalArgumentException> { chain.assign(base.copy(device = base.device.copy(deviceId = SessionFileStore.UNENROLLED)), 5) }
+    }
+
+    @Test fun `an unreadable counter seals without a seal block rather than reuse a seq`() {
+        File(tmp.root, "seal_chain.json").writeText("not json")
+        val r = sealer().seal(id, record()) as SealResult.Sealed
+        assertEquals(null, r.manifest.seal)
+        assertEquals("not json", File(tmp.root, "seal_chain.json").readText())
+    }
+
+    @Test fun `a Session sealed before enrolment gets its seq and signature when it is adopted`() {
+        var now = 1_765_843_200_000L
+        val s = SessionFileStore(tmp.root, cipher, signManifest = { "jws-${it.device.deviceId}" }, nowUtcMs = { now })
+        s.create(sampleOpen().copy(device = sampleOpen().device.copy(deviceId = SessionFileStore.UNENROLLED), userId = SessionFileStore.UNENROLLED))
+        s.openEventLog(id).use { it.append(S, BOOT, EventBody.SessionStart(SID, SHIFT, Trigger.APP_BUTTON, 0, 160_000, 500)) }
+        val sealed = (Sealer(s, audio, defaultTrail).seal(id) as SealResult.Sealed).manifest
+        assertEquals(null, sealed.seal)
+        assertEquals(null, s.signature(id, sealed), "nothing to sign for: the device id isn't known")
+
+        now += 5_000
+        assertTrue(s.adopt(id, "usr_41", "dev_7Q2"))
+        val adopted = s.readManifest(id)!!
+        assertEquals(SessionManifest.Seal(1, null, now), adopted.seal)
+        assertEquals("jws-dev_7Q2", s.signature(id, adopted))
+        assertEquals("dev_7Q2", s.readOpen(id)!!.device.deviceId)
+        assertTrue(Sealer(s, audio, defaultTrail).verify(id))
+        assertFalse(s.adopt(id, "usr_41", "dev_7Q2"), "idempotent: no second seq")
+        assertEquals(1L, s.sealChain.lastSeq("dev_7Q2"))
+    }
+
+    @Test fun `a draft attached before the upload is signed again, and the chain head follows it`() {
+        val s = SessionFileStore(tmp.root, cipher, signManifest = { "jws-" + manifestJcsSha256(it).take(8) })
+        val m = (Sealer(s, audio, defaultTrail).seal(id, record()) as SealResult.Sealed).manifest
+        val draft = fieldvoice.core.model.session.SessionDraft(
+            sessionId = SID, engine = SessionManifest.EngineId("sherpa", "m"), createdUtcMs = 1, audioMs = 1_000, text = "", words = emptyList(),
+        )
+        val amended = s.attachDraft(id, draft)!!
+        assertEquals(null, s.signature(id, m), "the old signature no longer names the manifest")
+        assertEquals("jws-" + manifestJcsSha256(amended).take(8), s.signature(id, amended))
+        val other = SessionId("01JF3Z8Q4K7M2N5P8R1S3T6V9X")
+        s.create(sampleOpen(sid = other.value))
+        val next = (Sealer(s, audio, trailOf()).seal(other) as SealResult.Sealed).manifest
+        assertEquals(manifestJcsSha256(amended), next.seal!!.prevSha256)
+    }
+
+    @Test fun `a signer that fails leaves the seal intact and unsigned`() {
+        val s = SessionFileStore(tmp.root, cipher, signManifest = { error("keystore gone") })
+        val r = Sealer(s, audio, defaultTrail).seal(id, record()) as SealResult.Sealed
+        assertEquals(1L, r.manifest.seal!!.seq)
+        assertEquals(null, s.signature(id, r.manifest))
+    }
+
     @Test fun `trail slice covers start minus 90 min to end, one boot only`() {
         val r = sealer().seal(id, record()) as SealResult.Sealed
         assertEquals(listOf(Triple(BOOT, S - 90 * MIN, S + 37 * SEC)), sliceCalls)
@@ -127,7 +215,7 @@ class SealerTest {
         Schemas.assertValidPackage(dir().root)
     }
 
-    @Test fun `seal is idempotent and a re-run after a crash before the manifest gives the same bytes`() {
+    @Test fun `seal is idempotent and a re-run after a crash before the manifest gives the same bytes but the next seq`() {
         val first = sealer().seal(id, record()) as SealResult.Sealed
         val snapshot = dir().root.walk().filter { it.isFile }.associate { it.relativeTo(dir().root).path to it.readBytes() }
 
@@ -143,7 +231,11 @@ class SealerTest {
         assertFalse(rerun.alreadySealed)
         val after = dir().root.walk().filter { it.isFile }.associate { it.relativeTo(dir().root).path to it.readBytes() }
         assertEquals(snapshot.keys, after.keys)
-        snapshot.forEach { (k, v) -> assertContentEquals(v, after[k], k) }
+        snapshot.filterKeys { it != "manifest.json" }.forEach { (k, v) -> assertContentEquals(v, after[k], k) }
+        // The counter was durable before the first manifest: the re-run skips a number, never repeats one.
+        assertEquals(first.manifest.copy(seal = null), rerun.manifest.copy(seal = null))
+        assertEquals(2L, rerun.manifest.seal!!.seq)
+        assertEquals(manifestJcsSha256(first.manifest), rerun.manifest.seal!!.prevSha256)
     }
 
     @Test fun `process death - torn last line recovered, end appended from the last chunk and audio anchor`() {
