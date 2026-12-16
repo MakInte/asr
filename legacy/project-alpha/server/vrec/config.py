@@ -35,6 +35,7 @@ class Config:
     timezone: str = ""  # empty: follow the device's Time zone setting
     models_dir: Path = ROOT / "models"
     speakers_file: Path = ROOT / "speakers.json"
+    tls_dir: Path = ROOT / "tls"  # the receiver's HTTPS certificate and key (made on first run)
 
 
 def _resolve(path: str) -> Path:
@@ -54,6 +55,7 @@ def load(path: Path | None = None) -> Config:
         host=s["host"],
         port=int(s["port"]),
         token=s["token"],
+        tls_dir=_resolve(s.get("tls_dir", "tls")),
         inbox=_resolve(p["inbox"]),
         output=_resolve(p["output"]),
         pause_seconds=float(sp["pause_seconds"]),

@@ -1,4 +1,4 @@
-"""HTTP endpoint the recorder uploads finished recordings to.
+"""HTTPS endpoint the recorder uploads finished recordings to.
 
     PUT /upload?name=REC-20261115-101500.wav
         X-Token: <token from config.toml>
@@ -8,7 +8,14 @@
 
 The reply is 200 only after the whole file is safely on disk, so the recorder can delete its
 copy. Recordings are then processed one by one in the background.
+
+Only HTTPS is served, with the self-signed certificate from tls.py that the recorder pins: a
+machine that answers the recorder's mDNS lookup in the Mac's place can't complete the handshake,
+so it never receives the token or a recording, and never sends the 200 that lets the recorder
+delete its copy. There is no plain-HTTP mode.
 """
+
+from __future__ import annotations
 
 import hmac
 import json
@@ -16,15 +23,21 @@ import os
 import queue
 import re
 import shutil
+import ssl
+import sys
 import threading
 import traceback
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
+from . import tls
 from .config import Config
-from .pipeline import Pipeline
+
+if TYPE_CHECKING:
+    from .pipeline import Pipeline
 
 # The first character is a letter or digit: a name of only dots ("...wav") has the stem "..",
 # which would make the output folder a parent of the day folder.
@@ -36,6 +49,25 @@ _MAX_UPLOAD = 4 * 1024 ** 3
 
 def _meta_path(f: Path) -> Path:
     return f.with_name(f.name + ".json")
+
+
+class _TLSServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that only speaks TLS. The handshake runs in each connection's own
+    thread (Handler.setup), so a client that stalls mid-handshake can't block new connections."""
+
+    daemon_threads = True
+
+    def __init__(self, address, handler, context: ssl.SSLContext):
+        super().__init__(address, handler)
+        self.socket = context.wrap_socket(self.socket, server_side=True, do_handshake_on_connect=False)
+
+    def handle_error(self, request, client_address):
+        exc = sys.exception()
+        if isinstance(exc, (ssl.SSLError, OSError)):
+            # Plain HTTP, a client that doesn't trust this certificate, or a dropped connection.
+            print(f"Refused a connection from {client_address[0]}: {exc}")
+        else:
+            super().handle_error(request, client_address)
 
 
 class Receiver:
@@ -65,21 +97,35 @@ class Receiver:
                     shutil.move(f, dest / f.name)
 
     def serve(self) -> None:
+        server = self.make_server()
+        # Pick up anything that arrived while the server was stopped.
+        for leftover in sorted(self.cfg.inbox.iterdir()):
+            if leftover.is_file() and _SAFE_NAME.match(leftover.name):
+                self.jobs.put(leftover)
+        threading.Thread(target=self._work, daemon=True).start()
+        print(tls.describe(self.identity))
+        print(f"Listening on https://{self.cfg.host}:{server.server_address[1]}. Clips go to {self.cfg.output}")
+        server.serve_forever()
+
+    def make_server(self) -> _TLSServer:
+        """The HTTPS server, bound but not yet serving. Makes the TLS certificate on first use."""
         token = self.cfg.token
         if token in _PLACEHOLDER_TOKENS or len(token) < _MIN_TOKEN_LEN:
             raise SystemExit(
                 f"Refusing to start: set [server] token in config.toml to a random value of at least "
                 f"{_MIN_TOKEN_LEN} characters (e.g. `openssl rand -hex 16`) and put the same value in the firmware."
             )
-        # Pick up anything that arrived while the server was stopped.
-        for leftover in sorted(self.cfg.inbox.iterdir()):
-            if leftover.is_file() and _SAFE_NAME.match(leftover.name):
-                self.jobs.put(leftover)
-        threading.Thread(target=self._work, daemon=True).start()
-
+        self.identity = tls.ensure_identity(self.cfg.tls_dir)
         receiver = self
 
         class Handler(BaseHTTPRequestHandler):
+            timeout = 60  # seconds without data before a connection is dropped
+
+            def setup(self):
+                self.request.settimeout(self.timeout)
+                self.request.do_handshake()  # in this connection's thread, not the accept loop
+                super().setup()
+
             def _reply(self, code: int, body: dict) -> None:
                 data = json.dumps(body).encode()
                 self.send_response(code)
@@ -145,6 +191,4 @@ class Receiver:
             def log_message(self, fmt, *args):
                 pass
 
-        server = ThreadingHTTPServer((self.cfg.host, self.cfg.port), Handler)
-        print(f"Listening on {self.cfg.host}:{self.cfg.port}. Clips go to {self.cfg.output}")
-        server.serve_forever()
+        return _TLSServer((self.cfg.host, self.cfg.port), Handler, self.identity.server_context())

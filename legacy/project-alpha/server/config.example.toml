@@ -7,6 +7,10 @@ port = 8765
 # Shared secret, at least 16 characters (e.g. `openssl rand -hex 16`); the receiver refuses to start
 # with "change-me". Put the same value in the firmware's "Upload token" setting.
 token = "change-me"
+# The receiver only serves HTTPS. Its self-signed certificate and key are made here on first run
+# (folder mode 0700, files 0600); `vrec cert` prints the line the firmware needs to pin it.
+# Deleting the folder makes a new certificate, and every recorder must then be rebuilt with it.
+tls_dir = "tls"
 
 [paths]
 # Uploads land here until they are processed.

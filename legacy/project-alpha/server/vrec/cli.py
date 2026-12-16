@@ -1,4 +1,4 @@
-"""Command line: vrec serve | process | enroll | speakers | setup | fetch | fetch-schedule"""
+"""Command line: vrec serve | cert | process | enroll | speakers | setup | fetch | fetch-schedule"""
 
 import argparse
 import sys
@@ -13,7 +13,8 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("setup", help="download the speech models")
-    sub.add_parser("serve", help="receive uploads from the recorder and process them")
+    sub.add_parser("serve", help="receive uploads from the recorder (HTTPS) and process them")
+    sub.add_parser("cert", help="show the receiver's HTTPS certificate and the firmware line that pins it")
 
     p = sub.add_parser("process", help="split and label existing audio files")
     p.add_argument("files", nargs="+", type=Path)
@@ -57,6 +58,10 @@ def main() -> None:
     # Show progress immediately even when output goes to a log file.
     sys.stdout.reconfigure(line_buffering=True)
 
+    if args.command == "cert":
+        from . import tls
+        print(tls.describe(tls.ensure_identity(cfg.tls_dir)))
+        return
     if args.command == "fetch":
         from . import drive
         drive.fetch(cfg, day=args.day, include_today=args.today, login=args.login)

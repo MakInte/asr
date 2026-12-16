@@ -190,6 +190,14 @@ IndicConformer expect and short enough that Whisper doesn't cut off Kannada text
    The first run downloads the speech models (about 35 MB). If macOS asks whether Python may
    accept incoming connections, click **Allow**, or the board can't reach it.
 
+   The receiver only speaks HTTPS. On its first run it makes a self-signed certificate and key
+   in `server/tls/` (readable only by you) and prints the certificate's SHA-256 fingerprint and
+   a `CONFIG_VREC_SERVER_CERT="…"` line. That line goes into the firmware (section 2): the board
+   then uploads only to a Mac holding this key, so another computer answering to the Mac's
+   `.local` name on the same Wi-Fi can't collect the token or the recordings. `uv run vrec cert`
+   prints the same without starting the server. There is no plain-HTTP mode. If you delete
+   `server/tls/`, a new certificate is made and every board must be rebuilt with the new line.
+
 ## 2. Flash the board (once)
 
 This firmware is for the **1.75 and 1.75-B** (16 MB flash, microSD slot). It will not work on
