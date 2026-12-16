@@ -53,7 +53,7 @@ data class UploadIdentity(val userId: String, val deviceId: String)
  * 5. Sealed: SEALED → UPLOADING; chunk rows reconciled with the manifest (recovered chunks); chunks;
  *    `events.jsonl` in line-aligned parts of at most [eventsPartBytes]; the trail slice as one trail
  *    batch keyed by the Session id; `draft.json` if the manifest lists it (T5.17, best effort); `POST finalize` with the sealed manifest and its signature by the device
- *    key (T5.4). 200 with a receipt that [trust] verifies (the pinned org key, or one it endorsed) and that
+ *    key (T5.4), the JWS made at the seal when there is one (red team). 200 with a receipt that [trust] verifies (the pinned org key, or one it endorsed) and that
  *    names this manifest and its chunks → UPLOADED and acked (`ackedUtcMs`, `receiptJws`: what lets retention
  *    crypto-shred it, T5.5); a receipt that doesn't verify keeps the Session
  *    UPLOADING and retries after [RECEIPT_RETRY_MS] (the server's finalize is idempotent and signs again).
@@ -102,6 +102,7 @@ class SessionUploader(
         private lateinit var signer: UploadTrust
         private lateinit var open: SessionOpen
         private var reopened = false
+        private var resigned = false
 
         suspend fun go(): SyncOutcome {
             val row = repo.get(id) ?: return SyncOutcome.Done
@@ -309,14 +310,23 @@ class SessionUploader(
             stillOurs()?.let { return it }
             // Only the commit needs it: chunks go up before enrolment finishes pinning anything.
             signer = trust() ?: return SyncOutcome.WaitForSignIn("no device key or pinned receipt key yet")
-            val jws = try {
-                signer.signManifest(m)
+            // The JWS made at the seal (red team); a Session sealed before that, or whose stored JWS the server
+            // refused once (the device key changed since), is signed now and the new JWS kept.
+            val stored = if (resigned) null else store.signature(sid, m)
+            val jws = stored ?: try {
+                signer.signManifest(m).also { runCatching { store.saveSignature(sid, m, it) } }
             } catch (e: RuntimeException) { // the Keystore key is gone or unusable: nothing a retry fixes soon
                 return SyncOutcome.Retry(null, "signing the manifest: ${e.message}").also { repo.recordAttempt(id, it.reason) }
             }
             return when (val r = call { client.finalizeSession(id, FinalizeRequest(m, jws, parts.size)) }) {
                 is ApiResult.Ok -> finalized(m, parts, r.value, r.status, resent)
-                is ApiFailure -> handle(UploadStep.FINALIZE, r) { finalize(m, parts, resent) } ?: SyncOutcome.Retry(null, "finalize")
+                is ApiFailure -> if (stored != null && r is ApiFailure.Http && r.status == 422 && r.problem?.code == SIGNATURE_INVALID) {
+                    resigned = true
+                    log("$id: the JWS made at the seal was refused; signing again with the current key")
+                    finalize(m, parts, resent)
+                } else {
+                    handle(UploadStep.FINALIZE, r) { finalize(m, parts, resent) } ?: SyncOutcome.Retry(null, "finalize")
+                }
             }
         }
 
@@ -420,6 +430,7 @@ class SessionUploader(
     }
     companion object {
         const val DEFAULT_EVENTS_PART_BYTES = 1 shl 20
+        private const val SIGNATURE_INVALID = "manifest_signature_invalid"
         const val MISSING_PARTS_RETRY_MS = 30_000L
         /** After a receipt that doesn't verify: long enough not to hammer, short enough to notice a fix. */
         const val RECEIPT_RETRY_MS = 15 * 60_000L

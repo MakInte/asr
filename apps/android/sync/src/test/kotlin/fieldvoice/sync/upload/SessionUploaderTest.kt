@@ -389,6 +389,59 @@ class SessionUploaderTest {
         assertTrue("422 manifest_signature_invalid" in out.reason, out.reason)
     }
 
+    /** [TestTrust.phone] that counts its signatures. */
+    private class CountingTrust(private val inner: fieldvoice.sync.trust.UploadTrust = TestTrust.phone()) : fieldvoice.sync.trust.UploadTrust by inner {
+        var signed = 0
+        override fun signManifest(manifest: fieldvoice.core.model.session.SessionManifest): String = inner.signManifest(manifest).also { signed++ }
+    }
+
+    private fun finalizeJws(sid: String): String {
+        val body = api.requests.last { it.url.encodedPath.endsWith("/sessions/$sid/finalize") }.body!!.utf8()
+        return (FieldVoiceJson.parseToJsonElement(body) as kotlinx.serialization.json.JsonObject)["manifest_jws"]!!
+            .let { (it as kotlinx.serialization.json.JsonPrimitive).content }
+    }
+
+    @Test fun `finalize sends the JWS made at the seal and signs nothing again`() {
+        val sid = phone.record(chunks = 1)
+        val m = phone.seal(sid)
+        val atSeal = phone.store.signature(SessionId(sid), m)!!
+        val trust = CountingTrust()
+        assertEquals(SyncOutcome.Done, sync(phone.uploader(api.client(), trust = trust), sid))
+        assertEquals(atSeal, finalizeJws(sid))
+        assertEquals(0, trust.signed)
+        assertEquals(1L, api.manifests[sid]!!.seal!!.seq)
+    }
+
+    @Test fun `a Session sealed before signing at seal is signed at finalize, and the JWS is kept`() {
+        val old = Phone(signAtSeal = { null })
+        try {
+            val sid = old.record(chunks = 1)
+            val m = old.seal(sid)
+            assertNull(old.store.signature(SessionId(sid), m))
+            val trust = CountingTrust()
+            assertEquals(SyncOutcome.Done, sync(old.uploader(api.client(), trust = trust), sid))
+            assertEquals(1, trust.signed)
+            assertEquals(finalizeJws(sid), old.store.signature(SessionId(sid), m))
+        } finally {
+            old.close()
+        }
+    }
+
+    @Test fun `a JWS from a device key the server no longer holds is replaced once by the current key's`() {
+        val stale = fieldvoice.sync.trust.DeviceUploadTrust(fieldvoice.sync.auth.SoftDeviceKey(), TestTrust.pinned())
+        val other = Phone(signAtSeal = { stale.signManifest(it) })
+        try {
+            val sid = other.record(chunks = 1)
+            other.seal(sid)
+            val trust = CountingTrust()
+            assertEquals(SyncOutcome.Done, sync(other.uploader(api.client(), trust = trust), sid))
+            assertEquals(1, trust.signed)
+            assertEquals(2, api.log.count { it == "POST /sessions/$sid/finalize" })
+        } finally {
+            other.close()
+        }
+    }
+
     @Test fun `without a device key or pinned receipt key, chunks still go up and the commit waits`() {
         val sid = phone.record(chunks = 1).also { phone.seal(it) }
         assertIs<SyncOutcome.WaitForSignIn>(sync(phone.uploader(api.client(), trust = null), sid))

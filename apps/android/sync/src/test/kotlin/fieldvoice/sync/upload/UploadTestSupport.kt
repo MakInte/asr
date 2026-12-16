@@ -84,8 +84,10 @@ class Phone(
     cipher: FileCipher = PlaintextFileCipher,
     /** Hardened Sessions (T5.7): the manifest `enc` the key provider would give. */
     encFor: (SessionId) -> SessionManifest.Enc? = { null },
+    /** Signs at the seal (red team); the app's is `UploadTrust.signManifest` with the device key. */
+    signAtSeal: (SessionManifest) -> String? = { TestTrust.phone().signManifest(it) },
 ) : AutoCloseable {
-    val store = SessionFileStore(File(root, "pkg"), cipher, encFor = encFor)
+    val store = SessionFileStore(File(root, "pkg"), cipher, encFor = encFor, signManifest = signAtSeal, nowUtcMs = clock)
     val db: FieldVoiceDatabase = FieldVoiceDatabase.open(ApplicationProvider.getApplicationContext(), FrameworkSQLiteOpenHelperFactory(), File(root, "fv.db"))
     val repo = SessionRepository(db, clock, onIllegal = { error(it) })
     private val ids = UlidGenerator(System::currentTimeMillis)

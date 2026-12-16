@@ -441,6 +441,9 @@ object CaptureSdk {
         val store = SessionFileStore(
             File(app.noBackupFilesDir, "fieldvoice"), cipher,
             encFor = { security.keys.uploadWrap(KeyScope.session(it.value)) },
+            // Red team: the device key signs each manifest at the seal; finalize and discard send that JWS.
+            // Null (no key or no pinned receipt key yet): the uploader signs at finalize instead.
+            signManifest = { m -> config.uploadTrust()?.signManifest(m) },
         )
         val uploads = Uploads(app, store, security, config)
         val snapshots = PrefsSnapshotStore(app)
