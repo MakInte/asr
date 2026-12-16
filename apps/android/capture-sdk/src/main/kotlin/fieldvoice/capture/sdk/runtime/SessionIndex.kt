@@ -218,7 +218,12 @@ class RoomSessionIndex(
     private suspend fun trash(sid: String, from: Set<SessionStatus>, patch: SessionPatch) {
         val before = repo.get(sid)
         if (!repo.transition(sid, from, SessionStatus.TRASHED, patch) || before == null) return
-        if (before.serverAcked || before.attempts > 0 || before.leaseOwner != null) cancelOnServer(sid)
+        if (before.serverAcked || before.attempts > 0 || before.leaseOwner != null) {
+            // Never uploaded again, whatever happens to the row (restore, support retry): see SessionTrash.
+            runCatching { store.markWithdrawn(SessionId(sid), SessionFileStore.Withdrawal.CANCEL) }
+                .onFailure { log("session index: marking $sid withdrawn failed", it) }
+            cancelOnServer(sid)
+        }
     }
 
     private fun <T> guard(what: String, fallback: T, block: suspend () -> T): T = try {

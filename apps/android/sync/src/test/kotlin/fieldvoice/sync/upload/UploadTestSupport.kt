@@ -225,6 +225,8 @@ class FakeApi : Dispatcher() {
     val metricBatches = CopyOnWriteArrayList<String>()
     /** Sessions cancelled by `DELETE /sessions/{sid}` (red team): their stored parts are gone. */
     val cancelled = ConcurrentHashMap.newKeySet<String>()
+    /** Session → the seal seq its discard recorded (round-2 contract §3). */
+    val discarded = ConcurrentHashMap<String, Long>()
     /** "METHOD path" of every request, in arrival order. */
     val log = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -301,6 +303,25 @@ class FakeApi : Dispatcher() {
                     }
                     else -> json(404, problem(404, "not_found"))
                 }
+            }
+            // discardSession (round-2 contract §3): signature, then manifest checks, then device, then state.
+            seg.size == 3 && seg[0] == "sessions" && seg[2] == "discard" && req.method == "POST" -> {
+                val sid = seg[1]
+                val root = FieldVoiceJson.parseToJsonElement(String(body)) as kotlinx.serialization.json.JsonObject
+                if (!manifestSigned(root["manifest_jws"]?.jsonPrimitive?.content, Jcs.canonicalize(root["manifest"]!!))) {
+                    return json(422, problem(422, "manifest_signature_invalid"))
+                }
+                val m = FieldVoiceJson.decodeFromJsonElement(SessionManifest.serializer(), root["manifest"]!!)
+                val seal = m.seal
+                if (seal == null || m.sessionId != sid || m.userId != USER) return json(422, problem(422, "schema_invalid_fields"))
+                if (m.device.deviceId != DEVICE) return json(404, problem(404, "not_found"))
+                if (finalized.containsKey(sid)) return json(409, problem(409, "invalid_transition"))
+                if (opens.containsKey(sid) || sid in cancelled) {
+                    cancelled += sid
+                    opens.remove(sid); chunks.remove(sid); parts.remove(sid); partials.remove(sid)
+                }
+                discarded[sid] = seal.seq
+                json(200, """{"status":"discarded"}""")
             }
             seg.size == 2 && seg[0] == "sessions" && req.method == "PUT" -> {
                 val o = FieldVoiceJson.decodeFromString(SessionOpen.serializer(), String(body))

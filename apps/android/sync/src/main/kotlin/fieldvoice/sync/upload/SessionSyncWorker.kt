@@ -33,6 +33,8 @@ object SyncWorkers {
         val scheduler: WorkUploadScheduler,
         /** Cancels discarded Sessions on the server ([CancelSessionWorker]). */
         val canceller: SessionCanceller? = null,
+        /** Discards trashed sealed Sessions on the server ([DiscardSessionWorker]). */
+        val discarder: SessionDiscarder? = null,
     )
 
     /** Built lazily on the worker's thread (opening the encrypted database unwraps a Keystore key). */

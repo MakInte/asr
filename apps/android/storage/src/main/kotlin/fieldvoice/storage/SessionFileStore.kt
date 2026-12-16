@@ -42,6 +42,7 @@ class SessionFileStore(
 ) {
     val sessionsDir: File get() = File(baseDir, "sessions")
     val shiftsDir: File get() = File(baseDir, "shifts")
+    val discardsDir: File get() = File(baseDir, "discards")
 
     /** Seal sequence per device registration (red team): one per store, so every sealer shares it. */
     val sealChain = SealChain(File(baseDir, "seal_chain.json"))
@@ -266,6 +267,54 @@ class SessionFileStore(
         return !root.exists()
     }
 
+    /**
+     * Records that the phone asked the server to drop [id] ([how]: cancel or discard; red team): from now on
+     * the Session never uploads, whatever its row says (restore from the trash, a support retry). Written
+     * before the request is queued, and kept until the package is purged.
+     */
+    fun markWithdrawn(id: SessionId, how: Withdrawal) {
+        val d = dir(id)
+        if (!d.root.exists()) return
+        val tmp = File(d.root, PackageFiles.WITHDRAWN + ".tmp")
+        java.io.FileOutputStream(tmp).use { it.write(how.wire.toByteArray()); it.fd.sync() }
+        PackageIo.replace(tmp, d.withdrawn)
+    }
+
+    /** How [id] was withdrawn from the server, or null if it never was. */
+    fun withdrawn(id: SessionId): Withdrawal? {
+        val f = dir(id).withdrawn
+        if (!f.exists()) return null
+        val text = runCatching { f.readText().trim() }.getOrDefault("")
+        return Withdrawal.entries.firstOrNull { it.wire == text } ?: Withdrawal.CANCEL
+    }
+
+    /**
+     * The body of a sealed Session's discard (contract §3), kept outside its package: the package is purged
+     * after 24 h in the trash, and the discard is still owed when the phone was offline all that time. Holds
+     * the manifest (metadata and digests, no audio or words) and its JWS, in plain text in the no-backup dir.
+     */
+    fun savePendingDiscard(id: SessionId, discard: PendingDiscard) {
+        discardsDir.mkdirs()
+        val f = File(discardsDir, "${id.value}.json")
+        val tmp = File(discardsDir, "${id.value}.json.tmp")
+        java.io.FileOutputStream(tmp).use {
+            it.write(discard.encode().toByteArray())
+            it.fd.sync()
+        }
+        PackageIo.replace(tmp, f)
+    }
+
+    fun pendingDiscard(id: SessionId): PendingDiscard? {
+        val f = File(discardsDir, "${id.value}.json")
+        if (!f.exists()) return null
+        return runCatching { PendingDiscard.decode(f.readText()) }.getOrNull()
+    }
+
+    fun clearPendingDiscard(id: SessionId) {
+        File(discardsDir, "${id.value}.json").delete()
+        File(discardsDir, "${id.value}.json.tmp").delete()
+    }
+
     /** Shift logs on disk: id → file (`shifts/<ulid>.jsonl`). */
     fun shiftLogs(): Map<ShiftId, File> = shiftsDir.listFiles().orEmpty()
         .filter { it.isFile && it.name.endsWith(".jsonl") && Ulid.isValid(it.name.removeSuffix(".jsonl")) }
@@ -276,6 +325,32 @@ class SessionFileStore(
         val f = File(shiftsDir, "${id.value}.jsonl")
         File(shiftsDir, "${id.value}.jsonl.tmp").delete()
         return !f.exists() || f.delete()
+    }
+
+    /** Why the server was asked to drop a Session. */
+    enum class Withdrawal(val wire: String) {
+        /** `DELETE /sessions/{sid}`: trashed before it was sealed (or sealed without a seal block). */
+        CANCEL("cancel"),
+        /** `POST /sessions/{sid}/discard`: a sealed Session was trashed. */
+        DISCARD("discard"),
+    }
+
+    /** A sealed Session's discard body: its manifest and, when the device key had signed it, the JWS. */
+    data class PendingDiscard(val manifest: SessionManifest, val manifestJws: String? = null) {
+        fun encode(): String = buildJsonObject {
+            put("manifest", FieldVoiceJson.encodeToJsonElement(SessionManifest.serializer(), manifest))
+            manifestJws?.let { put("manifest_jws", it) }
+        }.toString()
+
+        companion object {
+            fun decode(text: String): PendingDiscard {
+                val o = Json.parseToJsonElement(text).jsonObject
+                return PendingDiscard(
+                    FieldVoiceJson.decodeFromJsonElement(SessionManifest.serializer(), o.getValue("manifest")),
+                    (o["manifest_jws"] as? JsonPrimitive)?.contentOrNull,
+                )
+            }
+        }
     }
 
     companion object {

@@ -226,6 +226,7 @@ class CaptureRoomUploadTest {
         c.dispatch(CaptureEvent.Discard(clock.mono(), Trigger.APP_BUTTON))
         assertEquals(SessionStatus.TRASHED, row(seen).status)
         assertEquals(listOf(seen.value), cancels)
+        assertEquals(fieldvoice.storage.SessionFileStore.Withdrawal.CANCEL, store.withdrawn(seen), "it never uploads again")
 
         c.play(2_000)
         c.recordNow(Trigger.APP_BUTTON)
@@ -234,6 +235,7 @@ class CaptureRoomUploadTest {
         c.dispatch(CaptureEvent.Discard(clock.mono(), Trigger.APP_BUTTON))
         assertEquals(SessionStatus.TRASHED, row(local).status)
         assertEquals(listOf(seen.value), cancels, "nothing of it left the phone: no DELETE")
+        assertEquals(null, store.withdrawn(local))
         c.stopShift(Trigger.APP_BUTTON)
     }
 

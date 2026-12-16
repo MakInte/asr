@@ -22,6 +22,8 @@ import java.security.MessageDigest
  *                 starts; the manifest is then rewritten to list it (T5.17)
  * manifest.jws    the device key's detached JWS over the manifest, made at seal (red team), with the digest
  *                 of the manifest it signs; signed again whenever the manifest is rewritten
+ * withdrawn       present once the phone asked the server to cancel or discard the Session: it never
+ *                 uploads again (red team)
  * ```
  */
 class SessionDir(val id: SessionId, val root: File) {
@@ -32,6 +34,7 @@ class SessionDir(val id: SessionId, val root: File) {
     val manifest: File get() = File(root, PackageFiles.MANIFEST)
     val draft: File get() = File(root, PackageFiles.DRAFT)
     val signature: File get() = File(root, PackageFiles.MANIFEST_JWS)
+    val withdrawn: File get() = File(root, PackageFiles.WITHDRAWN)
 
     /** AAD for a file of this Session, by its path relative to [root]. */
     fun aad(relativeName: String): ByteArray = PackageFiles.aad(id, relativeName)
@@ -44,6 +47,7 @@ object PackageFiles {
     const val MANIFEST = "manifest.json"
     const val DRAFT = "draft.json"
     const val MANIFEST_JWS = "manifest.jws"
+    const val WITHDRAWN = "withdrawn"
 
     /**
      * AAD = "fv1|" + session + "|" + path relative to the Session directory (10 §4.2). The same rule as

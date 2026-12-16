@@ -104,6 +104,9 @@ import fieldvoice.sync.upload.SessionUploader
 import fieldvoice.sync.upload.SyncWorkers
 import fieldvoice.sync.upload.CancelScheduler
 import fieldvoice.sync.upload.SessionCanceller
+import fieldvoice.sync.upload.DiscardScheduler
+import fieldvoice.sync.upload.SessionDiscarder
+import fieldvoice.sync.upload.SessionTrash
 import fieldvoice.sync.upload.UploadIdentity
 import fieldvoice.sync.upload.WorkUploadScheduler
 import kotlinx.coroutines.Dispatchers
@@ -333,6 +336,15 @@ object CaptureSdk {
         val canceller: SessionCanceller by lazy {
             SessionCanceller(repo, config.uploadClient, log = { config.telemetry.event("session_cancel", mapOf("detail" to it)) })
         }
+        // Red team (round 2): a trashed sealed Session is discarded on the server with its signed manifest.
+        val discards: DiscardScheduler by lazy { DiscardScheduler.forContext(app) }
+        val discarder: SessionDiscarder by lazy {
+            SessionDiscarder(repo, store, config.uploadClient, config.uploadTrust, log = { config.telemetry.event("session_discard", mapOf("detail" to it)) })
+        }
+        val trash: SessionTrash by lazy {
+            SessionTrash(repo, store, cancel = { cancels.enqueue(it) }, discard = { discards.enqueue(it) },
+                log = { config.telemetry.event("session_trash", mapOf("detail" to it)) })
+        }
         val uploader: SessionUploader by lazy {
             SessionUploader(
                 repo, store, config.uploadClient,
@@ -469,7 +481,7 @@ object CaptureSdk {
         config.telemetry.event("hardened_mode", mapOf("capable" to security.hardened))
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
-        SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work, uploads.canceller) }
+        SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work, uploads.canceller, uploads.discarder) }
         ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.tokens) }
         RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
         MetricsWorkers.exporter = { uploads.exporter }
@@ -827,6 +839,20 @@ object CaptureSdk {
      * never calls it (R8 drops it there); the app's `DevTools` shares the file. Blocking: not on main.
      */
     fun diagnosticsExport(): DiagnosticsExport = DiagnosticsExport(runtime().store)
+
+    /**
+     * Throws away a Session capture already closed (sealed, uploading, uploaded, in review or failed): it goes
+     * to the trash, and the server is told (red team): a sealed Session is discarded there with its signed
+     * manifest, an older one cancelled. False if it isn't one of those. Off the caller's thread.
+     */
+    suspend fun trashSession(id: SessionId): Boolean {
+        val rt = runtime ?: return false
+        return withContext(Dispatchers.IO) {
+            runCatching { rt.uploads.trash.trash(id.value) }
+                .onFailure { rt.config.telemetry.error("session_trash_failed", it) }
+                .getOrDefault(false)
+        }
+    }
 
     /** Re-reads the sealed Sessions (off the caller's thread). */
     fun refreshSessions() {
