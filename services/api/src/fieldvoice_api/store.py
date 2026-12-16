@@ -12,6 +12,7 @@ from .problems import unavailable
 class ObjectStore(Protocol):
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
     async def get(self, key: str) -> bytes: ...
+    async def delete_prefix(self, prefix: str) -> None: ...
     async def ping(self) -> None: ...
 
 
@@ -26,6 +27,10 @@ class MemoryStore:
 
     async def get(self, key: str) -> bytes:
         return self.objects[key]
+
+    async def delete_prefix(self, prefix: str) -> None:
+        for key in [k for k in self.objects if k.startswith(prefix + "/")]:
+            del self.objects[key]
 
     async def ping(self) -> None:
         return None
@@ -55,6 +60,11 @@ class FileStore:
 
     async def get(self, key: str) -> bytes:
         return await asyncio.to_thread(self._path(key).read_bytes)
+
+    async def delete_prefix(self, prefix: str) -> None:
+        import shutil
+
+        await asyncio.to_thread(shutil.rmtree, self._path(prefix), ignore_errors=True)
 
     async def ping(self) -> None:
         await asyncio.to_thread(self.root.mkdir, parents=True, exist_ok=True)
@@ -92,6 +102,15 @@ class S3Store:
     async def get(self, key: str) -> bytes:
         r = await self._call(self.client.get_object, Key=key)
         return await asyncio.to_thread(r["Body"].read)
+
+    async def delete_prefix(self, prefix: str) -> None:
+        """Every object under `prefix/`, a page (≤ 1000 keys, the DeleteObjects limit) at a time."""
+        while True:
+            page = await self._call(self.client.list_objects_v2, Prefix=prefix + "/", MaxKeys=1000)
+            keys = [{"Key": o["Key"]} for o in page.get("Contents", [])]
+            if not keys:
+                return
+            await self._call(self.client.delete_objects, Delete={"Objects": keys, "Quiet": True})
 
     async def ping(self) -> None:
         await self._call(self.client.head_bucket)

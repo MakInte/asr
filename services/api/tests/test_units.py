@@ -135,6 +135,31 @@ def test_s3_store_against_moto():
     assert client.head_object(Bucket="fv-audio", Key="org/x/s/1/audio/00001-ab.flac")["ContentType"] == "audio/flac"
 
 
+def delete_prefix_contract(s) -> None:
+    """Every object under the session's prefix goes; a sibling whose id shares the prefix text stays."""
+    for k in ("org/x/s/1/audio/00001-ab.flac", "org/x/s/1/events/00001-cd.jsonl", "org/x/s/10/audio/00001-ef.flac"):
+        run(s.put(k, b"fLaC", "audio/flac"))
+    run(s.delete_prefix("org/x/s/1"))
+    for k in ("org/x/s/1/audio/00001-ab.flac", "org/x/s/1/events/00001-cd.jsonl"):
+        with pytest.raises((KeyError, FileNotFoundError, ApiError)):
+            run(s.get(k))
+    assert run(s.get("org/x/s/10/audio/00001-ef.flac")) == b"fLaC"
+    run(s.delete_prefix("org/x/s/1"))  # nothing left: a no-op
+
+
+def test_delete_prefix_memory_and_file(tmp_path):
+    for s in (MemoryStore(), FileStore(tmp_path)):
+        delete_prefix_contract(s)
+
+
+@mock_aws
+def test_delete_prefix_s3():
+    client = boto3.client("s3", region_name="us-east-1")
+    client.create_bucket(Bucket="fv-audio")
+    delete_prefix_contract(S3Store("fv-audio", endpoint=None, region="us-east-1", access_key_id=None,
+                                   secret_access_key=None, client=client))
+
+
 @mock_aws
 def test_s3_store_failure_is_503():
     client = boto3.client("s3", region_name="us-east-1")  # bucket missing
