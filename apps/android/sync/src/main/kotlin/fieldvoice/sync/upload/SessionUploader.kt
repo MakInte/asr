@@ -160,7 +160,22 @@ class SessionUploader(
         }
 
         /** `open.json`, with `urgent_hint` if the row turned urgent after the start (T3.6). */
+        /**
+         * Before every request: the lease is still ours, and the Session is still to be uploaded. One
+         * discarded meanwhile ("cancel recording", Trash) gets nothing more sent (red team).
+         */
+        private suspend fun stillOurs(): SyncOutcome? {
+            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            val status = repo.get(id)?.status
+            if (status !in SessionLifecycle.UPLOADABLE) {
+                log("$id: $status while uploading; stopped")
+                return SyncOutcome.Done
+            }
+            return null
+        }
+
         private suspend fun openSession(): SyncOutcome? {
+            stillOurs()?.let { return it }
             val urgent = repo.get(id)?.urgentHint == true
             val body = if (urgent && open.urgentHint != true) open.copy(urgentHint = true) else open
             return when (val r = call { client.putSession(body) }) {
@@ -178,7 +193,7 @@ class SessionUploader(
             val bytes = liveEvents(id)?.takeIf { it.isNotEmpty() } ?: return null
             val sha = sha256Hex(bytes)
             if (repo.file(id, PARTIAL_EVENTS_NAME)?.sha256 == sha) return null
-            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            stillOurs()?.let { return it }
             return when (val r = call { client.putPartialEvents(id, bytes) }) {
                 is ApiResult.Ok -> { repo.markFileUploaded(id, PARTIAL_EVENTS_NAME, sha, bytes.size.toLong()); null }
                 is ApiFailure -> when (RetryTable.decide(UploadStep.EVENTS, r)) {
@@ -198,7 +213,7 @@ class SessionUploader(
         }
 
         private suspend fun uploadChunk(c: AudioChunkEntity, all: List<AudioChunkEntity>): SyncOutcome? {
-            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            stillOurs()?.let { return it }
             val name = c.flacPath ?: CHUNK_NAME.format(c.seq)
             val hardened = store.encFor(sid) != null
             val bytes = if (hardened) {
@@ -232,7 +247,7 @@ class SessionUploader(
             val name = EVENTS_PART_NAME.format(part)
             val sha = sha256Hex(bytes)
             if (!force && repo.file(id, name)?.sha256 == sha) return null
-            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            stillOurs()?.let { return it }
             return when (val r = call { client.putEvents(id, part, bytes) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, name, sha, bytes.size.toLong()); null }
                 is UploadResult.Conflict -> fail(SessionStatus.UPLOADING, "409 ${r.problem?.code ?: "conflict"} on events part $part", bug = true)
@@ -253,7 +268,7 @@ class SessionUploader(
                 repo.markFileUploaded(id, TRAIL_NAME, sha, 0)
                 return null
             }
-            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            stillOurs()?.let { return it }
             return when (val r = call { client.putTrailBatch(m.device.deviceId, id, points) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, TRAIL_NAME, sha, bytes.size.toLong()); null }
                 is UploadResult.Conflict -> fail(SessionStatus.UPLOADING, "409 ${r.problem?.code ?: "conflict"} on the trail batch", bug = true)
@@ -277,7 +292,7 @@ class SessionUploader(
                 return null
             }
             if (repo.file(id, DRAFT_NAME)?.sha256 == sha) return null
-            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            stillOurs()?.let { return it }
             return when (val r = call { client.putDraft(id, bytes) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, DRAFT_NAME, sha, bytes.size.toLong()); null }
                 is UploadResult.Conflict -> { log("$id: draft refused (409 ${r.problem?.code ?: "conflict"})"); null }
@@ -291,7 +306,7 @@ class SessionUploader(
         }
 
         private suspend fun finalize(m: SessionManifest, parts: List<ByteArray>, resent: Boolean = false): SyncOutcome {
-            if (!repo.renewLease(id, owner)) return SyncOutcome.Leased
+            stillOurs()?.let { return it }
             // Only the commit needs it: chunks go up before enrolment finishes pinning anything.
             signer = trust() ?: return SyncOutcome.WaitForSignIn("no device key or pinned receipt key yet")
             val jws = try {

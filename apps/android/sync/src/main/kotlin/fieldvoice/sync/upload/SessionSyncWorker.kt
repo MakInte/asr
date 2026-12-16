@@ -28,7 +28,12 @@ import java.util.concurrent.TimeUnit
  * factory, so they look it up here.
  */
 object SyncWorkers {
-    class Graph(val uploader: SessionUploader, val scheduler: WorkUploadScheduler)
+    class Graph(
+        val uploader: SessionUploader,
+        val scheduler: WorkUploadScheduler,
+        /** Cancels discarded Sessions on the server ([CancelSessionWorker]). */
+        val canceller: SessionCanceller? = null,
+    )
 
     /** Built lazily on the worker's thread (opening the encrypted database unwraps a Keystore key). */
     @Volatile var graph: (() -> Graph)? = null

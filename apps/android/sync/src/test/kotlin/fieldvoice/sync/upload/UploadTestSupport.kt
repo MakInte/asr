@@ -220,6 +220,8 @@ class FakeApi : Dispatcher() {
     val encryptedChunks = ConcurrentHashMap<String, MutableSet<Int>>()
     /** Every phone metrics batch (T5.18), as sent. */
     val metricBatches = CopyOnWriteArrayList<String>()
+    /** Sessions cancelled by `DELETE /sessions/{sid}` (red team): their stored parts are gone. */
+    val cancelled = ConcurrentHashMap.newKeySet<String>()
     /** "METHOD path" of every request, in arrival order. */
     val log = CopyOnWriteArrayList<String>()
     val requests = CopyOnWriteArrayList<RecordedRequest>()
@@ -284,6 +286,19 @@ class FakeApi : Dispatcher() {
         val seg = req.url.pathSegments.drop(2) // after api/v1
         val body = req.body?.toByteArray() ?: ByteArray(0)
         return when {
+            // cancelSession, as the API answers it: 200 while receiving (repeats too), 404 never seen, 409 finalized.
+            seg.size == 2 && seg[0] == "sessions" && req.method == "DELETE" -> {
+                val sid = seg[1]
+                when {
+                    finalized.containsKey(sid) -> json(409, problem(409, "invalid_transition"))
+                    opens.containsKey(sid) || sid in cancelled -> {
+                        cancelled += sid
+                        opens.remove(sid); chunks.remove(sid); parts.remove(sid); partials.remove(sid)
+                        json(200, """{"status":"cancelled"}""")
+                    }
+                    else -> json(404, problem(404, "not_found"))
+                }
+            }
             seg.size == 2 && seg[0] == "sessions" && req.method == "PUT" -> {
                 val o = FieldVoiceJson.decodeFromString(SessionOpen.serializer(), String(body))
                 if (o.device.deviceId != DEVICE) return json(403, problem(403, "device_not_owned"))
