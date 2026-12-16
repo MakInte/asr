@@ -316,7 +316,12 @@ object CaptureSdk {
      */
     internal class Uploads(app: Application, store: SessionFileStore, security: AndroidSecurity, config: CaptureSdkConfig) {
         val repo: SessionRepository by lazy {
-            SessionRepository(FieldVoiceDatabase.open(app, security.database.supportFactory()), onIllegal = { config.telemetry.event("session_transition_illegal", mapOf("detail" to it)) })
+            SessionRepository(
+                FieldVoiceDatabase.open(app, security.database.supportFactory()),
+                // Red team: in hardened mode report text, revisions, drafts and fixes are sealed to K_read.
+                fields = security.fields,
+                onIllegal = { config.telemetry.event("session_transition_illegal", mapOf("detail" to it)) },
+            )
         }
         val index = RoomSessionIndex(
             { repo }, store,
@@ -490,6 +495,10 @@ object CaptureSdk {
                 recoveryGate.release()
             }
             runCatching { MaintenanceWork.schedule(app) }.onFailure { config.telemetry.error("maintenance_schedule_failed", it) }
+            // Red team: rows stored in the clear before hardened mode was on are sealed now (no unlock needed).
+            runCatching { runBlocking { uploads.repo.sealPlaintext() } }
+                .onSuccess { n -> if (n > 0) config.telemetry.event("db_rows_sealed", mapOf("rows" to n)) }
+                .onFailure { config.telemetry.error("db_seal_failed", it) }
             refreshSessions()
         }
     }

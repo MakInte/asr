@@ -1,9 +1,12 @@
 package fieldvoice.security
 
 import android.content.Context
+import android.app.KeyguardManager
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import fieldvoice.core.security.DatabaseKeyProvider
+import fieldvoice.core.security.FieldCipher
 import fieldvoice.core.security.FileCipher
+import fieldvoice.core.security.PlaintextFieldCipher
 import fieldvoice.core.security.SecretStore
 import fieldvoice.core.security.UploadRecipient
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
@@ -54,6 +57,11 @@ class AndroidSecurity private constructor(
     val secrets: EncryptedSecretStore,
     /** New Session keys are sealed to K_read and the org's upload key when one is pinned (T5.7). */
     val hardened: Boolean,
+    /**
+     * The database's content columns (red team): in hardened mode sealed again to K_read, since the
+     * SQLCipher key opens on a locked phone. Baseline: [PlaintextFieldCipher].
+     */
+    val fields: FieldCipher,
 ) {
     val fileCipher: FileCipher = StreamingFileCipher(keys)
     val database = SqlCipherDatabaseKeyProvider(keys)
@@ -77,7 +85,14 @@ class AndroidSecurity private constructor(
             } else {
                 null
             }
-            return AndroidSecurity(TinkKeyProvider(root, wrapping, user, hardened = hardened), secrets, hardened != null)
+            // The same switch as the Session keys: hardened once the org's upload key is pinned.
+            val fields = if (hardened != null) {
+                val keyguard = app.getSystemService(KeyguardManager::class.java)
+                SealedFieldCipher(hardened.read, enabled = { hardened.upload() != null }, deviceLocked = { keyguard?.isDeviceLocked ?: true })
+            } else {
+                PlaintextFieldCipher
+            }
+            return AndroidSecurity(TinkKeyProvider(root, wrapping, user, hardened = hardened), secrets, hardened != null, fields)
         }
     }
 }
