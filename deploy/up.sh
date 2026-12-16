@@ -3,6 +3,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 [[ -e .env ]] || ./gen-env.sh
+# A copied .env.example has known secrets (the Keycloak admin, the S3 keys, the receipt key): refuse it.
+placeholders=$(grep -E '^[A-Z0-9_]+=(change-me|GK0{24}|0{64})([[:space:]]|$)' .env | cut -d= -f1 || true)
+if [[ -n "$placeholders" ]]; then
+  echo "deploy/.env still has example values for: $(echo $placeholders)" >&2
+  echo "run deploy/gen-env.sh (after moving the old .env away) or set them to random values" >&2
+  exit 1
+fi
 docker compose up -d --build "$@"
 ./garage-init.sh
 port=$(grep -E '^FV_HTTP_PORT=' .env | cut -d= -f2); port=${port%%[[:space:]#]*}
