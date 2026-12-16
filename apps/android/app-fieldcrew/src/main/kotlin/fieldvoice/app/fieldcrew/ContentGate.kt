@@ -28,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import fieldvoice.app.fieldcrew.auth.AuthGraph
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.core.security.GateState
+import fieldvoice.core.security.ReadGateConfig
 import fieldvoice.ui.security.ReadGateLabels
 import fieldvoice.ui.security.ReadGateLocked
 import kotlinx.coroutines.Dispatchers
@@ -90,6 +91,10 @@ fun ContentGate(refreshKey: Any?, onBack: () -> Unit, modifier: Modifier = Modif
                 tryNow = stringResource(R.string.gate_try_now),
                 captureContinues = stringResource(R.string.gate_capture_continues),
                 back = stringResource(R.string.gate_back),
+                // The app keeps the SDK's default threshold (CaptureSdkConfig.readGate).
+                offlineWhy = (ReadGateConfig().offlineLockMs / ReadGateConfig.DAY_MS).toInt().let { d ->
+                    context.resources.getQuantityString(R.plurals.gate_offline_why, d, d)
+                },
             ),
             onUnlock = {
                 context.activity()?.let { a ->

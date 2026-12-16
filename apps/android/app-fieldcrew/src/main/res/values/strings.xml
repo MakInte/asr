@@ -104,8 +104,12 @@
     <string name="gate_no_lock_screen">Set a screen lock on this phone to see reports.</string>
     <string name="gate_set_lock">Set screen lock</string>
     <plurals name="gate_offline">
-        <item quantity="one">This phone hasn\'t reached the server in %1$d day. Connect to the internet to see reports.</item>
-        <item quantity="other">This phone hasn\'t reached the server in %1$d days. Connect to the internet to see reports.</item>
+        <item quantity="one">This phone hasn\'t reached the office server in %1$d day. Connect to the internet to see reports.</item>
+        <item quantity="other">This phone hasn\'t reached the office server in %1$d days. Connect to the internet to see reports.</item>
+    </plurals>
+    <plurals name="gate_offline_why">
+        <item quantity="one">For security, reports on this phone lock after %1$d day without reaching the office server.</item>
+        <item quantity="other">For security, reports on this phone lock after %1$d days without reaching the office server.</item>
     </plurals>
     <string name="gate_try_now">Try now</string>
     <string name="gate_capture_continues">Recording and sending reports keep working.</string>

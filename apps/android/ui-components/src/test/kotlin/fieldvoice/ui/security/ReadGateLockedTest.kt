@@ -35,10 +35,11 @@ class ReadGateLockedTest {
         unlock = "Unlock",
         noLockScreen = "Set a screen lock on this phone to see reports.",
         setScreenLock = "Set screen lock",
-        offline = { "This phone hasn't reached the server in $it days. Connect to the internet to see reports." },
+        offline = { "This phone hasn't reached the office server in $it days. Connect to the internet to see reports." },
         tryNow = "Try now",
         captureContinues = "Recording and sending reports keep working.",
         back = "Back",
+        offlineWhy = "For security, reports on this phone lock after 7 days without reaching the office server.",
     )
     private val clicks = mutableListOf<String>()
 
@@ -72,6 +73,7 @@ class ReadGateLockedTest {
     @Test fun `offline counts whole days and a PIN isn't offered`() {
         show(GateState.Offline(8 * 24 * 60 * 60_000L + 5_000))
         compose.onNodeWithText(labels.offline(8)).assertExists()
+        compose.onNodeWithText(labels.offlineWhy).assertExists()
         compose.onNodeWithTag(ReadGateTags.UNLOCK).assertDoesNotExist()
         compose.onNodeWithTag(ReadGateTags.TRY_NOW).performClick()
         assertEquals(listOf("try"), clicks)

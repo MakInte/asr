@@ -35,6 +35,8 @@ data class ReadGateLabels(
     /** Under every state: recording goes on. */
     val captureContinues: String,
     val back: String,
+    /** Under the offline reason: why the phone locks at all (it isn't a fault). Empty hides it. */
+    val offlineWhy: String = "",
 )
 
 object ReadGateTags {
@@ -80,6 +82,7 @@ fun ReadGateLocked(
             }
             is GateState.Offline -> {
                 Text(labels.offline(state.sinceMs / DAY_MS), style = MaterialTheme.typography.bodyLarge)
+                if (labels.offlineWhy.isNotEmpty()) Text(labels.offlineWhy, style = MaterialTheme.typography.bodyMedium)
                 Button(onTryNow, target.testTag(ReadGateTags.TRY_NOW), enabled = !busy) { Text(labels.tryNow) }
             }
         }
