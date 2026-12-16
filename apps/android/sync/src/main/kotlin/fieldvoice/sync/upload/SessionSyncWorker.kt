@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import fieldvoice.core.model.session.SessionLifecycle
 import fieldvoice.storage.db.SessionRepository
+import fieldvoice.sync.api.RetryAfter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -60,14 +61,16 @@ class WorkUploadScheduler(
     }
 
     /** [delayMs] > 0 (a `Retry-After`) can't be expedited: expedited work never waits. */
-    fun enqueue(id: String, urgent: Boolean, delayMs: Long = 0, policy: ExistingWorkPolicy? = null) {
+    fun enqueue(id: String, urgent: Boolean, delayMs: Long = 0, policy: ExistingWorkPolicy? = null, throttled: Int = 0) {
         val p = policy ?: if (urgent && delayMs == 0L) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE
-        workManager().enqueueUniqueWork(uniqueName(id), p, request(id, urgent, delayMs, wifiOnly()))
+        workManager().enqueueUniqueWork(uniqueName(id), p, request(id, urgent, delayMs, wifiOnly(), throttled))
     }
 
     companion object {
         const val KEY_SID = "sid"
         const val KEY_URGENT = "urgent"
+        /** Throttled answers (`Retry-After`) before this run: they count as attempts for the backoff. */
+        const val KEY_THROTTLED = "throttled"
         const val TAG = "fv-sync"
         const val NORMAL_BACKOFF_S = 30L
         const val URGENT_BACKOFF_S = 10L
@@ -78,10 +81,12 @@ class WorkUploadScheduler(
         fun forContext(context: Context, repo: SessionRepository, wifiOnly: () -> Boolean = { false }) =
             WorkUploadScheduler({ WorkManager.getInstance(context.applicationContext) }, repo, wifiOnly)
 
-        fun request(id: String, urgent: Boolean, delayMs: Long = 0, wifiOnly: Boolean = false): OneTimeWorkRequest {
+        fun backoffMs(urgent: Boolean) = (if (urgent) URGENT_BACKOFF_S else NORMAL_BACKOFF_S) * 1000
+
+        fun request(id: String, urgent: Boolean, delayMs: Long = 0, wifiOnly: Boolean = false, throttled: Int = 0): OneTimeWorkRequest {
             val network = if (wifiOnly && !urgent) NetworkType.UNMETERED else NetworkType.CONNECTED
             return OneTimeWorkRequestBuilder<SessionSyncWorker>()
-                .setInputData(workDataOf(KEY_SID to id, KEY_URGENT to urgent))
+                .setInputData(workDataOf(KEY_SID to id, KEY_URGENT to urgent, KEY_THROTTLED to throttled))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, if (urgent) URGENT_BACKOFF_S else NORMAL_BACKOFF_S, TimeUnit.SECONDS)
                 .addTag(TAG)
@@ -100,7 +105,10 @@ class WorkUploadScheduler(
  *
  * Result: success when done, still recording with nothing pending, or permanently failed (the row says
  * FAILED); retry for transient errors, a missing credential (stays queued until sign-in) or a lease the
- * in-service uploader holds. A `Retry-After` is honoured by appending a delayed run and succeeding.
+ * in-service uploader holds. A `Retry-After` is honoured by appending a delayed run and succeeding; the
+ * delay is clamped by [RetryAfter.delayMs] and the throttle counts as an attempt (carried in
+ * [WorkUploadScheduler.KEY_THROTTLED]), so a server can neither make the phone hammer it nor park the
+ * upload for days.
  * If the system stops the worker (constraints, Android 16 job quota) the coroutine is cancelled, the HTTP
  * call interrupted and the lease released; WorkManager reschedules it.
  */
@@ -113,8 +121,10 @@ class SessionSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
             SyncOutcome.Done, SyncOutcome.MoreLater, is SyncOutcome.Failed -> Result.success()
             is SyncOutcome.Retry -> {
                 val after = out.afterMs
-                if (after != null && after > 0) {
-                    graph.scheduler.enqueue(id, urgent, delayMs = after, policy = ExistingWorkPolicy.APPEND_OR_REPLACE)
+                if (after != null) {
+                    val attempt = runAttemptCount + inputData.getInt(WorkUploadScheduler.KEY_THROTTLED, 0)
+                    val delay = RetryAfter.delayMs(after, WorkUploadScheduler.backoffMs(urgent), attempt)
+                    graph.scheduler.enqueue(id, urgent, delayMs = delay, policy = ExistingWorkPolicy.APPEND_OR_REPLACE, throttled = attempt + 1)
                     Result.success()
                 } else {
                     Result.retry()

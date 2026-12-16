@@ -22,7 +22,9 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import fieldvoice.storage.db.SessionRepository
+import fieldvoice.sync.api.RetryAfter
 import fieldvoice.sync.result.AndroidReviewNotifier
 import fieldvoice.sync.upload.QuietForeground
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +48,8 @@ object RevisionWorkers {
  * - [kick]: a revision was written. `APPEND_OR_REPLACE`, so a run that is sending finishes and another
  *   follows. An urgent one (a confirm or escalation of an urgent report) is expedited and `REPLACE`s,
  *   so it never waits behind a backoff; a run cut mid-request is safe, since a resend is a replay.
- * - [later]: the server asked for a delay (`Retry-After`).
+ * - [later]: the server asked for a delay (`Retry-After`, clamped by [RetryAfter.delayMs]; the throttle
+ *   counts as an attempt so the delay grows).
  * - [kickIfPending]: the sweep (08 §3.5 (e)) and startup: only when something is unsent. After a
  *   sign-in it replaces the run waiting out a backoff for the credential.
  */
@@ -59,7 +62,8 @@ class RevisionOutboxScheduler(
     fun kick(expedited: Boolean, replace: Boolean = expedited) =
         workManager().enqueueUniqueWork(UNIQUE, if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE, request(expedited = expedited))
 
-    fun later(delayMs: Long) = workManager().enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.APPEND_OR_REPLACE, request(delayMs = delayMs))
+    fun later(delayMs: Long, throttled: Int = 0) =
+        workManager().enqueueUniqueWork(UNIQUE, ExistingWorkPolicy.APPEND_OR_REPLACE, request(delayMs = delayMs, throttled = throttled))
 
     fun kickIfPending(replace: Boolean = false) {
         scope.launch { if (repo().pendingRevisions().isNotEmpty()) kick(expedited = false, replace = replace) }
@@ -69,13 +73,16 @@ class RevisionOutboxScheduler(
         const val UNIQUE = "revisions"
         const val TAG = "fv-revisions"
         const val BACKOFF_S = 10L
+        /** Throttled answers (`Retry-After`) before this run: they count as attempts for the backoff. */
+        const val KEY_THROTTLED = "throttled"
 
         fun forContext(context: Context, repo: () -> SessionRepository) =
             RevisionOutboxScheduler({ WorkManager.getInstance(context.applicationContext) }, repo)
 
         /** Expedited only without a delay: expedited work never waits. */
-        fun request(delayMs: Long = 0, expedited: Boolean = false): OneTimeWorkRequest =
+        fun request(delayMs: Long = 0, expedited: Boolean = false, throttled: Int = 0): OneTimeWorkRequest =
             OneTimeWorkRequestBuilder<RevisionOutboxWorker>()
+                .setInputData(workDataOf(KEY_THROTTLED to throttled))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_S, TimeUnit.SECONDS)
                 .addTag(TAG)
@@ -101,8 +108,9 @@ class RevisionOutboxWorker(context: Context, params: WorkerParameters) : Corouti
             OutboxRun.Outcome.Drained -> Result.success()
             is OutboxRun.Outcome.Retry -> {
                 val after = o.afterMs
-                if (after != null && after > 0) {
-                    graph.scheduler.later(after)
+                if (after != null) {
+                    val attempt = runAttemptCount + inputData.getInt(RevisionOutboxScheduler.KEY_THROTTLED, 0)
+                    graph.scheduler.later(RetryAfter.delayMs(after, RevisionOutboxScheduler.BACKOFF_S * 1000, attempt), throttled = attempt + 1)
                     Result.success()
                 } else {
                     Result.retry()

@@ -124,7 +124,7 @@ class FetchResultWorkerTest {
         assertEquals(2, api.log.count { it == "GET /sessions/$sid/result" })
     }
 
-    @Test fun `a transient error backs off and a Retry-After reschedules without spending an attempt`() {
+    @Test fun `a transient error backs off and a Retry-After reschedules`() {
         val sid = phone.uploaded()
         api.results[sid] = Fixtures.bundle("cloud", sid)
         api.failNext("/result", 500, "boom")
@@ -145,6 +145,27 @@ class FetchResultWorkerTest {
         runFetches(other)
         awaitTrue("the Retry-After poll") { infos(other).any { it.state == WorkInfo.State.ENQUEUED } }
         assertEquals(90_000, infos(other).single { it.state == WorkInfo.State.ENQUEUED }.initialDelayMillis)
+    }
+
+    @Test fun `a throttled fetch spends an attempt, so Retry-After 1 can't make it poll forever`() {
+        val sid = phone.uploaded()
+        api.results[sid] = Fixtures.bundle("cloud", sid)
+        repeat(FetchResultWorker.MAX_ATTEMPTS + 2) { api.failNext("/result", 429, "rate_limited", retryAfter = 1) }
+        scheduler.now(sid, expedited = false)
+        val delays = mutableListOf<Long>()
+        repeat(FetchResultWorker.MAX_ATTEMPTS + 1) { i ->
+            awaitTrue("run $i enqueued") { infos(sid).any { it.state == WorkInfo.State.ENQUEUED } }
+            val next = infos(sid).single { it.state == WorkInfo.State.ENQUEUED }
+            delays += next.initialDelayMillis
+            driver.setAllConstraintsMet(next.id)
+            driver.setInitialDelayMet(next.id)
+            awaitTrue("run $i done") { wm.getWorkInfoById(next.id).get()!!.state == WorkInfo.State.SUCCEEDED && infos(sid).none { it.state == WorkInfo.State.BLOCKED } }
+        }
+        assertEquals(FetchResultWorker.MAX_ATTEMPTS, api.log.count { it == "GET /sessions/$sid/result" }, "the ninth run gives up without a request")
+        assertTrue(infos(sid).none { it.state == WorkInfo.State.ENQUEUED }, "nothing left queued")
+        // The backoff (20 s) doubles per throttled attempt up to 15 min, whatever the server asked for.
+        assertEquals(listOf(0L, 20_000, 40_000, 80_000, 160_000, 320_000, 640_000, 900_000, 900_000), delays)
+        assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
     }
 
     @Test fun `a sync push fetches every Session a result can change, and anything else is ignored`() {

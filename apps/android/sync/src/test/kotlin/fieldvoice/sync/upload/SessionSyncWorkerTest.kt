@@ -116,6 +116,26 @@ class SessionSyncWorkerTest {
         assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
     }
 
+    @Test fun `a throttled run counts as an attempt - Retry-After 1 still backs off and a year is cut to 15 minutes`() {
+        val sid = phone.record(chunks = 1)
+        phone.seal(sid)
+        repeat(3) { api.failNext("/chunks/1", 429, "rate_limited", retryAfter = 1) }
+        api.failNext("/chunks/1", 503, "unavailable", retryAfter = 31_536_000)
+        scheduler.kick(sid, urgent = false)
+        val delays = mutableListOf<Long>()
+        repeat(5) { i ->
+            awaitTrue("run $i enqueued") { infos(sid).any { it.state == WorkInfo.State.ENQUEUED } }
+            val next = infos(sid).single { it.state == WorkInfo.State.ENQUEUED }
+            delays += next.initialDelayMillis
+            driver.setAllConstraintsMet(next.id)
+            driver.setInitialDelayMet(next.id)
+            awaitState(next.id, WorkInfo.State.SUCCEEDED)
+            awaitTrue("run $i settled") { infos(sid).none { it.state == WorkInfo.State.BLOCKED } }
+        }
+        assertEquals(listOf(0L, 30_000, 60_000, 120_000, 900_000), delays)
+        assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
+    }
+
     @Test fun `a transient error retries with backoff and a missing credential keeps the work queued`() {
         val sid = phone.record(chunks = 1)
         phone.seal(sid)

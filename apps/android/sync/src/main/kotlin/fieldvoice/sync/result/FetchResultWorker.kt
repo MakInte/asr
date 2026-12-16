@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.storage.db.SessionRepository
+import fieldvoice.sync.api.RetryAfter
 import fieldvoice.sync.upload.QuietForeground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -64,8 +65,8 @@ class ResultFetchScheduler(
     fun now(sid: String, expedited: Boolean, policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) =
         enqueue(sid, policy, request(sid, expedited = expedited))
 
-    fun poll(sid: String, delayMs: Long, polls: Int) =
-        enqueue(sid, ExistingWorkPolicy.APPEND_OR_REPLACE, request(sid, delayMs = delayMs, polls = polls))
+    fun poll(sid: String, delayMs: Long, polls: Int, attempts: Int = 0) =
+        enqueue(sid, ExistingWorkPolicy.APPEND_OR_REPLACE, request(sid, delayMs = delayMs, polls = polls, attempts = attempts))
 
     /**
      * [includeReviewing]: also Sessions whose report is fetched but not done (a push may mean a supervisor
@@ -86,6 +87,8 @@ class ResultFetchScheduler(
     companion object {
         const val KEY_SID = "sid"
         const val KEY_POLLS = "polls"
+        /** Attempts spent by earlier runs (a throttled answer is an attempt), added to `runAttemptCount`. */
+        const val KEY_ATTEMPTS = "attempts"
         const val TAG = "fv-fetch"
         const val BACKOFF_S = 20L
 
@@ -98,9 +101,9 @@ class ResultFetchScheduler(
             ResultFetchScheduler({ WorkManager.getInstance(context.applicationContext) }, repo)
 
         /** Expedited only without a delay: expedited work never waits. */
-        fun request(sid: String, delayMs: Long = 0, expedited: Boolean = false, polls: Int = 0): OneTimeWorkRequest =
+        fun request(sid: String, delayMs: Long = 0, expedited: Boolean = false, polls: Int = 0, attempts: Int = 0): OneTimeWorkRequest =
             OneTimeWorkRequestBuilder<FetchResultWorker>()
-                .setInputData(workDataOf(KEY_SID to sid, KEY_POLLS to polls))
+                .setInputData(workDataOf(KEY_SID to sid, KEY_POLLS to polls, KEY_ATTEMPTS to attempts))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, BACKOFF_S, TimeUnit.SECONDS)
                 .addTag(TAG)
@@ -118,14 +121,16 @@ class ResultFetchScheduler(
  * ([ReviewNotifier]) only when no shift is running.
  *
  * Not ready → the next poll is appended with the server's delay, doubling per poll up to 15 min, for at
- * most [MAX_POLLS] polls. Transient errors → backoff (or the `Retry-After`); no credential → backoff
- * until it gives up after [MAX_ATTEMPTS] (sign-in, the sweep or a push restart it).
+ * most [MAX_POLLS] polls. Transient errors → backoff (or the `Retry-After`, clamped by
+ * [RetryAfter.delayMs] and spending an attempt); no credential → backoff until it gives up after
+ * [MAX_ATTEMPTS] (sign-in, the sweep or a push restart it).
  */
 class FetchResultWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val sid = inputData.getString(ResultFetchScheduler.KEY_SID) ?: return Result.failure()
         val polls = inputData.getInt(ResultFetchScheduler.KEY_POLLS, 0)
-        if (runAttemptCount >= MAX_ATTEMPTS) return Result.success()
+        val spent = runAttemptCount + inputData.getInt(ResultFetchScheduler.KEY_ATTEMPTS, 0)
+        if (spent >= MAX_ATTEMPTS) return Result.success()
         val graph = ResultWorkers.graph?.invoke() ?: return Result.retry()
         return when (val out = graph.fetcher.fetchOnce(sid)) {
             is FetchOutcome.Stored -> {
@@ -138,8 +143,9 @@ class FetchResultWorker(context: Context, params: WorkerParameters) : CoroutineW
             }
             is FetchOutcome.Retry -> {
                 val after = out.afterMs
-                if (after != null && after > 0) {
-                    graph.scheduler.poll(sid, after, polls)
+                if (after != null) {
+                    val delay = RetryAfter.delayMs(after, ResultFetchScheduler.BACKOFF_S * 1000, spent)
+                    graph.scheduler.poll(sid, delay, polls, attempts = spent + 1)
                     Result.success()
                 } else {
                     Result.retry()
