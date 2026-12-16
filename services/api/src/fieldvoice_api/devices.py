@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.session import TrailPoint, dump
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from . import audit
 from .attestation import StatusUnavailable, Verdict
 from .auth import READ, UPLOAD
 from .db import Database, Principal
@@ -119,22 +120,35 @@ async def register_device(request: Request, p: Principal = Depends(require(READ,
     attestation = {"chain": reg.attestation_chain, "verdict": verdict.summary()} if reg.attestation_chain else \
         {"verdict": verdict.summary()}
 
-    async with database.as_principal(p, rid) as conn:
-        row = await (await conn.execute(
-            """INSERT INTO app.device (org_id, user_id, install_id, platform, manufacturer, model, os_sdk,
-                   app_version, public_key, attestation, attestation_status, push_token)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-               ON CONFLICT (org_id, install_id) DO NOTHING RETURNING id, enrolled_at, jkt""",
-            (p.org_id, p.user_id, reg.install_id, reg.platform, reg.manufacturer, reg.model, reg.os_sdk,
-             reg.app_version, spki, psycopg.types.json.Jsonb(attestation), status, reg.fcm_token))).fetchone()
-        if row is None:  # a concurrent registration of this install won
-            return await confirm_existing(conn, request, p, await existing_device(conn, reg.install_id))
-        # Raising in either rolls the insert back, and with it the override's use.
-        if status == "override":
-            await use_override(conn, reg.install_id, row["id"], verdict)
-        check_dpop_key(p, row["jkt"])
-        await refuse_revoked_key(conn, row["jkt"])
-        return JSONResponse(await device_view(conn, request, p, row), status_code=201)
+    try:
+        async with database.as_principal(p, rid) as conn:
+            row = await (await conn.execute(
+                """INSERT INTO app.device (org_id, user_id, install_id, platform, manufacturer, model, os_sdk,
+                       app_version, public_key, attestation, attestation_status, push_token)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (org_id, install_id) DO NOTHING RETURNING id, enrolled_at, jkt""",
+                (p.org_id, p.user_id, reg.install_id, reg.platform, reg.manufacturer, reg.model, reg.os_sdk,
+                 reg.app_version, spki, psycopg.types.json.Jsonb(attestation), status, reg.fcm_token))).fetchone()
+            if row is None:  # a concurrent registration of this install won
+                return await confirm_existing(conn, request, p, await existing_device(conn, reg.install_id))
+            # Raising in either rolls the insert back, and with it the override's use.
+            if status == "override":
+                await use_override(conn, reg.install_id, row["id"], verdict)
+            check_dpop_key(p, row["jkt"])
+            await refuse_revoked_key(conn, row["jkt"])
+            await audit.record(conn, p.org_id, str(p.user_id), "device.registered", str(row["id"]),
+                               {"install_id": reg.install_id, "attestation_status": status, "jkt": row["jkt"]}, rid)
+            return JSONResponse(await device_view(conn, request, p, row), status_code=201)
+    except RevokedKey as e:
+        # After the insert rolled back, so the attempt itself stays on record.
+        await audit.record_refusal(database, p, "device.revoked_key_refused", reg.install_id, {"jkt": e.jkt}, rid)
+        raise
+
+
+class RevokedKey(ApiError):
+    def __init__(self, jkt: str) -> None:
+        super().__init__(403, "device_revoked", "this device key was revoked; reinstall to enrol a new key")
+        self.jkt = jkt
 
 
 async def refuse_revoked_key(conn, jkt: str | None) -> None:
@@ -145,7 +159,7 @@ async def refuse_revoked_key(conn, jkt: str | None) -> None:
     revoked = await (await conn.execute(
         "SELECT 1 FROM app.device WHERE jkt = %s AND revoked_at IS NOT NULL LIMIT 1", (jkt,))).fetchone()
     if revoked is not None:
-        raise ApiError(403, "device_revoked", "this device key was revoked; reinstall to enrol a new key")
+        raise RevokedKey(jkt)
 
 
 async def existing_device(conn, install_id: str):

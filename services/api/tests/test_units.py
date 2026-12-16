@@ -145,6 +145,8 @@ def delete_prefix_contract(s) -> None:
             run(s.get(k))
     assert run(s.get("org/x/s/10/audio/00001-ef.flac")) == b"fLaC"
     run(s.delete_prefix("org/x/s/1"))  # nothing left: a no-op
+    assert run(s.list_prefix("org/x/s/1")) == []
+    assert run(s.list_prefix("org/x/s/10")) == ["org/x/s/10/audio/00001-ef.flac"]
 
 
 def test_delete_prefix_memory_and_file(tmp_path):
@@ -167,3 +169,15 @@ def test_s3_store_failure_is_503():
     with pytest.raises(ApiError) as e:
         run(s.ping())
     assert (e.value.status, e.value.code) == (503, "dependency_unavailable")
+
+
+@mock_aws
+def test_s3_put_locked_sets_compliance_retention():
+    """The audit anchor (audit.py): S3 Object Lock in compliance mode, so the head can't be rewritten."""
+    client = boto3.client("s3", region_name="us-east-1")
+    client.create_bucket(Bucket="fv-audit", ObjectLockEnabledForBucket=True)
+    s = S3Store("fv-audit", endpoint=None, region="us-east-1", access_key_id=None, secret_access_key=None,
+                client=client)
+    run(s.put_locked("audit-anchors/o/00000000000000000001.json", b"{}", "application/json", days=30))
+    head = client.head_object(Bucket="fv-audit", Key="audit-anchors/o/00000000000000000001.json")
+    assert head["ObjectLockMode"] == "COMPLIANCE" and head["ObjectLockRetainUntilDate"]

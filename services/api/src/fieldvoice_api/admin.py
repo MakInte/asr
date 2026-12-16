@@ -13,6 +13,10 @@
                                                  to the new file PEM (mode 0600), never the database
   fieldvoice-admin add-upload-key SLUG JSON      the org's next upload key from `fieldvoice-unwrap keygen`
                                                  ({kid, jwk}): public half only (T5.8)
+  fieldvoice-admin audit-verify SLUG             recompute the org's audit hash chain and check its anchors;
+                                                 exit 1 on a break
+  fieldvoice-admin audit-anchor SLUG             copy the chain head to the object store (audit-anchors/),
+                                                 under S3 Object Lock when FV_AUDIT_LOCK_DAYS is set
 """
 
 from __future__ import annotations
@@ -23,7 +27,14 @@ from pathlib import Path
 
 import psycopg
 
+from . import audit
+
 MIGRATIONS = Path(__file__).resolve().parent / "migrations"  # shipped inside the package
+
+
+def operator() -> str:
+    """Who ran the command, for the audit log."""
+    return "admin:" + (os.environ.get("SUDO_USER") or os.environ.get("USER") or "unknown")
 
 
 def migrate(url: str | None = None) -> None:
@@ -51,10 +62,11 @@ def require_dpop(slug: str, on: bool, url: str | None = None) -> None:
     """Sets the org's `dpop_required`: on, its API calls need DPoP-bound tokens with proofs (T5.2)."""
     with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"]) as conn, conn.transaction():
         conn.execute("SET LOCAL ROLE fv_owner")
-        cur = conn.execute("UPDATE app.org SET settings = settings || jsonb_build_object('dpop_required', %s) "
-                           "WHERE slug = %s", (on, slug))
-        if cur.rowcount != 1:
+        org = conn.execute("UPDATE app.org SET settings = settings || jsonb_build_object('dpop_required', %s) "
+                           "WHERE slug = %s RETURNING id", (on, slug)).fetchone()
+        if org is None:
             raise SystemExit(f"no org {slug!r}")
+        audit.record_sync(conn, org[0], operator(), "org.require_dpop", slug, {"on": on})
 
 
 def allow_unattested(slug: str, install_id: str, reason: str, granted_by: str | None = None,
@@ -73,6 +85,8 @@ def allow_unattested(slug: str, install_id: str, reason: str, granted_by: str | 
                WHERE app.attestation_override.used_at IS NULL""", (org[0], install_id, reason, who))
         if cur.rowcount != 1:
             raise SystemExit(f"the override for {install_id!r} was already used")
+        audit.record_sync(conn, org[0], operator(), "device.attestation_override_granted", install_id,
+                          {"reason": reason, "granted_by": who})
 
 
 def rotate_receipt_key(slug: str, secret: str | None = None, url: str | None = None) -> str:
@@ -105,6 +119,8 @@ def rotate_receipt_key(slug: str, secret: str | None = None, url: str | None = N
         kid = jwk_thumbprint(jwk)
         conn.execute("INSERT INTO app.receipt_key (org_id, version, kid, jwk, endorsement) VALUES (%s, %s, %s, %s, %s)",
                      (org_id, version, kid, json.dumps(jwk), endorsement(prev.private, prev.kid, org_id, version, jwk)))
+        audit.record_sync(conn, org_id, operator(), "org.receipt_key_rotated", kid,
+                          {"version": version, "endorsed_by": prev.kid})
         return kid
 
 
@@ -138,6 +154,7 @@ def create_upload_key(slug: str, pem_out: str, url: str | None = None) -> str:
             """INSERT INTO app.upload_key (org_id, version, kid, jwk)
                SELECT %s, coalesce(max(version), 0) + 1, %s, %s FROM app.upload_key WHERE org_id = %s""",
             (org[0], kid, json.dumps(jwk), org[0]))
+        audit.record_sync(conn, org[0], operator(), "org.upload_key_added", kid)
         return kid
 
 
@@ -165,7 +182,89 @@ def add_upload_key(slug: str, key_json: str, url: str | None = None) -> str:
             """INSERT INTO app.upload_key (org_id, version, kid, jwk)
                SELECT %s, coalesce(max(version), 0) + 1, %s, %s FROM app.upload_key WHERE org_id = %s""",
             (org[0], kid, json.dumps(jwk), org[0]))
+        audit.record_sync(conn, org[0], operator(), "org.upload_key_added", kid)
         return kid
+
+
+def _org(conn, slug: str):
+    org = conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,)).fetchone()
+    if org is None:
+        raise SystemExit(f"no org {slug!r}")
+    return org[0]
+
+
+def _objects(objects=None):
+    if objects is not None:
+        return objects
+    from .main import make_store
+    from .settings import Settings
+
+    return make_store(Settings())
+
+
+def anchor_prefix(org_id) -> str:
+    return f"audit-anchors/{org_id}"
+
+
+def audit_verify(slug: str, objects=None, url: str | None = None) -> tuple[int, list[str]]:
+    """(events checked, problems). A problem is a break in the chain or an anchor the chain no longer has."""
+    import asyncio
+    import json
+
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"], row_factory=dict_row) as conn, \
+            conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org_id = conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,)).fetchone()
+        if org_id is None:
+            raise SystemExit(f"no org {slug!r}")
+        org_id = org_id["id"]
+        rows = conn.execute("SELECT * FROM app.audit_event WHERE org_id = %s ORDER BY seq", (org_id,)).fetchall()
+    n, problem = audit.verify_rows(org_id, rows)
+    problems = [problem] if problem else []
+    store = _objects(objects)
+
+    async def anchors() -> list[dict]:
+        return [json.loads(await store.get(k)) for k in await store.list_prefix(anchor_prefix(org_id))]
+
+    hashes = {r["seq"]: bytes(r["hash"]).hex() for r in rows}
+    for a in asyncio.run(anchors()):
+        if a.get("org_id") != str(org_id):
+            problems.append(f"anchor {a.get('seq')} names another org")
+        elif a["seq"] not in hashes:
+            problems.append(f"anchor {a['seq']}: the chain no longer reaches it (events were removed)")
+        elif hashes[a["seq"]] != a["hash"]:
+            problems.append(f"anchor {a['seq']}: the chain's hash there differs (events were rewritten)")
+    return n, problems
+
+
+def audit_anchor(slug: str, objects=None, lock_days: int | None = None, url: str | None = None) -> dict | None:
+    """Writes the chain head {org_id, seq, hash, at} to `audit-anchors/<org>/<seq>.json`; None if no events."""
+    import asyncio
+    import json
+    from datetime import UTC, datetime
+
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"]) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org_id = _org(conn, slug)
+        head = conn.execute(audit.HEAD_SQL, (org_id,)).fetchone()
+    if head is None:
+        return None
+    anchor = {"org_id": str(org_id), "seq": head[0], "hash": bytes(head[1]).hex(),
+              "at": datetime.now(UTC).isoformat().replace("+00:00", "Z")}
+    key = f"{anchor_prefix(org_id)}/{head[0]:020d}.json"
+    body = json.dumps(anchor, sort_keys=True).encode()
+    if lock_days is None:
+        from .settings import Settings
+
+        lock_days = Settings().audit_lock_days
+    store = _objects(objects)
+    if lock_days:
+        asyncio.run(store.put_locked(key, body, "application/json", lock_days))
+    else:
+        asyncio.run(store.put(key, body, "application/json"))
+    return anchor
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -184,6 +283,16 @@ def main(argv: list[str] | None = None) -> int:
         print(add_upload_key(args[1], args[2]))
     elif args[:1] == ["create-upload-key"] and len(args) == 3:
         print(create_upload_key(args[1], args[2]))
+    elif args[:1] == ["audit-verify"] and len(args) == 2:
+        n, problems = audit_verify(args[1])
+        for p in problems:
+            print(p, file=sys.stderr)
+        print(f"{n} events, {'BROKEN' if problems else 'intact'}")
+        return 1 if problems else 0
+    elif args[:1] == ["audit-anchor"] and len(args) == 2:
+        import json
+
+        print(json.dumps(audit_anchor(args[1])))
     else:
         print(__doc__, file=sys.stderr)
         return 2

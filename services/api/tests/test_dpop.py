@@ -232,6 +232,9 @@ def test_a_revoked_key_cannot_enrol_again_under_a_new_install(client, superuser)
     assert err(c.call("POST", "/api/v1/devices", json=body)) == (403, "device_revoked")
     n = superuser.execute("SELECT count(*) FROM app.device WHERE install_id = %s", (body["install_id"],)).fetchone()[0]
     assert n == 0
+    assert superuser.execute(  # the attempt is on record, though the insert rolled back
+        "SELECT detail->>'jkt' FROM app.audit_event WHERE action = 'device.revoked_key_refused' AND subject = %s",
+        (body["install_id"],)).fetchone() == (c.key.jkt,)
     assert err(c.call("GET", sid_path(ulid()))) == (403, "device_revoked")
 
 

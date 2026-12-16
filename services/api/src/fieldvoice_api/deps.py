@@ -8,6 +8,7 @@ from uuid import UUID
 
 from fastapi import Depends, Request
 
+from . import audit
 from .auth import KNOWN_ROLES, Token, Verifier
 from .db import Database, Principal
 from .dpop import CHALLENGE, error
@@ -64,9 +65,12 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
         user = await (await conn.execute(
             "SELECT id, roles, status FROM app.app_user WHERE kc_sub = %s", (tok.sub,))).fetchone()
         if user is not None and list(user["roles"]) != roles:
+            before = list(user["roles"])
             user = await (await conn.execute(
                 "UPDATE app.app_user SET roles = %s WHERE id = %s RETURNING id, roles, status",
                 (roles, user["id"]))).fetchone()
+            await audit.record(conn, org_id, "idp", "user.roles_changed", str(user["id"]),
+                               {"from": before, "to": roles}, rid)
         if user is None:
             user = await (await conn.execute(
                 """INSERT INTO app.app_user (org_id, kc_sub, display_name, roles) VALUES (%s, %s, %s, %s)

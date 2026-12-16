@@ -130,7 +130,7 @@ def test_unknown_fixture_is_400(sworker):
 
 # ---- confirmations (R4) ----------------------------------------------------------------------
 
-def test_confirm_bumps_the_version_and_returns_the_report(sworker):
+def test_confirm_bumps_the_version_and_returns_the_report(sworker, superuser):
     sid, rpt = stub_report(sworker, "hazard-pin")
     r = confirm(sworker, rpt["id"], 1)
     assert r.status_code == 200, r.text
@@ -140,6 +140,9 @@ def test_confirm_bumps_the_version_and_returns_the_report(sworker):
     # confirming again is a no-op: same version
     again = confirm(sworker, rpt["id"], 2)
     assert again.status_code == 200 and again.json()["version"] == 2
+    logged = superuser.execute("SELECT action, detail->>'version' FROM app.audit_event WHERE subject = %s",
+                               (rpt["id"],)).fetchall()
+    assert logged == [("report.confirmation", "2")]
 
 
 def test_stale_if_match_is_412_with_the_current_report(sworker):

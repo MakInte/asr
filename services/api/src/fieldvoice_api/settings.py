@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     otel_endpoint: str | None = None
     otel_export_interval_ms: int = 10_000
 
+    # Audit anchors (audit.py, `fieldvoice-admin audit-anchor`): with a number of days, each anchor is written
+    # with S3 Object Lock in compliance mode for that long (the bucket needs Object Lock enabled).
+    audit_lock_days: int | None = None
+
     # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
     store: Literal["s3", "file"] = "s3"
     s3_endpoint: str | None = None

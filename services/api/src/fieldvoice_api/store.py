@@ -13,6 +13,8 @@ class ObjectStore(Protocol):
     async def put(self, key: str, data: bytes, content_type: str) -> None: ...
     async def get(self, key: str) -> bytes: ...
     async def delete_prefix(self, prefix: str) -> None: ...
+    async def list_prefix(self, prefix: str) -> list[str]: ...
+    async def put_locked(self, key: str, data: bytes, content_type: str, days: int) -> None: ...
     async def ping(self) -> None: ...
 
 
@@ -31,6 +33,14 @@ class MemoryStore:
     async def delete_prefix(self, prefix: str) -> None:
         for key in [k for k in self.objects if k.startswith(prefix + "/")]:
             del self.objects[key]
+
+    async def list_prefix(self, prefix: str) -> list[str]:
+        return sorted(k for k in self.objects if k.startswith(prefix + "/"))
+
+    async def put_locked(self, key: str, data: bytes, content_type: str, days: int) -> None:
+        if key in self.objects:
+            raise ValueError(f"{key} is locked")
+        self.objects[key] = data
 
     async def ping(self) -> None:
         return None
@@ -65,6 +75,20 @@ class FileStore:
         import shutil
 
         await asyncio.to_thread(shutil.rmtree, self._path(prefix), ignore_errors=True)
+
+    async def list_prefix(self, prefix: str) -> list[str]:
+        def walk() -> list[str]:
+            base = self._path(prefix)
+            if not base.is_dir():
+                return []
+            return sorted(f"{prefix}/{p.relative_to(base).as_posix()}" for p in base.rglob("*")
+                          if p.is_file() and not p.name.endswith(".part"))
+
+        return await asyncio.to_thread(walk)
+
+    async def put_locked(self, key: str, data: bytes, content_type: str, days: int) -> None:
+        # A directory can't hold a retention lock: development only, so it is a plain write.
+        await self.put(key, data, content_type)
 
     async def ping(self) -> None:
         await asyncio.to_thread(self.root.mkdir, parents=True, exist_ok=True)
@@ -111,6 +135,25 @@ class S3Store:
             if not keys:
                 return
             await self._call(self.client.delete_objects, Delete={"Objects": keys, "Quiet": True})
+
+    async def list_prefix(self, prefix: str) -> list[str]:
+        keys: list[str] = []
+        token: dict[str, str] = {}
+        while True:
+            page = await self._call(self.client.list_objects_v2, Prefix=prefix + "/", **token)
+            keys += [o["Key"] for o in page.get("Contents", [])]
+            if not page.get("IsTruncated"):
+                return sorted(keys)
+            token = {"ContinuationToken": page["NextContinuationToken"]}
+
+    async def put_locked(self, key: str, data: bytes, content_type: str, days: int) -> None:
+        """S3 Object Lock, compliance mode: nobody, the bucket owner included, can delete or overwrite the
+        object version before the date. The bucket must have been created with Object Lock enabled."""
+        from datetime import UTC, datetime, timedelta
+
+        until = datetime.now(UTC) + timedelta(days=days)
+        await self._call(self.client.put_object, Key=key, Body=data, ContentType=content_type,
+                         ObjectLockMode="COMPLIANCE", ObjectLockRetainUntilDate=until)
 
     async def ping(self) -> None:
         await self._call(self.client.head_bucket)

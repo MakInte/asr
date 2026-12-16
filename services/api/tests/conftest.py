@@ -142,7 +142,8 @@ def jwks() -> dict:
 
 ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-b"}},
               "C": {"org-c": {"id": "kc-org-c"}},
-              "D": {"org-d": {"id": "kc-org-d"}},  # seeded by test_dpop with no settings at all
+              "D": {"org-d": {"id": "kc-org-d"}},
+              "E": {"org-e": {"id": "kc-org-e"}},  # seeded by test_audit, which tampers with its chain  # seeded by test_dpop with no settings at all
               "R": {"org-r": {"id": "kc-org-r"}},  # seeded by test_signing, which rotates its receipt key
               "U": {"org-u": {"id": "kc-org-u"}}, "V": {"org-v": {"id": "kc-org-v"}}}  # test_signing's upload keys
 

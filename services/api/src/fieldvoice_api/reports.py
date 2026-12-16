@@ -21,6 +21,7 @@ from fieldvoice_core.review import GeoPoint, Report
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from . import audit
 from .auth import READ
 from .db import Database, Principal
 from .deps import db, require
@@ -149,6 +150,8 @@ async def save(conn, p: Principal, row, *, kind: str, raw: Any, digest: bytes, k
            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
         (row["org_id"], row["id"], new["version"], kind, p.user_id, key, digest, Jsonb(raw), Jsonb(before),
          Jsonb(render(new)), rerun))).fetchone()
+    await audit.record(conn, row["org_id"], str(p.user_id), f"report.{kind}", row["id"],
+                       {"version": new["version"], "revision_id": str(rev["id"]), "request_sha256": digest.hex()})
     return new, rev["id"]
 
 
