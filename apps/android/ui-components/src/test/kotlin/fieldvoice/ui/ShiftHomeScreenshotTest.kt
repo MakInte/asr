@@ -1,0 +1,106 @@
+package fieldvoice.ui
+
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import com.github.takahirom.roborazzi.captureRoboImage
+import fieldvoice.capture.sdk.Preflight
+import fieldvoice.capture.sdk.SessionSummary
+import fieldvoice.capture.sdk.ShiftUiState
+import fieldvoice.capture.sdk.UiPhase
+import fieldvoice.ui.review.Targets
+import fieldvoice.ui.theme.FieldVoiceContrast
+import fieldvoice.ui.theme.FieldVoiceTheme
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.util.Locale
+import java.util.TimeZone
+
+/** The home screen (ShiftHome) off, listening and recording; captured like the review screens. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w400dp-h900dp-mdpi", sdk = [35])
+class ShiftHomeScreenshotTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Before fun fixedClock() {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Chicago"))
+        Locale.setDefault(Locale.US)
+    }
+
+    private fun show(
+        state: ShiftUiState,
+        preflight: Preflight = Preflight(emptyList(), emptyList()),
+        contrast: FieldVoiceContrast = FieldVoiceContrast.LIGHT,
+    ) = compose.setContent {
+        FieldVoiceTheme(contrast) {
+            Surface(color = MaterialTheme.colorScheme.background) {
+                ShiftHome(
+                    state = state,
+                    sessions = HomeFixtures.SESSIONS,
+                    preflight = preflight,
+                    labels = HomeFixtures.LABELS,
+                    elapsedRealtimeMs = { 72_000L },
+                    onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = {},
+                )
+            }
+        }
+    }
+
+    @Test fun `off`() {
+        show(ShiftUiState(UiPhase.OFF))
+        capture("home_off")
+    }
+
+    @Test fun `off with permissions missing`() {
+        show(ShiftUiState(UiPhase.OFF), Preflight(listOf("android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS"), emptyList()))
+        capture("home_off_missing")
+    }
+
+    @Test fun `listening`() {
+        show(ShiftUiState(UiPhase.LISTENING, shiftId = "sh1"))
+        capture("home_listening")
+    }
+
+    @Test fun `recording`() {
+        show(ShiftUiState(UiPhase.RECORDING, shiftId = "sh1", sessionId = "s9", recordingSinceElapsedMs = 0L))
+        capture("home_recording")
+    }
+
+    @Test fun `recording high contrast`() {
+        show(ShiftUiState(UiPhase.RECORDING, shiftId = "sh1", sessionId = "s9", recordingSinceElapsedMs = 0L), contrast = FieldVoiceContrast.HIGH)
+        capture("home_recording_high")
+    }
+
+    private fun capture(name: String) {
+        Targets.assertAllClickable(compose)
+        compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
+    }
+}
+
+object HomeFixtures {
+    /** 2026-12-15 9:19 AM Central. */
+    private const val T0 = 1_797_347_940_000L
+
+    val SESSIONS = listOf(
+        SessionSummary("01JF0000000000000000000002", "sh1", T0 + 40 * 60_000L, 23_000L, 1, "wake_word", "silence_timeout"),
+        SessionSummary("01JF0000000000000000000001", "sh1", T0, 65_000L, 3, "app_button", "button"),
+    )
+
+    val LABELS = ShiftHomeLabels(
+        off = "Shift not started", listening = "Shift on", recording = "Recording", paused = "Listening paused",
+        startShift = "Start shift", stopShift = "Stop shift", record = "Record", stopRecording = "Stop recording",
+        grantPermissions = "Allow notifications and microphone", missingPrefix = "Needed before a shift:",
+        locationWarning = "Location is off: reports will have no position.",
+        sessionsTitle = "Recordings on this phone", noSessions = "None yet",
+        pause = "Pause 15 min", resume = "Resume",
+        hazard = "Hazard", markUrgent = "Mark urgent", urgent = "Urgent. Sending while you record.",
+        wifiOnly = "Upload on Wi-Fi only (urgent reports always send)",
+    )
+}

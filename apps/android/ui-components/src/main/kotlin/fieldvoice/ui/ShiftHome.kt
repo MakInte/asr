@@ -1,6 +1,7 @@
 package fieldvoice.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.Preflight
 import fieldvoice.capture.sdk.SessionSummary
@@ -142,9 +144,13 @@ fun ShiftHome(
             }
         }
         if (labels.wifiOnly.isNotEmpty()) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            // The whole row toggles: a glove can't hit the switch's own 32 dp.
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(wifiOnly, role = Role.Switch, onValueChange = onWifiOnly),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(labels.wifiOnly, Modifier.weight(1f))
-                Switch(checked = wifiOnly, onCheckedChange = onWifiOnly)
+                Switch(checked = wifiOnly, onCheckedChange = null)
             }
         }
         if (conflictLabels != null) {
