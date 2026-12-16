@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -71,6 +72,11 @@ class MigrationTest {
             }
             assertEquals(SessionStatus.entries.size, illegal.size)
             assertEquals(2, db.chunks().all(idFor(SessionStatus.UPLOADING)).size)
+            // The content columns come through as they were written (trail_point.sealed is new and null).
+            assertEquals("{}", db.revisions().get(REVISION)!!.payloadJson)
+            assertEquals(PAYLOAD, db.reports().get(REPORT)!!.payloadJson)
+            assertEquals("gas leak", db.drafts().get(idFor(SessionStatus.DONE))!!.text)
+            db.trail().slice(3, 0, Long.MAX_VALUE).single().let { assertEquals(41.88, it.lat); assertNull(it.sealed) }
         } finally {
             db.close()
         }
@@ -111,5 +117,28 @@ class MigrationTest {
             """INSERT INTO revision_outbox (id, reportId, baseVersion, kind, payloadJson, createdUtcMs, status, attempts,
                  lastError, resultVersion) VALUES ('01J00000000000000000000RV1', 'rpt_1', 1, 'confirm', '{}', 1, 'PENDING', 0, NULL, NULL)""",
         )
+        db.execSQL(
+            """INSERT INTO report (reportId, sessionId, version, reportType, status, severity, urgent, reviewPolicy,
+                 payloadJson, fetchedUtcMs, reviewState, reviewAttempts, reviewDeadlineUtcMs)
+               VALUES (?, ?, 1, 'hazard', 'NEEDS_REVIEW', 'HIGH', 1, 'always', ?, 1, 'NONE', 0, NULL)""",
+            arrayOf<Any>(REPORT, idFor(SessionStatus.RESULT_READY), PAYLOAD),
+        )
+        db.execSQL(
+            """INSERT INTO draft_transcript (sessionId, engine, modelId, text, wordsJson, createdUtcMs)
+               VALUES (?, 'sherpa', 'm1', 'gas leak', '[{"w":"gas"}]', 1)""",
+            arrayOf<Any>(idFor(SessionStatus.DONE)),
+        )
+        db.execSQL(
+            """INSERT INTO trail_point (shiftId, tMonoNs, bootCount, utcMs, lat, lon, accM, altM, vAccM, speedMps, bearingDeg,
+                 bearingAccDeg, provider, approximate, mock, cumDistM, tier)
+               VALUES (?, 5, 3, 1, 41.88, -87.63, 5.0, NULL, NULL, 1.5, NULL, NULL, 'fused', 0, 0, 12.5, 0)""",
+            arrayOf<Any>(shift),
+        )
+    }
+
+    private companion object {
+        const val REPORT = "rpt_1"
+        const val REVISION = "01J00000000000000000000RV1"
+        const val PAYLOAD = """{"report":{"title":"Gas smell at 12 Elm St"}}"""
     }
 }

@@ -30,6 +30,7 @@ import java.io.File
         AutoMigration(from = 1, to = 2), // revision_outbox.conflictJson (T4.5)
         AutoMigration(from = 2, to = 3), // session.receiptJws, ackedUtcMs, shreddedUtcMs (T5.5)
         AutoMigration(from = 3, to = 4), // metric_point; session.sealedUtcMs, speechEndUtcMs (T5.18)
+        AutoMigration(from = 4, to = 5), // trail_point.sealed (red team: hardened mode seals fixes)
     ],
 )
 abstract class FieldVoiceDatabase : RoomDatabase() {
@@ -45,7 +46,7 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun metrics(): MetricPointDao
 
     companion object {
-        const val VERSION = 4
+        const val VERSION = 5
         const val NAME = "fieldvoice.db"
 
         /** Hand-written migrations, in order. Auto-migrations are declared on [Database]. */

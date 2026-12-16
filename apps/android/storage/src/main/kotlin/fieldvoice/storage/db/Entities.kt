@@ -145,6 +145,9 @@ data class TrailPointEntity(
     val mock: Boolean,
     val cumDistM: Double,
     val tier: Int,                                    // 0 RAW, 1 THINNED
+    // Red team (hardened mode): the position and motion fields sealed to K_read (SealedColumns); the plain
+    // ones above are then blank. Null: stored in the clear (baseline mode).
+    val sealed: String? = null,
 )
 
 @Entity(tableName = "report", indices = [Index(value = ["sessionId"], unique = true), Index("reviewState")])
@@ -157,7 +160,7 @@ data class ReportEntity(
     val severity: Severity,
     val urgent: Boolean,
     val reviewPolicy: String,                         // serialized review policy
-    val payloadJson: String,                          // full report JSON (the DB is encrypted)
+    val payloadJson: String,                          // full report JSON; hardened mode: sealed to K_read (SealedColumns)
     val fetchedUtcMs: Long,
     val reviewState: VoiceReviewState = VoiceReviewState.NONE,
     val reviewAttempts: Int = 0,
