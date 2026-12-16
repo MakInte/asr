@@ -213,12 +213,12 @@ static bool load_pinned_cert(void)
     }
     s_cert_len = len;
     uint8_t hash[32];
-    char hex[sizeof(hash) * 3];
+    char hex[sizeof(hash) * 3 + 1];  /* "AB:" per byte, plus the terminator */
     mbedtls_sha256(s_cert, len, hash, 0);
     for (int i = 0; i < sizeof(hash); i++) {
         snprintf(hex + i * 3, 4, "%02X:", hash[i]);
     }
-    hex[sizeof(hex) - 1] = '\0';  /* drop the last colon */
+    hex[sizeof(hash) * 3 - 1] = '\0';  /* drop the last colon */
     ESP_LOGI(TAG, "Uploads only to the Mac whose certificate has SHA-256 %s", hex);
     return true;
 }
