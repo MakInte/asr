@@ -83,6 +83,37 @@ paths:
         '409': { $ref: '#/components/responses/Problem' }
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
+    delete:
+      operationId: cancelSession
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: Cancel a session the worker discarded before it was finalized (idempotent)
+      description: |
+        The worker cancelled the recording ("cancel recording", Trash) after some of it had already
+        uploaded. The caller's own session, while `receiving` and not finalized, becomes `abandoned`:
+        every object stored for it (chunks, event parts, partial events, draft) is deleted, and later
+        chunk, event, draft and finalize calls get 409 `invalid_transition`. A repeat returns 200 again.
+        A finalized session can't be cancelled (409 `invalid_transition`), and neither can an urgent one:
+        it is withdrawn through its report, because dispatch may already be acting on it. An unknown
+        session (the server never saw it) is 404, which the phone treats as done.
+      responses:
+        '200':
+          description: Cancelled; nothing of it is stored any more
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, enum: [cancelled] }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
     get:
       operationId: getSession
       security:

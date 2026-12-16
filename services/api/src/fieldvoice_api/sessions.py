@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 from datetime import UTC, datetime
@@ -274,6 +275,31 @@ def object_prefix(p: Principal, sid: str) -> str:
     return f"org/{p.org_id}/s/{sid}"
 
 
+class SessionAbandoned(ApiError):
+    def __init__(self) -> None:
+        super().__init__(409, "invalid_transition", "session is abandoned: the worker cancelled it")
+
+
+def refuse_abandoned(row) -> None:
+    if row["state"] == "abandoned":
+        raise SessionAbandoned()
+
+
+def discards_when_abandoned(route):
+    """An upload route stores its object before its locked recheck, so one racing a cancel could leave
+    an object behind the cancel's delete. When the recheck finds the session abandoned, delete again."""
+
+    @functools.wraps(route)
+    async def wrapped(*args, **kwargs):
+        try:
+            return await route(*args, **kwargs)
+        except SessionAbandoned:
+            await kwargs["objects"].delete_prefix(object_prefix(kwargs["p"], kwargs["sid"]))
+            raise
+
+    return wrapped
+
+
 # ---- PUT /sessions/{sid} ---------------------------------------------------------------------
 
 
@@ -365,6 +391,7 @@ async def own_device(conn, p: Principal, device_id: str, *, lock: bool = False) 
 
 
 @router.put("/sessions/{sid}/chunks/{seq}", operation_id="putChunk")
+@discards_when_abandoned
 async def put_chunk(
     sid: Sid, seq: Seq, request: Request,
     repr_digest_header: Annotated[str | None, Header(alias="Repr-Digest")] = None,
@@ -429,6 +456,7 @@ async def put_chunk(
 
 
 def check_chunk_allowed(row, seq: int, digest: bytes, encrypted: bool, stored: dict[int, bool]) -> None:
+    refuse_abandoned(row)
     if row["state"] not in ("receiving", "queued"):
         raise ApiError(409, "invalid_transition", f"session is {row['state']}")
     # One session, one mode: a mix of encrypted and plaintext chunks is refused (12 R3).
@@ -470,6 +498,7 @@ async def head_chunk(sid: Sid, seq: Seq, request: Request, p: Principal = Depend
 
 
 @router.put("/sessions/{sid}/events/{part}", operation_id="putEvents")
+@discards_when_abandoned
 async def put_events(
     sid: Sid, part: Part, request: Request,
     repr_digest_header: Annotated[str | None, Header(alias="Repr-Digest")] = None,
@@ -553,6 +582,7 @@ async def insert_context_events(conn, org_id, sid: str, events) -> None:
 
 
 @router.put("/sessions/{sid}/partial-events", operation_id="putPartialEvents")
+@discards_when_abandoned
 async def put_partial_events(
     sid: Sid, request: Request,
     repr_digest_header: Annotated[str | None, Header(alias="Repr-Digest")] = None,
@@ -574,6 +604,7 @@ async def put_partial_events(
 
 
 def check_partial_allowed(row) -> None:
+    refuse_abandoned(row)
     # A preview for dispatch while an urgent report records (T3.6); the sealed events replace it.
     if not row["urgent_hint"]:
         raise ApiError(409, "invalid_transition", "partial events are only for an urgent session")
@@ -585,6 +616,7 @@ def check_partial_allowed(row) -> None:
 
 
 @router.put("/sessions/{sid}/draft", operation_id="putDraft")
+@discards_when_abandoned
 async def put_draft(
     sid: Sid, request: Request,
     repr_digest_header: Annotated[str | None, Header(alias="Repr-Digest")] = None,
@@ -637,6 +669,7 @@ async def stored_draft(conn, sid: str):
 
 
 def check_draft_allowed(row, digest: bytes, encryption: dict[int, bool]) -> None:
+    refuse_abandoned(row)
     if row["state"] not in ("receiving", "queued"):
         raise ApiError(409, "invalid_transition", f"session is {row['state']}")
     # The audio of a hardened session is readable only with the org's key (12 R3): its words don't travel in
@@ -679,6 +712,7 @@ def event_row(org_id, sid: str, e) -> tuple:
 
 
 def check_part_allowed(row, part: int) -> None:
+    refuse_abandoned(row)
     if row["state"] not in ("receiving", "queued"):
         raise ApiError(409, "invalid_transition", f"session is {row['state']}")
     if row["manifest"] is not None and part > row["events_parts"]:
@@ -725,6 +759,7 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
 
     async with database.as_principal(p, request.state.request_id) as conn:
         row = await load_session(conn, p, sid, own=True, lock=True)
+        refuse_abandoned(row)
         await check_manifest_signature(conn, row["device_id"], body)
         conflicts = open_conflicts(row["open_body"], dump(manifest))
         if conflicts:
@@ -780,6 +815,29 @@ async def check_manifest_signature(conn, device_id, body: FinalizeBody) -> None:
     except SignatureError as e:
         raise ApiError(422, "manifest_signature_invalid",
                        f"manifest_jws is not this session's device signature over the manifest: {e}") from e
+
+
+# ---- DELETE /sessions/{sid} ------------------------------------------------------------------
+
+
+@router.delete("/sessions/{sid}", operation_id="cancelSession")
+async def cancel_session(sid: Sid, request: Request, p: Principal = Depends(require(UPLOAD, READ)),
+                         database: Database = Depends(db), objects: ObjectStore = Depends(store)):
+    """The worker cancelled the recording ("cancel recording", Trash) after some of it had already
+    uploaded: the session is abandoned, so nothing more is accepted for it, and every object stored for
+    it is deleted. Only before it is finalized; an urgent session is withdrawn through its report
+    instead, because dispatch may already be acting on it. A repeat deletes again and answers the same."""
+    async with database.as_principal(p, request.state.request_id) as conn:
+        row = await load_session(conn, p, sid, own=True, lock=True)
+        if row["state"] != "abandoned":
+            if row["urgent_hint"]:
+                raise ApiError(409, "invalid_transition", "an urgent session is withdrawn through its report")
+            if row["state"] != "receiving" or row["manifest"] is not None:
+                raise ApiError(409, "invalid_transition", f"session is {row['state']} and can't be cancelled")
+            await conn.execute("UPDATE app.session SET state = 'abandoned' WHERE id = %s", (sid,))
+    # After the commit: from here on no upload is accepted, so nothing lands after the delete.
+    await objects.delete_prefix(object_prefix(p, sid))
+    return JSONResponse({"status": "cancelled"}, status_code=200)
 
 
 # ---- GET /sessions/{sid}, GET /sessions/{sid}/result ------------------------------------------

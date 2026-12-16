@@ -23,6 +23,10 @@ def conforms(body, component: str) -> None:
     Draft202012Validator({"$ref": f"#/components/schemas/{component}", "components": SPEC["components"]}).validate(body)
 
 
+def err(r) -> tuple[int, str]:
+    return r.status_code, r.json()["code"]
+
+
 def put_chunk(c: Caller, sid: str, seq: int, data: bytes, *, headers=None, digest_of: bytes | None = None,
               creds="upload"):
     h = {**getattr(c, creds), "Repr-Digest": digest(digest_of if digest_of is not None else data),
@@ -400,6 +404,35 @@ def test_a_token_without_read_or_upload_is_rejected_everywhere(worker):
         assert r.status_code == 403, op
         if method != "HEAD":
             assert r.json()["code"] == "forbidden", op
+
+
+def test_cancel_deletes_what_already_uploaded_and_refuses_more(worker, store):
+    sid, opened, _ = open_session(worker)
+    assert put_chunk(worker, sid, 1, flac("bystander")).status_code == 201
+    assert any(sid in k for k in store.objects)
+    r = worker.client.delete(f"/api/v1/sessions/{sid}", headers=worker.upload)
+    assert (r.status_code, r.json()) == (200, {"status": "cancelled"})
+    assert not any(sid in k for k in store.objects)
+    # Nothing more is accepted, and nothing is left behind by a refused upload.
+    assert err(put_chunk(worker, sid, 2, flac("late"))) == (409, "invalid_transition")
+    assert err(put_events(worker, sid, 1, events_ndjson())) == (409, "invalid_transition")
+    assert err(finalize(worker, sid, manifest(opened, [flac("bystander")], events_ndjson()))) == (409, "invalid_transition")
+    assert not any(sid in k for k in store.objects)
+    # A repeat answers the same.
+    assert worker.client.delete(f"/api/v1/sessions/{sid}", headers=worker.upload).status_code == 200
+
+
+def test_cancel_checks(worker, client):
+    assert err(worker.client.delete(f"/api/v1/sessions/{ulid()}", headers=worker.upload)) == (404, "not_found")
+    sid, opened, _ = open_session(worker)
+    assert put_chunk(worker, sid, 1, flac("a")).status_code == 201
+    assert put_events(worker, sid, 1, events_ndjson()).status_code == 201
+    assert finalize(worker, sid, manifest(opened, [flac("a")], events_ndjson())).status_code == 200
+    assert err(worker.client.delete(f"/api/v1/sessions/{sid}", headers=worker.upload)) == (409, "invalid_transition")
+    other = Caller(client)  # another worker can't cancel it, or learn it exists
+    assert err(other.client.delete(f"/api/v1/sessions/{sid}", headers=other.upload)) == (404, "not_found")
+    urgent, _, _ = open_session(worker, urgent=True)
+    assert err(worker.client.delete(f"/api/v1/sessions/{urgent}", headers=worker.upload)) == (409, "invalid_transition")
 
 
 def test_upload_token_can_push_the_whole_package(worker):
