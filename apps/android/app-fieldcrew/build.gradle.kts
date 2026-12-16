@@ -278,5 +278,8 @@ androidComponents {
             report.set(layout.buildDirectory.file("reports/manifest-policy/${variant.name}.txt"))
         }
         tasks.named("check") { dependsOn(task) }
+        // Red team: an APK or bundle is never built past a failing policy check, not only under `check`.
+        // AGP registers these after onVariants, hence matching by name.
+        tasks.matching { it.name == "assemble$name" || it.name == "bundle$name" }.configureEach { dependsOn(task) }
     }
 }
