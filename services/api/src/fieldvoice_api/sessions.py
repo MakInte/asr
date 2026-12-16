@@ -435,6 +435,9 @@ async def put_session(sid: Sid, request: Request, p: Principal = Depends(require
         device = await own_device(conn, p, opened.device.device_id, lock=bool(opened.urgent_hint))
         existing = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
         if existing is None:
+            if await (await conn.execute("SELECT 1 FROM app.device_seal WHERE session_id = %s AND disposition = "
+                                         "'discarded'", (sid,))).fetchone():
+                raise SessionAbandoned()  # the worker trashed it after sealing (discardSession)
             await check_open_quota(conn, p, settings)
             throttled = False
             if opened.urgent_hint:
@@ -995,9 +998,93 @@ async def cancel_session(sid: Sid, request: Request, p: Principal = Depends(requ
             if row["state"] != "receiving" or row["manifest"] is not None:
                 raise ApiError(409, "invalid_transition", f"session is {row['state']} and can't be cancelled")
             await conn.execute("UPDATE app.session SET state = 'abandoned' WHERE id = %s", (sid,))
+            await audit.record(conn, p.org_id, str(p.user_id), "session.cancelled", sid,
+                               {"chunks": len(await stored_chunks(conn, sid))}, request.state.request_id)
     # After the commit: from here on no upload is accepted, so nothing lands after the delete.
     await objects.delete_prefix(object_prefix(p, sid))
     return JSONResponse({"status": "cancelled"}, status_code=200)
+
+
+# ---- POST /sessions/{sid}/discard ------------------------------------------------------------
+
+
+class DiscardBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    manifest: dict[str, Any]
+    manifest_jws: Annotated[str, Field(min_length=1, max_length=4096)]
+
+
+@router.post("/sessions/{sid}/discard", operation_id="discardSession")
+async def discard_session(sid: Sid, request: Request, p: Principal = Depends(require(UPLOAD, READ)),
+                          database: Database = Depends(db), objects: ObjectStore = Depends(store)):
+    """The worker trashed a Session the phone had already sealed. The signed manifest says which seq of
+    the device's seal sequence it was, so the server records it as discarded rather than missing; if the
+    Session was opened here, it is cancelled as `DELETE /sessions/{sid}` would. Repeats answer the same."""
+    raw = await read_json(request, 512 * 1024)
+    try:
+        body = DiscardBody.model_validate(raw)
+    except ValidationError as e:
+        raise ApiError(400, "invalid_request", "body is not a valid discard request", errors=validation_errors(e)) from e
+    try:
+        manifest = SessionManifest.model_validate(body.manifest)
+        manifest_sha = hashlib.sha256(jcs(body.manifest)).digest()
+    except ValidationError as e:
+        raise ApiError(422, "schema_invalid_fields", "manifest is not a valid sealed manifest",
+                       errors=validation_errors(e, "/manifest")) from e
+    except ValueError as e:
+        raise ApiError(422, "schema_invalid_fields", str(e)) from e
+    if manifest.session_id != sid:
+        raise ApiError(422, "schema_invalid_fields", "manifest.session_id must equal the path id")
+    if manifest.user_id != p.sub:
+        raise ApiError(422, "schema_invalid_fields", "manifest.user_id must be the caller's subject")
+    if manifest.seal is None:
+        raise ApiError(422, "schema_invalid_fields", "only a sealed manifest (with seal) is discarded; "
+                       "cancel an unsealed session with DELETE")
+    rid = request.state.request_id
+    try:
+        opened = await discard_tx(database, p, sid, manifest, body, manifest_sha, rid)
+    except SealConflict as e:
+        await audit_seal_conflict(database, p, e, sid, rid)
+        raise
+    if opened:  # after the commit, as for a cancel
+        await objects.delete_prefix(object_prefix(p, sid))
+    return JSONResponse({"status": "discarded"}, status_code=200)
+
+
+async def discard_tx(database: Database, p: Principal, sid: str, manifest: SessionManifest, body: DiscardBody,
+                     sha: bytes, rid: str) -> bool:
+    """Records the discard; True when the session exists here (its objects are then deleted)."""
+    async with database.as_principal(p, rid) as conn:
+        try:
+            device_id = UUID(manifest.device.device_id)
+        except ValueError:
+            raise not_found("no such device") from None
+        dev = await (await conn.execute("SELECT user_id, revoked_at FROM app.device WHERE id = %s",
+                                        (device_id,))).fetchone()
+        if dev is None or dev["user_id"] != p.user_id or dev["revoked_at"] is not None:
+            raise not_found("no such device")
+        await check_manifest_signature(conn, device_id, body)
+        row = await (await conn.execute("SELECT * FROM app.session WHERE id = %s FOR UPDATE", (sid,))).fetchone()
+        if row is not None and row["user_id"] != p.user_id:
+            raise not_found("no such session")
+        changed = False
+        if row is not None and row["state"] != "abandoned":
+            if row["device_id"] != device_id or open_conflicts(row["open_body"], dump(manifest)):
+                raise ApiError(409, "session_conflict", "the manifest differs from the session open")
+            if row["urgent_hint"]:
+                raise ApiError(409, "invalid_transition", "an urgent session is withdrawn through its report")
+            if row["state"] != "receiving":
+                raise ApiError(409, "invalid_transition", f"session is {row['state']} and can't be discarded")
+            if row["manifest"] is not None and bytes(row["manifest_sha256"]) != sha:
+                raise ApiError(409, "session_conflict", "the session was finalized with another manifest")
+            await conn.execute("UPDATE app.session SET state = 'abandoned' WHERE id = %s", (sid,))
+            changed = True
+        changed = await record_seal(conn, p, device_id, manifest, sha, "discarded", rid) or changed
+        if changed:
+            await audit.record(conn, p.org_id, str(p.user_id), "session.discarded", sid,
+                               {"device_id": str(device_id), "seal_seq": manifest.seal.seq,
+                                "opened": row is not None}, rid)
+        return row is not None
 
 
 # ---- GET /sessions/{sid}, GET /sessions/{sid}/result ------------------------------------------

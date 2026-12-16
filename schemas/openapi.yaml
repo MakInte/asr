@@ -345,6 +345,65 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /sessions/{sid}/discard:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    post:
+      operationId: discardSession
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [sessions]
+      summary: Record that the worker trashed a sealed Session (idempotent)
+      description: |
+        For a Session the phone had sealed (its manifest has `seal`) and the worker then trashed, whether
+        or not anything of it uploaded. The signed manifest tells the server which `seal.seq` of the
+        device's sequence it was, so the server records it as discarded instead of missing. If the
+        session was opened here it is cancelled exactly as `cancelSession` does (state `abandoned`, every
+        stored object deleted, later uploads 409 `invalid_transition`); if it never was, only the seal is
+        recorded, and a later open and finalize of it is refused. A repeat returns 200 again.
+
+        404 `not_found` when the manifest's device isn't a live device of the caller (or the session is
+        another user's); 422 `manifest_signature_invalid` when `manifest_jws` isn't that device's
+        signature; 422 `schema_invalid_fields` for a manifest that isn't valid, names another session or
+        user, or has no `seal` (cancel an unsealed session with `cancelSession`). 409 `invalid_transition`
+        when the session is finalized or urgent, `seal_conflict` when another session holds its seq,
+        `session_conflict` when it was opened or finalized with other details. All of these are final.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [manifest, manifest_jws]
+              properties:
+                manifest:
+                  $ref: './session-manifest.schema.json'
+                manifest_jws:
+                  type: string
+                  maxLength: 4096
+                  pattern: '^[A-Za-z0-9_-]+\.\.[A-Za-z0-9_-]+$'
+                  description: Detached ES256 JWS by the device key over the manifest's JCS bytes
+      responses:
+        '200':
+          description: Discarded; nothing of it is stored any more
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status]
+                properties:
+                  status: { type: string, enum: [discarded] }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /sessions/{sid}/finalize:
     parameters:
       - $ref: '#/components/parameters/Sid'

@@ -415,7 +415,7 @@ def test_a_token_without_read_or_upload_is_rejected_everywhere(worker):
             assert r.json()["code"] == "forbidden", op
 
 
-def test_cancel_deletes_what_already_uploaded_and_refuses_more(worker, store):
+def test_cancel_deletes_what_already_uploaded_and_refuses_more(worker, store, superuser):
     sid, opened, _ = open_session(worker)
     assert put_chunk(worker, sid, 1, flac("bystander")).status_code == 201
     assert any(sid in k for k in store.objects)
@@ -427,8 +427,10 @@ def test_cancel_deletes_what_already_uploaded_and_refuses_more(worker, store):
     assert err(put_events(worker, sid, 1, events_ndjson())) == (409, "invalid_transition")
     assert err(finalize(worker, sid, manifest(opened, [flac("bystander")], events_ndjson()))) == (409, "invalid_transition")
     assert not any(sid in k for k in store.objects)
-    # A repeat answers the same.
+    # A repeat answers the same, and the cancel is on record once.
     assert worker.client.delete(f"/api/v1/sessions/{sid}", headers=worker.upload).status_code == 200
+    assert superuser.execute("SELECT detail FROM app.audit_event WHERE action = 'session.cancelled' AND subject = %s",
+                             (sid,)).fetchall() == [({"chunks": 1},)]
 
 
 def test_cancel_checks(worker, client):
