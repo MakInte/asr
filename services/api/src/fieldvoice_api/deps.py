@@ -57,10 +57,16 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
         if org_id is None:
             raise ApiError(403, "org_missing", "unknown organization")
         await conn.execute("SELECT set_config('app.org_id', %s, true)", (str(org_id),))
+        # Roles come from this token, not from the first one: a role taken away in Keycloak is gone on
+        # the next call, not kept for good in app_user.
+        roles = [r for r in tok.roles if r in KNOWN_ROLES] or ["field_worker"]
         user = await (await conn.execute(
             "SELECT id, roles, status FROM app.app_user WHERE kc_sub = %s", (tok.sub,))).fetchone()
+        if user is not None and list(user["roles"]) != roles:
+            user = await (await conn.execute(
+                "UPDATE app.app_user SET roles = %s WHERE id = %s RETURNING id, roles, status",
+                (roles, user["id"]))).fetchone()
         if user is None:
-            roles = [r for r in tok.roles if r in KNOWN_ROLES] or ["field_worker"]
             user = await (await conn.execute(
                 """INSERT INTO app.app_user (org_id, kc_sub, display_name, roles) VALUES (%s, %s, %s, %s)
                    ON CONFLICT (org_id, kc_sub) DO UPDATE SET kc_sub = EXCLUDED.kc_sub

@@ -12,7 +12,7 @@ from referencing import Registry, Resource
 from fieldvoice_api.settings import Settings
 from fieldvoice_api.stub import FixtureCatalog
 
-from .conftest import SCHEMAS, URGENT_LIMIT, Caller, digest, open_body, ulid
+from .conftest import SCHEMAS, URGENT_LIMIT, Caller, digest, mint, open_body, ulid
 from .test_api import open_session
 
 FIXTURE_DIR = SCHEMAS / "fixtures" / "review-bundle"
@@ -284,6 +284,18 @@ def test_severity_is_raise_only_for_field_workers(sworker, supervisor):
     r = revise(supervisor, rpt["id"], 2, {"op": "set_severity", "severity": "low", "justification": "checked on site"})
     assert r.status_code == 202 and r.json()["version"] == 3
     assert confirm(sworker, rpt["id"], 3).json()["severity"] == "low"
+
+
+def test_a_role_taken_away_in_keycloak_is_gone_on_the_next_call(sworker, supervisor, stub_client):
+    _, rpt = stub_report(sworker, "cloud")  # medium
+    # The supervisor's first call stores the supervisor role ...
+    assert revise(supervisor, rpt["id"], 1, {"op": "set_severity", "severity": "high"}).status_code == 202
+    # ... then Keycloak demotes them: the same user's next token carries field_worker only.
+    demoted = Caller(stub_client)
+    demoted.sub = supervisor.sub
+    demoted.read = {"Authorization": f"Bearer {mint(supervisor.sub, 'A', 'openid read')}"}
+    r = revise(demoted, rpt["id"], 2, {"op": "set_severity", "severity": "low", "justification": "x"})
+    assert (r.status_code, r.json()["code"]) == (404, "not_found")  # another worker's report: not theirs to see
 
 
 def test_revision_replay_returns_the_same_revision(sworker):
