@@ -63,6 +63,10 @@ internal class ContactObserver(private val contact: ServerContact, private val n
  * Builds the API clients with their slots wired in. Each client gets its own OkHttp client (sharing [base]'s
  * pool and dispatcher) whose authenticator refreshes only that client's slot. The capture process should
  * be handed [upload] alone (R6). [contact], when given, hears every accepted authenticated call (T5.6).
+ *
+ * Redirects are never followed, whatever [base] says: a 3xx would replay the request (its body, and its
+ * DPoP proof, which OkHttp doesn't strip across hosts) to wherever `Location` points. A 3xx reaches the
+ * caller as `ApiFailure.Http`, not retryable.
  */
 class ApiClients(
     config: AuthConfig,
@@ -72,6 +76,8 @@ class ApiClients(
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
 ) {
     private fun client(slot: TokenSlot): OkHttpClient = base.newBuilder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .authenticator(SlotAuthenticator(auth, slot))
         .addNetworkInterceptor(ConstraintObserver(auth.constraint))
         .apply { contact?.let { addNetworkInterceptor(ContactObserver(it, nowUtcMs)) } }

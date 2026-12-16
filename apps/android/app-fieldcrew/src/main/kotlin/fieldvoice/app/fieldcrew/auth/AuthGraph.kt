@@ -36,7 +36,11 @@ class AuthGraph private constructor(context: Context) {
     private val app = context.applicationContext
     val config: AuthConfig = AuthConfig.forDevStack(app.getString(R.string.fv_public_url))
     private val secrets = AndroidSecurity.create(app).secrets
+    // The API and token endpoint never redirect; a 3xx would resend the request (and its DPoP proof)
+    // elsewhere, so it is an error instead (ApiClients also forces this). The browser sign-in is AppAuth's.
     private val http = OkHttpClient.Builder()
+        .followRedirects(false)
+        .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()

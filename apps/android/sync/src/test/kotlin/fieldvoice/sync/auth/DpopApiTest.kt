@@ -128,4 +128,19 @@ class DpopApiTest {
         assertEquals(2, h.api.requestCount)
         assertEquals(TokenSlot.READ, (m.state.value as AuthState.SignInRequired).slot)
     }
+
+    @Test fun `a redirect from the API is an error, and the token and proof never go to the new location`() {
+        h.signIn(m)
+        val elsewhere = mockwebserver3.MockWebServer().apply { start() }
+        try {
+            h.api.enqueue(MockResponse.Builder().code(307).addHeader("Location", elsewhere.url("/api/v1/sessions/$sid/chunks/1")).build())
+            val result = clients.upload.putChunk(sid, 1, byteArrayOf(1), 0, 1)
+            assertEquals(307, assertIs<ApiFailure.Http>(result).status)
+            assertTrue(!result.retryable)
+            assertEquals(0, elsewhere.requestCount)
+            assertEquals(1, h.api.requestCount)
+        } finally {
+            elsewhere.close()
+        }
+    }
 }
