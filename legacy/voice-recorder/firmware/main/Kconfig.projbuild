@@ -57,6 +57,16 @@ menu "Voice Recorder"
             int "Mac server port"
             default 8765
 
+        config VREC_SERVER_CERT
+            string "Mac receiver certificate (printed by vrec cert)"
+            default ""
+            help
+                The Mac receiver's self-signed certificate, base64 DER, exactly as printed by
+                "uv run vrec cert" (or "vrec serve") on the Mac. Uploads go over TLS and trust
+                only this certificate, so a computer that answers to the Mac's .local name
+                without its private key never gets the token or a recording. With no
+                certificate set, nothing is uploaded to the Mac.
+
         config VREC_UPLOAD_TOKEN
             string "Upload token (same as token in the server's config.toml)"
             default "change-me"

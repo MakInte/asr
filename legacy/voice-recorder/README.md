@@ -41,7 +41,9 @@ To disconnect the recorder, remove it at **myaccount.google.com → Security →
 apps with account access**. It will show a new sign-in code next time.
 
 To upload to a Mac running `vrec serve` instead, choose **Upload recordings to → Mac** in
-`idf.py menuconfig`.
+`idf.py menuconfig` and put the Mac's certificate line (`uv run vrec cert` in `server/`) in
+`firmware/secrets.defaults` as `CONFIG_VREC_SERVER_CERT`. Uploads to the Mac go over TLS and
+trust only that certificate; with none set, the board uploads nothing to the Mac.
 
 ## What you get for each recording
 
@@ -97,7 +99,10 @@ the aluminium-case 1.75C. To check which board you have, connect it and run
 `esptool flash-id`: 16 MB means 1.75 or 1.75-B.
 
 1. Put your Wi-Fi details and the same token in `firmware/secrets.defaults`, then delete the
-   generated `firmware/sdkconfig` file (it caches old values).
+   generated `firmware/sdkconfig` file (it caches old values). When uploading to the Mac, also
+   paste the `CONFIG_VREC_SERVER_CERT="…"` line that `vrec serve` or `uv run vrec cert`
+   printed (section 1). After flashing, the USB log shows `Uploads only to the Mac whose
+   certificate has SHA-256 …`: it must match the fingerprint the Mac printed.
 2. Connect the board by USB-C and find its port with `ls /dev/cu.usbmodem*`.
 3. Back up the factory firmware, then build and flash:
 
@@ -299,6 +304,8 @@ name and run with `--force`.
 | "Google sign-in expired" | Access was removed or the app is still in Testing (step 4 above). Approve the new code. |
 | Mac grey (Mac mode) | Is `vrec serve` running? Are the Mac and board on the same network? Try the Mac's IP address instead of `.local` for `CONFIG_VREC_SERVER_HOST`. |
 | "Upload token doesn't match the Mac" | Make `token` in `config.toml` and `CONFIG_VREC_UPLOAD_TOKEN` identical. |
+| "Mac certificate not set in firmware" | Paste the line `uv run vrec cert` prints into `secrets.defaults`, delete `firmware/sdkconfig`, rebuild and flash. |
+| Mac grey, `vrec serve` prints "Refused a connection" | The board has a different certificate than this Mac (e.g. `server/tls/` was deleted and remade). Rebuild the firmware with the current `vrec cert` line. |
 | No SD card | Reinsert the card; it must be FAT32. |
 
 Failed processing jobs are kept in `server/inbox/failed` with the error printed by

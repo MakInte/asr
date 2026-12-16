@@ -3,6 +3,11 @@
  *
  * A recording is only moved off the upload queue after the destination confirms it has the
  * complete file.
+ *
+ * The Mac is reached only over TLS, trusting nothing but the receiver certificate compiled in as
+ * CONFIG_VREC_SERVER_CERT (from `vrec cert`). The Mac is found by an mDNS name that anyone on the
+ * same Wi-Fi can answer; such an impostor can't complete the handshake, so it never receives the
+ * upload token or a recording, and can't send the reply that lets the board delete its copy.
  */
 #include <dirent.h>
 #include <stdio.h>
@@ -11,6 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "cJSON.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -19,6 +25,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mdns.h"
+#include "mbedtls/base64.h"
+#include "mbedtls/sha256.h"
 
 #include "app.h"
 
@@ -158,9 +166,43 @@ static void wifi_connect_best(void)
 #if CONFIG_VREC_UPLOAD_MAC
 #define CHUNK 8192
 #define STATUS_EVERY_MS 15000
+/* The name in the receiver's certificate (SERVER_NAME in the server's vrec/tls.py). The board
+ * connects by IP address, so it checks for this name rather than the address. */
+#define RECEIVER_NAME "vrec-receiver"
 
 static char s_server_ip[48];
 static uint8_t s_chunk[CHUNK];
+static uint8_t s_cert[1024];  /* the pinned receiver certificate (DER) */
+static size_t s_cert_len;
+
+/* Decode the pinned receiver certificate once. Without one, nothing is sent to the Mac. */
+static bool load_pinned_cert(void)
+{
+    if (s_cert_len) {
+        return true;
+    }
+    const char *b64 = CONFIG_VREC_SERVER_CERT;
+    size_t len = 0;
+    if (!b64[0] || mbedtls_base64_decode(s_cert, sizeof(s_cert), &len, (const unsigned char *)b64,
+                                         strlen(b64)) != 0 || len == 0) {
+        static bool warned;
+        if (!warned) {
+            app_message(b64[0] ? "Mac certificate in firmware is damaged" : "Mac certificate not set in firmware");
+            warned = true;
+        }
+        return false;
+    }
+    s_cert_len = len;
+    uint8_t hash[32];
+    char hex[sizeof(hash) * 3];
+    mbedtls_sha256(s_cert, len, hash, 0);
+    for (int i = 0; i < sizeof(hash); i++) {
+        snprintf(hex + i * 3, 4, "%02X:", hash[i]);
+    }
+    hex[sizeof(hex) - 1] = '\0';  /* drop the last colon */
+    ESP_LOGI(TAG, "Uploads only to the Mac whose certificate has SHA-256 %s", hex);
+    return true;
+}
 
 /* Find the Mac's IP address. Names ending in .local are looked up with mDNS. */
 static bool resolve_server(void)
@@ -194,8 +236,17 @@ static esp_http_client_handle_t new_request(const char *path, const char *query,
         .query = query,
         .method = method,
         .timeout_ms = 20000,
+        /* TLS only, trusting only the pinned certificate (no CA bundle), checked for its name. */
+        .transport_type = HTTP_TRANSPORT_OVER_SSL,
+        .cert_pem = (const char *)s_cert,
+        .cert_len = s_cert_len,
+        .common_name = RECEIVER_NAME,
+        .disable_auto_redirect = true,
     };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) {
+        return NULL;
+    }
     esp_http_client_set_header(c, "X-Token", CONFIG_VREC_UPLOAD_TOKEN);
     esp_http_client_set_header(c, "X-Device", CONFIG_VREC_DEVICE_NAME);
     return c;
@@ -203,10 +254,13 @@ static esp_http_client_handle_t new_request(const char *path, const char *query,
 
 static bool check_server(void)
 {
-    if (!resolve_server()) {
+    if (!load_pinned_cert() || !resolve_server()) {
         return false;
     }
     esp_http_client_handle_t c = new_request("/status", NULL, HTTP_METHOD_GET);
+    if (!c) {
+        return false;
+    }
     esp_err_t err = esp_http_client_perform(c);
     int status = esp_http_client_get_status_code(c);
     esp_http_client_cleanup(c);
@@ -233,7 +287,11 @@ static bool mac_upload(const char *path, const char *name, const char *when)
         return false;
     }
 
-    esp_http_client_handle_t c = new_request("/upload", query, HTTP_METHOD_PUT);
+    esp_http_client_handle_t c = load_pinned_cert() ? new_request("/upload", query, HTTP_METHOD_PUT) : NULL;
+    if (!c) {
+        fclose(f);
+        return false;
+    }
     esp_http_client_set_header(c, "Content-Type", "audio/wav");
     if (when[0]) {
         esp_http_client_set_header(c, "X-Recorded-At", when);
@@ -251,15 +309,25 @@ static bool mac_upload(const char *path, const char *name, const char *when)
     }
     fclose(f);
     int status = 0;
+    char reply[128] = "";
     if (ok && esp_http_client_fetch_headers(c) >= 0) {
         status = esp_http_client_get_status_code(c);
+        int n = esp_http_client_read_response(c, reply, sizeof(reply) - 1);
+        reply[n > 0 ? n : 0] = '\0';
     }
     esp_http_client_close(c);
     esp_http_client_cleanup(c);
-    if (status != 200) {
-        ESP_LOGW(TAG, "Upload of %s failed (HTTP %d)", name, status);
+    /* Only the pinned receiver can have answered (the handshake proved it). It must also say it
+     * stored every byte, since the board may delete its copy next. */
+    cJSON *json = status == 200 ? cJSON_Parse(reply) : NULL;
+    const cJSON *bytes = cJSON_GetObjectItem(json, "bytes");
+    bool stored = cJSON_IsTrue(cJSON_GetObjectItem(json, "ok")) && cJSON_IsNumber(bytes) &&
+                  (long)bytes->valuedouble == (long)st.st_size;
+    cJSON_Delete(json);
+    if (!stored) {
+        ESP_LOGW(TAG, "Upload of %s not confirmed (HTTP %d %.80s)", name, status, reply);
     }
-    return status == 200;
+    return stored;
 }
 #endif
 
