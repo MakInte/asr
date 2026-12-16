@@ -137,11 +137,23 @@ def test_ciphertext_that_doesnt_match_the_plaintext_hash(phone):
     assert (r.status_code, r.json()["code"]) == (422, "chunk_plaintext_mismatch"), r.text
 
     # Chunk 1's file under chunk 2's slot: authenticated for another path, so it doesn't decrypt at all.
+    # Only the phone holds the Session key, so that chunk isn't the phone's: dropped and asked for again.
     sid, plain, files, m = hardened_session(phone)
     assert put_fve1(phone, sid, 1, files[0]).status_code == 201
     assert put_fve1(phone, sid, 2, files[0]).status_code == 201
     assert put_events(phone, sid, 1, events_ndjson()).status_code == 201
+    r = finalize(phone, sid, m)
+    assert (r.status_code, r.json()["session"]["missing"]) == (202, [2]), r.text
+    assert put_fve1(phone, sid, 2, files[1]).status_code == 201
+    assert finalize(phone, sid, m).json()["session"]["state"] == "queued"
+
+    # When no chunk opens, the key is what's wrong: nothing is dropped.
+    sid, plain, files, m = hardened_session(phone)
+    assert put_fve1(phone, sid, 1, files[1]).status_code == 201  # each file under the other's path
+    assert put_fve1(phone, sid, 2, files[0]).status_code == 201
+    assert put_events(phone, sid, 1, events_ndjson()).status_code == 201
     assert finalize(phone, sid, m).json()["code"] == "decrypt_failed"
+    assert phone.client.get(f"/api/v1/sessions/{sid}", headers=phone.read).json()["chunks_received"] == 2
 
     # Encrypted, but not a FLAC stream inside.
     sid, plain, files, m = hardened_session(phone, n=1)
@@ -263,3 +275,30 @@ def test_the_apis_unwrap_client_maps_the_services_answers(tmp_path):
         asyncio.run(InProcess("http://unwrap:8100", "wrong").unwrap(made["kid"], wrapped, info(sid)))
     with pytest.raises(UnwrapUnavailable):
         asyncio.run(HttpUnwrapper("http://127.0.0.1:1", "s3cret", timeout_s=2).unwrap(made["kid"], wrapped, info(sid)))
+
+
+def test_the_test_decrypt_runs_with_no_transaction_or_lock_held(phone, unwrapper, pg, monkeypatch):
+    """It calls the unwrap service and reads every chunk: no session row lock (nor an open transaction)
+    may wait on that."""
+    import psycopg
+
+    sid, plain, files, m = hardened_session(phone)
+    for seq, f in enumerate(files, start=1):
+        assert put_fve1(phone, sid, seq, f).status_code == 201
+    assert put_events(phone, sid, 1, events_ndjson()).status_code == 201
+    seen = []
+    real = unwrapper.unwrap
+
+    async def unwrap(*a, **kw):
+        with psycopg.connect(pg["super"], autocommit=True) as conn:
+            conn.execute("SET lock_timeout = '1s'")
+            conn.execute("SELECT 1 FROM app.session WHERE id = %s FOR UPDATE NOWAIT", (sid,))  # not locked
+            seen.append(conn.execute(
+                "SELECT count(*) FROM pg_stat_activity WHERE state LIKE 'idle in transaction%%' "
+                "AND usename = 'fv_app'").fetchone()[0])
+        return await real(*a, **kw)
+
+    monkeypatch.setattr(unwrapper, "unwrap", unwrap)
+    r = finalize(phone, sid, m)
+    assert r.status_code == 200, r.text
+    assert seen == [0]

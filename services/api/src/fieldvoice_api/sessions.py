@@ -151,10 +151,20 @@ def missing_of(row, chunks: dict[int, bytes], parts: set[int]) -> tuple[list[int
             sorted(set(range(1, row["events_parts"] + 1)) - parts))
 
 
+class NeedsDecrypt(Exception):
+    """A hardened session is complete but its chunks haven't passed the test decrypt. Raised inside the
+    finalize transaction to roll it back: the decrypt then runs with no transaction or lock held."""
+
+    def __init__(self, manifest: dict[str, Any], chunks: dict[int, tuple[str, bytes]]) -> None:
+        super().__init__("test decrypt needed")
+        self.manifest, self.chunks = manifest, chunks
+
+
 async def mark_complete_if_done(conn, request: Request, row, chunks: dict[int, bytes], parts: set[int],
-                                *, strict: bool = False):
+                                *, strict: bool = False, tested: dict[int, bytes] | None = None):
     """receiving → queued when the finalized set is all here (09 §5.1). Returns the current row. A hardened
     session completes only after its test decrypt (10 §4.10): no receipt for audio the server can't read.
+    Only finalize ([strict]) runs it, outside any transaction (NeedsDecrypt); [tested] is what passed.
     Nor for events the signed manifest doesn't name: the parts must join into its `files.events` digest,
     and only then become the session's context events. A mismatch keeps the session open; with [strict]
     (finalize) it is also an error, so the phone hears why it gets no receipt."""
@@ -166,13 +176,18 @@ async def mark_complete_if_done(conn, request: Request, row, chunks: dict[int, b
                 raise ApiError(409, "events_digest_mismatch",
                                "the stored event parts don't join into the manifest's files.events digest")
             return row
+        if hardened(row) and tested != chunks:
+            if not strict:
+                return row  # the phone finalizes again after its last upload; that completes it
+            rows = await (await conn.execute(
+                "SELECT seq, object_key, sha256 FROM app.audio_chunk WHERE session_id = %s", (row["id"],))).fetchall()
+            raise NeedsDecrypt(row["manifest"], {r["seq"]: (r["object_key"], bytes(r["sha256"])) for r in rows})
         await replace_context_events(conn, row["org_id"], row["id"], events)
-        tested = hardened(row) and await test_decrypt(conn, request, row)
         # The assemble job is deferred here once the pipeline exists (separate server plan).
         row = await (await conn.execute(
             """UPDATE app.session SET state = 'queued', completed_at = now(),
                    test_decrypted_at = CASE WHEN %s THEN now() END
-               WHERE id = %s RETURNING *""", (tested, row["id"]))).fetchone()
+               WHERE id = %s RETURNING *""", (hardened(row), row["id"]))).fetchone()
     return row
 
 
@@ -193,14 +208,21 @@ async def verified_events(conn, request: Request, row) -> list | None:
         return None
 
 
-async def test_decrypt(conn, request: Request, row) -> bool:
+async def test_decrypt(request: Request, sid: str, manifest: dict[str, Any],
+                       chunks: dict[int, tuple[str, bytes]]) -> tuple[dict[int, bytes], dict[int, bytes]]:
     """12 R3, 10 §4.10: open the Session key through the unwrap service, decrypt every chunk, and check the
-    FLAC header and the plaintext digest the signed manifest names. Raises (and the request's transaction
-    rolls back) on any failure; the phone keeps everything, since it gets no receipt."""
+    FLAC header and the plaintext digest the signed manifest names. Runs with no transaction or lock held:
+    it calls the unwrap service and reads every chunk, which can take a while.
+
+    Returns ({seq: digest} that passed, {seq: digest} that don't decrypt under the Session key). Only the
+    phone and the unwrap service hold that key, so a chunk that doesn't open was stored by someone else
+    (contract §4) and is dropped like any disowned chunk; but when none opens, the key is what's wrong
+    (422 `decrypt_failed`). A chunk that opens to other audio than the manifest lists is the phone's own
+    mistake (422 `chunk_plaintext_mismatch`). On a raise nothing is stored; the phone keeps everything."""
     unwrapper = request.app.state.unwrapper
     if unwrapper is None:
         raise ApiError(503, "hardened_unavailable", "this server can't open hardened sessions now")
-    enc, sid = row["manifest"]["enc"], row["id"]
+    enc = manifest["enc"]
     try:
         keyset = await unwrapper.unwrap(enc["kid"], _b64u(enc["wrapped_dek"]), info(sid))
         key = StreamingKey.from_keyset(keyset)
@@ -208,21 +230,27 @@ async def test_decrypt(conn, request: Request, row) -> bool:
         raise ApiError(503, "hardened_unavailable", str(e)) from e
     except DecryptError as e:
         raise ApiError(422, "decrypt_failed", f"the session key doesn't open: {e}") from e
-    files = {c["seq"]: c for c in row["manifest"]["audio"]["chunks"]}
-    rows = await (await conn.execute(
-        "SELECT seq, object_key FROM app.audio_chunk WHERE session_id = %s ORDER BY seq", (sid,))).fetchall()
-    for r in rows:
-        c = files[r["seq"]]
-        data = await request.app.state.store.get(r["object_key"])
+    files = {c["seq"]: c for c in manifest["audio"]["chunks"]}
+    passed: dict[int, bytes] = {}
+    failed: dict[int, bytes] = {}
+    errors: list[str] = []
+    for seq, (object_key, sha) in sorted(chunks.items()):
+        c = files[seq]
+        data = await request.app.state.store.get(object_key)
         try:
             plain = decrypt_fve1(key, data, file_aad(sid, c["file"]))
         except DecryptError as e:
-            raise ApiError(422, "decrypt_failed", f"chunk {r['seq']} doesn't decrypt: {e}") from e
+            failed[seq] = sha
+            errors.append(f"chunk {seq} doesn't decrypt: {e}")
+            continue
         if not plain.startswith(FLAC_MAGIC):
-            raise ApiError(422, "chunk_plaintext_mismatch", f"chunk {r['seq']} is not a FLAC stream once decrypted")
+            raise ApiError(422, "chunk_plaintext_mismatch", f"chunk {seq} is not a FLAC stream once decrypted")
         if hashlib.sha256(plain).hexdigest() != c["sha256"] or len(plain) != c["bytes"]:
-            raise ApiError(422, "chunk_plaintext_mismatch", f"chunk {r['seq']} doesn't match the manifest's digest")
-    return True
+            raise ApiError(422, "chunk_plaintext_mismatch", f"chunk {seq} doesn't match the manifest's digest")
+        passed[seq] = sha
+    if failed and not passed:
+        raise ApiError(422, "decrypt_failed", f"no chunk decrypts under the session key ({errors[0]})")
+    return passed, failed
 
 
 def _b64u(s: str) -> bytes:
@@ -905,15 +933,24 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
         raise ApiError(422, "schema_invalid_fields", str(e)) from e
 
     rid = request.state.request_id
+    tested: dict[int, bytes] | None = None
+    undecryptable: dict[int, bytes] = {}
     try:
-        return await finalize_tx(request, p, database, sid, body, manifest, manifest_sha, seqs)
+        for _ in range(3):
+            try:
+                return await finalize_tx(request, p, database, sid, body, manifest, manifest_sha, seqs, tested,
+                                         undecryptable)
+            except NeedsDecrypt as need:  # the transaction rolled back; decrypt with nothing held, then redo it
+                tested, undecryptable = await test_decrypt(request, sid, need.manifest, need.chunks)
     except SealConflict as e:
         await audit_seal_conflict(database, p, e, sid, rid)
         raise
+    raise ApiError(409, "session_conflict", "the session's chunks kept changing during the test decrypt; finalize again")
 
 
 async def finalize_tx(request: Request, p: Principal, database: Database, sid: str, body: FinalizeBody,
-                      manifest: SessionManifest, manifest_sha: bytes, seqs: list[int]) -> JSONResponse:
+                      manifest: SessionManifest, manifest_sha: bytes, seqs: list[int],
+                      tested: dict[int, bytes] | None, undecryptable: dict[int, bytes]) -> JSONResponse:
     rid = request.state.request_id
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True, lock=True)
@@ -943,11 +980,13 @@ async def finalize_tx(request: Request, p: Principal, database: Database, sid: s
         if hardened(row):
             await check_upload_key(conn, row["manifest"]["enc"]["kid"])
         dropped = await drop_disowned(conn, p, row, chunks, encryption, rid)
+        dropped |= await delete_chunks(conn, p, row, {s: d for s, d in undecryptable.items() if chunks.get(s) == d},
+                                       encryption, rid, "it doesn't decrypt under the session key")
         for seq in dropped:
             del chunks[seq]
         if any(part > body.events_parts for part in parts):
             raise ApiError(409, "session_conflict", "more event parts are stored than declared")
-        before, row = row, await mark_complete_if_done(conn, request, row, chunks, parts, strict=True)
+        before, row = row, await mark_complete_if_done(conn, request, row, chunks, parts, strict=True, tested=tested)
         token = await result_push_token(conn, request, before, row)
         view = session_view(row, chunks, parts)
         keys = request.app.state.receipt_keys

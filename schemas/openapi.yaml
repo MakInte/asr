@@ -445,11 +445,13 @@ paths:
         A hardened session (manifest `enc`, T5.8) gets its receipt only after a test decrypt (10 §4.10):
         the server opens `enc.wrapped_dek` through its unwrap service (`enc.kid` must be one of the org's
         upload keys, else 422 `schema_invalid_fields`), decrypts every chunk, and checks the FLAC header
-        and the manifest's plaintext digest. A key that doesn't open or a chunk that doesn't decrypt is
-        422 `decrypt_failed`; decrypted audio that isn't what the manifest lists is 422
-        `chunk_plaintext_mismatch`; an unwrap service that can't be reached is 503
-        `hardened_unavailable`. On any of these the session stays `receiving` and may be finalized
-        again. The receipt's chunk digests are then the manifest's plaintext digests.
+        and the manifest's plaintext digest, with no database transaction held while it does. A key
+        that doesn't open, or no chunk that decrypts, is 422 `decrypt_failed`; a chunk that doesn't
+        decrypt while others do wasn't made with the Session key (only the phone has it), so it is
+        dropped like any disowned chunk and listed in `missing` (202); decrypted audio that isn't what
+        the manifest lists is 422 `chunk_plaintext_mismatch`; an unwrap service that can't be reached is
+        503 `hardened_unavailable`. On a 422 or 503 nothing is stored and the session stays `receiving`;
+        it may be finalized again. The receipt's chunk digests are then the manifest's plaintext digests.
       requestBody:
         required: true
         content:
