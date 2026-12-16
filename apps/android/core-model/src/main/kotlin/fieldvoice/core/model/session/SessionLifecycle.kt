@@ -22,6 +22,8 @@ enum class SessionStatus {
  * - `UPLOADING → SEALED`: an uploader gives the Session back (e.g. it stopped mid-way without a lease).
  * - `REVIEWING → RESULT_READY`: review deferred ("later").
  * - `TRASHED → SEALED`: restore from trash within 24 h (re-uploads; the server is idempotent).
+ * - `TRASHED → FAILED`: restore of a Session the server was already told to cancel or discard (red team):
+ *   it can't upload again, so it is kept on the phone only, with the reason in `lastError`.
  * - `FAILED → SEALED`: support retry. `FAILED → TRASHED / PURGED`: the user or retention clears it.
  * - `PURGED` is terminal (tombstone row, 30 days).
  */
@@ -36,7 +38,7 @@ object SessionLifecycle {
             SessionStatus.RESULT_READY to setOf(SessionStatus.REVIEWING, SessionStatus.DONE, SessionStatus.TRASHED),
             SessionStatus.REVIEWING to setOf(SessionStatus.DONE, SessionStatus.RESULT_READY, SessionStatus.TRASHED),
             SessionStatus.DONE to setOf(SessionStatus.PURGED),
-            SessionStatus.TRASHED to setOf(SessionStatus.SEALED, SessionStatus.PURGED),
+            SessionStatus.TRASHED to setOf(SessionStatus.SEALED, SessionStatus.FAILED, SessionStatus.PURGED),
             SessionStatus.FAILED to setOf(SessionStatus.SEALED, SessionStatus.TRASHED, SessionStatus.PURGED),
             SessionStatus.PURGED to emptySet(),
         ).also { m -> check(m.keys == SessionStatus.entries.toSet()) { "every status needs an entry" } }

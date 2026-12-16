@@ -43,12 +43,15 @@ class SessionCanceller(
     private val api: () -> UploadClient?,
     private val log: (String) -> Unit = {},
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
+    /** The package is marked withdrawn (`SessionFileStore.withdrawn`): restored on the phone only, still cancelled. */
+    private val withdrawn: (String) -> Boolean = { false },
 ) {
     suspend fun cancelOnce(id: String): CancelRun {
         val row = repo.get(id)
         // Purged after its 24 h in the trash: the cancel is still owed.
         if (row != null) {
-            if (row.status != SessionStatus.TRASHED && row.status != SessionStatus.PURGED) return CancelRun.Done("restored (${row.status})")
+            val restored = row.status != SessionStatus.TRASHED && row.status != SessionStatus.PURGED
+            if (restored && !withdrawn(id)) return CancelRun.Done("restored (${row.status})")
             val until = row.leaseUntilUtcMs
             if (row.leaseOwner != null && until != null && until >= nowUtcMs()) return CancelRun.Retry("upload run ${row.leaseOwner} still holds it")
         }

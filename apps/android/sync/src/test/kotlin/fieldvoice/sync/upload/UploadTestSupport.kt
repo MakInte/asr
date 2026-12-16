@@ -323,6 +323,9 @@ class FakeApi : Dispatcher() {
                 discarded[sid] = seal.seq
                 json(200, """{"status":"discarded"}""")
             }
+            // Contract §5: every upload call on a Session this phone cancelled or discarded.
+            seg.size >= 2 && seg[0] == "sessions" && seg[1] in cancelled && req.method in setOf("PUT", "POST") ->
+                json(409, problem(409, "invalid_transition", "session is abandoned: the worker cancelled it"))
             seg.size == 2 && seg[0] == "sessions" && req.method == "PUT" -> {
                 val o = FieldVoiceJson.decodeFromString(SessionOpen.serializer(), String(body))
                 if (o.device.deviceId != DEVICE) return json(403, problem(403, "device_not_owned"))
@@ -437,7 +440,8 @@ class FakeApi : Dispatcher() {
 
         fun json(code: Int, body: String) = MockResponse.Builder().code(code).body(body).addHeader("Content-Type", "application/json").build()
 
-        fun problem(status: Int, code: String) =
-            """{"type":"https://errors.fieldvoice.invalid/$code","title":"$code","status":$status,"code":"$code"}"""
+        fun problem(status: Int, code: String, detail: String? = null) =
+            """{"type":"https://errors.fieldvoice.invalid/$code","title":"$code","status":$status,"code":"$code"""" +
+                (detail?.let { ""","detail":"$it"""" } ?: "") + "}"
     }
 }

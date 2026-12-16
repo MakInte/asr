@@ -109,6 +109,8 @@ class SessionUploader(
         suspend fun go(): SyncOutcome {
             val row = repo.get(id) ?: return SyncOutcome.Done
             if (row.status !in SessionLifecycle.UPLOADABLE) return SyncOutcome.Done
+            // Cancelled or discarded on the server (red team): never sent again, whatever the row says.
+            if (store.withdrawn(sid) != null) return keptOnPhone(row.status)
             client = api() ?: return SyncOutcome.WaitForSignIn("upload client not configured")
             open = store.readOpen(sid) ?: return fail(row.status, "no ${PackageFiles.OPEN}", bug = true)
             if (open.userId == SessionFileStore.UNENROLLED || open.device.deviceId == SessionFileStore.UNENROLLED) {
@@ -234,7 +236,9 @@ class SessionUploader(
             val durationMs = maxOf(1L, c.frames * 1000 / rate)
             return when (val r = call { client.putChunk(id, c.seq, bytes, offsetMs, durationMs, encrypted = hardened) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markChunkUploaded(id, c.seq); null }
-                is UploadResult.Conflict -> if (r.problem?.code == CHUNK_DIGEST_MISMATCH) {
+                is UploadResult.Conflict -> if (abandoned(r.problem)) {
+                    abandonedOnServer()
+                } else if (r.problem?.code == CHUNK_DIGEST_MISMATCH) {
                     // Squatted (contract §4): someone stored other bytes at this seq first. The signed manifest
                     // is the authority: finalize deletes them and lists the seq as missing, and the 202 path
                     // sends ours. Counted as sent until then, so a recording Session doesn't PUT it every kick.
@@ -262,7 +266,8 @@ class SessionUploader(
             stillOurs()?.let { return it }
             return when (val r = call { client.putEvents(id, part, bytes) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, name, sha, bytes.size.toLong()); null }
-                is UploadResult.Conflict -> fail(SessionStatus.UPLOADING, "409 ${r.problem?.code ?: "conflict"} on events part $part", bug = true)
+                is UploadResult.Conflict -> if (abandoned(r.problem)) abandonedOnServer()
+                    else fail(SessionStatus.UPLOADING, "409 ${r.problem?.code ?: "conflict"} on events part $part", bug = true)
                 is ApiFailure -> handle(UploadStep.EVENTS, r) { uploadEventsPart(part, bytes, force) }
             }
         }
@@ -283,7 +288,8 @@ class SessionUploader(
             stillOurs()?.let { return it }
             return when (val r = call { client.putTrailBatch(m.device.deviceId, id, points) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, TRAIL_NAME, sha, bytes.size.toLong()); null }
-                is UploadResult.Conflict -> fail(SessionStatus.UPLOADING, "409 ${r.problem?.code ?: "conflict"} on the trail batch", bug = true)
+                is UploadResult.Conflict -> if (abandoned(r.problem)) abandonedOnServer()
+                    else fail(SessionStatus.UPLOADING, "409 ${r.problem?.code ?: "conflict"} on the trail batch", bug = true)
                 is ApiFailure -> handle(UploadStep.TRAIL, r) { uploadTrail(m) }
             }
         }
@@ -307,7 +313,7 @@ class SessionUploader(
             stillOurs()?.let { return it }
             return when (val r = call { client.putDraft(id, bytes) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, DRAFT_NAME, sha, bytes.size.toLong()); null }
-                is UploadResult.Conflict -> { log("$id: draft refused (409 ${r.problem?.code ?: "conflict"})"); null }
+                is UploadResult.Conflict -> if (abandoned(r.problem)) abandonedOnServer() else { log("$id: draft refused (409 ${r.problem?.code ?: "conflict"})"); null }
                 is ApiFailure -> when (RetryTable.decide(UploadStep.DRAFT, r)) {
                     is RetryDecision.Retry, RetryDecision.SignIn -> handle(UploadStep.DRAFT, r) { null }
                     // 404 too: a server without the route (older than T5.17) must not fail the report; a
@@ -389,7 +395,8 @@ class SessionUploader(
          * result is returned. Null means "carry on" (only possible through [again]).
          */
         private suspend fun handle(step: UploadStep, f: ApiFailure, again: suspend () -> SyncOutcome?): SyncOutcome? =
-            when (val d = RetryTable.decide(step, f)) {
+            if (f is ApiFailure.Http && f.status == 409 && abandoned(f.problem)) abandonedOnServer()
+            else when (val d = RetryTable.decide(step, f)) {
                 is RetryDecision.Retry -> {
                     val reason = "$step: ${describe(f)}"
                     repo.recordAttempt(id, reason, d.afterMs?.let { nowUtcMs() + it })
@@ -411,6 +418,26 @@ class SessionUploader(
             }
 
         private suspend fun current(): SessionStatus = repo.get(id)?.status ?: SessionStatus.UPLOADING
+
+        /**
+         * 409 `invalid_transition`, "session is abandoned" (round-2 contract §5): the server cancelled it (a
+         * DELETE or discard from this phone, perhaps before a restore). Final: no retry can change it. The
+         * package is marked withdrawn and kept on the phone only.
+         */
+        private suspend fun abandonedOnServer(): SyncOutcome {
+            log("$id: the server says it is abandoned; kept on the phone only")
+            runCatching { store.markWithdrawn(sid, SessionFileStore.Withdrawal.CANCEL) }
+            return keptOnPhone(current())
+        }
+
+        /** Sealed or uploading → FAILED with [SessionTrash.KEPT_ON_PHONE]; an open Session waits for its seal. */
+        private suspend fun keptOnPhone(status: SessionStatus): SyncOutcome {
+            if (status == SessionStatus.SEALED || status == SessionStatus.UPLOADING) {
+                repo.transition(id, setOf(SessionStatus.SEALED, SessionStatus.UPLOADING), SessionStatus.FAILED, SessionPatch(lastError = SessionTrash.KEPT_ON_PHONE))
+                return SyncOutcome.Failed(SessionTrash.KEPT_ON_PHONE)
+            }
+            return SyncOutcome.Done
+        }
 
         /**
          * Permanent failure. A sealed Session moves to FAILED; an open one can't (capture owns RECORDING),
@@ -478,6 +505,10 @@ class SessionUploader(
             if (partStart < bytes.size) close(bytes.size)
             return parts
         }
+
+        /** The 409 every upload call gets once the server cancelled the Session (contract §5). */
+        fun abandoned(p: fieldvoice.sync.api.Problem?): Boolean =
+            p?.code == "invalid_transition" && p.detail?.contains("abandoned", ignoreCase = true) == true
 
         private fun describe(f: ApiFailure): String = when (f) {
             is ApiFailure.Http -> "${f.status} ${f.problem?.code ?: ""}".trim()

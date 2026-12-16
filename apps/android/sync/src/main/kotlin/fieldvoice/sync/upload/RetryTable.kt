@@ -64,6 +64,7 @@ sealed interface RetryDecision {
  * | IOException, timeout, 408, 429, 5xx | Retry, honouring `Retry-After` |
  * | 401 after one refresh, empty token slot | SignIn (work stays queued) |
  * | 409 (digest mismatch, session conflict) | Fail, bug alarm: never overwrite server bytes |
+ * | 409 `invalid_transition` "abandoned" | not here: the uploader keeps the Session on the phone, final, no alarm |
  * | 403 / 410 (device not owned or revoked, org revoked, session deleted) | Fail (user notice) |
  * | 413 | Fail, bug alarm (chunks are ≤ 1 MB) |
  * | 404 on chunk / events / finalize / trail | Reopen once, then Fail |

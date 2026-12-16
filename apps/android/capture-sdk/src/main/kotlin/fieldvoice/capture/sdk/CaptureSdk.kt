@@ -107,6 +107,7 @@ import fieldvoice.sync.upload.SessionCanceller
 import fieldvoice.sync.upload.DiscardScheduler
 import fieldvoice.sync.upload.SessionDiscarder
 import fieldvoice.sync.upload.SessionTrash
+import fieldvoice.sync.upload.RestoreOutcome
 import fieldvoice.sync.upload.UploadIdentity
 import fieldvoice.sync.upload.WorkUploadScheduler
 import kotlinx.coroutines.Dispatchers
@@ -334,7 +335,10 @@ object CaptureSdk {
         )
         val cancels: CancelScheduler by lazy { CancelScheduler.forContext(app) }
         val canceller: SessionCanceller by lazy {
-            SessionCanceller(repo, config.uploadClient, log = { config.telemetry.event("session_cancel", mapOf("detail" to it)) })
+            SessionCanceller(
+                repo, config.uploadClient, log = { config.telemetry.event("session_cancel", mapOf("detail" to it)) },
+                withdrawn = { runCatching { store.withdrawn(SessionId(it)) != null }.getOrDefault(true) },
+            )
         }
         // Red team (round 2): a trashed sealed Session is discarded on the server with its signed manifest.
         val discards: DiscardScheduler by lazy { DiscardScheduler.forContext(app) }
@@ -851,6 +855,21 @@ object CaptureSdk {
             runCatching { rt.uploads.trash.trash(id.value) }
                 .onFailure { rt.config.telemetry.error("session_trash_failed", it) }
                 .getOrDefault(false)
+        }
+    }
+
+    /**
+     * Takes a Session out of the trash (within 24 h). One the server was already told to cancel or discard is
+     * kept on this phone only ([RestoreOutcome.KeptOnPhone]: it can't be sent again); any other goes back to
+     * the upload queue. Off the caller's thread.
+     */
+    suspend fun restoreSession(id: SessionId): RestoreOutcome {
+        val rt = runtime ?: return RestoreOutcome.Refused("Not ready yet.")
+        return withContext(Dispatchers.IO) {
+            runCatching { rt.uploads.trash.restore(id.value) }
+                .onFailure { rt.config.telemetry.error("session_restore_failed", it) }
+                .getOrDefault(RestoreOutcome.Refused("Restoring failed; try again."))
+                .also { if (it == RestoreOutcome.Restored) rt.uploads.work.kick(id.value, urgent = false) }
         }
     }
 

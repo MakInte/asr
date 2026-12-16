@@ -37,6 +37,7 @@ class SessionLifecycleTest {
         assertFalse(SessionLifecycle.isLegal(PURGED, SEALED))
         assertTrue(SessionLifecycle.isLegal(CLOSING, RECORDING))
         assertTrue(SessionLifecycle.isLegal(TRASHED, SEALED))
+        assertTrue(SessionLifecycle.isLegal(TRASHED, FAILED), "restored after the server cancel: kept on the phone")
         assertTrue(SessionLifecycle.isLegal(UPLOADING, SEALED))
     }
 
