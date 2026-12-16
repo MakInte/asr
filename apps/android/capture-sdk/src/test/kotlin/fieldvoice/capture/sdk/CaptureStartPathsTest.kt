@@ -64,8 +64,8 @@ class CaptureStartPathsTest {
     private val reviewedHandlers = mapOf(
         // T2.7: only posts the "Start shift" notification (F12); T2.9: or waits for startup recovery to post it.
         "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/SystemEventsReceiver.kt" to "boot",
-        // Red team: battery and thermal readings, registered by the running capture service only. They can
-        // pause or seal a report (the reducer's guards); none starts capture.
+        // Red team: battery, thermal and clock readings, registered by the running capture service only. They
+        // can pause or seal a report (the reducer's guards) and log a clock change; none starts capture.
         "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/EnvironmentReceivers.kt" to "environment",
         // T2.7: opens the visible trampoline with startActivityAndCollapse; Stop goes to the running service.
         "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/ShiftTileService.kt" to "tile",

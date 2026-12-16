@@ -14,13 +14,18 @@ import fieldvoice.core.audio.flac.JvmFlacEncoder
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.UlidGenerator
 import fieldvoice.core.model.VirtualClock
+import fieldvoice.core.model.session.AnchorReason
+import fieldvoice.core.model.session.ClockChangeKind
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.EventBody
 import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.core.model.session.LocationMode
+import fieldvoice.core.model.session.LocationProvider
 import fieldvoice.core.model.session.SessionEvent
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.ThermalStatus
+import fieldvoice.core.model.session.TrailPoint
+import fieldvoice.core.model.session.TrailTier
 import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.security.AppendSink
 import fieldvoice.core.security.FileCipher
@@ -37,13 +42,14 @@ import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private const val BOOT = 4
 private const val MB = 1024L * 1024
 
 /**
- * Red team: the reducer's storage, battery and thermal guards had no producers,
+ * Red team: the reducer's storage, battery and thermal guards and its clock-change row had no producers,
  * and a failing disk left the mic recording while nothing was saved. These drive the controller's
  * environment inputs with fakes and check the guards now fire.
  */
@@ -209,5 +215,32 @@ class EnvironmentGuardsTest {
         c.play(600)
         assertEquals(PauseReason.StorageFull, assertIs<CaptureState.Paused>(c.state).reason)
         assertTrue(rec.session in sealed)
+    }
+
+    @Test fun `a clock change is logged with a fresh anchor that carries the latest GNSS time`() {
+        val c = rig()
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(1_000)
+        val fixUtc = clock.wallMillis() - 3_000 // the phone's clock is 3 s fast
+        c.onTrailPoint(TrailPoint(clock.mono().value, BOOT, TrailTier.RAW, 41.0, -87.0, LocationProvider.GPS, fixUtcMs = fixUtc))
+        c.clockChanged(ClockChangeKind.TIME_SET)
+        c.clockChanged(ClockChangeKind.TIMEZONE)
+        c.stopShift(Trigger.APP_BUTTON)
+        c.clockChanged(ClockChangeKind.TIME_SET) // after the shift: nothing to log it in
+        val events = shiftEvents()
+        assertEquals(listOf(ClockChangeKind.TIME_SET, ClockChangeKind.TIMEZONE), events.mapNotNull { (it.body as? EventBody.ClockChange)?.kind })
+        val anchors = events.mapNotNull { it.body as? EventBody.ClockAnchor }.filter { it.reason == AnchorReason.CLOCK_CHANGE }
+        assertEquals(2, anchors.size)
+        assertEquals(fixUtc, anchors.first().gnssUtcMs)
+    }
+
+    @Test fun `a fused or mocked fix is not GNSS time`() {
+        val c = rig()
+        c.startShift(Trigger.APP_BUTTON)
+        c.onTrailPoint(TrailPoint(clock.mono().value, BOOT, TrailTier.RAW, 41.0, -87.0, LocationProvider.FUSED, fixUtcMs = 1))
+        c.onTrailPoint(TrailPoint(clock.mono().value, BOOT, TrailTier.RAW, 41.0, -87.0, LocationProvider.GPS, fixUtcMs = 2, mock = true))
+        c.clockChanged(ClockChangeKind.TIME_SET)
+        c.stopShift(Trigger.APP_BUTTON)
+        assertNull(shiftEvents().mapNotNull { it.body as? EventBody.ClockAnchor }.single { it.reason == AnchorReason.CLOCK_CHANGE }.gnssUtcMs)
     }
 }

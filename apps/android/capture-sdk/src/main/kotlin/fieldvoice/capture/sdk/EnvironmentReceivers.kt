@@ -9,13 +9,14 @@ import android.os.PowerManager
 import android.os.StatFs
 import androidx.core.content.ContextCompat
 import fieldvoice.capture.sdk.runtime.CaptureController
+import fieldvoice.core.model.session.ClockChangeKind
 import fieldvoice.core.model.session.ThermalStatus
 import java.io.File
 import java.util.concurrent.Executor
 
 /**
- * The phone's battery and thermal status for the life of the capture service (red team: the reducer's
- * battery and thermal guards had nothing feeding them). Each
+ * The phone's battery, thermal status and clock changes for the life of the capture service (red team:
+ * the reducer's battery and thermal guards and its clock-change row had nothing feeding them). Each
  * reading is handed to the capture thread through [post]; the controller drops repeats.
  */
 internal class EnvironmentReceivers(
@@ -32,11 +33,30 @@ internal class EnvironmentReceivers(
         }
     }
 
+    private val clock = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val kind = when (i.action) {
+                Intent.ACTION_TIME_CHANGED -> ClockChangeKind.TIME_SET
+                Intent.ACTION_TIMEZONE_CHANGED -> ClockChangeKind.TIMEZONE
+                else -> return
+            }
+            post { it.clockChanged(kind) }
+        }
+    }
+
     private val thermal = PowerManager.OnThermalStatusChangedListener { s -> post { it.thermal(thermalStatus(s)) } }
 
     fun start() {
         // Protected system broadcasts: delivered to a not-exported receiver. ACTION_BATTERY_CHANGED is sticky.
         ContextCompat.registerReceiver(context, battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(
+            context, clock,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         power?.let { p ->
             runCatching { p.addThermalStatusListener(executor, thermal) }
             val now = thermalStatus(p.currentThermalStatus)
@@ -46,6 +66,7 @@ internal class EnvironmentReceivers(
 
     fun stop() {
         runCatching { context.unregisterReceiver(battery) }
+        runCatching { context.unregisterReceiver(clock) }
         runCatching { power?.removeThermalStatusListener(thermal) }
     }
 

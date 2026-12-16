@@ -31,16 +31,19 @@ import fieldvoice.core.audio.chunk.PcmChunkWriter
 import fieldvoice.core.audio.chunk.SessionAudioWriter
 import fieldvoice.core.audio.flac.FlacEncoderBackend
 import fieldvoice.core.model.ClockAnchorPolicy
+import fieldvoice.core.model.GnssFix
 import fieldvoice.core.model.FramePos
 import fieldvoice.core.model.MonoClock
 import fieldvoice.core.model.MonoNanos
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.session.AnchorReason
+import fieldvoice.core.model.session.ClockChangeKind
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.EpochReason
 import fieldvoice.core.model.session.EventBody
 import fieldvoice.core.model.session.GapCause
 import fieldvoice.core.model.session.LocationMode
+import fieldvoice.core.model.session.LocationProvider
 import fieldvoice.core.model.session.SessionManifest
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionPurpose
@@ -100,10 +103,10 @@ import java.io.IOException
  * set (`review`, `review_tts` while it talks) and takes the review commands the listener hears; a wake
  * still goes to the reducer, and the new report interrupts the dialog.
  *
- * Environment (red team): [battery] and [thermal] come from the service's receivers;
+ * Environment (red team): [battery], [thermal] and [clockChanged] come from the service's receivers;
  * free space ([freeBytes], the recording volume) is read every [storageEveryNs] on the heartbeat and
  * right before a shift or a recording starts. They feed the reducer's storage, battery and thermal
- * guards (rows 15–17, 39–40, E17). A write error while recording (a full
+ * guards (rows 15–17, 39–40, E17) and the clock-change row 61. A write error while recording (a full
  * or failing disk) is not left to repeat every tick: it re-reads the free space and, if the report is
  * still recording, raises `AudioFailed`, which seals what was saved and stops the recorder.
  *
@@ -167,6 +170,9 @@ class CaptureController(
     private var lastFlush = 0L
     private var lastHeartbeat = 0L
     private var trailMode: LocationMode? = null
+
+    /** The last GNSS fix (provider `gps`, not mocked, this boot), for clock anchors. Written by [onTrailPoint]. */
+    @Volatile private var gnss: GnssFix? = null
 
     /** Environment readings already given to the reducer (repeats are dropped). */
     private var lastBattery: CaptureEvent.Battery? = null
@@ -262,6 +268,9 @@ class CaptureController(
 
     /** A trail point accepted while the shift runs (`location` event). Any thread. */
     fun onTrailPoint(p: TrailPoint) {
+        if (p.provider == LocationProvider.GPS && p.mock != true && p.boot == clock.bootCount()) {
+            p.fixUtcMs?.let { gnss = GnssFix(it, MonoNanos(p.tMonoNs)) }
+        }
         router?.emit(p.tMonoNs, p.boot, p.toLocationEvent())
     }
 
@@ -279,6 +288,12 @@ class CaptureController(
         if (status == lastThermal) return
         lastThermal = status
         dispatch(CaptureEvent.ThermalChanged(clock.mono(), status))
+    }
+
+    /** `ACTION_TIME_CHANGED` / `ACTION_TIMEZONE_CHANGED` during a shift: logged with a fresh anchor (row 61). */
+    fun clockChanged(kind: ClockChangeKind) {
+        if (_model.value.state == CaptureState.Off) return
+        dispatch(CaptureEvent.ClockChanged(clock.mono(), kind))
     }
 
     /** Free space as a `Storage` event, at most every [storageEveryNs] unless [force]d. */
@@ -438,7 +453,7 @@ class CaptureController(
         val logFile = store.openShiftLog(e.shift)
         shiftLog = logFile
         router = EventRouter(logFile)
-        anchors = ClockAnchorPolicy(clock, zoneId)
+        anchors = ClockAnchorPolicy(clock, zoneId, latestGnss = { gnss })
         emitAnchor(AnchorReason.STATE)
         lastFlush = clock.mono().value
         lastHeartbeat = lastFlush
