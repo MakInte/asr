@@ -57,6 +57,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -68,7 +69,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.review.DraftPreview
 import fieldvoice.capture.sdk.review.ReportPhase
@@ -114,6 +115,7 @@ object ReviewTags {
     const val WORD = "review_word_"
     const val CANDIDATE = "review_candidate_"
     const val LIST = "review_list"
+    const val HOLD_HINT = "review_hold_hint"
 }
 
 /** 04 §2.1: 72 dp for the primary action, 56 dp for secondary ones (gloves). */
@@ -123,7 +125,7 @@ val SECONDARY_TARGET = 56.dp
 /** How long a discard can be undone before it goes to the outbox (04 §2.3 item 7). */
 const val DISCARD_UNDO_MS = 5_000L
 
-/** Press-and-hold time to confirm a high-severity report. */
+/** Press-and-hold time to confirm a high-severity report (R.string.review_hold_hint says "about 1 second"). */
 const val HOLD_MS = 1_200L
 
 /**
@@ -558,28 +560,49 @@ private fun ActionBar(
                 }
                 return@Column
             }
+            // One label either way; a high-severity report is held, and says so under the button.
+            val confirm = stringResource(R.string.review_confirm)
             if (ReviewModel.holdToConfirm(severity)) {
-                HoldButton(stringResource(R.string.review_hold_confirm), Modifier.testTag(ReviewTags.CONFIRM)) { onConfirm(false) }
+                HoldButton(confirm, Modifier.testTag(ReviewTags.CONFIRM)) { onConfirm(false) }
+                Text(
+                    stringResource(R.string.review_hold_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.fillMaxWidth().testTag(ReviewTags.HOLD_HINT),
+                    textAlign = TextAlign.Center,
+                )
             } else {
                 Button(onClick = { onConfirm(false) }, modifier = Modifier.fillMaxWidth().height(PRIMARY_TARGET).testTag(ReviewTags.CONFIRM)) {
-                    Text(stringResource(R.string.review_confirm), style = MaterialTheme.typography.titleMedium)
+                    Text(confirm, style = MaterialTheme.typography.titleMedium)
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onDiscard, modifier = Modifier.weight(1f).heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.DISCARD)) {
-                    Text(stringResource(R.string.review_discard))
+            val discard: @Composable (Modifier) -> Unit = { m ->
+                OutlinedButton(onClick = onDiscard, modifier = m.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.DISCARD)) {
+                    Text(stringResource(R.string.review_discard), textAlign = TextAlign.Center)
                 }
-                if (escalation) {
-                    OutlinedButton(
-                        onClick = { onConfirm(true) },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        modifier = Modifier.weight(1f).heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ESCALATE),
-                    ) { Text(stringResource(R.string.review_escalate), maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            }
+            val escalate: @Composable (Modifier) -> Unit = { m ->
+                OutlinedButton(
+                    onClick = { onConfirm(true) },
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = m.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ESCALATE),
+                ) { Text(stringResource(R.string.review_escalate), textAlign = TextAlign.Center) }
+            }
+            // Side by side at normal size; stacked at large font so "Confirm and alert dispatch" shows whole.
+            if (escalation && LocalDensity.current.fontScale >= STACK_FONT_SCALE) {
+                escalate(Modifier.fillMaxWidth())
+                discard(Modifier.fillMaxWidth())
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    discard(Modifier.weight(1f))
+                    if (escalation) escalate(Modifier.weight(1f))
                 }
             }
         }
     }
 }
+
+/** At or above this font scale the action bar's secondary buttons stack. */
+private const val STACK_FONT_SCALE = 1.3f
 
 /**
  * Confirm by holding for [HOLD_MS] (a high-severity report, 04 §2.3 item 7); the fill shows progress and
@@ -595,7 +618,7 @@ private fun HoldButton(label: String, modifier: Modifier, onDone: () -> Unit) {
             .fillMaxWidth()
             .height(PRIMARY_TARGET)
             .background(cs.primary, RoundedCornerShape(36.dp))
-            .semantics {
+            .semantics(mergeDescendants = true) {
                 role = Role.Button
                 onClick(label) { onDone(); true }
             }
@@ -618,7 +641,7 @@ private fun HoldButton(label: String, modifier: Modifier, onDone: () -> Unit) {
         LinearProgressIndicator(
             progress = { progress.value },
             modifier = Modifier.fillMaxSize().padding(4.dp).background(cs.primary, RoundedCornerShape(32.dp)),
-            color = cs.onPrimary.copy(alpha = 0.3f),
+            color = cs.onPrimary.copy(alpha = 0.45f),
             trackColor = cs.primary,
             drawStopIndicator = {},
         )

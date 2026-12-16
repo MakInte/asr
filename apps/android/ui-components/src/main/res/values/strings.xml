@@ -78,7 +78,7 @@
     <string name="review_no_audio">The recording isn\'t on this phone any more.</string>
     <string name="review_moved">Moved %1$s while recording</string>
     <string name="review_confirm">Confirm and send</string>
-    <string name="review_hold_confirm">Press and hold to confirm</string>
+    <string name="review_hold_hint">Press and hold for about 1 second to send.</string>
     <string name="review_escalate">Confirm and alert dispatch</string>
     <string name="review_discard">Discard</string>
     <string name="review_discarding">Discarding…</string>

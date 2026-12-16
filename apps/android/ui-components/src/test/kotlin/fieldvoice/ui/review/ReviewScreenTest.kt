@@ -3,6 +3,7 @@ package fieldvoice.ui.review
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -74,6 +75,18 @@ class ReviewScreenTest {
         compose.onNodeWithTag(ReviewTags.CONFIRM).performTouchInput { up() }
         compose.mainClock.advanceTimeBy(100)
         assertIs<Revision.Confirm>(revisions.single())
+    }
+
+    @Test fun `confirm reads the same either way, and a held one says how long under it`() {
+        show(ReviewFixtures.view("hazard-pin"))
+        compose.onNodeWithTag(ReviewTags.CONFIRM).assertTextEquals("Confirm and send")
+        compose.onNodeWithTag(ReviewTags.HOLD_HINT).assertTextEquals("Press and hold for about 1 second to send.")
+    }
+
+    @Test fun `a one-tap confirm has no hold hint`() {
+        show(ReviewFixtures.view("cloud"), "cloud")
+        compose.onNodeWithTag(ReviewTags.CONFIRM).assertTextEquals("Confirm and send")
+        compose.onNodeWithTag(ReviewTags.HOLD_HINT).assertDoesNotExist()
     }
 
     @Test fun `a screen reader confirms a held button with its click action`() {
