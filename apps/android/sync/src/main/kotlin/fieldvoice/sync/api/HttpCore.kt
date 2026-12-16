@@ -91,7 +91,7 @@ internal class HttpCore(private val base: HttpUrl, private val http: OkHttpClien
         }
         // A 401 that reaches here already went through the slot's authenticator (one refresh and retry).
         if (r.code == 401) return ApiFailure.AuthRequired(problem)
-        return ApiFailure.Http(r.code, problem, r.header("Retry-After")?.trim()?.toLongOrNull())
+        return ApiFailure.Http(r.code, problem, RetryAfter.parseSeconds(r.header("Retry-After")))
     }
 
     fun <T> decode(r: Response, serializer: KSerializer<T>): T =

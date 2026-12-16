@@ -120,6 +120,17 @@ class ApiClientTest {
         assertEquals(30L, down.retryAfterSeconds)
     }
 
+    @Test fun `a Retry-After of a year is cut to 15 minutes, and a date or negative value is ignored`() {
+        respond(429, problem(429, "rate_limited"), "application/problem+json", "Retry-After" to "31536000")
+        assertEquals(RetryAfter.MAX_SECONDS, assertIs<ApiFailure.Http>(upload.putChunk(sid, 3, byteArrayOf(3), 0, 1)).retryAfterSeconds)
+        respond(429, problem(429, "rate_limited"), "application/problem+json", "Retry-After" to "1")
+        assertEquals(1L, assertIs<ApiFailure.Http>(upload.putChunk(sid, 3, byteArrayOf(3), 0, 1)).retryAfterSeconds)
+        respond(429, problem(429, "rate_limited"), "application/problem+json", "Retry-After" to "-5")
+        assertNull(assertIs<ApiFailure.Http>(upload.putChunk(sid, 3, byteArrayOf(3), 0, 1)).retryAfterSeconds)
+        respond(503, problem(503, "unavailable"), "application/problem+json", "Retry-After" to "Wed, 21 Oct 2099 07:28:00 GMT")
+        assertNull(assertIs<ApiFailure.Http>(upload.putChunk(sid, 3, byteArrayOf(3), 0, 1)).retryAfterSeconds)
+    }
+
     @Test fun `a non-problem error body still gives a typed failure`() {
         respond(502, "<html>bad gateway</html>", "text/html")
         val result = upload.putChunk(sid, 1, byteArrayOf(0), 0, 1)
