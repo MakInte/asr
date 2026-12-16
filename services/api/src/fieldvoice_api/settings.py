@@ -71,7 +71,12 @@ class Settings(BaseSettings):
     # Limits
     max_chunk_bytes: int = 8 * 1024 * 1024        # openapi putChunk
     max_ndjson_bytes: int = 5 * 1024 * 1024       # 11 §4.2
-    urgent_hints_per_device_per_hour: int = 10    # 12 R7, 11 §4.6
+    urgent_hints_per_device_per_hour: int = 10    # 12 R7, 11 §4.6; also per user, across their devices
+    # Before its manifest names them, a session takes chunk and event part numbers up to this (512 chunks
+    # of 30 s is over 4 hours); after it, exactly the manifest's. Bounds what one session can store.
+    max_parts_before_manifest: int = 512
+    # Sessions one user may open per day and leave unfinalized: past it, opens are 429 until some finish.
+    max_open_sessions_per_user_per_day: int = 100
 
     # Stub report endpoint (plan 13 P7, T4.1): GET /result serves canned review-bundle fixtures. Development
     # only; off unless set (Compose turns it on). `X-Stub-Fixture: <name>` picks one, else round robin.

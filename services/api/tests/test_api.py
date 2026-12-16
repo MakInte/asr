@@ -9,9 +9,14 @@ import pytest
 import yaml
 from jsonschema import Draft202012Validator
 
-from fieldvoice_api.digest import jcs
+from fastapi.testclient import TestClient
 
-from .conftest import (SCHEMAS, URGENT_LIMIT, Caller, digest, events_ndjson, flac, manifest, mint, open_body,
+from fieldvoice_api.auth import StaticKeySource
+from fieldvoice_api.digest import jcs
+from fieldvoice_api.main import create_app
+
+from .conftest import (SCHEMAS, URGENT_LIMIT, Caller, digest, events_ndjson, flac, jwks, make_settings, manifest,
+                       mint, open_body,
                        receipt_payload, registration, ulid)
 from .test_contract import spec_operations
 
@@ -513,14 +518,35 @@ def test_field_workers_see_only_their_own_sessions(client, worker):
 
 # ---- urgent hint rate limit (12 R7) ----------------------------------------------------------
 
-def test_urgent_hint_is_rate_limited_per_device_but_never_dropped(worker):
+def test_urgent_hint_is_rate_limited_per_device_and_user_but_never_dropped(worker, client):
     device = worker.enrol()
     results = [open_session(worker, device=device, urgent=True)[2].json() for _ in range(URGENT_LIMIT + 1)]
     assert [r["urgent"] for r in results] == [True] * (URGENT_LIMIT + 1)  # a hazard is never dropped
     assert [r["urgent_throttled"] for r in results] == [False] * URGENT_LIMIT + [True]
-    # non-urgent sessions are unaffected, and so is another device
+    # non-urgent sessions are unaffected; another device of the same user is not a way around the limit
     assert open_session(worker, device=device)[2].json()["urgent_throttled"] is False
-    assert open_session(worker, device=worker.enrol(), urgent=True)[2].json()["urgent_throttled"] is False
+    assert open_session(worker, device=worker.enrol(), urgent=True)[2].json()["urgent_throttled"] is True
+    other = Caller(client)  # another worker has their own
+    assert open_session(other, urgent=True)[2].json()["urgent_throttled"] is False
+
+
+def test_open_unfinished_sessions_and_part_numbers_are_bounded(pg, store, pushes):
+    app = create_app(make_settings(pg, max_open_sessions_per_user_per_day=2, max_parts_before_manifest=3),
+                     store=store, keys=StaticKeySource(jwks()), push=pushes)
+    with TestClient(app) as c:
+        w = Caller(c)
+        device = w.enrol()
+        sid, _, r = open_session(w, device=device)
+        assert r.status_code == 201
+        assert put_chunk(w, sid, 3, flac("c")).status_code == 201
+        assert err(put_chunk(w, sid, 4, flac("d"))) == (409, "session_conflict")
+        assert err(put_events(w, sid, 4, events_ndjson())) == (409, "session_conflict")
+        assert open_session(w, device=device)[2].status_code == 201
+        r = open_session(w, device=device)[2]
+        assert err(r) == (429, "rate_limited") and r.headers["retry-after"] == "3600"
+        # a cancelled one no longer counts
+        assert w.client.delete(f"/api/v1/sessions/{sid}", headers=w.upload).status_code == 200
+        assert open_session(w, device=device)[2].status_code == 201
 
 
 def test_a_repeat_open_turns_the_urgent_hint_on_once_and_counts_it(worker):

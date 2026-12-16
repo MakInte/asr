@@ -321,6 +321,7 @@ async def put_session(sid: Sid, request: Request, p: Principal = Depends(require
         device = await own_device(conn, p, opened.device.device_id, lock=bool(opened.urgent_hint))
         existing = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
         if existing is None:
+            await check_open_quota(conn, p, settings)
             throttled = False
             if opened.urgent_hint:
                 throttled = await over_urgent_limit(conn, device, settings)
@@ -352,11 +353,29 @@ async def put_session(sid: Sid, request: Request, p: Principal = Depends(require
 
 
 async def over_urgent_limit(conn, device: UUID, settings) -> bool:
-    """12 R7: the per-device urgent-hint limit. The caller holds the device row lock, so concurrent opens count right."""
+    """12 R7: the urgent-hint limit, per device and per user (enrolling more installs doesn't buy more
+    alerts). The caller holds the device row lock; the user row lock taken here covers their other devices."""
+    user = (await (await conn.execute(
+        "SELECT user_id FROM app.device WHERE id = %s", (device,))).fetchone())["user_id"]
+    await conn.execute("SELECT 1 FROM app.app_user WHERE id = %s FOR UPDATE", (user,))
     n = await (await conn.execute(
-        """SELECT count(*) AS n FROM app.session WHERE device_id = %s AND urgent_hint
-           AND created_at > now() - interval '1 hour'""", (device,))).fetchone()
-    return n["n"] >= settings.urgent_hints_per_device_per_hour
+        """SELECT count(*) FILTER (WHERE device_id = %s) AS device, count(*) AS user
+           FROM app.session WHERE user_id = %s AND urgent_hint AND created_at > now() - interval '1 hour'""",
+        (device, user))).fetchone()
+    limit = settings.urgent_hints_per_device_per_hour
+    return n["device"] >= limit or n["user"] >= limit
+
+
+async def check_open_quota(conn, p: Principal, settings) -> None:
+    """A worker opens a few sessions a day and finalizes them; one opening session after session (each
+    able to store hundreds of chunks) would fill the object store. Counted under the user row lock."""
+    await conn.execute("SELECT 1 FROM app.app_user WHERE id = %s FOR UPDATE", (p.user_id,))
+    n = await (await conn.execute(
+        """SELECT count(*) AS n FROM app.session WHERE user_id = %s AND state = 'receiving'
+           AND manifest IS NULL AND created_at > now() - interval '1 day'""", (p.user_id,))).fetchone()
+    if n["n"] >= settings.max_open_sessions_per_user_per_day:
+        raise ApiError(429, "rate_limited", "too many unfinished sessions today; finish or cancel some first",
+                       headers={"Retry-After": "3600"})
 
 
 async def upgrade_to_urgent(conn, row, opened: SessionOpen, device: UUID, settings):
@@ -409,11 +428,12 @@ async def put_chunk(
     if encrypted and request.app.state.unwrapper is None:
         raise ApiError(503, "hardened_unavailable", "this server can't open hardened sessions now")
     rid = request.state.request_id
+    limit = request.app.state.settings.max_parts_before_manifest
 
     # 1–2. The session is the caller's and accepts chunks; an existing row decides 200 or 409.
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True)
-        check_chunk_allowed(row, seq, declared, encrypted, await stored_encryption(conn, sid))
+        check_chunk_allowed(row, seq, declared, encrypted, await stored_encryption(conn, sid), limit)
         dup = await (await conn.execute(
             "SELECT sha256, received_at, encrypted FROM app.audio_chunk WHERE session_id = %s AND seq = %s",
             (sid, seq))).fetchone()
@@ -436,7 +456,7 @@ async def put_chunk(
     # 5. Row + state change in one transaction; 6. commit, then answer.
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True, lock=True)
-        check_chunk_allowed(row, seq, actual, encrypted, await stored_encryption(conn, sid))
+        check_chunk_allowed(row, seq, actual, encrypted, await stored_encryption(conn, sid), limit)
         ins = await (await conn.execute(
             """INSERT INTO app.audio_chunk (org_id, session_id, seq, object_key, sha256, bytes, offset_ms, dur_ms,
                    encrypted)
@@ -455,10 +475,11 @@ async def put_chunk(
                          "encrypted": encrypted}, status_code=201)
 
 
-def check_chunk_allowed(row, seq: int, digest: bytes, encrypted: bool, stored: dict[int, bool]) -> None:
+def check_chunk_allowed(row, seq: int, digest: bytes, encrypted: bool, stored: dict[int, bool], limit: int) -> None:
     refuse_abandoned(row)
     if row["state"] not in ("receiving", "queued"):
         raise ApiError(409, "invalid_transition", f"session is {row['state']}")
+    check_before_manifest(row, seq, limit, "chunk")
     # One session, one mode: a mix of encrypted and plaintext chunks is refused (12 R3).
     if any(e != encrypted for s, e in stored.items() if s != seq):
         raise ApiError(409, "session_conflict", "the session's other chunks were uploaded "
@@ -508,9 +529,10 @@ async def put_events(
     declared = parse_repr_digest(repr_digest_header)
     require_media_type(request, "application/x-ndjson")
     rid = request.state.request_id
+    limit = request.app.state.settings.max_parts_before_manifest
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True)
-        check_part_allowed(row, part)
+        check_part_allowed(row, part, limit)
         dup = await (await conn.execute(
             "SELECT sha256, received_at FROM app.session_events_part WHERE session_id = %s AND part = %s",
             (sid, part))).fetchone()
@@ -524,7 +546,7 @@ async def put_events(
 
     async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True, lock=True)
-        check_part_allowed(row, part)
+        check_part_allowed(row, part, limit)
         ins = await (await conn.execute(
             """INSERT INTO app.session_events_part (org_id, session_id, part, object_key, sha256, n_events)
                VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING received_at""",
@@ -711,12 +733,20 @@ def event_row(org_id, sid: str, e) -> tuple:
             d.get("acc_m") if e.type == "location" else None, lon, lon, lat)
 
 
-def check_part_allowed(row, part: int) -> None:
+def check_part_allowed(row, part: int, limit: int) -> None:
     refuse_abandoned(row)
     if row["state"] not in ("receiving", "queued"):
         raise ApiError(409, "invalid_transition", f"session is {row['state']}")
+    check_before_manifest(row, part, limit, "event part")
     if row["manifest"] is not None and part > row["events_parts"]:
         raise ApiError(409, "session_conflict", f"finalize declared {row['events_parts']} event parts")
+
+
+def check_before_manifest(row, n: int, limit: int, what: str) -> None:
+    """Until the manifest names how many there are, numbers stop at [limit]: one session can't take
+    9999 chunks of 8 MiB (about 78 GiB) before it is ever finalized."""
+    if row["manifest"] is None and n > limit:
+        raise ApiError(409, "session_conflict", f"no {what} beyond {limit} before the session is finalized")
 
 
 def part_dup_or_conflict(part: int, stored: bytes, sent: bytes, received_at) -> JSONResponse:

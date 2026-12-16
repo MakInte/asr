@@ -54,7 +54,11 @@ paths:
         `session_id` in the body must equal `{sid}`, and `device.device_id` must be a device the
         caller enrolled (else 403 `device_not_owned`). A repeat PUT with the same immutable fields
         (shift, purpose, device, user, tool, `start`) returns 200; a repeat that changes them returns
-        409 `session_conflict`. `urgent_hint` is a hint only (12 R7): it is rate-limited per device.
+        409 `session_conflict`. A user with too many sessions opened in the last day and still
+        unfinalized gets 429 `rate_limited` until some are finalized or cancelled. Until a session is
+        finalized, its chunk and event part numbers stop at a server limit (512 by default; 409
+        `session_conflict` beyond it). `urgent_hint` is a hint only (12 R7): it is rate-limited per
+        device and per user.
         Over the limit the session is still created and stays urgent, but `urgent_throttled` is set
         and supervisors are not notified again (11 §4.6: a hazard is never dropped).
         A repeat PUT may turn `urgent_hint` on (the hint came after the start, T3.6) while the session is
