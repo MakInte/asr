@@ -217,6 +217,18 @@ def test_dpop_key_must_belong_to_an_enrolled_unrevoked_device(client, superuser)
     assert err(c.call("GET", sid_path(ulid()))) == (403, "device_revoked")
 
 
+def test_a_revoked_key_cannot_enrol_again_under_a_new_install(client, superuser):
+    c = DpopCaller(client)
+    device = c.enrol()
+    superuser.execute("UPDATE app.device SET revoked_at = now() WHERE id = %s", (device,))
+    body = registration()  # a new install_id, the same key and tokens
+    body["public_key_spki"] = base64.b64encode(c.key.spki).decode()
+    assert err(c.call("POST", "/api/v1/devices", json=body)) == (403, "device_revoked")
+    n = superuser.execute("SELECT count(*) FROM app.device WHERE install_id = %s", (body["install_id"],)).fetchone()[0]
+    assert n == 0
+    assert err(c.call("GET", sid_path(ulid()))) == (403, "device_revoked")
+
+
 def test_another_users_device_key_does_not_count(client):
     owner = DpopCaller(client)
     owner.enrol()

@@ -133,7 +133,19 @@ async def register_device(request: Request, p: Principal = Depends(require(READ,
         if status == "override":
             await use_override(conn, reg.install_id, row["id"], verdict)
         check_dpop_key(p, row["jkt"])
+        await refuse_revoked_key(conn, row["jkt"])
         return JSONResponse(await device_view(conn, request, p, row), status_code=201)
+
+
+async def refuse_revoked_key(conn, jkt: str | None) -> None:
+    """A key some revoked device holds can't enrol again under a new install_id (raising rolls the insert
+    back): revocation is of the key, which whoever kept the old phone's tokens still has."""
+    if jkt is None:
+        return
+    revoked = await (await conn.execute(
+        "SELECT 1 FROM app.device WHERE jkt = %s AND revoked_at IS NOT NULL LIMIT 1", (jkt,))).fetchone()
+    if revoked is not None:
+        raise ApiError(403, "device_revoked", "this device key was revoked; reinstall to enrol a new key")
 
 
 async def existing_device(conn, install_id: str):

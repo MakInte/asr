@@ -82,13 +82,15 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
         else:
             await use_jti(conn, org_id, tok)
         if tok.jkt is not None and not enrolment:
+            # A revoked key stays revoked: enrolling it again under a new install doesn't bring it back.
             device = await (await conn.execute(
-                """SELECT revoked_at FROM app.device WHERE user_id = %s AND jkt = %s
-                   ORDER BY revoked_at NULLS FIRST LIMIT 1""", (user["id"], tok.jkt))).fetchone()
-            if device is None:
-                raise ApiError(403, "device_key_unknown", "no device of this user is enrolled with this DPoP key")
-            if device["revoked_at"] is not None:
+                """SELECT bool_or(revoked_at IS NOT NULL) AS revoked,
+                          bool_or(user_id = %s AND revoked_at IS NULL) AS live
+                   FROM app.device WHERE jkt = %s""", (user["id"], tok.jkt))).fetchone()
+            if device["revoked"]:
                 raise ApiError(403, "device_revoked", "the device holding this DPoP key was revoked")
+            if not device["live"]:
+                raise ApiError(403, "device_key_unknown", "no device of this user is enrolled with this DPoP key")
     return Principal(org_id=org_id, user_id=user["id"], roles=tuple(user["roles"]), scopes=tok.scopes, sub=tok.sub,
                      jkt=tok.jkt)
 
