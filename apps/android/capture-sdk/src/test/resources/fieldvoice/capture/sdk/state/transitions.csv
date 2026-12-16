@@ -12,7 +12,7 @@ row,from,env,event,to,effects,note
 6,starting,-,Tick@+5000,Starting,-,not yet > 5 s
 7,idle_refractory,-,KW(START)@+1000,Idle(refractory@+1500),Log(wake:refractory),
 8,idle,inCall,KW(START),Paused(phone_call),Log(wake:blocked); KeywordSet(none); Notify(PAUSED),Earcon/Speak dropped in a call (invariant 4)
-8,idle,free=50MB,KW(START),Paused(storage_full),Log(wake:blocked); Earcon(ERROR); Haptic(THREE); KeywordSet(none); Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
+8,idle,free=50MB,KW(START),Paused(storage_full),Log(wake:blocked); Earcon(ERROR); Haptic(THREE); KeywordSet(none); StopAudio; Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
 8,idle,noMic,KW(START),Paused(permission_missing),Log(wake:blocked); Earcon(ERROR); Haptic(THREE); Speak(mic_permission_missing); KeywordSet(none); StopAudio; Alert(PERMISSION_LOST); Notify(PAUSED),
 9,idle,-,KW(START),Recording(S2 active),WakeLock(on 360000); OpenSession(S2 wake_word frame=150000 preroll=250 epoch=0); Log(wake); KeywordSet(recording); Sensing(recording); Earcon(WAKE); Haptic(ONE_FIRM); Notify(RECORDING),start = det.start; the runner keeps 250 ms before it
 9,idle,earbud,KW(START),Recording(S2 active routing=pending),WakeLock(on 360000); OpenSession(S2 wake_word frame=150000 preroll=250 epoch=0); Log(wake); KeywordSet(recording); Sensing(recording); RouteMic(earbud); Haptic(ONE_FIRM); Notify(RECORDING),earcon waits for RouteReady
@@ -25,7 +25,7 @@ row,from,env,event,to,effects,note
 13,idle,silenced,ZeroRun(3000),Idle,-,
 14,idle,-,Pause,Paused(user),KeywordSet(none); StopAudio; Sensing(paused); Earcon(PAUSED); Haptic(ONE); Speak(paused_until_resume verbose); Notify(PAUSED),
 14,idle,-,Pause(60000)@+1000,Paused(user resume@+61000),KeywordSet(none); StopAudio; Sensing(paused); Earcon(PAUSED); Haptic(ONE); Speak(paused_for verbose); Notify(PAUSED),
-15,idle,-,Storage(50MB),Paused(storage_full),KeywordSet(none); Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
+15,idle,-,Storage(50MB),Paused(storage_full),KeywordSet(none); StopAudio; Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
 16,idle,-,Battery(10),Paused(low_battery),KeywordSet(none); StopAudio; Speak(battery_low_paused); Alert(LOW_BATTERY); Notify(PAUSED),
 16,idle,-,Battery(10 charging),Idle,-,
 17,idle,-,Thermal(CRITICAL),Paused(thermal),KeywordSet(none); StopAudio; Notify(PAUSED),
@@ -64,7 +64,7 @@ row,from,env,event,to,effects,note
 36,rec,-,ZeroRun(3000),Recording(S1 active),-,
 37,rec,-,Call(true),Paused(phone_call cut=S1),CloseSession(S1 phone_call end=head); Seal(S1 phone_call); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); Notify(PAUSED),
 38,rec,-,Pause,Paused(user),CloseSession(S1 pause end=head); Earcon(STOP); Seal(S1 pause); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); StopAudio; Sensing(paused); Earcon(PAUSED); Haptic(ONE); Speak(paused_until_resume verbose); Notify(PAUSED),
-39,rec,-,Storage(20MB),Paused(storage_full),CloseSession(S1 storage end=head); Earcon(STOP); Seal(S1 storage); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
+39,rec,-,Storage(20MB),Paused(storage_full),CloseSession(S1 storage end=head); Earcon(STOP); Seal(S1 storage); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); StopAudio; Speak(storage_full); Alert(STORAGE_FULL); Notify(PAUSED),
 39,rec,-,Storage(50MB),Recording(S1 active),-,
 40,rec,-,Battery(3),Paused(low_battery),CloseSession(S1 battery end=head); Earcon(STOP); Seal(S1 battery); KeywordSet(idle); Sensing(idle); WakeLock(on 30000); KeywordSet(none); StopAudio; Speak(battery_low_paused); Alert(LOW_BATTERY); Notify(PAUSED),
 40,rec,-,Battery(3 charging),Recording(S1 active),-,
@@ -103,7 +103,7 @@ row,from,env,event,to,effects,note
 56,paused_user_timed,-,Tick@+60000,Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
 56,paused_user_timed,-,Tick@+59750,Paused(user resume@+60000),-,
 56,paused_user,noMic,Resume,Paused(user),Alert(PERMISSION_LOST),
-57,paused_storage,-,Storage(250MB),Idle,Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),the recorder kept running
+57,paused_storage,-,Storage(250MB),Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),the mic was released while full: reopened
 57,paused_storage,-,Storage(150MB),Paused(storage_full),-,below 200 MB
 57,paused_battery,-,Battery(15),Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),
 57,paused_battery,-,Battery(9 charging),Idle,StartAudio(resume); Sensing(idle); KeywordSet(idle); Earcon(RESUMED); Haptic(TICK); Speak(listening_resumed verbose); Notify(LISTENING),

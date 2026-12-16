@@ -542,7 +542,8 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
             PauseReason.PhoneCall -> listOf()                                                             // row 11: no earcon in a call
             PauseReason.MicInUseByOtherApp -> listOf(Effect.Earcon(EarconKind.PAUSED), Effect.Speak("mic_in_use"))          // row 12
             PauseReason.MicBlocked -> listOf(Effect.Earcon(EarconKind.ERROR), Effect.Speak("mic_blocked"), Effect.Alert(AlertKind.MIC_BLOCKED)) // row 13
-            PauseReason.StorageFull -> listOf(Effect.Speak("storage_full"), Effect.Alert(AlertKind.STORAGE_FULL))          // rows 15, 39
+            // rows 15, 39: nothing can be saved, so the mic is released (red team); resuming reopens it (row 57).
+            PauseReason.StorageFull -> listOf(Effect.StopAudio, Effect.Speak("storage_full"), Effect.Alert(AlertKind.STORAGE_FULL))
             PauseReason.LowBattery -> listOf(Effect.StopAudio, Effect.Speak("battery_low_paused"), Effect.Alert(AlertKind.LOW_BATTERY)) // rows 16, 40
             PauseReason.Thermal -> listOf(Effect.StopAudio)                                               // row 17
             is PauseReason.AudioFault -> listOf(Effect.StopAudio, Effect.Alert(AlertKind.TAP_TO_RESUME))  // row 19

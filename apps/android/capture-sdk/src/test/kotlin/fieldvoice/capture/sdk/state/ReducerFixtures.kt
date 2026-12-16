@@ -84,7 +84,7 @@ object ReducerFixtures {
             "paused_mic_blocked" -> on.copy(state = paused(PauseReason.MicBlocked), env = Env(zeroSince = T))
             "paused_user" -> off.copy(state = paused(PauseReason.User(null)))
             "paused_user_timed" -> off.copy(state = paused(PauseReason.User(at(60_000)), at(60_000)))
-            "paused_storage" -> on.copy(state = paused(PauseReason.StorageFull), env = Env(freeBytes = 50 * CaptureParams.MB))
+            "paused_storage" -> off.copy(state = paused(PauseReason.StorageFull), env = Env(freeBytes = 50 * CaptureParams.MB))
             "paused_battery" -> off.copy(state = paused(PauseReason.LowBattery), env = Env(batteryPct = 9))
             "paused_thermal" -> off.copy(state = paused(PauseReason.Thermal), env = Env(thermal = ThermalStatus.CRITICAL))
             "paused_fault" -> off.copy(state = paused(PauseReason.AudioFault(-3)), env = Env(audioErrors = 3))

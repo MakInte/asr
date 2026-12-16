@@ -120,8 +120,9 @@ class EnvironmentGuardsTest {
 
     private val CaptureController.state get() = model.value.state
 
+    /** [ms] of audio, or of time alone while the recorder is stopped (the fixture's audio drives the clock). */
     private fun CaptureController.play(ms: Int) = repeat(ms / 200) {
-        fixture.runFor(200)
+        if (fixture.isRunning) fixture.runFor(200) else clock.advanceMillis(200)
         tick()
     }
 
@@ -143,10 +144,14 @@ class EnvironmentGuardsTest {
         c.play(6_000) // the next check is at most 5 s away
         assertEquals(PauseReason.StorageFull, assertIs<CaptureState.Paused>(c.state).reason)
         assertEquals(EndReason.STORAGE, assertIs<SealResult.Sealed>(sealed[rec.session]).manifest.end.reason)
+        assertFalse(fixture.isRunning, "the mic is released while nothing can be saved")
+        c.play(6_000)
+        assertFalse(fixture.isRunning, "free space is still read while paused, with the mic off")
 
         free = 500 * MB
         c.play(6_000)
         assertIs<CaptureState.Idle>(c.state)
+        assertTrue(fixture.isRunning, "reopened on resume")
     }
 
     @Test fun `a full disk refuses to start a recording`() {
@@ -157,6 +162,11 @@ class EnvironmentGuardsTest {
         c.recordNow(Trigger.APP_BUTTON)
         assertEquals(PauseReason.StorageFull, assertIs<CaptureState.Paused>(c.state).reason)
         assertTrue(store.list().isEmpty())
+        assertFalse(fixture.isRunning, "not listening while it can't record")
+        free = 500 * MB
+        c.play(6_000)
+        assertIs<CaptureState.Idle>(c.state)
+        assertTrue(fixture.isRunning)
     }
 
     @Test fun `a full disk at shift start refuses the shift`() {
@@ -215,6 +225,7 @@ class EnvironmentGuardsTest {
         c.play(600)
         assertEquals(PauseReason.StorageFull, assertIs<CaptureState.Paused>(c.state).reason)
         assertTrue(rec.session in sealed)
+        assertFalse(fixture.isRunning)
     }
 
     @Test fun `a clock change is logged with a fresh anchor that carries the latest GNSS time`() {
