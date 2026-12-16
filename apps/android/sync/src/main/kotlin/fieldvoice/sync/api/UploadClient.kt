@@ -125,6 +125,26 @@ class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSourc
         { ApiResult.Ok(core.decode(it, MetricsReceipt.serializer()), it.code) },
     )
 
+    /**
+     * Cancels a Session the worker discarded ("cancel recording", Trash) after parts of it may have gone
+     * up (red team). 200 `cancelled`: it was still receiving; the server deleted what it stored and marked
+     * it abandoned (repeats are 200 too). 404: the server never saw it, nothing to delete. 409 (problem
+     * `invalid_transition`): already finalized or processed, too late to cancel. All three are answers,
+     * not failures; anything else comes back as an [ApiFailure].
+     */
+    @ApiOperation("cancelSession")
+    fun cancelSession(sid: String): ApiResult<CancelOutcome> = core.exchange(
+        { url(core.url("sessions", sid)).delete() },
+        {
+            when {
+                it is ApiFailure.Http && it.status == 404 -> ApiResult.Ok(CancelOutcome.NotOnServer, 404)
+                it is ApiFailure.Http && it.status == 409 -> ApiResult.Ok(CancelOutcome.TooLate(it.problem?.code), 409)
+                else -> it
+            }
+        },
+        { ApiResult.Ok(CancelOutcome.Cancelled, it.code) },
+    )
+
     private fun <R> upload(serializer: KSerializer<R>, build: Request.Builder.() -> Unit): UploadResult<R> =
         core.exchange(
             build,

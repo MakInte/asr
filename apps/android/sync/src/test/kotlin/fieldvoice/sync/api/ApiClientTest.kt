@@ -131,6 +131,24 @@ class ApiClientTest {
         assertNull(assertIs<ApiFailure.Http>(upload.putChunk(sid, 3, byteArrayOf(3), 0, 1)).retryAfterSeconds)
     }
 
+    @Test fun `cancelSession sends DELETE with the upload token, and 200, 404 and 409 are all answers`() {
+        respond(200, """{"status":"cancelled"}""")
+        assertEquals(ApiResult.Ok(CancelOutcome.Cancelled, 200), upload.cancelSession(sid))
+        val req = taken()
+        assertEquals("DELETE", req.method)
+        assertEquals("/api/v1/sessions/$sid", req.url.encodedPath)
+        assertEquals("Bearer upload-token", req.headers["Authorization"])
+
+        respond(404, problem(404, "not_found"), "application/problem+json")
+        assertEquals(ApiResult.Ok(CancelOutcome.NotOnServer, 404), upload.cancelSession(sid))
+        respond(409, problem(409, "invalid_transition"), "application/problem+json")
+        assertEquals(ApiResult.Ok(CancelOutcome.TooLate("invalid_transition"), 409), upload.cancelSession(sid))
+        respond(503, problem(503, "unavailable"), "application/problem+json")
+        assertTrue(assertIs<ApiFailure.Http>(upload.cancelSession(sid)).retryable)
+        respond(403, problem(403, "forbidden"), "application/problem+json")
+        assertTrue(!assertIs<ApiFailure.Http>(upload.cancelSession(sid)).retryable)
+    }
+
     @Test fun `a non-problem error body still gives a typed failure`() {
         respond(502, "<html>bad gateway</html>", "text/html")
         val result = upload.putChunk(sid, 1, byteArrayOf(0), 0, 1)

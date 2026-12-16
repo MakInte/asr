@@ -59,3 +59,15 @@ sealed interface HeadChunkResult {
     data class Present(val reprDigest: String?) : HeadChunkResult
     data object Absent : HeadChunkResult
 }
+
+/** The server's answer to `DELETE /sessions/{sid}` ([UploadClient.cancelSession]). */
+sealed interface CancelOutcome {
+    /** 200: deleted what it held; the Session is abandoned. */
+    data object Cancelled : CancelOutcome
+
+    /** 404: the server never saw the Session. Nothing to delete. */
+    data object NotOnServer : CancelOutcome
+
+    /** 409 ([code] `invalid_transition`): already finalized or processed; it stays on the server. */
+    data class TooLate(val code: String?) : CancelOutcome
+}
