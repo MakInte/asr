@@ -53,8 +53,7 @@ def running(tmp_path):
 
 def pinned_context(cert: Path) -> ssl.SSLContext:
     """What the firmware does: trust exactly this certificate, nothing from the system store."""
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    ctx.check_hostname = False  # the board reaches the Mac by IP; the pin is the identity
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # hostname checking on, as on the board
     ctx.load_verify_locations(cafile=str(cert))
     return ctx
 
@@ -83,6 +82,8 @@ def test_upload_over_pinned_tls(running, tmp_path):
     receiver, port = running(tmp_path / "tls")
     body = b"RIFF" + b"\0" * 1000
     conn = http.client.HTTPSConnection("127.0.0.1", port, context=pinned_context(receiver.identity.cert), timeout=10)
+    conn.sock = pinned_context(receiver.identity.cert).wrap_socket(
+        socket.create_connection(("127.0.0.1", port), timeout=10), server_hostname=tls.SERVER_NAME)
     conn.request("PUT", "/upload?name=REC-20261215-101500-MST.wav", body=body,
                  headers={"X-Token": TOKEN, "X-Device": "alpha1", "Content-Length": str(len(body))})
     reply = conn.getresponse()
@@ -106,11 +107,11 @@ def test_client_pinned_to_the_real_mac_refuses_an_impostor(running, tmp_path):
     _, impostor_port = running(tmp_path / "impostor-tls")
     with socket.create_connection(("127.0.0.1", impostor_port), timeout=10) as raw:
         with pytest.raises(ssl.SSLCertVerificationError):
-            pinned_context(real.cert).wrap_socket(raw)
+            pinned_context(real.cert).wrap_socket(raw, server_hostname=tls.SERVER_NAME)
 
 
 def test_system_trust_store_does_not_accept_the_receiver(running, tmp_path):
     _, port = running(tmp_path / "tls")
     with socket.create_connection(("127.0.0.1", port), timeout=10) as raw:
         with pytest.raises(ssl.SSLCertVerificationError):
-            ssl.create_default_context().wrap_socket(raw, server_hostname="localhost")
+            ssl.create_default_context().wrap_socket(raw, server_hostname=tls.SERVER_NAME)

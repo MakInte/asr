@@ -21,6 +21,9 @@ from pathlib import Path
 CERT_FILE = "receiver-cert.pem"
 KEY_FILE = "receiver-key.pem"
 VALID_DAYS = 3650
+# The name in the certificate. The board connects by IP address (found with mDNS) and checks for
+# this name instead (RECEIVER_NAME in the firmware's uploader.c), so hostname checking stays on.
+SERVER_NAME = "vrec-receiver"
 
 
 @dataclass(frozen=True)
@@ -57,7 +60,8 @@ def _generate(cert: Path, key: Path) -> None:
         subprocess.run([openssl, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(key_tmp)],
                        check=True, capture_output=True)
         subprocess.run([openssl, "req", "-new", "-x509", "-sha256", "-key", str(key_tmp), "-out", str(cert_tmp),
-                        "-days", str(VALID_DAYS), "-subj", "/CN=vrec receiver"],
+                        "-days", str(VALID_DAYS), "-subj", f"/CN={SERVER_NAME}",
+                        "-addext", f"subjectAltName=DNS:{SERVER_NAME}"],
                        check=True, capture_output=True)
     except subprocess.CalledProcessError as e:
         key_tmp.unlink(missing_ok=True)
