@@ -19,7 +19,7 @@ x-api: &api
     # Key attestation at enrolment (T5.3): the debug-signed apps, and the emulator's software attestation.
     FV_ATTESTATION_APPS: ${FV_ATTESTATION_APPS:?}
     FV_RECEIPT_KEY_SECRET: ${FV_RECEIPT_KEY_SECRET:?}   # derives each org's receipt-signing key (T5.4); never change it
-    FV_ATTESTATION_ALLOW_SOFTWARE: ${FV_ATTESTATION_ALLOW_SOFTWARE:-true}
+    FV_ATTESTATION_ALLOW_SOFTWARE: ${FV_ATTESTATION_ALLOW_SOFTWARE:-false}   # gen-env.sh turns it on for the dev stack
     FV_STORE: s3
     FV_S3_ENDPOINT: http://s3:3900
     FV_S3_REGION: garage
@@ -27,7 +27,7 @@ x-api: &api
     FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
     FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
     # Stub report endpoint (plan 13 P7): canned review bundles until the pipeline exists. Dev only.
-    FV_STUB_REPORTS: ${FV_STUB_REPORTS:-true}
+    FV_STUB_REPORTS: ${FV_STUB_REPORTS:-false}   # gen-env.sh turns it on for the dev stack
     FV_STUB_FIXTURES_DIR: /src/schemas/fixtures/review-bundle
     FV_STUB_ROTATION: ${FV_STUB_ROTATION:-}   # e.g. hazard-urgent for the T4.7 scripted run; empty = all
     # Hardened mode (T5.8): the test decrypt asks the unwrap service; the API holds no upload private key.
