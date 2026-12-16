@@ -1,6 +1,6 @@
 # Development server (plan 13 T2.4, P9)
 
-Docker Compose on the Mac, reached by the phone through an HTTPS tunnel. Services: Postgres 18 + PostGIS 3.7 (`db`), Garage S3 (`s3`), Keycloak 26.8 with the dev realm (`idp`), the api (`api`, plus a one-shot `migrate`), and Caddy on `127.0.0.1:8088` routing `/api/*` and `/auth/*`.
+Docker Compose on the Mac, reached by the phone through an HTTPS tunnel. Services: Postgres 18 + PostGIS 3.7 (`db`), Garage S3 (`s3`), Keycloak 26.8 with the dev realm (`idp`), the api (`api`, plus a one-shot `migrate`), and Caddy on `127.0.0.1:8088` routing `/api/*` and only the `fieldvoice` realm of `/auth/*` (`/auth/realms/fieldvoice/*`, `/auth/resources/*`): the Keycloak admin console and the master realm are not reachable through Caddy or the tunnel; use `kcadm.sh` inside the `idp` container (below).
 
 ```sh
 deploy/gen-env.sh                 # once: deploy/.env with random secrets (gitignored)

@@ -3,10 +3,23 @@
 # hostname and publish 443: Caddy then gets a certificate itself.
 {$FV_SITE_ADDRESS::80} {
 	encode zstd gzip
-	request_body /api/v1/sessions/* {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+	# The largest body anything takes is a chunk (8 MiB); event and trail batches are capped at 5 MiB.
+	request_body {
 		max_size 9MB
 	}
-	handle /auth/* {
+	# Keycloak: only what the phone's sign-in needs, the fieldvoice realm and its login page assets. The
+	# admin console (/auth/admin) and the master realm stay inside: reach them with kcadm in the container.
+	handle /auth/realms/fieldvoice/* {
+		reverse_proxy idp:8080
+	}
+	handle /auth/resources/* {
 		reverse_proxy idp:8080
 	}
 	handle /api/* {
