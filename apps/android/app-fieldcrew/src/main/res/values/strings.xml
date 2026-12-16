@@ -6,6 +6,7 @@
     <string name="paused">Listening paused</string>
     <string name="start_shift">Start shift</string>
     <string name="stop_shift">Stop shift</string>
+    <string name="start_failed">Couldn\'t start the shift. Try again, or restart the phone if it keeps happening.</string>
     <string name="record">Record</string>
     <string name="stop_recording">Stop recording</string>
     <string name="grant_permissions">Allow these</string>

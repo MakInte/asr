@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -177,6 +178,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private companion object {
+        const val TAG = "FieldCrew"
+
         /** The notice, in order; versioned by R.string.consent_notice_version. */
         val NOTICE_PARAGRAPHS = listOf(
             R.string.consent_notice_p1, R.string.consent_notice_p2, R.string.consent_notice_p3,
@@ -293,7 +296,11 @@ class MainActivity : ComponentActivity() {
                 when (val r = CaptureSdk.startShift(this)) {
                     StartResult.Started -> Unit
                     is StartResult.Blocked -> refresh.intValue++
-                    is StartResult.Failed -> Toast.makeText(this, r.error.message, Toast.LENGTH_LONG).show()
+                    is StartResult.Failed -> {
+                        // The exception's text is for the log, not the worker.
+                        Log.w(TAG, "start shift failed", r.error)
+                        Toast.makeText(this, R.string.start_failed, Toast.LENGTH_LONG).show()
+                    }
                 }
             },
             onRecord = { CaptureSdk.recordNow() },
