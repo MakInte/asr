@@ -21,6 +21,9 @@ from pathlib import Path
 
 from .config import ROOT
 
+# Same rule as the receiver: a recording name, never a path (no "/", no leading dot).
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,119}\.(wav|m4a|mp3|flac|ogg|opus)$", re.IGNORECASE)
+
 IST = timezone(timedelta(hours=5, minutes=30), "IST")
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 DEVICE_URL = "https://oauth2.googleapis.com/device/code"
@@ -221,6 +224,11 @@ def fetch(cfg, day: str | None = None, include_today: bool = False, login: bool 
     for f in files:
         d = ist_day(f)
         if f["id"] in ledger:
+            continue
+        if not _SAFE_NAME.fullmatch(f["name"]):
+            # The name becomes a path: one like "../../x.wav", put in Drive with the app's token,
+            # would land outside the download folder.
+            print(f"[{stamp}] skipping a Drive file with an unsafe name: {f['name']!r}")
             continue
         if day and d != day:
             continue
