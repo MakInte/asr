@@ -77,6 +77,9 @@ class CaptureStartPathsTest {
         "sync/src/main/kotlin/fieldvoice/sync/upload/SessionSyncWorker.kt" to "worker",
         // Red team: CancelSessionWorker sends DELETE for a discarded Session with the upload client. Never starts capture.
         "sync/src/main/kotlin/fieldvoice/sync/upload/SessionCanceller.kt" to "cancel worker",
+        // Red team (round 2): DiscardSessionWorker POSTs the discard of a trashed sealed Session (its manifest and
+        // JWS, no audio) with the upload client. Never starts capture.
+        "sync/src/main/kotlin/fieldvoice/sync/upload/SessionDiscarder.kt" to "discard worker",
         // T2.9: SweepWorker runs recovery and posts "Tap to resume" (its tap opens the trampoline);
         // RetentionWorker deletes files. Neither starts capture.
         "capture-sdk/src/main/kotlin/fieldvoice/capture/sdk/work/MaintenanceWork.kt" to "maintenance",
