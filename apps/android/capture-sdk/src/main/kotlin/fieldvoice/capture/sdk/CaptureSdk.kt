@@ -102,6 +102,8 @@ import kotlinx.coroutines.withContext
 import fieldvoice.sync.upload.InServiceUploader
 import fieldvoice.sync.upload.SessionUploader
 import fieldvoice.sync.upload.SyncWorkers
+import fieldvoice.sync.upload.CancelScheduler
+import fieldvoice.sync.upload.SessionCanceller
 import fieldvoice.sync.upload.UploadIdentity
 import fieldvoice.sync.upload.WorkUploadScheduler
 import kotlinx.coroutines.Dispatchers
@@ -316,7 +318,16 @@ object CaptureSdk {
         val repo: SessionRepository by lazy {
             SessionRepository(FieldVoiceDatabase.open(app, security.database.supportFactory()), onIllegal = { config.telemetry.event("session_transition_illegal", mapOf("detail" to it)) })
         }
-        val index = RoomSessionIndex({ repo }, store) { m, t -> config.telemetry.error("session_index_failed", t, mapOf("detail" to m)) }
+        val index = RoomSessionIndex(
+            { repo }, store,
+            log = { m, t -> config.telemetry.error("session_index_failed", t, mapOf("detail" to m)) },
+            // Red team: a cancel reaches the server too, and the Session's pending upload work is dropped.
+            cancelOnServer = { id -> cancels.enqueue(id) },
+        )
+        val cancels: CancelScheduler by lazy { CancelScheduler.forContext(app) }
+        val canceller: SessionCanceller by lazy {
+            SessionCanceller(repo, config.uploadClient, log = { config.telemetry.event("session_cancel", mapOf("detail" to it)) })
+        }
         val uploader: SessionUploader by lazy {
             SessionUploader(
                 repo, store, config.uploadClient,
@@ -450,7 +461,7 @@ object CaptureSdk {
         config.telemetry.event("hardened_mode", mapOf("capable" to security.hardened))
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
-        SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work) }
+        SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work, uploads.canceller) }
         ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.tokens) }
         RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
         MetricsWorkers.exporter = { uploads.exporter }

@@ -85,6 +85,11 @@ class RoomSessionIndex(
     repo: () -> SessionRepository,
     private val store: SessionFileStore,
     private val log: (String, Throwable?) -> Unit = { _, _ -> },
+    /**
+     * A Session was discarded after an upload may have reached the server (red team): cancel it there
+     * (`CancelScheduler.enqueue`, which also drops its pending upload work).
+     */
+    private val cancelOnServer: (String) -> Unit = {},
 ) : SessionIndex {
     /** Opened on first use, on the calling (capture or io) thread. */
     private val repo by lazy(repo)
@@ -196,13 +201,24 @@ class RoomSessionIndex(
                 }
             }
             // Nothing to upload: the package stays in the trash for 24 h (restorable), then is purged (T2.9).
-            SealResult.Cancelled -> repo.transition(sid, open, SessionStatus.TRASHED)
-            SealResult.NoAudio -> repo.transition(sid, open, SessionStatus.TRASHED, SessionPatch(lastError = "no audio"))
+            // Whatever already went up is cancelled on the server.
+            SealResult.Cancelled -> trash(sid, open, SessionPatch())
+            SealResult.NoAudio -> trash(sid, open, SessionPatch(lastError = "no audio"))
             is SealResult.Unrecoverable -> {
                 repo.transition(sid, setOf(SessionStatus.RECORDING), SessionStatus.CLOSING)
                 repo.transition(sid, setOf(SessionStatus.CLOSING), SessionStatus.FAILED, SessionPatch(lastError = "unrecoverable: ${result.reason}".take(500)))
             }
         }
+    }
+
+    /**
+     * TRASHED, and the server told when it may have the Session: it acknowledged the opening, an upload
+     * was tried (its request may have landed), or an upload run holds it right now.
+     */
+    private suspend fun trash(sid: String, from: Set<SessionStatus>, patch: SessionPatch) {
+        val before = repo.get(sid)
+        if (!repo.transition(sid, from, SessionStatus.TRASHED, patch) || before == null) return
+        if (before.serverAcked || before.attempts > 0 || before.leaseOwner != null) cancelOnServer(sid)
     }
 
     private fun <T> guard(what: String, fallback: T, block: suspend () -> T): T = try {

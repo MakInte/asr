@@ -3,6 +3,7 @@ package fieldvoice.capture.sdk.runtime
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import fieldvoice.capture.sdk.state.CaptureModel
+import fieldvoice.capture.sdk.state.CaptureEvent
 import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureReducer
 import fieldvoice.capture.sdk.state.CaptureState
@@ -124,6 +125,9 @@ class CaptureRoomUploadTest {
         locale = "en-US",
     )
 
+    /** Sessions the index asked to cancel on the server (red team). */
+    private val cancels = CopyOnWriteArrayList<String>()
+
     private fun controller(audio: ShortArray): CaptureController {
         fixture = FixtureAudioCapture(clock, audio)
         var drained = 0
@@ -133,7 +137,7 @@ class CaptureRoomUploadTest {
             clock = clock, reducer = CaptureReducer(CaptureParams(), UlidGenerator(clock, Random(3))),
             store = store, cipher = PlaintextFileCipher, trail = trail, host = NoHost(), identity = identity,
             flacBackend = { JvmFlacEncoder() }, zoneId = { "America/Chicago" },
-            index = RoomSessionIndex({ repo }, store), uploads = kicks,
+            index = RoomSessionIndex({ repo }, store, cancelOnServer = { cancels += it }), uploads = kicks,
         )
     }
 
@@ -209,6 +213,28 @@ class CaptureRoomUploadTest {
             assertEquals(DEVICE, server.openedDevice)
             assertEquals(DEVICE, store.readManifest(rec.session)!!.device.deviceId)
         }
+    }
+
+    @Test fun `cancel recording after the server saw the Session cancels it there too, and not otherwise`() {
+        val c = controller(TestAudio.sine(16_000 * 20, hz = 440.0))
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(1_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val seen = assertIs<CaptureState.Recording>(c.model.value.state).session
+        c.play(2_000)
+        runBlocking { check(repo.markServerAcked(seen.value)) } // the in-service uploader opened it
+        c.dispatch(CaptureEvent.Discard(clock.mono(), Trigger.APP_BUTTON))
+        assertEquals(SessionStatus.TRASHED, row(seen).status)
+        assertEquals(listOf(seen.value), cancels)
+
+        c.play(2_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        val local = assertIs<CaptureState.Recording>(c.model.value.state).session
+        c.play(2_000)
+        c.dispatch(CaptureEvent.Discard(clock.mono(), Trigger.APP_BUTTON))
+        assertEquals(SessionStatus.TRASHED, row(local).status)
+        assertEquals(listOf(seen.value), cancels, "nothing of it left the phone: no DELETE")
+        c.stopShift(Trigger.APP_BUTTON)
     }
 
     @Test fun `a Session cut by process death, and a package without a row, are reconciled at startup`() {
