@@ -474,6 +474,37 @@
           "const": "fve1"
         }
       }
+    },
+    "seal": {
+      "type": "object",
+      "description": "Seal sequence. seq goes up by exactly 1 for every Session the phone seals on this device registration (manifest.device.device_id), and is never reused, also when the Session is later trashed or never uploads. prev_sha256 is the lowercase hex SHA-256 of the RFC 8785 (JCS) bytes of the previous sealed manifest on this registration (its seal included), null only for seq 1. A new registration restarts at 1. Optional for older phones; every current phone sends it. The server records it on finalize and discard so a dropped Session shows up as a gap.",
+      "required": [
+        "seq",
+        "prev_sha256",
+        "sealed_utc_ms"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "prev_sha256": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sealed_utc_ms": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
     }
   },
   "$defs": {

@@ -14,8 +14,8 @@ from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.db import SET_CTX_SQL
 from fieldvoice_api.main import create_app
 
-from .conftest import Caller, flac, jwks, make_settings, ulid
-from .test_api import open_session, put_chunk, put_events, events_ndjson
+from .conftest import Caller, flac, jwks, make_settings, manifest, ulid
+from .test_api import events_ndjson, finalize, open_session, put_chunk, put_events
 
 TENANT_TABLES_SQL = """
 SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity
@@ -45,9 +45,12 @@ def seeded(client, stub_client, pg, tmp_path_factory):
         admin.create_upload_key(f"org-{org.lower()}", str(keys / f"{org}.pem"), url=pg["migrate"])
         c = Caller(client, org=org)
         device = c.enrol()
-        sid, _, _ = open_session(c, device=device)
+        sid, opened, _ = open_session(c, device=device)
         put_chunk(c, sid, 1, flac(org))
         put_events(c, sid, 1, events_ndjson())
+        m = manifest(opened, [flac(org)], events_ndjson())  # device_seal: a sealed, finalized session
+        m["seal"] = {"seq": 1, "prev_sha256": None, "sealed_utc_ms": m["created_utc_ms"] + 60_000}
+        assert finalize(c, sid, m).status_code == 200
         body = b'{"t_mono_ns":5,"boot":1,"lat":41.9,"lon":-87.6,"provider":"gps","tier":"raw"}\n'
         from .conftest import digest
         r = client.put(f"/api/v1/devices/{device}/trail/{ulid()}", content=body,

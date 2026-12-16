@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_serializer
 
 ULID = Annotated[str, Field(pattern=r"^[0-9A-HJKMNP-TV-Z]{26}$")]
 SHA256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -441,6 +441,21 @@ class ManifestEnc(BaseModel):
     file_format: Literal["fve1"]
 
 
+class ManifestSeal(BaseModel):
+    """The seal sequence: the phone's per-registration counter and a hash link to the previous sealed
+    manifest, so the server can see a Session that was sealed and then never arrived. Closed, like `enc`."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    seq: Annotated[int, Field(ge=1)]
+    prev_sha256: SHA256 | None
+    sealed_utc_ms: Annotated[int, Field(ge=0)]
+
+    @model_serializer(mode="wrap")
+    def _keep_null_prev(self, handler):
+        # `dump` drops None values, but the wire form always carries prev_sha256 (null for seq 1).
+        return {**handler(self), "prev_sha256": self.prev_sha256}
+
+
 class SessionManifest(_Open):
     schema_version: Literal["1.0"]
     session_id: ULID
@@ -468,6 +483,7 @@ class SessionManifest(_Open):
     location: ManifestLocation | None = None
     integrity: dict[str, Any] | None = None
     enc: ManifestEnc | None = None
+    seal: ManifestSeal | None = None
 
     def model_post_init(self, _: Any) -> None:
         if self.purpose == "slot_answer" and (self.parent_report_id is None or self.slot is None):

@@ -370,6 +370,13 @@ paths:
         `receipt` present); 202 when parts are missing (`missing`, `missing_event_parts`; `receipt`
         is null). The receipt is signed with the org's receipt key (12 R4, see `FinalizeReceipt`).
 
+        Seal sequence: a manifest with `seal` takes its place in its device registration's sequence. A
+        `seal.seq` another session of the device already holds is 409 `seal_conflict` (final); a session
+        whose sealed manifest was discarded (`discardSession`) is 409 `invalid_transition`. Gaps in the
+        sequence, a broken `prev_sha256` link and clock oddities (times ahead of the server's, out of seq
+        order, or a wall clock that moved more than the monotonic one between two Sessions of one boot) are
+        recorded for audit and never refuse the upload.
+
         A hardened session (manifest `enc`, T5.8) gets its receipt only after a test decrypt (10 §4.10):
         the server opens `enc.wrapped_dek` through its unwrap service (`enc.kid` must be one of the org's
         upload keys, else 422 `schema_invalid_fields`), decrypts every chunk, and checks the FLAC header
@@ -796,7 +803,8 @@ components:
             precondition_required, rate_limited, dependency_unavailable; DPoP (T5.2): use_dpop_nonce,
             invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch;
             attestation (T5.3): attestation_failed; signed manifest (T5.4): manifest_signature_invalid;
-            hardened mode (T5.8): decrypt_failed, chunk_plaintext_mismatch, hardened_unavailable.
+            hardened mode (T5.8): decrypt_failed, chunk_plaintext_mismatch, hardened_unavailable;
+            seal sequence: seal_conflict.
             Clients must accept unknown codes.
         request_id: { type: string }
         errors:

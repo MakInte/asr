@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.session import DraftTranscript, SessionManifest, SessionOpen, dump, open_conflicts, parse_event
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from . import audit
 from .auth import READ, UPLOAD
 from .db import Database, Principal
 from .deps import db, require, store
@@ -298,6 +299,117 @@ def discards_when_abandoned(route):
             raise
 
     return wrapped
+
+
+# ---- the seal sequence and the clock ----------------------------------------------------------
+
+CLOCK_SKEW_MS = 5 * 60 * 1000
+
+
+class SealConflict(ApiError):
+    def __init__(self, device_id, seq: int, other: str) -> None:
+        super().__init__(409, "seal_conflict", f"seal seq {seq} of this device was already used by another session")
+        self.device_id, self.seq, self.other = device_id, seq, other
+
+
+def seal_flags(m: SessionManifest, sha: bytes, received_ms: int, prev, nxt) -> list[dict[str, Any]]:
+    """What looks wrong with a sealed Session's clock or hash link. Never a refusal: a phone offline for a
+    week, or one whose earlier Session arrives later, is normal; these are for whoever audits the device
+    (`fieldvoice-admin integrity`).
+
+    The server can't read the phone's clock at recording time, so it checks what the phone can't hide:
+    - `future`: the manifest's times are ahead of the server's clock when it arrives (a clock set forward);
+    - `sealed_before_created`: the Session ended before it started on the wall clock (set back mid-way);
+    - `sealed_before_previous` / `sealed_after_next`: seal times out of seq order (the counter can't be
+      set back, the wall clock can: the usual sign of a backdated Session);
+    - `clock_jump`: on the same boot, the wall clock between two Sessions moved more than the monotonic
+      clock did (both are in the manifest), so the time was changed in between;
+    - `prev_mismatch` / `next_prev_mismatch`: the hash link to the neighbouring seal doesn't hold.
+    Under DPoP (the default) every upload's proof `iat` must be within a minute of the server's clock, so
+    the phone's clock is right when it uploads; what these catch is a clock that was wrong while it recorded.
+    """
+    seal = m.seal
+    assert seal is not None
+    flags: list[dict[str, Any]] = []
+
+    def flag(code: str, detail: str) -> None:
+        flags.append({"code": code, "detail": detail})
+
+    for name, t in (("sealed_utc_ms", seal.sealed_utc_ms), ("created_utc_ms", m.created_utc_ms)):
+        if t > received_ms + CLOCK_SKEW_MS:
+            flag("future", f"{name} is {(t - received_ms) // 1000} s ahead of the server")
+    if seal.sealed_utc_ms < m.created_utc_ms:
+        flag("sealed_before_created", f"sealed {(m.created_utc_ms - seal.sealed_utc_ms) // 1000} s before it started")
+    if (seal.seq == 1) != (seal.prev_sha256 is None):
+        flag("prev_mismatch", "seq 1 must have no prev_sha256, and only seq 1")
+
+    def jump(other) -> int | None:
+        if other["boot"] != m.boot:
+            return None
+        wall = m.created_utc_ms - other["created_utc_ms"]
+        mono = (m.start.mono_ns - other["start_mono_ns"]) // 1_000_000
+        return wall - mono if abs(wall - mono) > CLOCK_SKEW_MS else None
+
+    if prev is not None:
+        if prev["sealed_utc_ms"] > seal.sealed_utc_ms:
+            flag("sealed_before_previous", f"sealed before seq {prev['seq']}")
+        if seal.prev_sha256 is not None and bytes.fromhex(seal.prev_sha256) != bytes(prev["manifest_sha256"]):
+            flag("prev_mismatch", f"prev_sha256 is not seq {prev['seq']}'s manifest")
+        if (d := jump(prev)) is not None:
+            flag("clock_jump", f"the wall clock moved {d // 1000} s more than the monotonic clock since seq {prev['seq']}")
+    if nxt is not None:
+        if nxt["sealed_utc_ms"] < seal.sealed_utc_ms:
+            flag("sealed_after_next", f"sealed after seq {nxt['seq']}")
+        if nxt["prev_sha256"] is not None and bytes(nxt["prev_sha256"]) != sha:
+            flag("next_prev_mismatch", f"seq {nxt['seq']} links to another manifest")
+        if (d := jump(nxt)) is not None:
+            flag("clock_jump", f"the wall clock moved {-d // 1000} s more than the monotonic clock until seq {nxt['seq']}")
+    return flags
+
+
+async def record_seal(conn, p: Principal, device_id: UUID, m: SessionManifest, sha: bytes, disposition: str,
+                      rid: str) -> bool:
+    """Writes the Session's place in its device's seal sequence; False when it was already there (a repeat).
+    A seq another session already holds is a SealConflict; a session discarded before can't be finalized
+    (SessionAbandoned) and one finalized can't be discarded."""
+    seal = m.seal
+    if seal is None:  # an older phone: nothing to record
+        return False
+    mine = await (await conn.execute("SELECT * FROM app.device_seal WHERE session_id = %s", (m.session_id,))).fetchone()
+    if mine is not None:
+        if bytes(mine["manifest_sha256"]) != sha:
+            raise ApiError(409, "session_conflict", "the session was sealed with another manifest")
+        if mine["disposition"] == disposition:
+            return False
+        if mine["disposition"] == "discarded":
+            raise SessionAbandoned()
+        raise ApiError(409, "invalid_transition", "session is finalized and can't be discarded")
+    near = {r["seq"]: r for r in await (await conn.execute(
+        "SELECT * FROM app.device_seal WHERE device_id = %s AND seq BETWEEN %s AND %s",
+        (device_id, seal.seq - 1, seal.seq + 1))).fetchall()}
+    if seal.seq in near:
+        raise SealConflict(device_id, seal.seq, near[seal.seq]["session_id"])
+    flags = seal_flags(m, sha, int(datetime.now(UTC).timestamp() * 1000), near.get(seal.seq - 1), near.get(seal.seq + 1))
+    ins = await (await conn.execute(
+        """INSERT INTO app.device_seal (org_id, device_id, seq, session_id, manifest_sha256, prev_sha256, sealed_utc_ms,
+               created_utc_ms, boot, start_mono_ns, disposition, flags)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING seq""",
+        (p.org_id, device_id, seal.seq, m.session_id, sha,
+         bytes.fromhex(seal.prev_sha256) if seal.prev_sha256 else None, seal.sealed_utc_ms, m.created_utc_ms,
+         m.boot, m.start.mono_ns, disposition, psycopg.types.json.Jsonb(flags)))).fetchone()
+    if ins is None:  # a concurrent finalize took the seq (or this session) first
+        other = await (await conn.execute("SELECT session_id FROM app.device_seal WHERE device_id = %s AND seq = %s",
+                                          (device_id, seal.seq))).fetchone()
+        raise SealConflict(device_id, seal.seq, other["session_id"] if other else m.session_id)
+    if flags:
+        await audit.record(conn, p.org_id, str(p.user_id), "seal.flagged", m.session_id,
+                           {"device_id": str(device_id), "seq": seal.seq, "flags": flags}, rid)
+    return True
+
+
+async def audit_seal_conflict(database: Database, p: Principal, e: SealConflict, sid: str, rid: str) -> None:
+    await audit.record_refusal(database, p, "seal.conflict", sid,
+                               {"device_id": str(e.device_id), "seq": e.seq, "held_by": e.other}, rid)
 
 
 # ---- PUT /sessions/{sid} ---------------------------------------------------------------------
@@ -790,7 +902,18 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
     except ValueError as e:  # a number JCS can't carry, e.g. an integer beyond a double
         raise ApiError(422, "schema_invalid_fields", str(e)) from e
 
-    async with database.as_principal(p, request.state.request_id) as conn:
+    rid = request.state.request_id
+    try:
+        return await finalize_tx(request, p, database, sid, body, manifest, manifest_sha, seqs)
+    except SealConflict as e:
+        await audit_seal_conflict(database, p, e, sid, rid)
+        raise
+
+
+async def finalize_tx(request: Request, p: Principal, database: Database, sid: str, body: FinalizeBody,
+                      manifest: SessionManifest, manifest_sha: bytes, seqs: list[int]) -> JSONResponse:
+    rid = request.state.request_id
+    async with database.as_principal(p, rid) as conn:
         row = await load_session(conn, p, sid, own=True, lock=True)
         refuse_abandoned(row)
         await check_manifest_signature(conn, row["device_id"], body)
@@ -808,6 +931,10 @@ async def finalize(sid: Sid, request: Request, p: Principal = Depends(require(UP
                    WHERE id = %s RETURNING *""",
                 (psycopg.types.json.Jsonb(body.manifest), manifest_sha, body.manifest_jws, len(seqs),
                  body.events_parts, sid))).fetchone()
+            await audit.record(conn, p.org_id, str(p.user_id), "session.finalized", sid,
+                               {"manifest_sha256": manifest_sha.hex(),
+                                "seal_seq": manifest.seal.seq if manifest.seal else None}, rid)
+        await record_seal(conn, p, row["device_id"], manifest, manifest_sha, "finalized", rid)
         chunks, parts = await stored_chunks(conn, sid), await stored_parts(conn, sid)
         encryption = await stored_encryption(conn, sid)
         expected = expected_digests(row)

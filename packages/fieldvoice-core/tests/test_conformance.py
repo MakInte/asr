@@ -178,3 +178,23 @@ def test_speech_end_edges(end_patch, expected):
     raw["end"].update(end_patch)
     raw["end"] = {k: v for k, v in raw["end"].items() if v is not None}
     assert speech_end_utc_ms(SessionManifest.model_validate(raw)) == expected
+
+
+SEAL = {"seq": 1, "prev_sha256": None, "sealed_utc_ms": 1765843200000}
+
+
+@pytest.mark.parametrize("seal", [SEAL, {**SEAL, "seq": 2, "prev_sha256": "a" * 64}])
+def test_manifest_seal_round_trips_and_validates(seal):
+    """The seal sequence; prev_sha256 stays on the wire as null for the first seal."""
+    raw = {**json.loads((SESSIONS[0] / "manifest.json").read_text()), "seal": seal}
+    out = dump(SessionManifest.model_validate(raw))
+    assert out["seal"] == seal
+    validator("session-manifest").validate(out)
+
+
+@pytest.mark.parametrize("bad", [{"seq": 0}, {"prev_sha256": "A" * 64}, {"sealed_utc_ms": -1}, {"extra": 1}])
+def test_manifest_seal_rejects_what_the_schema_rejects(bad):
+    raw = {**json.loads((SESSIONS[0] / "manifest.json").read_text()), "seal": {**SEAL, **bad}}
+    with pytest.raises(ValidationError):
+        SessionManifest.model_validate(raw)
+    assert list(validator("session-manifest").iter_errors(raw))
