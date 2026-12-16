@@ -19,8 +19,9 @@
     <string name="permission_notice">Accepting the notice</string>
     <string name="permission_other">a permission</string>
     <string name="location_warning">Location is off: reports will have no position.</string>
-    <string name="sessions_title">Recordings on this phone</string>
-    <string name="no_sessions">None yet</string>
+    <!-- Home lists only recordings not yet uploaded; Reports has every one. -->
+    <string name="sessions_title">Waiting to send</string>
+    <string name="no_sessions">Nothing waiting. Your reports are under Reports.</string>
     <!-- A recording on the home screen, in words: how it started, how it ended, how long. -->
     <string name="started_app_button">You pressed Record</string>
     <string name="started_notification">You pressed Record in the notification</string>

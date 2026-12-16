@@ -3,13 +3,16 @@ package fieldvoice.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.key
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -89,8 +92,9 @@ object ShiftHomeText {
 }
 
 /**
- * T1.7 home screen (08 §1.9 `ShiftHome`, reduced): Start shift / Record / Stop recording / Stop shift
- * and the sealed Sessions on the device. Touch targets ≥ 72 dp primary, 56 dp secondary (08 §1.10).
+ * T1.7 home screen (08 §1.9 `ShiftHome`, reduced): the shift's state and its buttons first (Start
+ * shift / Record / Stop recording / Stop shift), then [afterActions], then the recordings the app
+ * passes in [sessions] (those still waiting to send) and the settings. Touch targets ≥ 72 dp primary, 56 dp secondary (08 §1.10).
  * [elapsedRealtimeMs] supplies `SystemClock.elapsedRealtime()` for the recording timer.
  */
 @Composable
@@ -118,15 +122,19 @@ fun ShiftHome(
     onTakeTheirs: (revisionId: String) -> Unit = {},
     /** Sessions marked urgent (the queue knows; a [SessionSummary] doesn't). */
     urgentSessions: Set<String> = emptySet(),
+    /** Right under the shift buttons: the app's way to its reports, sign-in. */
+    afterActions: @Composable ColumnScope.() -> Unit = {},
+    /** At the bottom, after the settings (debug tools). */
+    footer: @Composable ColumnScope.() -> Unit = {},
 ) {
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val title = when (state.phase) {
             UiPhase.OFF -> labels.off
             UiPhase.LISTENING -> labels.listening
             UiPhase.PAUSED -> labels.paused
             UiPhase.RECORDING -> labels.recording + (state.recordingSinceElapsedMs?.let { " " + timer(it, elapsedRealtimeMs) } ?: "")
         }
-        Text(title, style = MaterialTheme.typography.headlineMedium)
+        Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
         if (state.notificationHidden && labels.notificationHidden.isNotEmpty()) {
             Text(labels.notificationHidden, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
         }
@@ -173,6 +181,15 @@ fun ShiftHome(
                 OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
             }
         }
+        afterActions()
+        if (conflictLabels != null) {
+            conflicts.forEach { c ->
+                RevisionConflictCard(c, conflictLabels, onKeepMine = { onKeepMine(c.revisionId) }, onTakeTheirs = { onTakeTheirs(c.revisionId) })
+            }
+        }
+        Text(labels.sessionsTitle, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+        if (sessions.isEmpty()) Text(labels.noSessions, style = MaterialTheme.typography.bodyMedium)
+        sessions.forEach { key(it.id) { SessionRow(it, labels, urgent = it.id in urgentSessions) } }
         if (labels.wifiOnly.isNotEmpty()) {
             // The whole row toggles: a glove can't hit the switch's own 32 dp.
             Row(
@@ -183,16 +200,7 @@ fun ShiftHome(
                 Switch(checked = wifiOnly, onCheckedChange = null)
             }
         }
-        if (conflictLabels != null) {
-            conflicts.forEach { c ->
-                RevisionConflictCard(c, conflictLabels, onKeepMine = { onKeepMine(c.revisionId) }, onTakeTheirs = { onTakeTheirs(c.revisionId) })
-            }
-        }
-        Text(labels.sessionsTitle, style = MaterialTheme.typography.titleMedium)
-        if (sessions.isEmpty()) Text(labels.noSessions, style = MaterialTheme.typography.bodyMedium)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
-            items(sessions, key = { it.id }) { SessionRow(it, labels, urgent = it.id in urgentSessions) }
-        }
+        footer()
     }
 }
 

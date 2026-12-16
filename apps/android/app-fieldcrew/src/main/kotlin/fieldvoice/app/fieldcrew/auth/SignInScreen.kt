@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -66,6 +67,6 @@ fun SignInPrompt(refreshKey: Any?, modifier: Modifier = Modifier) {
     val text = if (state is AuthState.SignInRequired) R.string.auth_sign_in_again else R.string.auth_sign_in
     Button(
         onClick = { context.startActivity(Intent(context, SignInActivity::class.java)) },
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
     ) { Text(stringResource(text)) }
 }

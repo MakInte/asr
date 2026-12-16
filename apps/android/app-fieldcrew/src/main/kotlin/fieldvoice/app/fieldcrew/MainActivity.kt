@@ -24,6 +24,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.review.QueueSnapshot
+import fieldvoice.capture.sdk.review.QueueStage
 import fieldvoice.ui.map.LocalMapStyleUrl
 import fieldvoice.ui.theme.FieldVoiceContrast
 import fieldvoice.ui.theme.FieldVoiceTheme
@@ -118,12 +119,8 @@ class MainActivity : ComponentActivity() {
                 // T5.6: the report list, transcript, playback and map are behind the read gate.
                 Route.Queue -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { QueueRoute(go, it) }
                 is Route.Review -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { ReviewRoute(route, go, it) }
-                Route.Home -> Column(modifier) {
-                    SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
-                    DevTools.HomeTools() // debug and bench builds only (T1.10); nothing in release
-                    ReportsButton { go(Route.Queue) }
-                    Home(Modifier.fillMaxSize())
-                }
+                // The shift and its buttons first, then the way to the reports (T4.6).
+                Route.Home -> Home(modifier, onReports = { go(Route.Queue) })
             }
         } else {
             Onboard(plan, step, modifier)
@@ -180,6 +177,9 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val TAG = "FieldCrew"
 
+        /** Queue stages of a recording not yet with the server. */
+        val WAITING = setOf(QueueStage.RECORDED, QueueStage.UPLOADING, QueueStage.FAILED)
+
         /** The notice, in order; versioned by R.string.consent_notice_version. */
         val NOTICE_PARAGRAPHS = listOf(
             R.string.consent_notice_p1, R.string.consent_notice_p2, R.string.consent_notice_p3,
@@ -195,18 +195,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** The way into the queue (04 §2.4), with the count waiting for review. */
+    /** The way into the queue (04 §2.4), with [n] waiting for review. */
     @Composable
-    private fun ReportsButton(onClick: () -> Unit) {
-        val queue by remember { CaptureSdk.reviewQueue() }.collectAsState(QueueSnapshot(emptyList(), null))
-        val n = queue.needsReview.size
-        OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 56.dp)) {
+    private fun ReportsButton(n: Int, onClick: () -> Unit) {
+        OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
             Text(if (n > 0) stringResource(R.string.reports_to_review, n) else stringResource(R.string.reports))
         }
     }
 
     @Composable
-    private fun Home(modifier: Modifier) {
+    private fun Home(modifier: Modifier, onReports: () -> Unit) {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
@@ -215,9 +213,13 @@ class MainActivity : ComponentActivity() {
         val queue by remember { CaptureSdk.reviewQueue() }.collectAsState(QueueSnapshot(emptyList(), null))
         // The conflict cards show report fields: only while the read gate is open (T5.6).
         val gate by rememberGateState(refresh.intValue)
+        // Uploaded recordings are in Reports; home lists only those still on their way (or not yet known
+        // to the queue).
+        val stages = queue.items.associate { it.sessionId to it.stage }
+        val waiting = sessions.filter { s -> stages[s.id]?.let { it in WAITING } ?: true }
         ShiftHome(
             state = shift,
-            sessions = sessions,
+            sessions = waiting,
             preflight = preflight,
             labels = ShiftHomeLabels(
                 off = stringResource(R.string.shift_off),
@@ -334,6 +336,11 @@ class MainActivity : ComponentActivity() {
             ),
             onKeepMine = { CaptureSdk.resolveConflict(it, keepMine = true) },
             onTakeTheirs = { CaptureSdk.resolveConflict(it, keepMine = false) },
+            afterActions = {
+                ReportsButton(queue.needsReview.size, onReports)
+                SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
+            },
+            footer = { DevTools.HomeTools() }, // debug and bench builds only (T1.10); nothing in release
             modifier = modifier,
         )
     }

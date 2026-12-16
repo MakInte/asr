@@ -1,6 +1,12 @@
 package fieldvoice.ui
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -53,6 +59,10 @@ class ShiftHomeScreenshotTest {
                     elapsedRealtimeMs = { 72_000L },
                     onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = {},
                     urgentSessions = setOf(HomeFixtures.SESSIONS.first().id),
+                    // The app's Reports button goes right under the shift buttons.
+                    afterActions = {
+                        OutlinedButton({}, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Reports: 2 to review") }
+                    },
                 )
             }
         }
@@ -123,7 +133,7 @@ object HomeFixtures {
         startShift = "Start shift", stopShift = "Stop shift", record = "Record", stopRecording = "Stop recording",
         grantPermissions = "Allow these", missingPrefix = "Needed before a shift:",
         locationWarning = "Location is off: reports will have no position.",
-        sessionsTitle = "Recordings on this phone", noSessions = "None yet",
+        sessionsTitle = "Waiting to send", noSessions = "Nothing waiting. Your reports are under Reports.",
         pause = "Pause 15 min", resume = "Resume",
         hazard = "Hazard", markUrgent = "Mark urgent", urgent = "Urgent. Sending while you record.",
         wifiOnly = "Upload on Wi-Fi only (urgent reports always send)",
