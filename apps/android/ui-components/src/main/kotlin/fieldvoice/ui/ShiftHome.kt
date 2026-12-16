@@ -68,6 +68,12 @@ data class ShiftHomeLabels(
     val endedBy: Map<String, String> = emptyMap(),
     val duration: (seconds: Long) -> String = { "%d:%02d".format(it / 60, it % 60) },
     val urgentSession: String = "",
+    /**
+     * What blocks a shift, in words, keyed by `Preflight.missing` (Android permission names and the SDK's
+     * `consent_notice` / `notifications_enabled`); anything else reads [permissionOther].
+     */
+    val permissionNames: Map<String, String> = emptyMap(),
+    val permissionOther: String = "",
 )
 
 /** The words the home screen shows for the SDK's values; pure, so they can be tested on their own. */
@@ -76,6 +82,10 @@ object ShiftHomeText {
     fun howItWent(s: SessionSummary, labels: ShiftHomeLabels): String =
         listOfNotNull((labels.startedBy[s.trigger] ?: labels.startedOther).ifEmpty { null }, labels.endedBy[s.endReason])
             .joinToString(" · ")
+
+    /** "Microphone, Notifications": each missing item once (fine and coarse location are one "Location"). */
+    fun missing(missing: List<String>, labels: ShiftHomeLabels): String =
+        missing.map { labels.permissionNames[it] ?: labels.permissionOther }.filter { it.isNotEmpty() }.distinct().joinToString(", ")
 }
 
 /**
@@ -126,7 +136,7 @@ fun ShiftHome(
         when (state.phase) {
             UiPhase.OFF -> {
                 if (!preflight.canStart) {
-                    Text(labels.missingPrefix + " " + preflight.missing.joinToString { it.substringAfterLast('.') })
+                    Text(labels.missingPrefix + " " + ShiftHomeText.missing(preflight.missing, labels), style = MaterialTheme.typography.bodyLarge)
                     Button(onGrantPermissions, secondary) { Text(labels.grantPermissions) }
                 } else if (preflight.warnings.isNotEmpty()) {
                     Text(labels.locationWarning, style = MaterialTheme.typography.bodySmall)

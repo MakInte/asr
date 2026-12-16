@@ -65,7 +65,15 @@ class ShiftHomeScreenshotTest {
 
     @Test fun `off with permissions missing`() {
         show(ShiftUiState(UiPhase.OFF), Preflight(listOf("android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS"), emptyList()))
+        compose.onNodeWithText("Needed before a shift: Microphone, Notifications").assertExists()
         capture("home_off_missing")
+    }
+
+    @Test fun `missing permissions are named once, an unknown one generically`() {
+        val missing = listOf(
+            "android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.SOMETHING_NEW",
+        )
+        assertEquals("Location, a permission", ShiftHomeText.missing(missing, HomeFixtures.LABELS))
     }
 
     @Test fun `listening`() {
@@ -113,7 +121,7 @@ object HomeFixtures {
     val LABELS = ShiftHomeLabels(
         off = "Shift not started", listening = "Shift on", recording = "Recording", paused = "Listening paused",
         startShift = "Start shift", stopShift = "Stop shift", record = "Record", stopRecording = "Stop recording",
-        grantPermissions = "Allow notifications and microphone", missingPrefix = "Needed before a shift:",
+        grantPermissions = "Allow these", missingPrefix = "Needed before a shift:",
         locationWarning = "Location is off: reports will have no position.",
         sessionsTitle = "Recordings on this phone", noSessions = "None yet",
         pause = "Pause 15 min", resume = "Resume",
@@ -124,5 +132,12 @@ object HomeFixtures {
         endedBy = mapOf("button" to "You stopped it", "silence_timeout" to "Stopped after you went quiet"),
         duration = { if (it >= 60) "${it / 60} min ${it % 60} sec" else "$it sec" },
         urgentSession = "Urgent",
+        permissionNames = mapOf(
+            "android.permission.RECORD_AUDIO" to "Microphone",
+            "android.permission.POST_NOTIFICATIONS" to "Notifications",
+            "android.permission.ACCESS_FINE_LOCATION" to "Location",
+            "android.permission.ACCESS_COARSE_LOCATION" to "Location",
+        ),
+        permissionOther = "a permission",
     )
 }

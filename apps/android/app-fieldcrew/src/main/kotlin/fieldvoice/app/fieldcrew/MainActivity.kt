@@ -1,5 +1,6 @@
 package fieldvoice.app.fieldcrew
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
@@ -272,6 +273,17 @@ class MainActivity : ComponentActivity() {
                 ),
                 duration = { s -> if (s >= 60) getString(R.string.duration_min_sec, s / 60, s % 60) else getString(R.string.duration_sec, s) },
                 urgentSession = stringResource(R.string.session_urgent),
+                permissionNames = mapOf(
+                    Manifest.permission.RECORD_AUDIO to stringResource(R.string.permission_microphone),
+                    Manifest.permission.POST_NOTIFICATIONS to stringResource(R.string.permission_notifications),
+                    CaptureSdk.MISSING_NOTIFICATIONS_ENABLED to stringResource(R.string.permission_notifications),
+                    Manifest.permission.ACCESS_FINE_LOCATION to stringResource(R.string.permission_location),
+                    Manifest.permission.ACCESS_COARSE_LOCATION to stringResource(R.string.permission_location),
+                    Manifest.permission.BLUETOOTH_CONNECT to stringResource(R.string.permission_nearby),
+                    Manifest.permission.ACTIVITY_RECOGNITION to stringResource(R.string.permission_activity),
+                    CaptureSdk.MISSING_CONSENT to stringResource(R.string.permission_notice),
+                ),
+                permissionOther = stringResource(R.string.permission_other),
             ),
             urgentSessions = queue.items.filter { it.urgent }.mapTo(HashSet()) { it.sessionId },
             elapsedRealtimeMs = SystemClock::elapsedRealtime,

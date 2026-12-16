@@ -8,8 +8,15 @@
     <string name="stop_shift">Stop shift</string>
     <string name="record">Record</string>
     <string name="stop_recording">Stop recording</string>
-    <string name="grant_permissions">Allow notifications and microphone</string>
+    <string name="grant_permissions">Allow these</string>
     <string name="missing_permissions">Needed before a shift:</string>
+    <string name="permission_microphone">Microphone</string>
+    <string name="permission_notifications">Notifications</string>
+    <string name="permission_location">Location</string>
+    <string name="permission_nearby">Nearby devices</string>
+    <string name="permission_activity">Physical activity</string>
+    <string name="permission_notice">Accepting the notice</string>
+    <string name="permission_other">a permission</string>
     <string name="location_warning">Location is off: reports will have no position.</string>
     <string name="sessions_title">Recordings on this phone</string>
     <string name="no_sessions">None yet</string>
