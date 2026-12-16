@@ -24,7 +24,11 @@ import fieldvoice.capture.sdk.state.PauseReason
  *
  * Lock screen (10 §2.6, SEC-13, T2.10): the ongoing shift notification is `VISIBILITY_PUBLIC`
  * because its text is a fixed status ("Recording", "Listening paused") and its Stop actions must work
- * from the lock screen (08 §8.2 rationale); a public version would drop the actions. Every alert is
+ * from the lock screen (08 §8.2 rationale); a public version would drop the actions. The actions that
+ * turn the microphone on or change what is captured (Record, Resume, Mark urgent, Pause) require the
+ * device to be unlocked first ([guarded], `setAuthenticationRequired`, API 31+), so someone holding a
+ * locked phone can't start a recording or tamper with one. Stop recording and Stop shift stay
+ * one-tap from the lock screen on purpose: a worker must always be able to stop the mic. Every alert is
  * `VISIBILITY_PRIVATE` with a generic public version ([publicVersion]): title and "Unlock to see details".
  */
 internal class CaptureNotifications(private val context: Context) {
@@ -78,7 +82,7 @@ internal class CaptureNotifications(private val context: Context) {
                     .addAction(0, context.getString(R.string.fv_action_stop_recording), action(CaptureIntents.ACTION_STOP_RECORDING))
                 // T3.6: the urgent hint from the shade; once set it says so instead (the upload is under way).
                 if (recording.urgentHint) b.setContentText(context.getString(R.string.fv_notif_urgent_text))
-                else if (model.state is CaptureState.Recording) b.addAction(0, context.getString(R.string.fv_action_mark_urgent), action(CaptureIntents.ACTION_URGENT))
+                else if (model.state is CaptureState.Recording) b.addAction(guarded(CaptureIntents.ACTION_URGENT, R.string.fv_action_mark_urgent))
                 b.addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
             }
             model.state is CaptureState.Paused -> {
@@ -88,17 +92,17 @@ internal class CaptureNotifications(private val context: Context) {
                 pausedText(p, wallNowMs, monoNowNs)?.let(b::setContentText)
                 // A user pause or a mic fault resumes on a tap; the others resume by themselves (T3.5).
                 if (p.reason is PauseReason.User || p.reason is PauseReason.AudioFault) {
-                    b.addAction(0, context.getString(R.string.fv_action_resume), action(CaptureIntents.ACTION_RESUME))
+                    b.addAction(guarded(CaptureIntents.ACTION_RESUME, R.string.fv_action_resume))
                 }
-                b.addAction(0, context.getString(R.string.fv_action_record), action(CaptureIntents.ACTION_RECORD))
+                b.addAction(guarded(CaptureIntents.ACTION_RECORD, R.string.fv_action_record))
                     .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
             }
             else -> {
                 b.setContentTitle(context.getString(R.string.fv_notif_shift_on))
                     .setContentText(context.getString(R.string.fv_notif_shift_on_text))
                     .setShowWhen(false)
-                    .addAction(0, context.getString(R.string.fv_action_record), action(CaptureIntents.ACTION_RECORD))
-                    .addAction(0, context.getString(R.string.fv_action_pause), action(CaptureIntents.ACTION_PAUSE))
+                    .addAction(guarded(CaptureIntents.ACTION_RECORD, R.string.fv_action_record))
+                    .addAction(guarded(CaptureIntents.ACTION_PAUSE, R.string.fv_action_pause))
                     .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
             }
         }
@@ -239,6 +243,12 @@ internal class CaptureNotifications(private val context: Context) {
             nm.areNotificationsEnabled()
 
     private fun action(a: String) = CaptureIntents.notificationAction(context, a)
+
+    /** An action the system runs only after the user unlocks the device (API 31+; older releases ignore it). */
+    private fun guarded(a: String, title: Int): NotificationCompat.Action =
+        NotificationCompat.Action.Builder(0, context.getString(title), action(a))
+            .setAuthenticationRequired(true)
+            .build()
 
     private fun openApp(): PendingIntent? {
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return null

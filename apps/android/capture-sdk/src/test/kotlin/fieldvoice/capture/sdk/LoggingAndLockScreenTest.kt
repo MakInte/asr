@@ -9,8 +9,12 @@ import fieldvoice.capture.sdk.runtime.RecoveryAlert
 import fieldvoice.capture.sdk.state.AlertKind
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.state.PauseReason
 import fieldvoice.capture.sdk.state.ShiftCtx
+import fieldvoice.core.model.FramePos
 import fieldvoice.core.model.MonoNanos
+import fieldvoice.core.model.SessionId
+import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.model.ShiftId
 import fieldvoice.security.LogcatTelemetry
 import org.junit.Before
@@ -80,6 +84,27 @@ class LoggingAndLockScreenTest {
             assertTrue(built.text() == null || built.text() == "Tap Record to capture a report", built.text())
             assertFalse(built.actions.isNullOrEmpty(), "Stop shift works from the lock screen")
         }
+    }
+
+    @Test fun `on the lock screen only Stop works without unlocking - Record, Resume, Mark urgent and Pause need the user`() {
+        val n = CaptureNotifications(app).also { it.ensureChannel() }
+        val shift = ShiftCtx(ShiftId("01JF3Y0A1B2C3D4E5F6G7H8J9K"), MonoNanos(1))
+        val idle = CaptureModel(CaptureState.Idle(MonoNanos(1)), shift = shift)
+        val paused = CaptureModel(CaptureState.Paused(PauseReason.User(null), MonoNanos(1), autoResume = false), shift = shift)
+        val recording = CaptureModel(
+            CaptureState.Recording(SessionId("01J0000000000000000000000X"), Trigger.WAKE_WORD, FramePos(0), 250, MonoNanos(1), MonoNanos(1), 120_000),
+            shift = shift,
+        )
+        val unlocked = setOf("Stop recording", "Stop shift")
+        val seen = mutableSetOf<String>()
+        for (built in listOf(n.build(idle, 0, 0), n.build(paused, 0, 0), n.build(recording, 0, 0), n.build(recording, 0, 0, compact = true))) {
+            for (a in built.actions) {
+                val title = a.title.toString()
+                seen += title
+                assertEquals(title !in unlocked, a.isAuthenticationRequired, "'$title' authentication")
+            }
+        }
+        assertTrue(seen.containsAll(listOf("Record", "Pause 15 min", "Resume", "Mark urgent", "Stop recording", "Stop shift")), seen.toString())
     }
 
     @Test fun `LogcatTelemetry writes redacted lines and no raw throwable`() {
