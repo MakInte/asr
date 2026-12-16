@@ -119,8 +119,9 @@
     <string name="queue_stage_acknowledged">Seen by your manager</string>
     <string name="queue_stage_failed">Failed (retrying)</string>
     <string name="queue_stage_discarded">Discarded</string>
-    <string name="queue_stage_no_report">No report</string>
-    <string name="queue_untitled">Recording</string>
+    <string name="queue_stage_no_report">Nothing to report found</string>
+    <string name="queue_untitled">Report from %1$s</string>
+    <string name="queue_step">Step %1$d of %2$d · %3$s</string>
     <string name="queue_updated">Updated by your manager</string>
     <string name="queue_draft">Draft: %1$s</string>
 </resources>

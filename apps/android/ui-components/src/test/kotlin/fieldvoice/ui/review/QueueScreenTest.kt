@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -72,6 +73,14 @@ class QueueScreenTest {
         show()
         compose.onNodeWithTag(QueueTags.DRAFT + "s1", useUnmergedTree = true).assertTextEquals("Draft: transformer humming loud on pole forty two by the school")
         compose.onAllNodes(hasTestTag(QueueTags.DRAFT + "s2"), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test fun `each row says its step in words and names untitled reports by time`() {
+        show()
+        compose.onNodeWithTag(QueueTags.STAGE + "s1", useUnmergedTree = true).assertTextEquals("Step 1 of 5 · Uploading")
+        compose.onNodeWithTag(QueueTags.STAGE + "s7", useUnmergedTree = true).assertTextEquals("Nothing to report found")
+        compose.onAllNodesWithText("Report from", substring = true).assertCountEquals(2)
+        compose.onAllNodesWithText("●", substring = true).assertCountEquals(0)
     }
 
     @Test fun `screenshot light`() = capture(FieldVoiceContrast.LIGHT)

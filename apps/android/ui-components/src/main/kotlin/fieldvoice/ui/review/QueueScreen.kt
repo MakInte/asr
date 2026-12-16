@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -55,10 +56,12 @@ object QueueTags {
     const val ROW = "queue_row_"
     /** A row's draft line (T5.17). */
     const val DRAFT = "queue_draft_"
+    /** A row's stage line ("Step 2 of 5 · Uploading"). */
+    const val STAGE = "queue_stage_"
 }
 
 /**
- * The queue (04 §2.4): every recording with its pipeline dots and state word, when the phone last synced
+ * The queue (04 §2.4): every recording with its step and state in words, when the phone last synced
  * and over what, "Send over mobile data" while uploads wait for Wi-Fi, and batch review: step through
  * everything that needs review, or confirm several low-severity reports at once (high and critical are
  * confirmed one at a time, held, on the review screen).
@@ -163,7 +166,10 @@ fun QueueScreen(
 private fun QueueRow(item: QueueItem, selectable: Boolean, selected: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     val stage = stageLabel(item.stage)
-    val dots = if (item.stage.dots > 0) "●".repeat(item.stage.dots) + "○".repeat(QueueStage.DOTS - item.stage.dots) else ""
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.createdUtcMs))
+    // A report without a title is named by its type, else by when it was recorded: never "Recording",
+    // which reads as one still going.
+    val named = item.report?.let { it.title ?: ReviewModel.typeName(it.type) }
     Surface(
         onClick = onClick,
         enabled = item.report != null,
@@ -179,15 +185,25 @@ private fun QueueRow(item: QueueItem, selectable: Boolean, selected: Boolean, on
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (item.urgent) Text("⚠ ", color = cs.error, fontWeight = FontWeight.Bold)
-                    Text(item.report?.title ?: stringResource(R.string.queue_untitled), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(item.createdUtcMs)), style = MaterialTheme.typography.labelMedium)
+                    Text(named ?: stringResource(R.string.queue_untitled, time), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (named != null) Text(time, style = MaterialTheme.typography.labelMedium)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (dots.isNotEmpty()) {
-                        Text(dots, style = MaterialTheme.typography.labelLarge, color = cs.primary, modifier = Modifier.clearAndSetSemantics {})
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(stage, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                // Where it is on its way, in words ("Step 2 of 5 · Uploading"); the bar is the same, at a glance.
+                val step = QueueSteps.step(item.stage)
+                Text(
+                    if (step != null) stringResource(R.string.queue_step, step, QueueSteps.COUNT, stage) else stage,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag(QueueTags.STAGE + item.sessionId),
+                )
+                if (step != null) {
+                    LinearProgressIndicator(
+                        progress = { step.toFloat() / QueueSteps.COUNT },
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp).clearAndSetSemantics {},
+                        color = cs.primary,
+                        trackColor = cs.outline.copy(alpha = 0.3f),
+                        drawStopIndicator = {},
+                    )
                 }
                 item.draft?.let { d ->
                     Text(
@@ -200,10 +216,19 @@ private fun QueueRow(item: QueueItem, selectable: Boolean, selected: Boolean, on
                         modifier = Modifier.testTag(QueueTags.DRAFT + item.sessionId),
                     )
                 }
-                if (item.report?.conflict == true) Text(stringResource(R.string.queue_updated), style = MaterialTheme.typography.bodySmall, color = cs.error)
+                // News, not an error: the info colour.
+                if (item.report?.conflict == true) Text("ⓘ " + stringResource(R.string.queue_updated), style = MaterialTheme.typography.bodySmall, color = cs.primary)
             }
         }
     }
+}
+
+/** The steps a recording goes through on its way (04 §2.4), for "Step n of 5". */
+object QueueSteps {
+    const val COUNT = QueueStage.DOTS
+
+    /** Null where a step makes no sense: failed, discarded, or ended with nothing to report. */
+    fun step(s: QueueStage): Int? = s.dots.takeIf { it > 0 && s != QueueStage.NO_REPORT }
 }
 
 @Composable
