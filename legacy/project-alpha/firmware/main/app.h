@@ -84,6 +84,16 @@ void drive_sign_out(bool reupload);
 /* Queue every recording already uploaded to be uploaded again. */
 void uploads_requeue_all(void);
 
+/* Device secrets in encrypted NVS, never compiled in (secrets.c). Set over USB with
+ * "secret set NAME VALUE"; values are never printed. */
+enum { SECRET_WIFI1_SSID, SECRET_WIFI1_PASSWORD, SECRET_WIFI2_SSID, SECRET_WIFI2_PASSWORD,
+       SECRET_WIFI3_SSID, SECRET_WIFI3_PASSWORD, SECRET_UPLOAD_TOKEN, SECRET_GOOGLE_CLIENT_ID,
+       SECRET_GOOGLE_CLIENT_SECRET, SECRET_TRACKER_TOKEN, SECRET_COUNT };
+bool secret_get(int id, char *out, size_t size);  /* false (and out empty) if not set */
+bool secret_set(int id, const char *value);       /* an empty value removes it */
+int secret_find(const char *name);                /* -1 if unknown */
+void secret_report(void);                         /* which are set, never the values */
+
 /* Settings changeable without rebuilding (settings.c). */
 enum { SET_FILE_MINUTES, SET_MIC_GAIN, SET_SCREEN_TIMEOUT, SET_VOLUME, SET_BOOST,
        SET_NOISE_SUPPRESSION, SET_AUTO_GAIN, SET_SKIP_SILENCE, SET_AUTO_GAIN_MAX, SET_GPS_LOG, SET_TIMEZONE, SET_LIVE_REPORT, SET_COUNT };

@@ -39,14 +39,22 @@ static const char *TAG = "uploader";
 /* ---- Wi-Fi --------------------------------------------------------------------------- */
 
 typedef struct {
-    const char *ssid, *password;
+    char ssid[33], password[65];
 } network_t;
 
-static const network_t s_networks[] = {
-    {CONFIG_VREC_WIFI_SSID, CONFIG_VREC_WIFI_PASSWORD},
-    {CONFIG_VREC_WIFI2_SSID, CONFIG_VREC_WIFI2_PASSWORD},
-    {CONFIG_VREC_WIFI3_SSID, CONFIG_VREC_WIFI3_PASSWORD},
-};
+/* Saved networks, read from encrypted NVS (secrets.c) at start; never compiled in. */
+static network_t s_networks[3];
+
+static void load_networks(void)
+{
+    static const int ids[3][2] = {{SECRET_WIFI1_SSID, SECRET_WIFI1_PASSWORD},
+                                  {SECRET_WIFI2_SSID, SECRET_WIFI2_PASSWORD},
+                                  {SECRET_WIFI3_SSID, SECRET_WIFI3_PASSWORD}};
+    for (int i = 0; i < 3; i++) {
+        secret_get(ids[i][0], s_networks[i].ssid, sizeof(s_networks[i].ssid));
+        secret_get(ids[i][1], s_networks[i].password, sizeof(s_networks[i].password));
+    }
+}
 
 static atomic_int s_disconnect_reason;  /* last reason the router gave, 0 = none yet */
 
@@ -70,12 +78,13 @@ static void on_time_synced(struct timeval *tv)
 
 static bool wifi_start(void)
 {
+    load_networks();
     bool any = false;
     for (size_t i = 0; i < sizeof(s_networks) / sizeof(s_networks[0]); i++) {
         any |= s_networks[i].ssid[0] != '\0';
     }
     if (!any) {
-        app_message("Wi-Fi not set up in firmware");
+        app_message("No Wi-Fi saved - see README (secret set)");
         return false;
     }
     esp_netif_create_default_wifi_sta();
@@ -171,15 +180,25 @@ static void wifi_connect_best(void)
 #define RECEIVER_NAME "vrec-receiver"
 
 static char s_server_ip[48];
+static char s_token[129];  /* the upload token, from encrypted NVS */
 static uint8_t s_chunk[CHUNK];
 static uint8_t s_cert[1024];  /* the pinned receiver certificate (DER) */
 static size_t s_cert_len;
 
-/* Decode the pinned receiver certificate once. Without one, nothing is sent to the Mac. */
+/* Read the upload token and decode the pinned receiver certificate, once. Without both,
+ * nothing is sent to the Mac. */
 static bool load_pinned_cert(void)
 {
-    if (s_cert_len) {
+    if (s_cert_len && s_token[0]) {
         return true;
+    }
+    if (!secret_get(SECRET_UPLOAD_TOKEN, s_token, sizeof(s_token))) {
+        static bool warned_token;
+        if (!warned_token) {
+            app_message("Upload token not set - see README (secret set)");
+            warned_token = true;
+        }
+        return false;
     }
     const char *b64 = CONFIG_VREC_SERVER_CERT;
     size_t len = 0;
@@ -247,7 +266,7 @@ static esp_http_client_handle_t new_request(const char *path, const char *query,
     if (!c) {
         return NULL;
     }
-    esp_http_client_set_header(c, "X-Token", CONFIG_VREC_UPLOAD_TOKEN);
+    esp_http_client_set_header(c, "X-Token", s_token);
     esp_http_client_set_header(c, "X-Device", CONFIG_VREC_DEVICE_NAME);
     return c;
 }

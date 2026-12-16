@@ -1,7 +1,8 @@
 menu "Voice Recorder"
 
-    menu "Wi-Fi networks"
-        comment "The recorder joins the strongest of these it can see. Leave unused ones empty."
+    menu "Device secrets (NOT compiled in: sent to encrypted NVS over USB)"
+        comment "Not built into the firmware. tools/provision_secrets.py sends these to the board."
+        comment "See README: Device secrets. The recorder joins the strongest Wi-Fi it can see."
 
         config VREC_WIFI_SSID
             string "Network 1 name"
@@ -21,6 +22,15 @@ menu "Voice Recorder"
         config VREC_WIFI3_PASSWORD
             string "Network 3 password"
             default ""
+        config VREC_GOOGLE_CLIENT_ID
+            string "Google OAuth client ID (TVs and Limited Input devices)"
+            default ""
+        config VREC_GOOGLE_CLIENT_SECRET
+            string "Google OAuth client secret"
+            default ""
+        config VREC_UPLOAD_TOKEN
+            string "Mac upload token (same as token in the server's config.toml)"
+            default ""
     endmenu
 
     choice VREC_UPLOAD_TARGET
@@ -34,12 +44,6 @@ menu "Voice Recorder"
     endchoice
 
     if VREC_UPLOAD_DRIVE
-        config VREC_GOOGLE_CLIENT_ID
-            string "Google OAuth client ID (TVs and Limited Input devices)"
-            default ""
-        config VREC_GOOGLE_CLIENT_SECRET
-            string "Google OAuth client secret"
-            default ""
         config VREC_DRIVE_FOLDER
             string "Google Drive folder for recordings"
             default "Voice Recorder"
@@ -66,10 +70,6 @@ menu "Voice Recorder"
                 only this certificate, so a computer that answers to the Mac's .local name
                 without its private key never gets the token or a recording. With no
                 certificate set, nothing is uploaded to the Mac.
-
-        config VREC_UPLOAD_TOKEN
-            string "Upload token (same as token in the server's config.toml)"
-            default "change-me"
     endif
 
     config VREC_DEVICE_NAME

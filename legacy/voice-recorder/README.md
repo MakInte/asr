@@ -29,7 +29,8 @@ The recorder signs in with Google's sign-in for devices without a keyboard. You 
 5. **Clients → Create client**: application type **TVs and Limited Input devices**, any name,
    **Create**. Copy the **Client ID** and **Client secret**.
 6. Paste both into `firmware/secrets.defaults` (`CONFIG_VREC_GOOGLE_CLIENT_ID` and
-   `CONFIG_VREC_GOOGLE_CLIENT_SECRET`), delete `firmware/sdkconfig`, and rebuild and flash.
+   `CONFIG_VREC_GOOGLE_CLIENT_SECRET`) and send them to the board with
+   `tools/provision_secrets.py` (see **Device secrets** in section 2). No rebuild is needed.
 
 When the recorder next has Wi-Fi it shows **Connect Google Drive** with a code. Open
 **google.com/device** on your phone, enter the code, and approve. Google will warn that the
@@ -98,11 +99,12 @@ This firmware is for the **1.75 and 1.75-B** (16 MB flash, microSD slot). It wil
 the aluminium-case 1.75C. To check which board you have, connect it and run
 `esptool flash-id`: 16 MB means 1.75 or 1.75-B.
 
-1. Put your Wi-Fi details and the same token in `firmware/secrets.defaults`, then delete the
-   generated `firmware/sdkconfig` file (it caches old values). When uploading to the Mac, also
-   paste the `CONFIG_VREC_SERVER_CERT="…"` line that `vrec serve` or `uv run vrec cert`
-   printed (section 1). After flashing, the USB log shows `Uploads only to the Mac whose
-   certificate has SHA-256 …`: it must match the fingerprint the Mac printed.
+1. Copy `firmware/secrets.defaults.example` to `firmware/secrets.defaults` and fill in your
+   Wi-Fi details and the same token as the Mac. When uploading to the Mac, also paste the
+   `CONFIG_VREC_SERVER_CERT="…"` line that `vrec serve` or `uv run vrec cert` printed
+   (section 1), then delete the generated `firmware/sdkconfig` file (it caches old values).
+   After flashing, the USB log shows `Uploads only to the Mac whose certificate has SHA-256 …`:
+   it must match the fingerprint the Mac printed.
 2. Connect the board by USB-C and find its port with `ls /dev/cu.usbmodem*`.
 3. Back up the factory firmware, then build and flash:
 
@@ -117,7 +119,34 @@ the aluminium-case 1.75C. To check which board you have, connect it and run
    while plugging the board in. To restore the factory firmware later:
    `esptool --port /dev/cu.usbmodem1101 write-flash 0 factory-backup.bin`.
 
+4. Send the device secrets to the board (below). The board starts without Wi-Fi until you do.
+
 Insert a microSD card (32 GB, FAT32) before recording.
+
+### Device secrets
+
+Wi-Fi names and passwords, the Mac upload token, the Google client ID and secret (and Project
+Alpha's tracker token) are **not built into the firmware**: anyone who reads the flash chip of
+a lost board would find them there. The board keeps them in its NVS storage, which is encrypted
+(see **Flash and NVS encryption**), and they survive reflashing. Send them over USB from
+`secrets.defaults`:
+
+```bash
+cd ~/PycharmProjects/asr/legacy/voice-recorder/firmware
+source ~/esp/esp-idf/export.sh                      # provides pyserial
+python tools/provision_secrets.py --dry-run         # what would be set or removed (no values shown)
+python tools/provision_secrets.py --port /dev/cu.usbmodem1101
+```
+
+The script types `secret set NAME VALUE` for each value into the board's USB console (an empty
+value removes it), prints which are now set, and restarts the board. You can also type the
+commands yourself in `idf.py monitor`: `secrets` lists the names and whether each is set,
+`secret set wifi2-password …`, `secret clear wifi2-ssid`, then `restart`. Values are never
+printed back. Changing a Wi-Fi password or token this way needs no rebuild.
+
+The entries stay in `secrets.defaults` (the Mac's `vrec fetch` reads the Google client from
+there too), and `menuconfig` still lists them under **Device secrets** so that file loads
+without warnings, but the firmware never reads them at build time.
 
 ## 3. Using it
 
@@ -299,11 +328,12 @@ name and run with `--force`.
 
 | Screen shows | Fix |
 | --- | --- |
-| Wi-Fi grey | Check the name and password in `secrets.defaults`; the board needs 2.4 GHz Wi-Fi. |
-| Drive grey | Waiting for Wi-Fi, the clock, or Google sign-in. If no code appears, check the client ID and secret. |
+| Wi-Fi grey, or "No Wi-Fi saved" | Check the name and password in `secrets.defaults` and send them again with `tools/provision_secrets.py` (`secrets` over USB shows what is set); the board needs 2.4 GHz Wi-Fi. |
+| "Google client not set" / "Upload token not set" | Send the device secrets (section 2, **Device secrets**). |
+| Drive grey | Waiting for Wi-Fi, the clock, or Google sign-in. If no code appears, check the client ID and secret and send them again. |
 | "Google sign-in expired" | Access was removed or the app is still in Testing (step 4 above). Approve the new code. |
 | Mac grey (Mac mode) | Is `vrec serve` running? Are the Mac and board on the same network? Try the Mac's IP address instead of `.local` for `CONFIG_VREC_SERVER_HOST`. |
-| "Upload token doesn't match the Mac" | Make `token` in `config.toml` and `CONFIG_VREC_UPLOAD_TOKEN` identical. |
+| "Upload token doesn't match the Mac" | Make `token` in `config.toml` and `CONFIG_VREC_UPLOAD_TOKEN` identical, then send the device secrets again. |
 | "Mac certificate not set in firmware" | Paste the line `uv run vrec cert` prints into `secrets.defaults`, delete `firmware/sdkconfig`, rebuild and flash. |
 | Mac grey, `vrec serve` prints "Refused a connection" | The board has a different certificate than this Mac (e.g. `server/tls/` was deleted and remade). Rebuild the firmware with the current `vrec cert` line. |
 | No SD card | Reinsert the card; it must be FAT32. |

@@ -2,7 +2,7 @@
  *
  * Every SET_LIVE_REPORT seconds (default 60, 0 = off), while on Wi-Fi, the device POSTs its
  * position, battery and recording state as JSON to https://<CONFIG_VREC_TRACKER_HOST>:<PORT>/v1/position
- * with "Authorization: Bearer <CONFIG_VREC_TRACKER_TOKEN>". A host name ending in .local is
+ * with "Authorization: Bearer <tracker token>" (kept in encrypted NVS, secrets.c). A host name ending in .local is
  * found with mDNS, so it keeps working when the Mac's address changes. Reports that can't be sent
  * are dropped: the day's GPS log, uploaded after midnight, fills in the track anyway.
  *
@@ -33,6 +33,7 @@ static bool s_ok_logged, s_fail_logged;
 
 #if CONFIG_VREC_TRACKER_ENABLE
 
+static char s_token[129];    /* from encrypted NVS; never compiled in */
 static uint8_t s_cert[1024];  /* the pinned tracker certificate (DER) */
 static size_t s_cert_len;
 
@@ -67,8 +68,8 @@ static bool resolve(void)
 
 static int send_report(const char *body)
 {
-    char auth[96];
-    snprintf(auth, sizeof(auth), "Bearer %s", CONFIG_VREC_TRACKER_TOKEN);
+    char auth[sizeof(s_token) + 8];
+    snprintf(auth, sizeof(auth), "Bearer %s", s_token);
     esp_http_client_config_t cfg = {
         .host = s_ip,
         .port = CONFIG_VREC_TRACKER_PORT,
@@ -172,7 +173,7 @@ static void tracker_task(void *arg)
 
 void tracker_start(void)
 {
-    if (!CONFIG_VREC_TRACKER_TOKEN[0]) {
+    if (!secret_get(SECRET_TRACKER_TOKEN, s_token, sizeof(s_token))) {
         ESP_LOGW(TAG, "No tracker token set; live position reports are off");
         return;
     }

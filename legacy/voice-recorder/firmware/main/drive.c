@@ -34,6 +34,9 @@ static const char *TAG = "drive";
 #define SCOPE "https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fdrive.file"  /* drive.file, URL-encoded */
 #define CHUNK 8192
 
+/* The Google client, from encrypted NVS (secrets.c); never compiled in. */
+static char s_client_id[160];
+static char s_client_secret[96];
 static char s_refresh[512];
 static char s_access[2048];
 static int64_t s_access_expires_us;
@@ -197,8 +200,8 @@ static void clear_sign_in(void)
 
 static void start_sign_in(void)
 {
-    char body[256];
-    snprintf(body, sizeof(body), "client_id=%s&scope=%s", CONFIG_VREC_GOOGLE_CLIENT_ID, SCOPE);
+    char body[sizeof(s_client_id) + 128];
+    snprintf(body, sizeof(body), "client_id=%s&scope=%s", s_client_id, SCOPE);
     if (post_form("device code", DEVICE_CODE_URL, body) != 200) {
         app_message("Google sign-in failed - check client ID");
         return;
@@ -248,11 +251,11 @@ static void poll_sign_in(void)
         clear_sign_in();  /* code expired; a new one is requested next time */
         return;
     }
-    char body[600];
+    char body[sizeof(s_client_id) + sizeof(s_client_secret) + sizeof(s_device_code) + 128];
     snprintf(body, sizeof(body),
              "client_id=%s&client_secret=%s&device_code=%s"
              "&grant_type=urn%%3Aietf%%3Aparams%%3Aoauth%%3Agrant-type%%3Adevice_code",
-             CONFIG_VREC_GOOGLE_CLIENT_ID, CONFIG_VREC_GOOGLE_CLIENT_SECRET, s_device_code);
+             s_client_id, s_client_secret, s_device_code);
     post_form("sign-in poll", TOKEN_URL, body);
     cJSON *json = cJSON_Parse(s_response);
     const char *error = json_str(json, "error");
@@ -272,9 +275,9 @@ static void poll_sign_in(void)
 
 static bool refresh_access(void)
 {
-    char body[1024];
+    char body[sizeof(s_client_id) + sizeof(s_client_secret) + sizeof(s_refresh) + 128];
     snprintf(body, sizeof(body), "client_id=%s&client_secret=%s&refresh_token=%s&grant_type=refresh_token",
-             CONFIG_VREC_GOOGLE_CLIENT_ID, CONFIG_VREC_GOOGLE_CLIENT_SECRET, s_refresh);
+             s_client_id, s_client_secret, s_refresh);
     int status = post_form("token refresh", TOKEN_URL, body);
     cJSON *json = cJSON_Parse(s_response);
     bool ok = status == 200 && store_tokens(json);
@@ -419,16 +422,18 @@ bool drive_tick(void)
     static bool loaded;
     if (!loaded) {
         nvs_load("refresh", s_refresh, sizeof(s_refresh));
+        secret_get(SECRET_GOOGLE_CLIENT_ID, s_client_id, sizeof(s_client_id));
+        secret_get(SECRET_GOOGLE_CLIENT_SECRET, s_client_secret, sizeof(s_client_secret));
         loaded = true;
     }
     int request = atomic_exchange(&s_sign_out_request, 0);
     if (request) {
         do_sign_out(request);
     }
-    if (strlen(CONFIG_VREC_GOOGLE_CLIENT_ID) == 0 || strlen(CONFIG_VREC_GOOGLE_CLIENT_SECRET) == 0) {
+    if (!s_client_id[0] || !s_client_secret[0]) {
         static bool warned;
         if (!warned) {
-            app_message("Google client ID not set in firmware");
+            app_message("Google client not set - see README (secret set)");
             warned = true;
         }
         return false;

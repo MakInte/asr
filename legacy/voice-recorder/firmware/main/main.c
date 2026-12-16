@@ -20,6 +20,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_vfs_fat.h"
 #include "freertos/FreeRTOS.h"
@@ -77,6 +78,10 @@ static void update_sd(void)
  *   poweroff             stop recording and switch the board off (PWR switches it on)
  *   settings             list settings and their values
  *   set NAME VALUE       change a setting, e.g. "set file-minutes 20" or "set boost 6"
+ *   secrets              which device secrets (Wi-Fi, tokens, Google client) are set; never their values
+ *   secret set NAME VALUE  store a secret in encrypted NVS (VALUE is the rest of the line)
+ *   secret clear NAME    remove a secret
+ *   restart              restart, e.g. to join Wi-Fi with newly set secrets
  */
 void app_power_off(void)
 {
@@ -87,9 +92,52 @@ void app_power_off(void)
     power_off();
 }
 
+/* "secret set NAME VALUE" / "secret clear NAME". Never echoes a value. */
+static void handle_secret(const char *args)
+{
+    bool clear = strncmp(args, "clear ", 6) == 0;
+    if (!clear && strncmp(args, "set ", 4) != 0) {
+        ESP_LOGW(TAG, "Usage: secret set NAME VALUE | secret clear NAME (see \"secrets\" for names)");
+        return;
+    }
+    const char *name = args + (clear ? 6 : 4);
+    const char *value = clear ? "" : strchr(name, ' ');
+    char key[32];
+    size_t len = value && !clear ? (size_t)(value - name) : strlen(name);
+    if (!value || len == 0 || len >= sizeof(key)) {
+        ESP_LOGW(TAG, "Usage: secret set NAME VALUE | secret clear NAME (see \"secrets\" for names)");
+        return;
+    }
+    memcpy(key, name, len);
+    key[len] = '\0';
+    if (!clear) {
+        value++;  /* skip the space; the value may itself contain spaces (Wi-Fi names) */
+    }
+    int id = secret_find(key);
+    if (id < 0) {
+        ESP_LOGW(TAG, "Unknown secret \"%s\" (see \"secrets\")", key);
+    } else if (!clear && !value[0]) {
+        ESP_LOGW(TAG, "No value given for %s (use \"secret clear %s\" to remove it)", key, key);
+    } else if (secret_set(id, value)) {
+        ESP_LOGI(TAG, "OK: secret %s %s%s", key, clear ? "removed" : "stored",
+                 clear ? "" : "; \"restart\" to use it");
+    } else {
+        ESP_LOGE(TAG, "Couldn't store secret %s", key);
+    }
+}
+
 static void handle_command(const char *cmd)
 {
-    if (strcmp(cmd, "status") == 0) {
+    if (strncmp(cmd, "secret ", 7) == 0) {
+        handle_secret(cmd + 7);
+    } else if (strcmp(cmd, "secrets") == 0) {
+        secret_report();
+    } else if (strcmp(cmd, "restart") == 0) {
+        ESP_LOGI(TAG, "OK: restarting");
+        recorder_stop_wait();
+        vTaskDelay(pdMS_TO_TICKS(300));  /* let the SD card finish writing */
+        esp_restart();
+    } else if (strcmp(cmd, "status") == 0) {
         char clock[40];
         time_t now = time(NULL);
         struct tm tm;
@@ -139,7 +187,9 @@ static void handle_command(const char *cmd)
             ESP_LOGI(TAG, "OK: %s = %d %s", name, setting_set(id, value), setting_info(id)->unit);
         }
     } else if (cmd[0]) {
-        ESP_LOGW(TAG, "Unknown command \"%s\" (try: status, settings, set, resend-all, drive-switch)", cmd);
+        /* Only the first word: a mistyped "secret" line must not put its value in the log. */
+        ESP_LOGW(TAG, "Unknown command \"%.*s\" (try: status, settings, set, secrets, resend-all, drive-switch)",
+                 (int)strcspn(cmd, " "), cmd);
     }
 }
 
@@ -150,7 +200,7 @@ static void console_task(void *arg)
         vTaskDelete(NULL);
     }
     usb_serial_jtag_vfs_use_driver();
-    char line[64];
+    static char line[256];  /* long enough for "secret set google-client-id ..." */
     size_t len = 0;
     for (;;) {
         char c;
@@ -160,6 +210,7 @@ static void console_task(void *arg)
         if (c == '\r' || c == '\n') {
             line[len] = '\0';
             handle_command(line);
+            memset(line, 0, sizeof(line));  /* don't leave a typed secret lying in RAM */
             len = 0;
         } else if (len < sizeof(line) - 1) {
             line[len++] = c;
