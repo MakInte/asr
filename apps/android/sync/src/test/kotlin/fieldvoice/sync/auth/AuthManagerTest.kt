@@ -1,5 +1,6 @@
 package fieldvoice.sync.auth
 
+import fieldvoice.core.security.Contact
 import fieldvoice.core.security.ServerContact
 import fieldvoice.sync.api.ApiFailure
 import fieldvoice.sync.api.ApiResult
@@ -221,8 +222,8 @@ class AuthManagerTest {
 
     private class Contacts : ServerContact {
         val seen = mutableListOf<Long>()
-        override fun lastUtcMs() = seen.lastOrNull()
-        override fun record(utcMs: Long) { seen += utcMs }
+        override fun last() = seen.lastOrNull()?.let { Contact(it) }
+        override fun record(serverUtcMs: Long?, localUtcMs: Long) { seen += serverUtcMs ?: localUtcMs }
     }
 
     @Test fun `only accepted authenticated calls count as server contact (T5_6)`() {
@@ -249,6 +250,12 @@ class AuthManagerTest {
         h.api.enqueue(json(404, "{}"))
         clients.read.getSession(sid)
         assertEquals(listOf(acceptedAt), contact.seen)
+
+        // With a Date header the server's clock wins over the phone's.
+        h.api.enqueue(json(201, """{"status":"stored","seq":1,"sha256":"00"}""").newBuilder().setHeader("Date", "Fri, 15 Jan 2027 08:00:00 GMT").build())
+        assertIs<UploadResult.Stored<*>>(clients.upload.putChunk(sid, 1, byteArrayOf(1), 0, 1))
+        assertEquals(listOf(acceptedAt, 1_800_000_000_000L), contact.seen)
+        assertTrue(h.now != 1_800_000_000_000L)
     }
 
     @Test fun `no contact log, no interceptor`() {

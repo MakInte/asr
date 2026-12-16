@@ -8,6 +8,7 @@ import fieldvoice.core.security.GateKeyResult
 import fieldvoice.core.security.GateState
 import fieldvoice.core.security.ReadGate
 import fieldvoice.core.security.ReadGateConfig
+import fieldvoice.core.security.Contact
 import fieldvoice.core.security.ServerContact
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -57,8 +58,8 @@ class ReadGateKeyTest {
         // Through the gate, as the app uses it (idle window = the key's timeout).
         var nowUtc = System.currentTimeMillis()
         val contact = object : ServerContact {
-            override fun lastUtcMs() = nowUtc
-            override fun record(utcMs: Long) = Unit
+            override fun last() = Contact(nowUtc)
+            override fun record(serverUtcMs: Long?, localUtcMs: Long) = Unit
         }
         val gate = ReadGate(key, contact, { ReadGateConfig(idleMs = timeoutSec * 1_000L) })
         assertEquals(GateState.NeedsAuth(), gate.state())

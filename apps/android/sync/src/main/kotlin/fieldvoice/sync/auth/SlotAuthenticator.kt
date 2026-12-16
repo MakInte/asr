@@ -50,11 +50,12 @@ private class ConstraintObserver(private val constraint: SenderConstraint) : Int
  * Records a 2xx answer to a request that carried a credential as server contact (10 §6.6): the server
  * accepted this device, so it isn't revoked, and the read gate's offline lock starts over. A request
  * without `Authorization` (the attestation challenge) or any error proves nothing and isn't counted.
+ * The answer's `Date` is passed along, so the contact is stamped with the server's clock, not the phone's.
  */
 internal class ContactObserver(private val contact: ServerContact, private val nowUtcMs: () -> Long) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val response = chain.proceed(chain.request())
-        if (response.isSuccessful && response.request.header("Authorization") != null) contact.record(nowUtcMs())
+        if (response.isSuccessful && response.request.header("Authorization") != null) contact.record(response.headers.getDate("Date")?.time, nowUtcMs())
         return response
     }
 }

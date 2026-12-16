@@ -55,31 +55,61 @@ interface GateKey {
     fun reset()
 }
 
+/**
+ * One accepted authenticated request (10 §6.6). [utcMs] is the server's time when its `Date` header was
+ * there, else the phone's. [elapsedMs] is `SystemClock.elapsedRealtime` and [bootCount]
+ * `Settings.Global.BOOT_COUNT` at that moment, so the gate can measure time offline without trusting the
+ * wall clock while the phone hasn't rebooted.
+ */
+data class Contact(val utcMs: Long, val elapsedMs: Long? = null, val bootCount: Int? = null)
+
 /** When the phone last reached the server with a credential (10 §6.6). */
 interface ServerContact {
-    fun lastUtcMs(): Long?
+    fun last(): Contact?
 
-    fun record(utcMs: Long)
+    /**
+     * An authenticated request succeeded. [serverUtcMs] is the answer's `Date` (null when absent or
+     * unparseable), [localUtcMs] the phone's clock. The server's time wins: a phone whose clock was moved
+     * ahead before going online can't stamp the contact in the future.
+     */
+    fun record(serverUtcMs: Long?, localUtcMs: Long)
+
+    fun lastUtcMs(): Long? = last()?.utcMs
 }
 
-/** [ServerContact] in one small file, so it survives restarts (written whole and renamed into place). */
-class FileServerContact(private val file: File) : ServerContact {
-    @Volatile private var cached: Long? = null
+/**
+ * [ServerContact] in one small file, so it survives restarts (written whole and renamed into place).
+ * [elapsedMs] and [bootCount] are read when a contact is recorded (Android: `SystemClock.elapsedRealtime`
+ * and `Settings.Global.BOOT_COUNT`).
+ */
+class FileServerContact(
+    private val file: File,
+    private val elapsedMs: () -> Long? = { null },
+    private val bootCount: () -> Int? = { null },
+) : ServerContact {
+    @Volatile private var cached: Contact? = null
 
-    override fun lastUtcMs(): Long? = cached ?: runCatching { file.readText().trim().toLong() }.getOrNull()?.also { cached = it }
+    override fun last(): Contact? = cached ?: runCatching { parse(file.readText()) }.getOrNull()?.also { cached = it }
 
+    /** The latest contact replaces the one before, whatever its time says: contacts happen in order. */
     @Synchronized
-    override fun record(utcMs: Long) {
-        if ((cached ?: lastUtcMs() ?: Long.MIN_VALUE) >= utcMs) return
-        cached = utcMs
+    override fun record(serverUtcMs: Long?, localUtcMs: Long) {
+        val c = Contact(serverUtcMs ?: localUtcMs, elapsedMs(), bootCount())
+        cached = c
         try {
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
-            tmp.writeText(utcMs.toString())
+            tmp.writeText(listOf(c.utcMs, c.elapsedMs ?: "", c.bootCount ?: "").joinToString(" "))
             if (!tmp.renameTo(file)) throw IOException("rename failed")
         } catch (_: IOException) {
             // Best effort: the next successful request writes it again.
         }
+    }
+
+    /** `utc [elapsed] [boot]`; the old format was the UTC alone. */
+    private fun parse(text: String): Contact {
+        val f = text.trim().split(' ')
+        return Contact(f[0].toLong(), f.getOrNull(1)?.toLongOrNull(), f.getOrNull(2)?.toIntOrNull())
     }
 }
 
@@ -90,7 +120,10 @@ sealed interface GateState {
     /** Ask for the PIN, pattern, password or a strong biometric ([reenrolled]: the old key was invalidated). */
     data class NeedsAuth(val reenrolled: Boolean = false) : GateState
 
-    /** No server contact for [sinceMs]: closed until the phone reaches the server; a PIN doesn't open it. */
+    /**
+     * No server contact for [sinceMs]: closed until the phone reaches the server; a PIN doesn't open it.
+     * [sinceMs] is [Long.MAX_VALUE] when the time offline can't be trusted (the clock went back).
+     */
     data class Offline(val sinceMs: Long) : GateState
 
     /** The device has no secure lock screen; the worker must set one. */
@@ -107,6 +140,11 @@ sealed interface GateState {
  * again. Separately, no server contact for [ReadGateConfig.offlineLockMs] closes the gate whatever the key
  * says, until a request with a credential succeeds; a phone that never reached the server (not enrolled)
  * has nothing a remote wipe could reach, so that rule waits for the first contact.
+ *
+ * Time offline is measured with [nowElapsedMs] (`elapsedRealtime`) while the phone hasn't rebooted since
+ * the contact ([bootCount] unchanged), so moving the wall clock back changes nothing. After a reboot only
+ * the wall clock is left; if it reads earlier than the contact (beyond [MAX_CLOCK_SKEW_MS]) the clock was
+ * moved back, and the gate fails closed as offline until the next contact.
  */
 class ReadGate(
     private val key: GateKey,
@@ -115,6 +153,10 @@ class ReadGate(
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
     /** Monotonic, for the idle window (wall-clock changes mustn't extend it). */
     private val nowMonoMs: () -> Long = { System.nanoTime() / 1_000_000 },
+    /** Monotonic including deep sleep (`SystemClock.elapsedRealtime`), for time offline; null: unknown. */
+    private val nowElapsedMs: () -> Long? = { null },
+    /** `Settings.Global.BOOT_COUNT`; null: unknown (then [nowElapsedMs] isn't used). */
+    private val bootCount: () -> Int? = { null },
 ) {
     private var openUntilMono: Long? = null
 
@@ -157,8 +199,24 @@ class ReadGate(
     }
 
     private fun offline(cfg: ReadGateConfig): GateState.Offline? {
-        val last = contact.lastUtcMs() ?: return null
-        val since = nowUtcMs() - last
+        val last = contact.last() ?: return null
+        val since = offlineMs(last) ?: return GateState.Offline(Long.MAX_VALUE)
         return if (since > cfg.offlineLockMs) GateState.Offline(since) else null
+    }
+
+    /** How long since [last]; null when the wall clock reads earlier than the contact (moved back). */
+    private fun offlineMs(last: Contact): Long? {
+        val boot = bootCount()
+        val elapsed = nowElapsedMs()
+        if (boot != null && elapsed != null && last.bootCount == boot && last.elapsedMs != null && elapsed >= last.elapsedMs) {
+            return elapsed - last.elapsedMs
+        }
+        val wall = nowUtcMs() - last.utcMs
+        return if (wall < -MAX_CLOCK_SKEW_MS) null else wall.coerceAtLeast(0)
+    }
+
+    companion object {
+        /** How far the phone's clock may be behind the server's `Date` before it counts as moved back. */
+        const val MAX_CLOCK_SKEW_MS = 10 * 60_000L
     }
 }

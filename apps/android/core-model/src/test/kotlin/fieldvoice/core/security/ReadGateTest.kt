@@ -39,20 +39,28 @@ private class FakeGateKey(var timeoutMs: Long, private val now: () -> Long) : Ga
     }
 }
 
-private class MemoryContact(var last: Long? = null) : ServerContact {
-    override fun lastUtcMs() = last
-    override fun record(utcMs: Long) { last = utcMs }
+/** Records like [FileServerContact]: the server's time when given, with the clocks read at that moment. */
+private class MemoryContact(var last: Contact?, private val elapsed: () -> Long?, private val boot: () -> Int?) : ServerContact {
+    override fun last() = last
+    override fun record(serverUtcMs: Long?, localUtcMs: Long) { last = Contact(serverUtcMs ?: localUtcMs, elapsed(), boot()) }
 }
 
 class ReadGateTest {
     private var mono = 1_000_000L
     private var utc = 1_800_000_000_000L
+    /** `elapsedRealtime`: never goes back within a boot, starts again at a reboot. */
+    private var elapsed = 50_000L
+    private var boot = 3
     private val cfg = ReadGateConfig()
     private val key = FakeGateKey(cfg.idleMs) { mono }
-    private val contact = MemoryContact(utc)
-    private val gate = ReadGate(key, contact, { cfg }, { utc }, { mono })
+    private val contact = MemoryContact(Contact(utc, elapsed, boot), { elapsed }, { boot })
+    private val gate = ReadGate(key, contact, { cfg }, { utc }, { mono }, { elapsed }, { boot })
 
-    private fun advance(ms: Long) { mono += ms; utc += ms }
+    private fun advance(ms: Long) { mono += ms; utc += ms; elapsed += ms }
+
+    private fun reboot() { boot++; elapsed = 10_000L; mono = 10_000L }
+
+    private fun record() = contact.record(serverUtcMs = null, localUtcMs = utc)
 
     @Test
     fun `closed until the user authenticates, then open`() {
@@ -144,12 +152,13 @@ class ReadGateTest {
     fun `seven days without server contact locks even an authenticated user, until contact`() {
         key.authenticate()
         assertEquals(GateState.Open, gate.state())
-        utc += 7 * ReadGateConfig.DAY_MS + 1
+        advance(7 * ReadGateConfig.DAY_MS + 1)
+        key.authenticate()
         val offline = gate.state()
         assertEquals(GateState.Offline(7 * ReadGateConfig.DAY_MS + 1), offline)
         key.authenticate() // the PIN alone doesn't help
         assertEquals(GateState.Offline(7 * ReadGateConfig.DAY_MS + 1), gate.state())
-        contact.record(utc) // a request with a credential succeeded
+        record() // a request with a credential succeeded
         assertEquals(GateState.Open, gate.state())
     }
 
@@ -157,9 +166,9 @@ class ReadGateTest {
     fun `the offline lock clears the open window too`() {
         key.authenticate()
         gate.state()
-        utc += 8 * ReadGateConfig.DAY_MS
+        advance(8 * ReadGateConfig.DAY_MS)
         gate.state()
-        contact.record(utc)
+        record()
         key.authAt = null
         assertEquals(GateState.NeedsAuth(), gate.state())
     }
@@ -181,13 +190,76 @@ class ReadGateTest {
     }
 
     @Test
-    fun `server contact file survives a new instance and only moves forward`() {
+    fun `moving the wall clock back doesn't reopen it - time offline counts on elapsedRealtime`() {
+        key.authenticate()
+        advance(8 * ReadGateConfig.DAY_MS)
+        utc -= 8 * ReadGateConfig.DAY_MS // the worker sets the date back to the day of the last contact
+        key.authenticate()
+        assertEquals(GateState.Offline(8 * ReadGateConfig.DAY_MS), gate.state())
+    }
+
+    @Test
+    fun `after a reboot a wall clock earlier than the contact fails closed until the next contact`() {
+        advance(ReadGateConfig.DAY_MS)
+        reboot()
+        utc -= 2 * ReadGateConfig.DAY_MS // a day before the contact
+        key.authenticate()
+        assertEquals(GateState.Offline(Long.MAX_VALUE), gate.state())
+        record()
+        key.authenticate()
+        assertEquals(GateState.Open, gate.state())
+    }
+
+    @Test
+    fun `after a reboot the wall clock counts, within a few minutes' skew of the server`() {
+        advance(3 * ReadGateConfig.DAY_MS)
+        reboot()
+        key.authenticate()
+        assertEquals(GateState.Open, gate.state())
+        advance(4 * ReadGateConfig.DAY_MS + 1)
+        key.authenticate()
+        assertEquals(GateState.Offline(7 * ReadGateConfig.DAY_MS + 1), gate.state())
+
+        // The phone's clock is a minute behind the server's Date: not a moved-back clock.
+        contact.record(serverUtcMs = utc + 60_000, localUtcMs = utc)
+        reboot()
+        key.authenticate()
+        assertEquals(GateState.Open, gate.state())
+    }
+
+    @Test
+    fun `a contact made with the clock moved ahead is stamped with the server's Date, so it can't buy offline time`() {
+        val serverNow = utc
+        utc += 365 * ReadGateConfig.DAY_MS // moved a year ahead, then online once
+        contact.record(serverUtcMs = serverNow, localUtcMs = utc)
+        utc = serverNow // clock set right, rebooted, then offline for 8 days
+        reboot()
+        utc += 8 * ReadGateConfig.DAY_MS
+        key.authenticate()
+        assertEquals(GateState.Offline(8 * ReadGateConfig.DAY_MS), gate.state())
+    }
+
+    @Test
+    fun `without a Date header a contact stamped in the future fails closed after a reboot`() {
+        utc += 365 * ReadGateConfig.DAY_MS
+        record() // no Date: the phone's (moved) clock is all there is
+        utc -= 365 * ReadGateConfig.DAY_MS
+        reboot()
+        key.authenticate()
+        assertEquals(GateState.Offline(Long.MAX_VALUE), gate.state())
+    }
+
+    @Test
+    fun `server contact file survives a new instance, keeps the clocks, and reads the old format`() {
         val dir = Files.createTempDirectory("contact").toFile()
         val f = java.io.File(dir, "contact")
-        assertNull(FileServerContact(f).lastUtcMs())
-        FileServerContact(f).record(500)
-        FileServerContact(f).record(400)
-        assertEquals(500, FileServerContact(f).lastUtcMs())
+        assertNull(FileServerContact(f).last())
+        FileServerContact(f, { 1234L }, { 7 }).record(serverUtcMs = 500, localUtcMs = 900)
+        assertEquals(Contact(500, 1234, 7), FileServerContact(f).last())
+        FileServerContact(f).record(serverUtcMs = null, localUtcMs = 400) // the latest contact wins
+        assertEquals(Contact(400), FileServerContact(f).last())
+        f.writeText("1700000000000")
+        assertEquals(1_700_000_000_000L, FileServerContact(f).lastUtcMs())
         dir.deleteRecursively()
     }
 }
