@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import androidx.room.Upsert
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionStatus
@@ -235,6 +236,13 @@ interface TrailDao {
 
     @Query("DELETE FROM trail_point WHERE utcMs < :cutoff")
     suspend fun deleteOlderThan(cutoff: Long)
+
+    /** Fixes stored in the clear (hardened mode seals them, SessionRepository.sealPlaintext). */
+    @Query("SELECT * FROM trail_point WHERE sealed IS NULL")
+    suspend fun unsealed(): List<TrailPointEntity>
+
+    @Update
+    suspend fun update(p: TrailPointEntity): Int
 }
 
 @Dao
@@ -265,6 +273,13 @@ interface ReportDao {
     /** [setReview] without counting a voicing. */
     @Query("UPDATE report SET reviewState = :st WHERE reportId = :id")
     suspend fun setReviewState(id: String, st: VoiceReviewState): Int
+
+    @Query("SELECT * FROM report")
+    suspend fun all(): List<ReportEntity>
+
+    /** Rewrites the payload alone (hardened mode seals it in place; nothing else may change). */
+    @Query("UPDATE report SET payloadJson = :payloadJson WHERE reportId = :id")
+    suspend fun setPayload(id: String, payloadJson: String): Int
 
     /** The phone's outcome for a report until the server's next version says otherwise. */
     @Query("UPDATE report SET status = :status, reviewState = :st WHERE reportId = :id")
@@ -306,6 +321,13 @@ interface RevisionDao {
     /** Unsent revisions of [reportId] made against [from] now go against [to] (a rebase, 08 §6.5). */
     @Query("UPDATE revision_outbox SET baseVersion = :to WHERE reportId = :reportId AND baseVersion = :from AND status IN ('PENDING','SENDING')")
     suspend fun rebase(reportId: String, from: Int, to: Int): Int
+
+    @Query("SELECT * FROM revision_outbox")
+    suspend fun all(): List<RevisionOutboxEntity>
+
+    /** Rewrites the two JSON columns alone (hardened mode seals them in place). */
+    @Query("UPDATE revision_outbox SET payloadJson = :payloadJson, conflictJson = :conflictJson WHERE id = :id")
+    suspend fun setJson(id: String, payloadJson: String, conflictJson: String?): Int
 
     @Query("SELECT * FROM revision_outbox ORDER BY createdUtcMs, id")
     fun observeAll(): Flow<List<RevisionOutboxEntity>>
@@ -353,6 +375,9 @@ interface DraftTranscriptDao {
     /** Every draft's text, for the queue's preview line (T5.17); the words stay in the table. */
     @Query("SELECT sessionId, text FROM draft_transcript")
     fun observeTexts(): Flow<List<DraftText>>
+
+    @Query("SELECT * FROM draft_transcript")
+    suspend fun all(): List<DraftTranscriptEntity>
 
     /** The on-device transcript is the Session's words: it goes with the audio (T5.5). */
     @Query("DELETE FROM draft_transcript WHERE sessionId = :id")

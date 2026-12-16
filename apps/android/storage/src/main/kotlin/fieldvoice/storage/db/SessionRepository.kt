@@ -4,9 +4,17 @@ import androidx.room.withTransaction
 import fieldvoice.core.model.session.EndReason
 import fieldvoice.core.model.session.SessionLifecycle
 import fieldvoice.core.model.session.SessionStatus
+import fieldvoice.core.security.FieldCipher
+import fieldvoice.core.security.KeyLockedException
+import fieldvoice.core.security.PlaintextFieldCipher
+import fieldvoice.core.security.SealedFieldException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.withContext
 
 /** Fields set together with a status change (null = leave as is). */
@@ -57,14 +65,27 @@ data class RecordedChunk(
  * (in-service and WorkManager, F4) works on a Session.
  *
  * [nowUtcMs] is the wall clock: leases and purge times are wall-clock times as in 08 §3.3.
+ *
+ * **Content columns** (red team, hardened mode): report payloads, the outbox's revision and conflict JSON,
+ * the draft transcript and trail fixes are sealed with [fields] on the way in and opened on the way out,
+ * so the SQLCipher key alone (which opens on a locked phone) doesn't reveal them. Every write works while
+ * the device is locked. A read of a value written by an earlier process needs the device unlocked: the
+ * suspend getters ([report], [revision], [revisionsFor], [pendingRevisions], [draft], [trailSlice]) then
+ * throw [KeyLockedException]; the flows leave such rows out and look again every [lockedRetryMs] until
+ * they open. A value that doesn't authenticate throws [SealedFieldException] from a getter and reads as
+ * empty in a flow (its JSON then fails to decode, as a damaged row would). Baseline mode
+ * ([PlaintextFieldCipher]) stores and returns everything as before.
  */
 class SessionRepository(
     private val db: FieldVoiceDatabase,
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
+    fields: FieldCipher = PlaintextFieldCipher,
+    private val lockedRetryMs: Long = LOCKED_RETRY_MS,
     private val onIllegal: (String) -> Unit = {},
 ) {
     private val sessions = db.sessions()
     private val chunks = db.chunks()
+    private val cols = SealedColumns(fields)
 
     /** The phone's measurements until they are exported (T5.18). */
     val metrics: MetricStore = MetricStore(db.metrics())
@@ -188,10 +209,11 @@ class SessionRepository(
 
     suspend fun deleteDraft(id: String): Int = db.drafts().delete(id)
 
-    /** The on-device draft transcript (T5.16), one per Session; a re-run replaces it. */
-    suspend fun saveDraft(d: DraftTranscriptEntity) = db.drafts().upsert(d)
+    /** The on-device draft transcript (T5.16), one per Session; a re-run replaces it. Sealed in hardened mode. */
+    suspend fun saveDraft(d: DraftTranscriptEntity) = db.drafts().upsert(sealed(d, cols.sealing()))
 
-    suspend fun draft(id: String): DraftTranscriptEntity? = db.drafts().get(id)
+    /** Throws [KeyLockedException] for a hardened draft an earlier process wrote while the device is locked. */
+    suspend fun draft(id: String): DraftTranscriptEntity? = db.drafts().get(id)?.let { opened(it) }
 
     /**
      * Moves the WAL into the main file and truncates it (10 §4.10 step 4), so deleted rows don't linger
@@ -210,6 +232,13 @@ class SessionRepository(
 
     /** Trail rows older than [cutoffUtcMs] (08 §3.5: shift end + 12 h). */
     suspend fun deleteTrailBefore(cutoffUtcMs: Long) = db.trail().deleteOlderThan(cutoffUtcMs)
+
+    /** Stores a trail fix; in hardened mode its position and motion are sealed. Returns the row id. */
+    suspend fun addTrailPoint(p: TrailPointEntity): Long = db.trail().insert(sealed(p, cols.sealing()))
+
+    /** The fixes of boot [boot] between two monotonic times, opened. [KeyLockedException] as [report]. */
+    suspend fun trailSlice(boot: Int, fromMonoNs: Long, toMonoNs: Long): List<TrailPointEntity> =
+        db.trail().slice(boot, fromMonoNs, toMonoNs).map { opened(it) }
 
     // ---- upload bookkeeping (T2.6) ----------------------------------------------------------------
 
@@ -253,7 +282,7 @@ class SessionRepository(
         val stored = db.reports().get(r.reportId)
         if (stored != null && stored.version >= r.version) return ReportWrite.KEPT
         if (stored != null && db.revisions().unsent(r.reportId) > 0) return ReportWrite.KEPT
-        db.reports().upsert(
+        upsertReport(
             if (stored != null) {
                 r.copy(
                     reviewState = stored.reviewState, reviewAttempts = stored.reviewAttempts,
@@ -266,12 +295,13 @@ class SessionRepository(
         return if (stored == null) ReportWrite.NEW else ReportWrite.UPDATED
     }
 
-    suspend fun report(reportId: String): ReportEntity? = db.reports().get(reportId)
+    /** Throws [KeyLockedException] for a hardened report an earlier process stored while the device is locked. */
+    suspend fun report(reportId: String): ReportEntity? = db.reports().get(reportId)?.let { opened(it) }
 
     // ---- voice review (T4.4) -------------------------------------------------------------------------
 
     /** Reports the voice review may read out, oldest first (the coordinator orders them). */
-    fun observeVoiceQueue(): Flow<List<ReportEntity>> = db.reports().observeVoiceQueue()
+    fun observeVoiceQueue(): Flow<List<ReportEntity>> = db.reports().observeVoiceQueue().opening { rows -> rows.mapNotNull { open(it) } }
 
     /** A report is being voiced: ANNOUNCED, one more attempt. */
     suspend fun voiceAnnounced(reportId: String): Boolean = db.reports().setReview(reportId, VoiceReviewState.ANNOUNCED) == 1
@@ -289,38 +319,45 @@ class SessionRepository(
      * T4.5's `RevisionOutboxWorker` sends it.
      */
     suspend fun submitRevision(r: RevisionOutboxEntity, status: ReportStatus): Boolean = db.withTransaction {
-        val added = db.revisions().enqueue(r) != -1L
+        val added = db.revisions().enqueue(sealed(r, cols.sealing())) != -1L
         if (added) db.reports().resolve(r.reportId, status, VoiceReviewState.DONE)
         added
     }
 
-    suspend fun pendingRevisions(): List<RevisionOutboxEntity> = db.revisions().pending()
+    suspend fun pendingRevisions(): List<RevisionOutboxEntity> = db.revisions().pending().map { opened(it) }
 
     /**
      * A screen edit (T4.6) into the outbox. Unlike [submitRevision] it decides nothing: the report's
      * status and review state stay. False if the same revision is already there.
      */
-    suspend fun submitEdit(r: RevisionOutboxEntity): Boolean = db.revisions().enqueue(r) != -1L
+    suspend fun submitEdit(r: RevisionOutboxEntity): Boolean = db.revisions().enqueue(sealed(r, cols.sealing())) != -1L
 
     /** The queue screen (T4.6, 04 §2.4): Sessions newest first, every report and every outbox row. */
     fun observeQueueWithReports(): Flow<QueueRows> =
         combine(sessions.observeQueue(), db.reports().observeAll(), db.revisions().observeAll(), db.drafts().observeTexts()) { s, r, v, d ->
             QueueRows(s, r, v, d)
+        }.opening { q ->
+            QueueRows(
+                q.sessions, q.reports.mapNotNull { open(it) }, q.revisions.mapNotNull { open(it) },
+                q.drafts.mapNotNull { d -> open(d) { DraftText(d.sessionId, cols.open(d.text, SealedColumns.draftAad(d.sessionId, "text"))) } },
+            )
         }
 
     /** A Session's on-device draft as it appears (T5.17): the review screen previews it until the server's transcript is there. */
-    fun observeDraft(id: String): Flow<DraftTranscriptEntity?> = db.drafts().observe(id)
+    fun observeDraft(id: String): Flow<DraftTranscriptEntity?> = db.drafts().observe(id).opening { d -> d?.let { open(it) } }
 
     /** A report with its outbox rows, for the review screen (T4.6): both change as edits are made and sent. */
     fun observeReportWithRevisions(reportId: String): Flow<Pair<ReportEntity?, List<RevisionOutboxEntity>>> =
         db.reports().observe(reportId).combine(db.revisions().observeForReport(reportId)) { r, rows -> r to rows }
+            .opening { (r, rows) -> r?.let { open(it) } to rows.mapNotNull { open(it) } }
 
     // ---- revision outbox (T4.5, 08 §6.5) -----------------------------------------------------------
 
-    suspend fun revision(id: String): RevisionOutboxEntity? = db.revisions().get(id)
+    /** Throws [KeyLockedException] for a hardened row an earlier process wrote while the device is locked. */
+    suspend fun revision(id: String): RevisionOutboxEntity? = db.revisions().get(id)?.let { opened(it) }
 
-    /** A report's revisions, oldest first, in every status. */
-    suspend fun revisionsFor(reportId: String): List<RevisionOutboxEntity> = db.revisions().forReport(reportId)
+    /** A report's revisions, oldest first, in every status. [KeyLockedException] as [revision]. */
+    suspend fun revisionsFor(reportId: String): List<RevisionOutboxEntity> = db.revisions().forReport(reportId).map { opened(it) }
 
     /** About to send: SENDING, one more attempt. A SENDING row after a crash is sent again under the same key. */
     suspend fun revisionSending(id: String): Boolean = db.revisions().markSending(id) == 1
@@ -367,12 +404,14 @@ class SessionRepository(
      */
     suspend fun revisionConflict(id: String, theirsJson: String): Boolean = db.withTransaction {
         val row = db.revisions().get(id) ?: return@withTransaction false
-        db.revisions().settle(id, OutboxStatus.CONFLICT, "the report changed on the server", null, theirsJson)
+        val theirs = if (cols.sealing()) cols.seal(theirsJson, SealedColumns.revisionAad(id, "conflictJson")) else theirsJson
+        db.revisions().settle(id, OutboxStatus.CONFLICT, "the report changed on the server", null, theirs)
         db.reports().resolve(row.reportId, ReportStatus.NEEDS_REVIEW, VoiceReviewState.DEFERRED)
         true
     }
 
-    fun observeRevisionConflicts(): Flow<List<RevisionOutboxEntity>> = db.revisions().observeConflicts()
+    fun observeRevisionConflicts(): Flow<List<RevisionOutboxEntity>> =
+        db.revisions().observeConflicts().opening { rows -> rows.mapNotNull { open(it) } }
 
     /**
      * The user keeps their revision [id] over the server's [theirs]: it is sent again on top of it, with
@@ -411,7 +450,7 @@ class SessionRepository(
     private suspend fun storeServerCopy(r: ReportEntity, keepOutcome: Boolean) {
         val stored = db.reports().get(r.reportId)
         if (stored != null && stored.version > r.version) return
-        db.reports().upsert(
+        upsertReport(
             if (stored == null) {
                 r
             } else {
@@ -467,10 +506,137 @@ class SessionRepository(
 
     suspend fun markPushTokenAcked(token: String): Boolean = db.pushTokens().markAcked(token, nowUtcMs()) == 1
 
+    // ---- content columns (red team, hardened mode) ---------------------------------------------------
+
+    /**
+     * Seals every content value still stored in the clear: rows written before hardened mode was on (an
+     * install enrolled after it had reports, or an older version of the app). Needs no unlock. A no-op in
+     * baseline mode. Then truncates the WAL, so the plaintext doesn't stay in the log; `secure_delete`
+     * zeroes the pages the old values leave. Returns how many rows it sealed.
+     */
+    suspend fun sealPlaintext(): Int {
+        if (!cols.sealing()) return 0
+        val n = db.withTransaction {
+            var n = 0
+            for (r in db.reports().all()) {
+                if (!SealedColumns.isSealed(r.payloadJson)) n += db.reports().setPayload(r.reportId, cols.seal(r.payloadJson, SealedColumns.reportAad(r.reportId)))
+            }
+            for (v in db.revisions().all()) {
+                if (!SealedColumns.isSealed(v.payloadJson) || (v.conflictJson != null && !SealedColumns.isSealed(v.conflictJson))) {
+                    val s = sealed(v, true)
+                    n += db.revisions().setJson(v.id, s.payloadJson, s.conflictJson)
+                }
+            }
+            for (d in db.drafts().all()) {
+                if (!SealedColumns.isSealed(d.text) || !SealedColumns.isSealed(d.wordsJson)) {
+                    db.drafts().upsert(sealed(d, true))
+                    n++
+                }
+            }
+            for (p in db.trail().unsealed()) n += db.trail().update(sealed(p, true))
+            n
+        }
+        if (n > 0) checkpoint()
+        return n
+    }
+
+    private suspend fun upsertReport(r: ReportEntity) = db.reports().upsert(sealed(r, cols.sealing()))
+
+    private fun sealed(r: ReportEntity, on: Boolean) =
+        if (on) r.copy(payloadJson = cols.seal(r.payloadJson, SealedColumns.reportAad(r.reportId))) else r
+
+    private fun sealed(v: RevisionOutboxEntity, on: Boolean) = if (on) {
+        v.copy(
+            payloadJson = cols.seal(v.payloadJson, SealedColumns.revisionAad(v.id, "payloadJson")),
+            conflictJson = v.conflictJson?.let { cols.seal(it, SealedColumns.revisionAad(v.id, "conflictJson")) },
+        )
+    } else {
+        v
+    }
+
+    private fun sealed(d: DraftTranscriptEntity, on: Boolean) = if (on) {
+        d.copy(
+            text = cols.seal(d.text, SealedColumns.draftAad(d.sessionId, "text")),
+            wordsJson = cols.seal(d.wordsJson, SealedColumns.draftAad(d.sessionId, "wordsJson")),
+        )
+    } else {
+        d
+    }
+
+    private fun sealed(p: TrailPointEntity, on: Boolean) =
+        if (on && p.sealed == null) TrailFix.blanked(p, cols.sealBytes(TrailFix.encode(p), SealedColumns.trailAad(p))) else p
+
+    private fun opened(r: ReportEntity) = r.copy(payloadJson = cols.open(r.payloadJson, SealedColumns.reportAad(r.reportId)))
+
+    private fun opened(v: RevisionOutboxEntity) = v.copy(
+        payloadJson = cols.open(v.payloadJson, SealedColumns.revisionAad(v.id, "payloadJson")),
+        conflictJson = v.conflictJson?.let { cols.open(it, SealedColumns.revisionAad(v.id, "conflictJson")) },
+    )
+
+    private fun opened(d: DraftTranscriptEntity) = d.copy(
+        text = cols.open(d.text, SealedColumns.draftAad(d.sessionId, "text")),
+        wordsJson = cols.open(d.wordsJson, SealedColumns.draftAad(d.sessionId, "wordsJson")),
+    )
+
+    private fun opened(p: TrailPointEntity) = p.sealed?.let { TrailFix.decode(p, cols.openBytes(it, SealedColumns.trailAad(p))) } ?: p
+
+    /** One pass over a flow's rows: whether a row was left out because the device is locked. */
+    private inner class Opening {
+        var locked = false
+
+        /** [row] opened; null (and [locked]) when it needs an unlock; its content blank when it doesn't authenticate. */
+        fun <T> open(row: T, block: (T) -> T): T? = try {
+            block(row)
+        } catch (_: KeyLockedException) {
+            locked = true
+            null
+        } catch (_: SealedFieldException) {
+            blank(row)
+        }
+
+        fun open(r: ReportEntity): ReportEntity? = open(r) { opened(it) }
+
+        fun open(v: RevisionOutboxEntity): RevisionOutboxEntity? = open(v) { opened(it) }
+
+        fun open(d: DraftTranscriptEntity): DraftTranscriptEntity? = open(d) { opened(it) }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun <T> blank(row: T): T = when (row) {
+            is ReportEntity -> row.copy(payloadJson = "") as T
+            is RevisionOutboxEntity -> row.copy(payloadJson = "", conflictJson = row.conflictJson?.let { "" }) as T
+            is DraftTranscriptEntity -> row.copy(text = "", wordsJson = "") as T
+            is DraftText -> row.copy(text = "") as T
+            else -> throw IllegalArgumentException("no content columns in ${row!!::class.simpleName}")
+        }
+    }
+
+    /**
+     * Opens each value of a Room flow off the main thread (K_read is a Keystore call). While a row is
+     * left out for a locked device, the same value is opened again every [lockedRetryMs], so it shows up
+     * once the device is unlocked without waiting for the table to change.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T, R> Flow<T>.opening(open: Opening.(T) -> R): Flow<R> = transformLatest { value ->
+        var first = true
+        var last: R? = null
+        while (true) {
+            val pass = Opening()
+            val out = pass.open(value)
+            if (first || out != last) emit(out)
+            first = false
+            last = out
+            if (!pass.locked) break
+            delay(lockedRetryMs)
+        }
+    }.flowOn(Dispatchers.IO)
+
     companion object {
         /** Statuses whose result a fetch can still change: before it, and while its report is reviewed. */
         val FETCHABLE: Set<SessionStatus> = setOf(SessionStatus.UPLOADED, SessionStatus.RESULT_READY, SessionStatus.REVIEWING)
         const val LEASE_TTL_MS: Long = 2 * 60_000L
+
+        /** How often a flow tries again to open rows left out while the device was locked. */
+        const val LOCKED_RETRY_MS: Long = 15_000L
         const val TRASH_RETENTION_MS: Long = 24 * 60 * 60_000L
 
         /** `lastError` of a revision the user dropped for the server's version. */

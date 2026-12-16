@@ -12,6 +12,8 @@ import fieldvoice.core.model.session.SessionStatus.SEALED
 import fieldvoice.core.model.session.SessionStatus.TRASHED
 import fieldvoice.core.model.session.SessionStatus.UPLOADED
 import fieldvoice.core.model.session.SessionStatus.UPLOADING
+import fieldvoice.core.security.FieldCipher
+import fieldvoice.core.security.PlaintextFieldCipher
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -27,7 +29,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
-class SessionRepositoryTest {
+open class SessionRepositoryTest {
+    /** Baseline mode here; [HardenedSessionRepositoryTest] runs every test again with the columns sealed. */
+    protected open fun fields(): FieldCipher = PlaintextFieldCipher
+
     @get:Rule val tmp = TemporaryFolder()
 
     private lateinit var db: FieldVoiceDatabase
@@ -38,7 +43,7 @@ class SessionRepositoryTest {
 
     @Before fun setUp() = runBlocking {
         db = DbTestSupport.open(tmp.newFile("fv.db").also { it.delete() })
-        repo = SessionRepository(db, clock) { illegal += it }
+        repo = SessionRepository(db, clock, fields()) { illegal += it }
         db.shifts().upsert(shift)
     }
 

@@ -12,7 +12,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import fieldvoice.core.security.KeyLockedException
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -82,6 +84,36 @@ class MigrationTest {
         }
     }
 
+    /**
+     * Red team: rows written before hardened mode (or by a version without column sealing) are sealed in
+     * place by [SessionRepository.sealPlaintext] once it is on; the migration itself can't (no key in SQL).
+     */
+    @Test fun `rows migrated in the clear are sealed in place once hardened mode is on`() = runBlocking {
+        val name = "seal-$dbName"
+        helper.createDatabase(name, 4).use { seed(it) }
+        helper.runMigrationsAndValidate(name, FieldVoiceDatabase.VERSION, true, *FieldVoiceDatabase.MIGRATIONS).close()
+        val db = DbTestSupport.open(InstrumentationRegistry.getInstrumentation().targetContext.getDatabasePath(name))
+        try {
+            val keys = TestFieldKeys()
+            val repo = SessionRepository(db, TestWallClock(), keys.cipher())
+            assertEquals(4, repo.sealPlaintext())
+            assertEquals(0, repo.sealPlaintext(), "idempotent")
+            assertFalse(rawContent(db).any { "gas" in it || "41.88" in it || "Elm" in it || "{}" == it }, "plaintext left: ${rawContent(db)}")
+            keys.locked = true
+            // what this process sealed it reads back while locked; a restart needs an unlock
+            assertEquals(PAYLOAD, repo.report(REPORT)!!.payloadJson)
+            val restarted = SessionRepository(db, TestWallClock(), keys.cipher())
+            assertFailsWith<KeyLockedException> { restarted.report(REPORT) }
+            keys.locked = false
+            assertEquals(PAYLOAD, restarted.report(REPORT)!!.payloadJson)
+            assertEquals("{}", restarted.revision(REVISION)!!.payloadJson)
+            assertEquals("gas leak", restarted.draft(idFor(SessionStatus.DONE))!!.text)
+            restarted.trailSlice(3, 0, Long.MAX_VALUE).single().let { assertEquals(41.88, it.lat); assertEquals(-87.63, it.lon); assertEquals(5f, it.accM) }
+        } finally {
+            db.close()
+        }
+    }
+
     private fun idFor(st: SessionStatus) = "01J0000000000000000000%04d".format(st.ordinal)
 
     /** Raw SQL at the **start** version's schema: written against v1 columns, so it must not change. */
@@ -134,6 +166,13 @@ class MigrationTest {
                VALUES (?, 5, 3, 1, 41.88, -87.63, 5.0, NULL, NULL, 1.5, NULL, NULL, 'fused', 0, 0, 12.5, 0)""",
             arrayOf<Any>(shift),
         )
+    }
+
+    /** Every content value as stored. */
+    private fun rawContent(db: FieldVoiceDatabase): List<String> = buildList {
+        db.openHelper.readableDatabase.query("SELECT payloadJson FROM report UNION ALL SELECT payloadJson FROM revision_outbox UNION ALL SELECT text FROM draft_transcript UNION ALL SELECT wordsJson FROM draft_transcript UNION ALL SELECT lat || ',' || lon || ',' || COALESCE(sealed, '') FROM trail_point").use { c ->
+            while (c.moveToNext()) add(c.getString(0))
+        }
     }
 
     private companion object {
