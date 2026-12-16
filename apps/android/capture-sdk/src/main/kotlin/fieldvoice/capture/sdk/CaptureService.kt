@@ -111,7 +111,7 @@ class CaptureService : Service(), CaptureHost {
         DraftTranscriber(
             engine = { DraftStt.create(models) },
             audio = { id -> SessionAudio.read(rt.store, id)?.samples },
-            existing = { id -> runBlocking { rt.uploads.repo.draft(id.value) } },
+            existing = { id -> runBlocking { rt.uploads.repo.hasDraft(id.value) } },
             save = { d -> runBlocking { rt.uploads.repo.saveDraft(d) } },
             tooHot = { power != null && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE },
             nowUtcMs = System::currentTimeMillis,

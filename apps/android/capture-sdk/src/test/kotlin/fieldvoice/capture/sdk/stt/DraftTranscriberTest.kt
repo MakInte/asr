@@ -43,7 +43,7 @@ class DraftTranscriberTest {
     private fun transcriber(r: Rig, engine: () -> DraftAsr = { Engine() }) = DraftTranscriber(
         engine = { r.loads++; engine().also { r.lastEngine = it } },
         audio = { r.pcm },
-        existing = { r.stored },
+        existing = { r.stored != null },
         save = { r.stored = it },
         tooHot = { r.hot },
         nowUtcMs = { 1_700_000_000_000 },

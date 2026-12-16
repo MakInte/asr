@@ -115,6 +115,10 @@ class SealedContentTest {
         assertFailsWith<KeyLockedException> { repo.pendingRevisions() }
         assertFailsWith<KeyLockedException> { repo.draft(s.id) }
         assertFailsWith<KeyLockedException> { repo.trailSlice(3, 0, 100) }
+        // ...but the plain facts the capture service needs still read: is there a draft, is it urgent
+        assertTrue(repo.hasDraft(s.id))
+        assertEquals(report(s.id).urgent, repo.reportUrgent("rpt_${s.id}"))
+        assertEquals(null, repo.reportUrgent("rpt_none"))
         // flows leave the locked rows out instead of failing...
         assertEquals(emptyList(), repo.observeVoiceQueue().first())
         repo.observeQueueWithReports().first().let {

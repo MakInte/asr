@@ -74,7 +74,7 @@ internal class AndroidReviewHost(
         val status = if (revision is Revision.Discard) ReportStatus.DISCARDED else ReportStatus.CONFIRMED
         write("submit") { repo ->
             repo.submitRevision(row, status).also { added ->
-                if (added) sendRevisions(OutboxKind.expedited(row.kind, repo.report(row.reportId)?.urgent == true))
+                if (added) sendRevisions(OutboxKind.expedited(row.kind, repo.reportUrgent(row.reportId) == true))
             }
         }
     }

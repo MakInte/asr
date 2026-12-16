@@ -148,7 +148,7 @@ class ScreenReview(
             is Revision.Discard -> repo.submitRevision(row, ReportStatus.DISCARDED)
             else -> repo.submitEdit(row)
         }
-        if (added) kick(OutboxKind.expedited(row.kind, repo.report(row.reportId)?.urgent == true))
+        if (added) kick(OutboxKind.expedited(row.kind, repo.reportUrgent(row.reportId) == true))
         return added
     }
 

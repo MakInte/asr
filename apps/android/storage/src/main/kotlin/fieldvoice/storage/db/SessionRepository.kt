@@ -215,6 +215,9 @@ class SessionRepository(
     /** Throws [KeyLockedException] for a hardened draft an earlier process wrote while the device is locked. */
     suspend fun draft(id: String): DraftTranscriptEntity? = db.drafts().get(id)?.let { opened(it) }
 
+    /** Whether a Session has a draft, without opening it, so it works on a locked device too. */
+    suspend fun hasDraft(id: String): Boolean = db.drafts().get(id) != null
+
     /**
      * Moves the WAL into the main file and truncates it (10 §4.10 step 4), so deleted rows don't linger
      * in the log. Returns false if a reader kept part of the WAL busy (the next run tries again).
@@ -297,6 +300,9 @@ class SessionRepository(
 
     /** Throws [KeyLockedException] for a hardened report an earlier process stored while the device is locked. */
     suspend fun report(reportId: String): ReportEntity? = db.reports().get(reportId)?.let { opened(it) }
+
+    /** A report's urgency, which is never sealed, so it reads on a locked device too. Null for no report. */
+    suspend fun reportUrgent(reportId: String): Boolean? = db.reports().get(reportId)?.urgent
 
     // ---- voice review (T4.4) -------------------------------------------------------------------------
 

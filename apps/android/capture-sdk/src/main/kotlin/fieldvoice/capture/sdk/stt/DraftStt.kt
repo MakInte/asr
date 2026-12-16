@@ -69,7 +69,7 @@ object DraftStt {
 class DraftTranscriber(
     private val engine: () -> DraftAsr,
     private val audio: (SessionId) -> ShortArray?,
-    private val existing: (SessionId) -> DraftTranscriptEntity?,
+    private val existing: (SessionId) -> Boolean,
     private val save: (DraftTranscriptEntity) -> Unit,
     private val tooHot: () -> Boolean,
     private val nowUtcMs: () -> Long,
@@ -86,7 +86,7 @@ class DraftTranscriber(
     }
 
     fun run(id: SessionId): Outcome {
-        if (existing(id) != null) return Outcome.Skipped("exists")
+        if (existing(id)) return Outcome.Skipped("exists")
         if (tooHot()) return Outcome.Skipped("thermal")
         val pcm = audio(id) ?: return Outcome.Skipped("audio_unreadable")
         if (pcm.isEmpty()) return Outcome.Skipped("no_audio")
