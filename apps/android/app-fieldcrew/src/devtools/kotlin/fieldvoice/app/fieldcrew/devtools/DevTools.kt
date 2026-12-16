@@ -24,17 +24,21 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import fieldvoice.app.fieldcrew.BuildConfig
 import fieldvoice.app.fieldcrew.R
+import fieldvoice.app.fieldcrew.rememberGateState
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.StartResult
 import fieldvoice.capture.sdk.bench.BenchConfig
 import fieldvoice.capture.sdk.export.DiagnosticsExport
+import fieldvoice.core.security.GateState
 import java.io.File
 
 /**
  * Dev tools, **debug and bench builds only** (T1.10; `src/devtools`, compiled into those two build
  * types; release compiles a no-op `src/release/.../DevTools.kt`):
  * - [bench]: the 08 §9.4 battery sampler, on in the bench build;
- * - [HomeTools]: "Export Sessions and logs", a decrypted zip through the share sheet;
+ * - [HomeTools]: "Export Sessions and logs", a decrypted zip through the share sheet. It holds every
+ *   Session's content, so it shows and runs only while the read gate is open (red team), like the
+ *   report screens;
  * - [handle]: `tools/battery/run.sh` starts and stops the shift from adb (`am start -n
  *   <pkg>/fieldvoice.app.fieldcrew.devtools.ShellCommands --es fieldvoice.devtools.SHIFT start|stop`).
  *   Only through that activity-alias, which requires DUMP: the shell holds it, no installable app can.
@@ -83,9 +87,11 @@ object DevTools {
     fun HomeTools(modifier: Modifier = Modifier) {
         val ctx = LocalContext.current
         var busy by remember { mutableStateOf(false) }
+        // Rechecked on a timer, so the button goes when the gate closes while Home is showing.
+        val gate by rememberGateState(Unit)
         Column(modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             Text(stringResource(if (bench != null) R.string.devtools_banner_bench else R.string.devtools_banner_debug))
-            OutlinedButton(
+            if (gate == GateState.Open) OutlinedButton(
                 enabled = !busy,
                 onClick = {
                     busy = true
@@ -103,6 +109,8 @@ object DevTools {
         Thread({
             val telemetry = CaptureSdk.telemetry
             try {
+                // The button may be stale: the gate decides again, on this thread (the Keystore), before any content is read.
+                check(CaptureSdk.readGate.state() == GateState.Open) { "read gate closed" }
                 val file = DiagnosticsExport.freshFile(File(app.cacheDir, "export"), System.currentTimeMillis())
                 val summary = file.outputStream().use { out ->
                     CaptureSdk.diagnosticsExport().write(
