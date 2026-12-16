@@ -168,19 +168,37 @@ class SessionUploaderTest {
         assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
     }
 
-    @Test fun `409 on a chunk is a bug alarm - FAILED, never overwritten`() {
+    @Test fun `a squatted chunk is not a failure - finalize drops the other bytes and ours go up (contract 4)`() {
+        val sid = phone.record(chunks = 2)
+        api.opens[sid] = DEVICE
+        // Someone else stored other bytes at seq 2 before the phone did.
+        api.chunks[sid] = java.util.concurrent.ConcurrentHashMap(mapOf(2 to "f".repeat(64)))
+        val u = phone.uploader(api.client())
+
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid), "while recording: carry on")
+        assertEquals(1, api.log.count { it.endsWith("/chunks/2") })
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid), "not PUT again on every kick")
+        assertEquals(1, api.log.count { it.endsWith("/chunks/2") })
+
+        val m = phone.seal(sid)
+        assertEquals(SyncOutcome.Done, sync(u, sid))
+        assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
+        assertEquals(m.audio.chunks.single { it.seq == 2 }.sha256, api.chunks[sid]!![2], "the manifest's bytes are stored now")
+        assertEquals(2, api.log.count { it == "POST /sessions/$sid/finalize" }, "202 with seq 2 missing, then 200")
+        assertEquals(2, api.log.count { it.endsWith("/chunks/2") })
+    }
+
+    @Test fun `another 409 on a chunk is still a bug alarm - FAILED, never overwritten`() {
         val sid = phone.record(chunks = 2)
         phone.seal(sid)
-        api.opens[sid] = DEVICE
-        api.chunks[sid] = java.util.concurrent.ConcurrentHashMap(mapOf(2 to "f".repeat(64)))
+        api.failNext("/chunks/2", 409, "session_conflict")
 
         val out = sync(phone.uploader(api.client()), sid)
 
         assertIs<SyncOutcome.Failed>(out)
         val row = phone.row(sid)
         assertEquals(SessionStatus.FAILED, row.status)
-        assertTrue(row.lastError!!.startsWith("bug: 409 chunk_digest_mismatch"), row.lastError)
-        assertEquals("f".repeat(64), api.chunks[sid]!![2])
+        assertTrue(row.lastError!!.startsWith("bug: 409 session_conflict"), row.lastError)
         assertTrue(api.log.none { "finalize" in it })
     }
 

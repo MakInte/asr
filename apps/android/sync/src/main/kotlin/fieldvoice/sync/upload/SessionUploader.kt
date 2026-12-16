@@ -57,7 +57,9 @@ data class UploadIdentity(val userId: String, val deviceId: String)
  *    names this manifest and its chunks → UPLOADED and acked (`ackedUtcMs`, `receiptJws`: what lets retention
  *    crypto-shred it, T5.5); a receipt that doesn't verify keeps the Session
  *    UPLOADING and retries after [RECEIPT_RETRY_MS] (the server's finalize is idempotent and signs again).
- *    202 → the listed parts are sent again once, then retry. After the commit, [afterCommit] schedules the
+ *    202 → the listed parts are sent again once, then retry. A chunk PUT answered 409 `chunk_digest_mismatch`
+ *    before finalize (another caller stored other bytes at that seq) is not a failure: finalize, which the
+ *    signed manifest makes the authority, deletes those bytes and lists the seq in its 202 (contract §4). After the commit, [afterCommit] schedules the
  *    result fetch (T4.2); a lost schedule is caught by the sweep (Sessions UPLOADED without a report).
  *
  * The upload-only client ([api]) is the only credential it holds (12 R5/R6). Blocking HTTP runs in
@@ -232,7 +234,16 @@ class SessionUploader(
             val durationMs = maxOf(1L, c.frames * 1000 / rate)
             return when (val r = call { client.putChunk(id, c.seq, bytes, offsetMs, durationMs, encrypted = hardened) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markChunkUploaded(id, c.seq); null }
-                is UploadResult.Conflict -> fail(current(), "409 ${r.problem?.code ?: "conflict"} on chunk ${c.seq}", bug = true)
+                is UploadResult.Conflict -> if (r.problem?.code == CHUNK_DIGEST_MISMATCH) {
+                    // Squatted (contract §4): someone stored other bytes at this seq first. The signed manifest
+                    // is the authority: finalize deletes them and lists the seq as missing, and the 202 path
+                    // sends ours. Counted as sent until then, so a recording Session doesn't PUT it every kick.
+                    log("$id: chunk ${c.seq} holds other bytes on the server; finalize will ask for ours")
+                    repo.markChunkUploaded(id, c.seq)
+                    null
+                } else {
+                    fail(current(), "409 ${r.problem?.code ?: "conflict"} on chunk ${c.seq}", bug = true)
+                }
                 is ApiFailure -> handle(UploadStep.CHUNK, r) { uploadChunk(c, all) }
             }
         }
@@ -431,6 +442,7 @@ class SessionUploader(
     companion object {
         const val DEFAULT_EVENTS_PART_BYTES = 1 shl 20
         private const val SIGNATURE_INVALID = "manifest_signature_invalid"
+        private const val CHUNK_DIGEST_MISMATCH = "chunk_digest_mismatch"
         const val MISSING_PARTS_RETRY_MS = 30_000L
         /** After a receipt that doesn't verify: long enough not to hammer, short enough to notice a fix. */
         const val RECEIPT_RETRY_MS = 15 * 60_000L
