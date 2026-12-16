@@ -268,9 +268,10 @@ def registration(install_id: str | None = None) -> dict:
             "public_key_spki": base64.b64encode(b"spki-bytes").decode()}
 
 
-def open_body(sid: str, device_id: str, urgent: bool = False) -> dict:
+def open_body(sid: str, device_id: str, urgent: bool = False, user_id: str = "usr_41") -> dict:
+    """The example open for this session and device. `user_id` must be the caller's subject."""
     body = json.loads((EXAMPLE / "open.json").read_text())
-    body.update(session_id=sid, urgent_hint=urgent)
+    body.update(session_id=sid, urgent_hint=urgent, user_id=user_id)
     body["device"]["device_id"] = device_id
     return body
 

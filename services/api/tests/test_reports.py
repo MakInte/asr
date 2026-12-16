@@ -368,7 +368,7 @@ def test_an_urgent_upgrade_gets_one_placeholder(worker):
 def test_placeholder_uses_the_latest_fix(worker, acc, verdict):
     device = worker.enrol()
     sid = ulid()
-    body = open_body(sid, device, urgent=True)
+    body = open_body(sid, device, urgent=True, user_id=worker.sub)
     put_fix(worker, device, body["boot"], body["start"]["mono_ns"] - 5 * 10**9, acc)
     assert worker.client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json=body).status_code == 201
     [rep] = result(worker, sid).json()["reports"]

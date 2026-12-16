@@ -51,8 +51,9 @@ paths:
         Sent when the Session starts, so chunks and event parts can upload while it is still being
         kept (hazard fast path, 09 §4.7). The body is the start-time subset of the manifest
         (`session-open.schema.json`); the sealed `manifest.json` follows in `finalizeSession`.
-        `session_id` in the body must equal `{sid}`, and `device.device_id` must be a device the
-        caller enrolled (else 403 `device_not_owned`). A repeat PUT with the same immutable fields
+        `session_id` in the body must equal `{sid}`, `user_id` must be the caller's token subject (else
+        422 `schema_invalid_fields`), and `device.device_id` must be a device the caller enrolled (else
+        403 `device_not_owned`). A repeat PUT with the same immutable fields
         (shift, purpose, device, user, tool, `start`) returns 200; a repeat that changes them returns
         409 `session_conflict`. A user with too many sessions opened in the last day and still
         unfinalized gets 429 `rate_limited` until some are finalized or cancelled. Until a session is

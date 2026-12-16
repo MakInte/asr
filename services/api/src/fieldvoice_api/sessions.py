@@ -314,6 +314,8 @@ async def put_session(sid: Sid, request: Request, p: Principal = Depends(require
         raise ApiError(400, "invalid_request", "body is not a valid session open", errors=errors) from e
     if opened.session_id != sid:
         raise ApiError(400, "invalid_request", "session_id must equal the path id")
+    if opened.user_id != p.sub:  # the manifest must repeat it (an immutable field), so it is the caller's too
+        raise ApiError(422, "schema_invalid_fields", "user_id must be the caller's subject")
     body = dump(opened)
     settings = request.app.state.settings
 

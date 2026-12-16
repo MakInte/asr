@@ -48,7 +48,7 @@ def put_events(c: Caller, sid: str, part: int, data: bytes, digest_of: bytes | N
 
 def open_session(c: Caller, device: str | None = None, urgent: bool = False, sid: str | None = None):
     sid = sid or ulid()
-    body = open_body(sid, device or c.enrol(), urgent)
+    body = open_body(sid, device or c.enrol(), urgent, user_id=c.sub)
     r = c.client.put(f"/api/v1/sessions/{sid}", headers=c.upload, json=body)
     return sid, body, r
 
@@ -82,13 +82,16 @@ def test_open_is_idempotent_and_immutable(worker):
 def test_open_rejects_bad_bodies(worker):
     device = worker.enrol()
     sid = ulid()
-    body = open_body(sid, device)
+    body = open_body(sid, device, user_id=worker.sub)
     r = worker.client.put(f"/api/v1/sessions/{ulid()}", headers=worker.upload, json=body)
     assert (r.status_code, r.json()["code"]) == (400, "invalid_request")  # path id != body id
     del body["start"]
     r = worker.client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json=body)
     assert r.status_code == 400 and any(e["pointer"].startswith("/start") for e in r.json()["errors"])
     assert worker.client.put("/api/v1/sessions/not-a-ulid", headers=worker.upload, json=body).status_code == 400
+    someone_else = open_body(sid, device, user_id="another-users-subject")
+    r = worker.client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json=someone_else)
+    assert (r.status_code, r.json()["code"]) == (422, "schema_invalid_fields")
 
 
 def test_open_needs_a_device_the_caller_enrolled(client, worker):
@@ -504,7 +507,7 @@ def test_field_workers_see_only_their_own_sessions(client, worker):
     colleague = Caller(client)
     assert client.get(f"/api/v1/sessions/{sid}", headers=colleague.read).status_code == 404
     # ... and can't claim the id either
-    hijack = open_body(sid, colleague.enrol())
+    hijack = open_body(sid, colleague.enrol(), user_id=colleague.sub)
     assert client.put(f"/api/v1/sessions/{sid}", headers=colleague.upload, json=hijack).status_code == 404
     assert put_chunk(colleague, sid, 1, flac("x")).status_code == 404
     supervisor = Caller(client, roles=("supervisor",))
@@ -514,7 +517,7 @@ def test_field_workers_see_only_their_own_sessions(client, worker):
     assert put_events(supervisor, sid, 1, events_ndjson()).status_code == 404
     assert finalize(supervisor, sid, manifest(body, [flac("x")])).status_code == 404
     assert client.put(f"/api/v1/sessions/{sid}", headers=supervisor.upload,
-                      json=open_body(sid, supervisor.enrol())).status_code == 404
+                      json=open_body(sid, supervisor.enrol(), user_id=supervisor.sub)).status_code == 404
 
 
 # ---- urgent hint rate limit (12 R7) ----------------------------------------------------------

@@ -89,7 +89,7 @@ def err(r) -> tuple[int, str]:
 
 def test_the_whole_package_goes_up_with_dpop_on_both_slots(dw, superuser):
     sid = ulid()
-    opened = open_body(sid, dw.device)
+    opened = open_body(sid, dw.device, user_id=dw.sub)
     assert dw.call("PUT", sid_path(sid), "upload", json=opened).status_code == 201
     chunk = flac("a")
     h = {"Repr-Digest": digest(chunk), "X-Chunk-Offset-Ms": "0", "X-Chunk-Duration-Ms": "30000",
