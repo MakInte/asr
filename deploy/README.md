@@ -10,19 +10,23 @@ deploy/tunnel.sh cloudflare       # or: deploy/tunnel.sh tailscale
 docker compose -f deploy/docker-compose.yml down       # add -v to wipe the database and objects
 ```
 
-The phone then uses `${FV_PUBLIC_URL}/api/v1` and the issuer `${FV_PUBLIC_URL}/auth/realms/fieldvoice`. Dev users `worker` and `supervisor` (password `FV_DEV_PASSWORD`) are members of the Keycloak organization `dev-org`, which `migrate` seeds as the api's org. A token for curl (dev realm only):
+The phone then uses `${FV_PUBLIC_URL}/api/v1` and the issuer `${FV_PUBLIC_URL}/auth/realms/fieldvoice`. Dev users `worker` and `supervisor` (password `FV_DEV_PASSWORD`) are members of the Keycloak organization `dev-org`, which `migrate` seeds as the api's org. Behind the tunnel set `FV_PUBLIC_SCHEME=https` (the scheme of `FV_PUBLIC_URL`): Caddy passes it to Keycloak as `X-Forwarded-Proto`, so Keycloak marks its cookies Secure and enforces `sslRequired`, and it keeps the client address the tunnel reports.
+
+A token for curl comes from the password-grant client `fieldvoice-dev-cli`, which the realm imports **off**: a password grant skips PKCE, DPoP and the login form. Turn it on only while the stack is local (`dev-cli.sh` refuses when `FV_PUBLIC_URL` is https), and off again after:
 
 ```sh
+deploy/dev-cli.sh on
 curl -s -X POST "$FV_PUBLIC_URL/auth/realms/fieldvoice/protocol/openid-connect/token" \
   -d grant_type=password -d client_id=fieldvoice-dev-cli -d username=worker \
   --data-urlencode "password=$FV_DEV_PASSWORD" -d 'scope=openid read organization'   # or: scope=upload organization
+deploy/dev-cli.sh off
 ```
 
 That token is a plain bearer token, which the api refuses while the dev org requires DPoP (below); run `fieldvoice-admin require-dpop dev-org off` in the `api` container to use it with curl.
 
 The phone (T2.5) signs in with the public PKCE client `fieldvoice-android` (redirect `fieldvoice://oauth2redirect`) and holds two grants: `openid read organization` (online session: idle 7 d, max 30 d) and `upload organization offline_access` (offline session: idle 30 d, max 90 d). For an emulator against a local stack, set `FV_PUBLIC_URL=http://localhost:8088` and run `adb reverse tcp:8088 tcp:8088` (the debug build's default `fv_public_url`).
 
-`fieldvoice-android` requires DPoP-bound tokens (T5.1): every token request carries a proof signed by the phone's device key, and Keycloak binds both grants to that key (`cnf.jkt`). `uv run python ../../deploy/dpop-spike.py` (from `services/api`) checks Keycloak's binding rules with the dev CLI client. The realm is imported only when Keycloak first starts, so a stack created before T5.1 needs the setting applied by hand:
+`fieldvoice-android` requires DPoP-bound tokens (T5.1): every token request carries a proof signed by the phone's device key, and Keycloak binds both grants to that key (`cnf.jkt`). `uv run python ../../deploy/dpop-spike.py` (from `services/api`, with `deploy/dev-cli.sh on`) checks Keycloak's binding rules with the dev CLI client. The realm is imported only when Keycloak first starts, so a stack created before T5.1 needs the setting applied by hand:
 
 ```sh
 KC=/opt/keycloak/bin/kcadm.sh; docker exec fieldvoice-idp-1 $KC config credentials --server http://localhost:8080/auth --realm master --user admin --password "$KC_ADMIN_PASSWORD"
@@ -49,11 +53,14 @@ Each later enrolment or check-in returns the newest key signed by the org's rece
 
 Metrics (T5.18): the `otel` service is an OpenTelemetry collector (contrib 0.166.0, `otel-collector.yaml`). The api sends it its own histograms over OTLP (`FV_OTEL_ENDPOINT`): `fv_speech_end_to_report_seconds` (the phone's end of speech, computed from the manifest exactly as the phone does, to the report committed) and `fv_session_e2e_seconds` (finalize to report). Phones post their own metrics to the api (`POST /api/v1/telemetry/metrics`), which refuses anything outside `schemas/phone-metrics.schema.json` and passes the rest on: `fv_phone_speech_end_to_report_milliseconds`, `fv_phone_upload_queue_lag_milliseconds`, `fv_phone_shift_battery_used_percent`, `fv_phone_shift_duration_minutes`. The phone sends delta histograms; the collector's `deltatocumulative` turns them into running totals. Read them on loopback: `curl -s http://127.0.0.1:8889/metrics | grep '^fv_'` (`FV_METRICS_PORT`). The totals live in the collector's memory and start again at zero when it restarts.
 
+Audit and integrity: the api keeps a hash-chained audit log per org (`app.audit_event`: enrolments, role changes, finalizes, cancels and discards, dropped chunks, seal conflicts and clock flags, report confirmations and revisions, admin commands), which nobody can update or delete through the database roles. In the `api` container: `fieldvoice-admin audit-verify dev-org` recomputes the chain and checks it against the anchors (exit 1 on a break); `fieldvoice-admin audit-anchor dev-org` copies the chain head to the object store (`audit-anchors/`), under S3 Object Lock in compliance mode for `FV_AUDIT_LOCK_DAYS` days when set (the bucket must have Object Lock enabled; Garage has no Object Lock, so on the dev stack the anchor is a plain object). Run the anchor on a schedule. `fieldvoice-admin integrity dev-org` prints, per device, the seal numbers of Sessions the phone sealed that never arrived, the ones the worker discarded, and Sessions whose clock looked wrong (`seal` in the manifest).
+
 ## Environment (`deploy/.env`)
 
 | Variable | Used by | Meaning |
 |---|---|---|
 | `FV_PUBLIC_URL` | idp, api | Public https origin, no trailing slash. **Must be stable**: Keycloak puts it in every token's `iss`, and the api checks `iss` = `$FV_PUBLIC_URL/auth/realms/fieldvoice`. `http://localhost:8088` for local-only use |
+| `FV_PUBLIC_SCHEME` | caddy | The scheme of `FV_PUBLIC_URL`, told to Keycloak as `X-Forwarded-Proto`: `https` behind the tunnel, `http` (default) for local-only use |
 | `FV_HTTP_PORT` | caddy | Loopback port Caddy listens on (default 8088) |
 | `FV_METRICS_PORT` | otel | Loopback port of the collector's Prometheus page (default 8889) |
 | `FV_SITE_ADDRESS` | caddy | Only on a VM where Caddy terminates TLS: its hostname. Default `:80` (TLS ends at the tunnel) |

@@ -8,9 +8,12 @@ Checks, for a public client, that Keycloak:
   5. revokes a bound refresh token.
 
 It uses the dev CLI client's password grant (the phone's client has no direct grant), so it tests
-Keycloak's binding rules, not the phone. Usage, with the dev stack up:
+Keycloak's binding rules, not the phone. That client is imported off; usage, with the dev stack up and
+local (not behind the tunnel):
 
+    deploy/dev-cli.sh on
     cd services/api && uv run python ../../deploy/dpop-spike.py
+    deploy/dev-cli.sh off
 """
 
 from __future__ import annotations

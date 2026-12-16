@@ -115,8 +115,8 @@
     {
       "clientId": "fieldvoice-dev-cli",
       "name": "Dev CLI (dev realm only)",
-      "description": "Password grant for curl and smoke tests. Never present in a pilot realm.",
-      "enabled": true,
+      "description": "Password grant for curl and smoke tests. Imported off: deploy/dev-cli.sh on|off. Never present in a pilot realm.",
+      "enabled": false,
       "publicClient": true,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
