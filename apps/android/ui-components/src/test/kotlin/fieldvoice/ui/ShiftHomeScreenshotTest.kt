@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -44,6 +45,7 @@ class ShiftHomeScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
     private var stopped = 0
+    private var highContrastSet: Boolean? = null
 
     @Before fun fixedClock() {
         TimeZone.setDefault(TimeZone.getTimeZone("America/Chicago"))
@@ -63,6 +65,8 @@ class ShiftHomeScreenshotTest {
                     preflight = preflight,
                     labels = HomeFixtures.LABELS,
                     elapsedRealtimeMs = { 72_000L },
+                    highContrast = contrast == FieldVoiceContrast.HIGH,
+                    onHighContrast = { highContrastSet = it },
                     onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = { stopped++ },
                     urgentSessions = setOf(HomeFixtures.SESSIONS.first().id),
                     // The app's Reports button goes right under the shift buttons.
@@ -133,6 +137,12 @@ class ShiftHomeScreenshotTest {
         assertEquals(1, stopped)
     }
 
+    @Test fun `high contrast is a setting on the home screen`() {
+        show(ShiftUiState(UiPhase.OFF))
+        compose.onNodeWithTag(ShiftHomeTags.HIGH_CONTRAST).performScrollTo().assertIsOff().performClick()
+        assertEquals(true, highContrastSet)
+    }
+
     private fun capture(name: String) {
         Targets.assertAllClickable(compose)
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
@@ -172,5 +182,6 @@ object HomeFixtures {
         stopShiftTitle = "Stop your shift?",
         stopShiftBody = "Listening stops until you start a new shift.",
         keepListening = "Keep listening",
+        highContrast = "High contrast (for bright sunlight)",
     )
 }

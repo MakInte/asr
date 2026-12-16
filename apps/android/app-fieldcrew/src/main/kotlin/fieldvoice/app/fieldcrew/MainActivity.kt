@@ -70,6 +70,11 @@ class MainActivity : ComponentActivity() {
     /** The step whose system prompt came back denied: offer App settings instead. */
     private val denied = mutableStateOf<OnboardingStep?>(null)
 
+    /** The worker's high-contrast setting (kept in [uiPrefs]). */
+    private val highContrast = mutableStateOf(false)
+
+    private fun uiPrefs() = getSharedPreferences(UI_PREFS, MODE_PRIVATE)
+
     /** A dev-tools command (debug/bench only, T1.10), run once the Activity is visible. */
     private var devIntent: Intent? = null
 
@@ -91,11 +96,17 @@ class MainActivity : ComponentActivity() {
         // Content screen: no screenshots, recording or Recents thumbnail (SEC-12, T2.10).
         SecureScreen.apply(this)
         devIntent = intent
+        highContrast.value = uiPrefs().getBoolean(PREF_HIGH_CONTRAST, false)
         enableEdgeToEdge()
         setContent {
-            // High contrast in sunlight by default would follow 04 §2.1; until a setting exists the
-            // system's dark mode picks light or dark.
-            FieldVoiceTheme(if (isSystemInDarkTheme()) FieldVoiceContrast.DARK else FieldVoiceContrast.LIGHT) {
+            // 04 §2.1: high contrast for sunlight when the worker turns it on (home screen); otherwise
+            // the system's dark mode picks light or dark.
+            val contrast = when {
+                highContrast.value -> FieldVoiceContrast.HIGH
+                isSystemInDarkTheme() -> FieldVoiceContrast.DARK
+                else -> FieldVoiceContrast.LIGHT
+            }
+            FieldVoiceTheme(contrast) {
                 CompositionLocalProvider(LocalMapStyleUrl provides BuildConfig.MAP_STYLE_URL.ifEmpty { null }) {
                     Scaffold { padding -> Root(Modifier.fillMaxSize().padding(padding)) }
                 }
@@ -176,6 +187,8 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val TAG = "FieldCrew"
+        const val UI_PREFS = "field_crew_ui"
+        const val PREF_HIGH_CONTRAST = "high_contrast"
 
         /** Queue stages of a recording not yet with the server. */
         val WAITING = setOf(QueueStage.RECORDED, QueueStage.UPLOADING, QueueStage.FAILED)
@@ -292,6 +305,7 @@ class MainActivity : ComponentActivity() {
                 stopShiftTitle = stringResource(R.string.stop_shift_title),
                 stopShiftBody = stringResource(R.string.stop_shift_body),
                 keepListening = stringResource(R.string.keep_listening),
+                highContrast = stringResource(R.string.high_contrast),
             ),
             urgentSessions = queue.items.filter { it.urgent }.mapTo(HashSet()) { it.sessionId },
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
@@ -342,6 +356,11 @@ class MainActivity : ComponentActivity() {
             afterActions = {
                 ReportsButton(queue.needsReview.size, onReports)
                 SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
+            },
+            highContrast = highContrast.value,
+            onHighContrast = { on ->
+                highContrast.value = on
+                uiPrefs().edit().putBoolean(PREF_HIGH_CONTRAST, on).apply()
             },
             footer = { DevTools.HomeTools() }, // debug and bench builds only (T1.10); nothing in release
             modifier = modifier,

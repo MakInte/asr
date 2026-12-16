@@ -95,6 +95,8 @@ data class ShiftHomeLabels(
     val stopShiftTitle: String = "",
     val stopShiftBody: String = "",
     val keepListening: String = "",
+    /** The high-contrast setting (04 §2.1, for bright sunlight). Empty hides it. */
+    val highContrast: String = "",
 )
 
 /** The words the home screen shows for the SDK's values; pure, so they can be tested on their own. */
@@ -144,6 +146,8 @@ fun ShiftHome(
     afterActions: @Composable ColumnScope.() -> Unit = {},
     /** At the bottom, after the settings (debug tools). */
     footer: @Composable ColumnScope.() -> Unit = {},
+    highContrast: Boolean = false,
+    onHighContrast: (Boolean) -> Unit = {},
 ) {
     Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val title = when (state.phase) {
@@ -237,16 +241,8 @@ fun ShiftHome(
         Text(labels.sessionsTitle, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
         if (sessions.isEmpty()) Text(labels.noSessions, style = MaterialTheme.typography.bodyMedium)
         sessions.forEach { key(it.id) { SessionRow(it, labels, urgent = it.id in urgentSessions) } }
-        if (labels.wifiOnly.isNotEmpty()) {
-            // The whole row toggles: a glove can't hit the switch's own 32 dp.
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(wifiOnly, role = Role.Switch, onValueChange = onWifiOnly),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(labels.wifiOnly, Modifier.weight(1f))
-                Switch(checked = wifiOnly, onCheckedChange = null)
-            }
-        }
+        if (labels.wifiOnly.isNotEmpty()) SettingRow(labels.wifiOnly, wifiOnly, onWifiOnly)
+        if (labels.highContrast.isNotEmpty()) SettingRow(labels.highContrast, highContrast, onHighContrast, Modifier.testTag(ShiftHomeTags.HIGH_CONTRAST))
         footer()
     }
 }
@@ -265,7 +261,20 @@ private fun StopShift(label: String, onClick: () -> Unit, modifier: Modifier) {
     }
 }
 
+/** A setting with a switch; the whole row toggles (a glove can't hit the switch's own 32 dp). */
+@Composable
+private fun SettingRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 56.dp).toggleable(checked, role = Role.Switch, onValueChange = onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
 object ShiftHomeTags {
+    const val HIGH_CONTRAST = "home_high_contrast"
     const val STOP_SHIFT = "home_stop_shift"
     const val STOP_SHIFT_CONFIRM = "home_stop_shift_confirm"
     const val STOP_RECORDING = "home_stop_recording"
