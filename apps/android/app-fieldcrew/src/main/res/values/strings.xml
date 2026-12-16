@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">Field Crew</string>
+    <!-- The capture SDK's lock-screen notification title, overridden so the worker sees one name. -->
+    <string name="fv_notif_public_title">Field Crew</string>
     <string name="shift_off">Shift not started</string>
     <string name="shift_on">Shift on</string>
     <string name="recording">Recording</string>
