@@ -135,6 +135,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
+    networks: [default, edge]   # the only service on both
     depends_on: [api, idp]
     restart: unless-stopped
 
@@ -144,7 +145,14 @@ services:
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}   # named tunnel whose public hostname routes to http://caddy:80
+    # Only on edge: whatever routes the Cloudflare dashboard adds, the tunnel can reach Caddy and nothing
+    # else (not db:5432, the Garage admin API, unwrap, the collector or Keycloak's own port).
+    networks: [edge]
     depends_on: [caddy]
     restart: unless-stopped
 
 volumes: { pg: {}, garage-meta: {}, garage-data: {}, caddy-data: {}, unwrap-keys: {} }
+
+networks:
+  default: {}
+  edge: {}   # Caddy and the tunnel
