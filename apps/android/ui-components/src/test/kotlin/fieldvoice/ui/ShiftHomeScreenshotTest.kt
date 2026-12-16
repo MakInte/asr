@@ -11,9 +11,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import fieldvoice.capture.sdk.Preflight
 import fieldvoice.capture.sdk.SessionSummary
 import fieldvoice.capture.sdk.ShiftUiState
@@ -39,6 +43,8 @@ import kotlin.test.assertEquals
 class ShiftHomeScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
+    private var stopped = 0
+
     @Before fun fixedClock() {
         TimeZone.setDefault(TimeZone.getTimeZone("America/Chicago"))
         Locale.setDefault(Locale.US)
@@ -57,7 +63,7 @@ class ShiftHomeScreenshotTest {
                     preflight = preflight,
                     labels = HomeFixtures.LABELS,
                     elapsedRealtimeMs = { 72_000L },
-                    onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = {},
+                    onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = { stopped++ },
                     urgentSessions = setOf(HomeFixtures.SESSIONS.first().id),
                     // The app's Reports button goes right under the shift buttons.
                     afterActions = {
@@ -113,6 +119,20 @@ class ShiftHomeScreenshotTest {
         assertEquals("Started by the app", ShiftHomeText.howItWent(odd, HomeFixtures.LABELS))
     }
 
+    @Test fun `stop shift asks first, and keep listening keeps it on`() {
+        show(ShiftUiState(UiPhase.RECORDING, shiftId = "sh1", sessionId = "s9", recordingSinceElapsedMs = 0L))
+        compose.onNodeWithTag(ShiftHomeTags.STOP_SHIFT).performScrollTo().performClick()
+        assertEquals(0, stopped)
+        compose.onNodeWithText("Listening stops until you start a new shift.").assertExists()
+        captureScreenRoboImage("src/test/screenshots/home_stop_shift_confirm.png")
+        compose.onNodeWithText("Keep listening").performClick()
+        compose.onNodeWithText("Stop your shift?").assertDoesNotExist()
+        assertEquals(0, stopped)
+        compose.onNodeWithTag(ShiftHomeTags.STOP_SHIFT).performScrollTo().performClick()
+        compose.onNodeWithTag(ShiftHomeTags.STOP_SHIFT_CONFIRM).performClick()
+        assertEquals(1, stopped)
+    }
+
     private fun capture(name: String) {
         Targets.assertAllClickable(compose)
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
@@ -149,5 +169,8 @@ object HomeFixtures {
             "android.permission.ACCESS_COARSE_LOCATION" to "Location",
         ),
         permissionOther = "a permission",
+        stopShiftTitle = "Stop your shift?",
+        stopShiftBody = "Listening stops until you start a new shift.",
+        keepListening = "Keep listening",
     )
 }

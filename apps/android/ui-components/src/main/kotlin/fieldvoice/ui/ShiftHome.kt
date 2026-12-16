@@ -1,5 +1,19 @@
 package fieldvoice.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
@@ -77,6 +91,10 @@ data class ShiftHomeLabels(
      */
     val permissionNames: Map<String, String> = emptyMap(),
     val permissionOther: String = "",
+    /** Stop shift asks first (a gloved mis-tap ends listening). Empty [stopShiftTitle] stops at once. */
+    val stopShiftTitle: String = "",
+    val stopShiftBody: String = "",
+    val keepListening: String = "",
 )
 
 /** The words the home screen shows for the SDK's values; pure, so they can be tested on their own. */
@@ -140,7 +158,12 @@ fun ShiftHome(
         }
         val primary = Modifier.fillMaxWidth().heightIn(min = 72.dp)
         val secondary = Modifier.fillMaxWidth().heightIn(min = 56.dp)
-        val hazardColors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+        val cs = MaterialTheme.colorScheme
+        // Red means hazard or urgent, nothing else on this screen.
+        val hazardColors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError)
+        val big = MaterialTheme.typography.titleMedium
+        var confirmStop by remember { mutableStateOf(false) }
+        val askStop = { if (labels.stopShiftTitle.isEmpty()) onStopShift() else confirmStop = true }
         when (state.phase) {
             UiPhase.OFF -> {
                 if (!preflight.canStart) {
@@ -149,37 +172,61 @@ fun ShiftHome(
                 } else if (preflight.warnings.isNotEmpty()) {
                     Text(labels.locationWarning, style = MaterialTheme.typography.bodySmall)
                 }
-                Button(onStartShift, primary, enabled = preflight.canStart) { Text(labels.startShift) }
+                Button(onStartShift, primary, enabled = preflight.canStart) { Text(labels.startShift, style = big) }
             }
             // A press overrides most pauses (08 §2.4 row 58); the SDK says no for a call or a blocked mic.
             UiPhase.LISTENING -> {
-                Button(onRecord, primary) { Text(labels.record) }
-                if (labels.hazard.isNotEmpty()) Button(onHazard, primary, colors = hazardColors) { Text(labels.hazard) }
+                Button(onRecord, primary) { Text(labels.record, style = big) }
+                if (labels.hazard.isNotEmpty()) Button(onHazard, primary, colors = hazardColors) { Text(labels.hazard, style = big) }
                 if (labels.pause.isNotEmpty()) OutlinedButton(onPause, secondary) { Text(labels.pause) }
-                OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
+                StopShift(labels.stopShift, askStop, secondary)
             }
             UiPhase.PAUSED -> {
                 labels.pausedBecause[state.pauseReason]?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
                 // A user pause or a mic fault waits for a tap; the others resume by themselves.
                 if (labels.resume.isNotEmpty() && (state.pauseReason == "user" || state.pauseReason == "audio_fault")) {
-                    Button(onResume, primary) { Text(labels.resume) }
+                    Button(onResume, primary) { Text(labels.resume, style = big) }
                 }
                 Button(onRecord, secondary) { Text(labels.record) }
                 if (labels.hazard.isNotEmpty()) Button(onHazard, secondary, colors = hazardColors) { Text(labels.hazard) }
-                OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
+                StopShift(labels.stopShift, askStop, secondary)
             }
             UiPhase.RECORDING -> {
+                // Dark with a stop square: stopping is not an alarm.
                 Button(
-                    onStopRecording, primary,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                ) { Text(labels.stopRecording) }
-                if (state.urgent && labels.urgent.isNotEmpty()) {
-                    Text(labels.urgent, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-                } else if (!state.urgent && labels.markUrgent.isNotEmpty()) {
-                    OutlinedButton(onHazard, secondary) { Text(labels.markUrgent) }
+                    onStopRecording, primary.testTag(ShiftHomeTags.STOP_RECORDING),
+                    colors = ButtonDefaults.buttonColors(containerColor = cs.onSurface, contentColor = cs.surface),
+                ) {
+                    Box(Modifier.size(18.dp).background(LocalContentColor.current, RoundedCornerShape(2.dp)))
+                    Spacer(Modifier.width(12.dp))
+                    Text(labels.stopRecording, style = big)
                 }
-                OutlinedButton(onStopShift, secondary) { Text(labels.stopShift) }
+                if (state.urgent && labels.urgent.isNotEmpty()) {
+                    Text(labels.urgent, style = MaterialTheme.typography.titleMedium, color = cs.error)
+                } else if (!state.urgent && labels.markUrgent.isNotEmpty()) {
+                    OutlinedButton(
+                        onHazard, secondary,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = cs.error),
+                        border = BorderStroke(2.dp, cs.error),
+                    ) { Text(labels.markUrgent) }
+                }
+                StopShift(labels.stopShift, askStop, secondary)
             }
+        }
+        if (confirmStop) {
+            AlertDialog(
+                onDismissRequest = { confirmStop = false },
+                title = { Text(labels.stopShiftTitle) },
+                text = { Text(labels.stopShiftBody, style = MaterialTheme.typography.bodyLarge) },
+                confirmButton = {
+                    TextButton({ confirmStop = false; onStopShift() }, Modifier.heightIn(min = 56.dp).testTag(ShiftHomeTags.STOP_SHIFT_CONFIRM)) {
+                        Text(labels.stopShift)
+                    }
+                },
+                dismissButton = {
+                    Button({ confirmStop = false }, Modifier.heightIn(min = 56.dp)) { Text(labels.keepListening) }
+                },
+            )
         }
         afterActions()
         if (conflictLabels != null) {
@@ -202,6 +249,26 @@ fun ShiftHome(
         }
         footer()
     }
+}
+
+/**
+ * Stop shift, set apart from the buttons above it by space and a rule so a glove aiming at Mark urgent
+ * or Pause doesn't land on it.
+ */
+@Composable
+private fun StopShift(label: String, onClick: () -> Unit, modifier: Modifier) {
+    Column {
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider()
+        Spacer(Modifier.height(20.dp))
+        OutlinedButton(onClick, modifier.testTag(ShiftHomeTags.STOP_SHIFT)) { Text(label) }
+    }
+}
+
+object ShiftHomeTags {
+    const val STOP_SHIFT = "home_stop_shift"
+    const val STOP_SHIFT_CONFIRM = "home_stop_shift_confirm"
+    const val STOP_RECORDING = "home_stop_recording"
 }
 
 @Composable
