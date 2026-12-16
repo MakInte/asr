@@ -145,6 +145,26 @@ class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSourc
         { ApiResult.Ok(CancelOutcome.Cancelled, it.code) },
     )
 
+    /**
+     * Discards a **sealed** Session the worker trashed (red team, round-2 contract §3) with its manifest and
+     * the JWS made at the seal. 200 `discarded` (repeats too): the server records the seal seq as discarded
+     * and, if it had opened the Session, cancels it like [cancelSession]. 404: the manifest's device isn't
+     * the caller's live device. 409 `invalid_transition`: already finalized, or urgent. All three are answers;
+     * 422 (signature or manifest refused) and the rest come back as an [ApiFailure].
+     */
+    @ApiOperation("discardSession")
+    fun discardSession(sid: String, request: DiscardRequest): ApiResult<DiscardOutcome> = core.exchange(
+        { url(core.url("sessions", sid, "discard")).post(core.json(request, DiscardRequest.serializer())) },
+        {
+            when {
+                it is ApiFailure.Http && it.status == 404 -> ApiResult.Ok(DiscardOutcome.NotOnServer, 404)
+                it is ApiFailure.Http && it.status == 409 -> ApiResult.Ok(DiscardOutcome.TooLate(it.problem?.code), 409)
+                else -> it
+            }
+        },
+        { ApiResult.Ok(DiscardOutcome.Discarded, it.code) },
+    )
+
     private fun <R> upload(serializer: KSerializer<R>, build: Request.Builder.() -> Unit): UploadResult<R> =
         core.exchange(
             build,

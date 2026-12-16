@@ -71,3 +71,15 @@ sealed interface CancelOutcome {
     /** 409 ([code] `invalid_transition`): already finalized or processed; it stays on the server. */
     data class TooLate(val code: String?) : CancelOutcome
 }
+
+/** The server's answer to `POST /sessions/{sid}/discard` ([UploadClient.discardSession]). */
+sealed interface DiscardOutcome {
+    /** 200: the seal is recorded as discarded; anything stored for the Session is gone (repeats are 200 too). */
+    data object Discarded : DiscardOutcome
+
+    /** 404: the manifest's device isn't a live device of the caller (signed out, re-enrolled, revoked). */
+    data object NotOnServer : DiscardOutcome
+
+    /** 409 ([code] `invalid_transition`): already finalized, or urgent; it stays on the server. */
+    data class TooLate(val code: String?) : DiscardOutcome
+}

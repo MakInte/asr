@@ -94,6 +94,13 @@ data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val poin
 @Serializable
 data class FinalizeRequest(val manifest: SessionManifest, val manifestJws: String, val eventsParts: Int)
 
+/**
+ * `discardSession` (red team, round-2 contract §3): a sealed Session the worker trashed, as it was sealed and
+ * signed, so the server records its seal seq as discarded and drops whatever of it is stored.
+ */
+@Serializable
+data class DiscardRequest(val manifest: SessionManifest, val manifestJws: String)
+
 @Serializable
 data class FinalizeResponse(val session: ServerSession, val receipt: FinalizeReceipt? = null)
 

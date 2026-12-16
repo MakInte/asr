@@ -149,6 +149,32 @@ class ApiClientTest {
         assertTrue(!assertIs<ApiFailure.Http>(upload.cancelSession(sid)).retryable)
     }
 
+    @Test fun `discardSession posts the manifest and its JWS with the upload token, and 200, 404 and 409 are answers`() {
+        val manifestJson = exampleSession.resolve("manifest.json").readText()
+        val m = FieldVoiceJson.decodeFromString(SessionManifest.serializer(), manifestJson)
+            .copy(seal = SessionManifest.Seal(1, null, 1_765_843_200_000))
+        val request = DiscardRequest(m, "aGVhZGVy..c2ln")
+        respond(200, """{"status":"discarded"}""")
+        assertEquals(ApiResult.Ok(DiscardOutcome.Discarded, 200), upload.discardSession(sid, request))
+        val req = taken()
+        assertEquals("POST", req.method)
+        assertEquals("/api/v1/sessions/$sid/discard", req.url.encodedPath)
+        assertEquals("Bearer upload-token", req.headers["Authorization"])
+        val sent = Json.parseToJsonElement(req.body!!.utf8()).jsonObject
+        assertEquals(setOf("manifest", "manifest_jws"), sent.keys)
+        assertEquals("aGVhZGVy..c2ln", sent["manifest_jws"]!!.jsonPrimitive.content)
+        assertEquals(1, sent["manifest"]!!.jsonObject["seal"]!!.jsonObject["seq"]!!.jsonPrimitive.content.toInt())
+
+        respond(404, problem(404, "not_found"), "application/problem+json")
+        assertEquals(ApiResult.Ok(DiscardOutcome.NotOnServer, 404), upload.discardSession(sid, request))
+        respond(409, problem(409, "invalid_transition"), "application/problem+json")
+        assertEquals(ApiResult.Ok(DiscardOutcome.TooLate("invalid_transition"), 409), upload.discardSession(sid, request))
+        respond(422, problem(422, "manifest_signature_invalid"), "application/problem+json")
+        assertEquals("manifest_signature_invalid", assertIs<ApiFailure.Http>(upload.discardSession(sid, request)).problem?.code)
+        respond(503, problem(503, "unavailable"), "application/problem+json")
+        assertTrue(assertIs<ApiFailure.Http>(upload.discardSession(sid, request)).retryable)
+    }
+
     @Test fun `a non-problem error body still gives a typed failure`() {
         respond(502, "<html>bad gateway</html>", "text/html")
         val result = upload.putChunk(sid, 1, byteArrayOf(0), 0, 1)
