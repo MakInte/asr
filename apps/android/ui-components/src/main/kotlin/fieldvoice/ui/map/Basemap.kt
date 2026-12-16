@@ -23,6 +23,12 @@ import org.maplibre.android.maps.MapView
 val LocalMapStyleUrl = compositionLocalOf<String?> { null }
 
 /**
+ * Whether a style URL draws its tiles. Only tests turn it off, to render a review screen "with a
+ * basemap" under Robolectric, where MapLibre's native view can't run.
+ */
+internal val LocalDrawBasemapTiles = compositionLocalOf { true }
+
+/**
  * A MapLibre Native map that only shows tiles: no gestures, the camera set from [projection] (the same
  * Web Mercator, 512 dp tiles), so [GeometryMap]'s drawing lines up with it. The geometry stays in
  * Compose: one renderer for every case, testable without a GPU.

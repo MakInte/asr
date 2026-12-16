@@ -88,6 +88,7 @@ import fieldvoice.ui.components.R
 import fieldvoice.ui.map.GeometryMap
 import fieldvoice.ui.map.GeometryView
 import fieldvoice.ui.map.LatLon
+import fieldvoice.ui.map.LocalMapStyleUrl
 import fieldvoice.ui.map.PinAdjustMap
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -116,6 +117,7 @@ object ReviewTags {
     const val CANDIDATE = "review_candidate_"
     const val LIST = "review_list"
     const val HOLD_HINT = "review_hold_hint"
+    const val LOCATION = "review_location"
 }
 
 /** 04 §2.1: 72 dp for the primary action, 56 dp for secondary ones (gloves). */
@@ -191,6 +193,8 @@ fun ReviewScreen(
     val sevDisplay = severityName(report.severity)
     val chips = remember(view, sevLabel, sevDisplay) { ReviewModel.chips(view, sevLabel, sevDisplay) }
     val canEdit = ReviewModel.canEdit(view)
+    // No tile host: no pin editor either (see LocationSection).
+    val basemap = LocalMapStyleUrl.current != null
 
     Column(modifier.fillMaxSize()) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag(ReviewTags.LIST), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -201,7 +205,8 @@ fun ReviewScreen(
                         FieldChip(c, enabled = canEdit || c.evidenceMs != null) {
                             when {
                                 !canEdit -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
-                                c.action == ChipAction.Location -> adjusting = true
+                                c.action == ChipAction.Location -> if (basemap) adjusting = true
+                                    else c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
                                 c.action == ChipAction.None -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
                                 else -> editing = c
                             }
@@ -352,12 +357,20 @@ private fun FieldChip(c: ChipModel, enabled: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The location: on the map with the radius and explanation under it, and the actions. Without a basemap
+ * (no tile host configured) a map is a grey box with pins in it, so the section is text first: the
+ * explanation, each candidate as a large named button, the accuracy, and no pin editor (dragging a pin
+ * over nothing places nothing).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LocationSection(g: GeometryView, canEdit: Boolean, onAdjust: () -> Unit, onPick: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val basemap = LocalMapStyleUrl.current != null
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag(ReviewTags.LOCATION)) {
         Text(stringResource(R.string.review_location), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        if (g.extent().isNotEmpty()) {
+        if (basemap && g.extent().isNotEmpty()) {
             GeometryMap(
                 g,
                 Modifier.fillMaxWidth().height(200.dp).border(1.dp, cs.outline, RoundedCornerShape(12.dp)).testTag(ReviewTags.MAP),
@@ -368,8 +381,30 @@ private fun LocationSection(g: GeometryView, canEdit: Boolean, onAdjust: () -> U
             if (g.userSet) stringResource(R.string.review_user_set) else g.radiusLabel,
             g.explanation?.takeUnless { g.userSet },
         ).joinToString(" · ")
-        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyMedium)
+        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyLarge)
         if (!canEdit) return@Column
+        if (!basemap) {
+            when {
+                g.needsLocation -> Text(stringResource(R.string.review_no_map_unclear), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                g.verdict == GeoVerdict.CANDIDATES -> {
+                    val names = ReviewModel.candidateNames(g.explanation)
+                    g.candidates.forEachIndexed { i, c ->
+                        OutlinedButton(
+                            onClick = { onPick(i) },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.CANDIDATE + c.label),
+                        ) {
+                            Text(
+                                names[c.label]?.let { stringResource(R.string.review_pick_named, c.label, it) } ?: stringResource(R.string.review_pick_candidate, c.label),
+                                style = MaterialTheme.typography.titleMedium,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                else -> Text(stringResource(R.string.review_no_map_adjust), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            }
+            return@Column
+        }
         when {
             g.needsLocation && g.anchor == null -> Text(stringResource(R.string.review_no_location), style = MaterialTheme.typography.bodyMedium, color = cs.error)
             g.needsLocation -> Button(onClick = onAdjust, modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {

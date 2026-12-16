@@ -75,7 +75,7 @@ fun GeometryMap(
         val projection = remember(view, w, h) { MapProjection.fit(view.extent(), w, h, padding.value) }
         val style = LocalMapStyleUrl.current
         Box(Modifier.fillMaxSize().background(colors.background))
-        if (style != null && projection != null) Basemap(style, projection, Modifier.fillMaxSize())
+        if (style != null && projection != null && LocalDrawBasemapTiles.current) Basemap(style, projection, Modifier.fillMaxSize())
         if (projection != null) {
             Canvas(
                 Modifier.fillMaxSize().pointerInput(view, projection) {
@@ -116,7 +116,7 @@ fun PinAdjustMap(
         val projection = base.withZoom(base.zoom + zoomDelta)
         val style = LocalMapStyleUrl.current
         Box(Modifier.fillMaxSize().background(colors.background))
-        if (style != null) Basemap(style, projection, Modifier.fillMaxSize())
+        if (style != null && LocalDrawBasemapTiles.current) Basemap(style, projection, Modifier.fillMaxSize())
         val latest by rememberUpdatedState(pin)
         Canvas(
             Modifier.fillMaxSize().pointerInput(projection) {

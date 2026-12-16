@@ -12,6 +12,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.github.takahirom.roborazzi.captureRoboImage
+import fieldvoice.ui.map.LocalDrawBasemapTiles
+import fieldvoice.ui.map.LocalMapStyleUrl
 import fieldvoice.ui.theme.FieldVoiceContrast
 import fieldvoice.ui.theme.FieldVoiceTheme
 import org.junit.Before
@@ -34,7 +36,12 @@ import kotlin.test.assertTrue
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w400dp-h2000dp-mdpi", sdk = [35])
-class ReviewScreenshotTest(private val fixture: String, private val fontScale: Float, private val contrast: FieldVoiceContrast) {
+class ReviewScreenshotTest(
+    private val fixture: String,
+    private val fontScale: Float,
+    private val contrast: FieldVoiceContrast,
+    private val basemap: Boolean,
+) {
     @get:Rule val compose = createComposeRule()
 
     @Before fun fixedClock() {
@@ -46,7 +53,12 @@ class ReviewScreenshotTest(private val fixture: String, private val fontScale: F
         val view = ReviewFixtures.view(fixture)
         compose.setContent {
             val d = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
+            CompositionLocalProvider(
+                LocalDensity provides Density(d.density, fontScale),
+                // "With a basemap": the geometry over a plain background (MapLibre can't run here).
+                LocalMapStyleUrl provides (if (basemap) "https://tiles.invalid/style.json" else null),
+                LocalDrawBasemapTiles provides false,
+            ) {
                 FieldVoiceTheme(contrast) {
                     Surface(color = MaterialTheme.colorScheme.background) {
                         ReviewScreen(
@@ -62,16 +74,20 @@ class ReviewScreenshotTest(private val fixture: String, private val fontScale: F
         Targets.assertAtLeast(compose.onNodeWithTag(ReviewTags.PLAY).fetchSemanticsNode(), PRIMARY_TARGET.value, "play")
         Targets.assertAtLeast(compose.onNodeWithTag(ReviewTags.DISCARD).fetchSemanticsNode(), SECONDARY_TARGET.value, "discard")
         Targets.assertAllClickable(compose)
-        compose.onNodeWithTag(ReviewTags.MAP).assertExists()
+        // No tile host: no grey box with pins in it, the location is text and buttons (and no pin editor).
+        if (basemap) compose.onNodeWithTag(ReviewTags.MAP).assertExists() else compose.onNodeWithTag(ReviewTags.MAP).assertDoesNotExist()
+        if (!basemap) compose.onNodeWithTag(ReviewTags.ADJUST).assertDoesNotExist()
         assertTrue(ReviewModel.holdToConfirm(severity) == (severity.ordinal >= 3))
-        compose.onRoot().captureRoboImage("src/test/screenshots/review_${fixture}_${contrast.name.lowercase()}_${fontScale.toInt()}x.png")
+        val map = if (basemap) "" else "_nomap"
+        compose.onRoot().captureRoboImage("src/test/screenshots/review_${fixture}${map}_${contrast.name.lowercase()}_${fontScale.toInt()}x.png")
     }
 
     companion object {
         @JvmStatic
-        @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {2} {1}x")
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {2} {1}x basemap={3}")
         fun cases(): List<Array<Any>> = ReviewFixtures.GEOMETRY.flatMap { f ->
-            listOf(1f, 2f).flatMap { s -> FieldVoiceContrast.entries.map { c -> arrayOf<Any>(f, s, c) } }
+            listOf(1f, 2f).flatMap { s -> FieldVoiceContrast.entries.map { c -> arrayOf<Any>(f, s, c, true) } } +
+                listOf(1f, 2f).map { s -> arrayOf<Any>(f, s, FieldVoiceContrast.LIGHT, false) }
         }
     }
 }

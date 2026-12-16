@@ -23,6 +23,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.semantics.SemanticsActions
 import fieldvoice.capture.sdk.review.ReviewView
 import fieldvoice.core.model.review.Revision
+import androidx.compose.runtime.CompositionLocalProvider
+import fieldvoice.ui.map.LocalDrawBasemapTiles
+import fieldvoice.ui.map.LocalMapStyleUrl
 import fieldvoice.ui.theme.FieldVoiceTheme
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Rule
@@ -45,10 +48,37 @@ class ReviewScreenTest {
     private val revisions = mutableListOf<Revision>()
     private val commands = mutableListOf<PlaybackCommand>()
 
-    private fun show(v: ReviewView, fixture: String = "hazard-pin") = compose.setContent {
-        FieldVoiceTheme {
-            ReviewScreen(v, ReviewFixtures.PLAYBACK, ReviewFixtures.track(fixture), ReviewFixtures::newId, { revisions += it }, { commands += it }, {})
+    /** [basemap]: as if a tile host were configured (the tiles themselves aren't drawn under Robolectric). */
+    private fun show(v: ReviewView, fixture: String = "hazard-pin", basemap: Boolean = true) = compose.setContent {
+        CompositionLocalProvider(LocalMapStyleUrl provides (if (basemap) TEST_STYLE else null), LocalDrawBasemapTiles provides false) {
+            FieldVoiceTheme {
+                ReviewScreen(v, ReviewFixtures.PLAYBACK, ReviewFixtures.track(fixture), ReviewFixtures::newId, { revisions += it }, { commands += it }, {})
+            }
         }
+    }
+
+    @Test fun `without a basemap candidates are named buttons, with no grey map and no pin editor`() {
+        show(ReviewFixtures.view("candidates"), "candidates", basemap = false)
+        compose.onNodeWithTag(ReviewTags.MAP).assertDoesNotExist()
+        compose.onNodeWithTag(ReviewTags.ADJUST).assertDoesNotExist()
+        scrollTo(ReviewTags.CANDIDATE + "A").assertTextEquals("A: Griggs Reservoir substation")
+        scrollTo(ReviewTags.CANDIDATE + "B").assertTextEquals("B: Antrim Lake substation").performClick()
+        assertIs<Revision.PinMove>(revisions.single())
+    }
+
+    @Test fun `without a basemap an unclear location says who can set it`() {
+        show(ReviewFixtures.view("unresolved"), "unresolved", basemap = false)
+        compose.onNodeWithTag(ReviewTags.ADJUST).assertDoesNotExist()
+        compose.onNodeWithTag(ReviewTags.LIST).performScrollToNode(hasText("office dashboard", substring = true))
+    }
+
+    @Test fun `candidate names come from the explanation, a letter it doesn't name has none`() {
+        assertEquals(
+            mapOf("A" to "Griggs Reservoir substation", "B" to "Antrim Lake substation"),
+            ReviewModel.candidateNames("Two substations near you are by a lake: A, Griggs Reservoir substation (70%), and B, Antrim Lake substation (30%). Pick one."),
+        )
+        assertEquals(emptyMap(), ReviewModel.candidateNames("Two places match. Pick one."))
+        assertEquals(emptyMap(), ReviewModel.candidateNames(null))
     }
 
     @Test fun `a low-severity confirm is one tap, made on the stored version via the screen`() {
@@ -199,5 +229,9 @@ class ReviewScreenTest {
         compose.onNodeWithText("Save").performClick()
         val f = assertIs<Revision.WordFix>(revisions.single())
         assertEquals(listOf(0, 9, 10, "seal is"), listOf(f.segment, f.fromWord, f.toWord, f.text))
+    }
+
+    private companion object {
+        const val TEST_STYLE = "https://tiles.invalid/style.json"
     }
 }

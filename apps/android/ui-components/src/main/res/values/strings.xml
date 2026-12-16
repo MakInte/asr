@@ -63,6 +63,9 @@
     <string name="review_set_location">Location unclear: set it on the map</string>
     <string name="review_no_location">No location on the phone for this report.</string>
     <string name="review_pick_candidate">Pick %1$s</string>
+    <string name="review_pick_named">%1$s: %2$s</string>
+    <string name="review_no_map_adjust">There\'s no map on this phone. To move the location, ask your supervisor to change it on the office dashboard.</string>
+    <string name="review_no_map_unclear">There\'s no map on this phone to set it on. Your supervisor can set it on the office dashboard.</string>
     <string name="review_user_set">Set by you</string>
     <string name="review_transcript">What you said</string>
     <string name="review_transcript_hint">Tap a word to hear it. Press and hold to correct it.</string>

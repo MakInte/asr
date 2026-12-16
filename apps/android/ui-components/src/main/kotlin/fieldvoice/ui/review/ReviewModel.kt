@@ -53,6 +53,16 @@ object ReviewModel {
 
     fun bestGuess(overall: Double) = overall < BEST_GUESS_BELOW
 
+    /**
+     * The place names in the server's explanation of a multi-modal location, by candidate letter: "A,
+     * Griggs Reservoir substation (70%), and B, Antrim Lake substation (30%)" gives A and B their names.
+     * A letter the sentence doesn't name is left out (the button says "Pick A").
+     */
+    fun candidateNames(explanation: String?): Map<String, String> =
+        CANDIDATE.findAll(explanation.orEmpty()).associate { it.groupValues[1] to it.groupValues[2].trim() }
+
+    private val CANDIDATE = Regex("""\b([A-Z]),\s+([^,()]+?)\s*\(\d+\s*%\)""")
+
     /** Played from this long before a tapped word (04 §2.3 item 4). */
     const val PRE_ROLL_MS = 1000L
 
