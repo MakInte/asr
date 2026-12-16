@@ -284,12 +284,27 @@ object CaptureSdk {
         /** The models directory when the draft STT model is on the device and [CaptureSdkConfig.draftStt] is on (T5.16). */
         val draftModels: File? = null,
     ) {
-        /** When an authenticated API call last succeeded (10 §6.6); the app's API clients record it. */
-        val serverContact: ServerContact = FileServerContact(File(app.noBackupFilesDir, "server_contact"))
+        /** `Settings.Global.BOOT_COUNT`: tells the read gate whether `elapsedRealtime` still counts from the contact. */
+        private fun bootCount(): Int? =
+            runCatching { android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT) }.getOrNull()
 
-        /** Lazy: the gate key is made on first use, off the main thread. */
+        /** When an authenticated API call last succeeded (10 §6.6); the app's API clients record it. */
+        val serverContact: ServerContact = FileServerContact(
+            File(app.noBackupFilesDir, "server_contact"),
+            elapsedMs = android.os.SystemClock::elapsedRealtime,
+            bootCount = ::bootCount,
+        )
+
+        /**
+         * Lazy: the gate key is made on first use, off the main thread. Time offline is measured on
+         * `elapsedRealtime` within a boot, so moving the wall clock back doesn't reopen it (red team).
+         */
         val readGate: ReadGate by lazy {
-            ReadGate(KeystoreGateKey(app, config.readGate.keyTimeoutSec), serverContact, { config.readGate })
+            ReadGate(
+                KeystoreGateKey(app, config.readGate.keyTimeoutSec), serverContact, { config.readGate },
+                nowElapsedMs = android.os.SystemClock::elapsedRealtime,
+                bootCount = ::bootCount,
+            )
         }
     }
 
