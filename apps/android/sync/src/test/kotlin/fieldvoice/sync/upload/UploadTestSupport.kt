@@ -193,8 +193,8 @@ class Phone(
 /**
  * The T2.4 server's upload semantics, in memory (services/api `sessions.py`): open is idempotent, a seq or
  * part with the same digest is a 200 duplicate and with another a 409, finalize answers 202 with the
- * missing parts (stored chunks whose digest differs from the manifest are deleted first, round-2 contract
- * §4) or 200 with the receipt. [faults] answer before the normal handling, in order.
+ * missing parts (stored chunks whose digest differs from the manifest, and event parts that don't join
+ * into its files.events, are deleted first, round-2 contract §4) or 200 with the receipt. [faults] answer before the normal handling, in order.
  */
 class FakeApi : Dispatcher() {
     val server = MockWebServer()
@@ -398,6 +398,14 @@ class FakeApi : Dispatcher() {
                 manifests.putIfAbsent(sid, m)
                 // Contract §4: the signed manifest is the authority; stored chunks with another digest are dropped.
                 chunks[sid]?.let { stored -> for (c in m.audio.chunks) if (stored[c.seq] != null && stored[c.seq] != c.sha256) stored.remove(c.seq) }
+                // ...and so are event parts that don't join into its files.events, or lie beyond events_parts.
+                parts[sid]?.let { stored ->
+                    stored.keys.filter { it > eventsParts }.forEach { stored.remove(it) }
+                    if (stored.keys == (1..eventsParts).toSet()) {
+                        val joined = (1..eventsParts).fold(ByteArray(0)) { acc, i -> acc + stored.getValue(i) }
+                        if (sha256Hex(joined) != m.files.events.sha256) stored.clear()
+                    }
+                }
                 val have = chunks[sid].orEmpty()
                 val missing = m.audio.chunks.map { it.seq }.filter { it !in have }
                 val missingParts = (1..eventsParts).filter { it !in parts[sid].orEmpty() }

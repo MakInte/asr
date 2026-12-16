@@ -188,6 +188,21 @@ class SessionUploaderTest {
         assertEquals(2, api.log.count { it.endsWith("/chunks/2") })
     }
 
+    @Test fun `a squatted events part is not a failure - finalize drops it and ours goes up (contract 4)`() {
+        val sid = phone.record(chunks = 1)
+        val m = phone.seal(sid)
+        api.opens[sid] = DEVICE
+        // Someone else stored a part 1 before the phone did.
+        api.parts[sid] = java.util.concurrent.ConcurrentHashMap(mapOf(1 to "{\"forged\":1}\n".toByteArray()))
+        val u = phone.uploader(api.client())
+
+        assertEquals(SyncOutcome.Done, sync(u, sid))
+        assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
+        assertEquals(m.files.events.sha256, sha256Hex(api.parts[sid]!!.getValue(1)), "the phone's part is stored now")
+        assertEquals(2, api.log.count { it == "POST /sessions/$sid/finalize" }, "202 with part 1 missing, then 200")
+        assertEquals(2, api.log.count { it.endsWith("/events/1") })
+    }
+
     @Test fun `another 409 on a chunk is still a bug alarm - FAILED, never overwritten`() {
         val sid = phone.record(chunks = 2)
         phone.seal(sid)

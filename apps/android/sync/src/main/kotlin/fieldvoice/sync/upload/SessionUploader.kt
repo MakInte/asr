@@ -266,8 +266,17 @@ class SessionUploader(
             stillOurs()?.let { return it }
             return when (val r = call { client.putEvents(id, part, bytes) }) {
                 is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, name, sha, bytes.size.toLong()); null }
-                is UploadResult.Conflict -> if (abandoned(r.problem)) abandonedOnServer()
-                    else fail(SessionStatus.UPLOADING, "409 ${r.problem?.code ?: "conflict"} on events part $part", bug = true)
+                is UploadResult.Conflict -> if (abandoned(r.problem)) {
+                    abandonedOnServer()
+                } else if (r.problem?.code == CHUNK_DIGEST_MISMATCH) {
+                    // Squatted, like a chunk (contract §4): finalize drops parts that don't join into the
+                    // signed manifest's files.events and lists them as missing; the 202 path sends ours.
+                    log("$id: events part $part holds other bytes on the server; finalize will ask for ours")
+                    repo.markFileUploaded(id, name, sha, bytes.size.toLong())
+                    null
+                } else {
+                    fail(SessionStatus.UPLOADING, "409 ${r.problem?.code ?: "conflict"} on events part $part", bug = true)
+                }
                 is ApiFailure -> handle(UploadStep.EVENTS, r) { uploadEventsPart(part, bytes, force) }
             }
         }
