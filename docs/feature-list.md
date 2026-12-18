@@ -34,6 +34,8 @@ The middle column explains each feature in everyday terms.
 | Visible "Start shift" / "Stop shift"; listening never starts from the background, at boot or remotely | The phone only listens after the worker presses Start. Nobody else can switch it on, and it doesn't turn itself on. | ✅ T1.7, T2.7 |
 | Foreground service (`microphone\|location`) with an ongoing notification and Stop action | While a shift is on, a notification stays on screen, so the worker always knows the app is listening and can stop it from there. | ✅ T1.7 |
 | Record from an app button or a notification action | A Report can also be started with a tap, not only by voice. | ✅ T1.7 |
+| "Faults near me": nearby faults plotted around the worker (red triangles open, green circles fixed), nearest first, kept for offline use; report a fault here, start work, mark fixed | The worker sees what is broken around them, even without signal, and updates it from the truck. No map tiles yet: a base map needs a map server the utility hosts (T6.39). | ✅ T6.12 (no base map) |
+| Approach alert: an earcon and "Downed wire, about 500 feet ahead" near an open fault ahead, once per fault per shift, silent in quiet mode | The phone warns the worker as they drive toward a known hazard. | ✅ T6.14 (JVM tested, not driven on a device) |
 | 16 kHz mono capture (`VOICE_RECOGNITION`), one `AudioRecord` per audio epoch, with clock anchors | Records speech at a quality suited to speech recognition, and keeps exact timing for every recording. | ✅ T1.3 |
 | RAM-only pre-roll ring buffer (8.19 s ring, at most 2 s ever saved, 0.5 s by default) | The phone holds the last few seconds of sound in memory, never on disk, so the start of a sentence isn't cut off. Only half a second is kept when a Report starts. | ✅ T1.2 |
 | Zero-run, route-change and silencing detection | Notices when the microphone goes dead, switches to another mic, or is muted by the phone. | ✅ T1.3 |
@@ -118,6 +120,8 @@ The middle column explains each feature in everyday terms.
 | Severity can be raised by the AI, never lowered | The AI may treat something as more serious than the worker said, never less. | 🔭 research 01 |
 | Question answering over the customer's own protocols (RAG, mandatory citations, refuses when not covered) | Workers can ask questions about their company's rules and get answers that cite the source, or "not covered". | 🔭 research 05 |
 | Optional denoised copy for human listening only; raw audio goes to STT | A cleaned-up copy of the audio that's easier for people to listen to. | 🔭 research 06 |
+| Faults (HazardFlags): file a red pin, list faults within 5 miles, status `reported → assigned → in_progress → remediated → verified` (+ cancelled, duplicate) with who, when and where for each move; identifier and resolver both credited; a confirmed hazard Report files its fault | A shared list of problems in the field that every crew can see, each one moving from reported to fixed to checked, with a record of who did what. The permission table uses today's four roles until the utility confirms its own. | ✅ T6.5 (faults only), T6.6, T6.13 |
+| Duplicate check: an open fault of the same type within 150 ft asks "Add to the existing report?" | Stops two crews reporting the same downed wire twice. | ✅ T6.37 |
 
 ### G. Manager dashboard (not started)
 
