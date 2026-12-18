@@ -36,6 +36,7 @@ tags:
   - name: reports
   - name: telemetry
   - name: support
+  - name: faults
 
 paths:
   /sessions/{sid}:
@@ -803,6 +804,141 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /hazard-flags:
+    post:
+      operationId: createHazardFlag
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: File a fault (a red pin) at a point
+      description: |
+        Plan 14 T6.5/T6.6/T6.12, 15 APP-FLT-1. Any worker in the org may file one. The fault starts
+        `reported` and credits the caller as its identifier. Before filing, the server looks for an open
+        fault of the same `hazard_type` within 150 ft (45.72 m, T6.37): if there is one and `confirm_new` is
+        not true, the answer is 409 `possible_duplicate` with the `existing` faults, so the phone can ask
+        "Add to the existing report?". A retry under the same `Idempotency-Key` returns the fault it made.
+      parameters:
+        - $ref: '#/components/parameters/IdemKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HazardFlagCreate' }
+      responses:
+        '201':
+          description: Filed
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HazardFlag' }
+        '200':
+          description: A replay under the same Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HazardFlag' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listHazardFlags
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: Faults near a point, nearest first
+      description: |
+        15 APP-FLT-2: the faults within `radius_m` (default 8047 m, 5 miles; at most 80 km) of `lat`,`lon`,
+        each with `distance_m`. Open faults (`reported`, `assigned`, `in_progress`) and `remediated` ones
+        (the green pins); `include_closed=true` adds `verified`, `cancelled` and `duplicate`. At most 500.
+        Every role in the org sees every fault: crews need each other's.
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: lon, in: query, required: true, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: radius_m, in: query, required: false, schema: { type: number, exclusiveMinimum: 0, maximum: 80000 } }
+        - { name: include_closed, in: query, required: false, schema: { type: boolean } }
+      responses:
+        '200':
+          description: The faults
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HazardFlagList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /hazard-flags/{fid}:
+    parameters:
+      - $ref: '#/components/parameters/Fid'
+    get:
+      operationId: getHazardFlag
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: One fault with its status history
+      responses:
+        '200':
+          description: The fault
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HazardFlag' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /hazard-flags/{fid}/transitions:
+    parameters:
+      - $ref: '#/components/parameters/Fid'
+    post:
+      operationId: transitionHazardFlag
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: Move a fault to another status
+      description: |
+        Plan 14 T6.13, 15 §3.5: `reported → assigned → in_progress → remediated → verified`, with steps
+        forward skippable up to `remediated` (a crew that finds and fixes a fault at once), `remediated →
+        in_progress` to reopen, and `cancelled` or `duplicate` (with `duplicate_of`) from any state before
+        `verified`. Who may make each move comes from the permission table in `faults.py` (14 Q1 is
+        open, so it uses today's roles: field workers start, fix, mark duplicates and cancel faults they
+        filed while still `reported`; supervisors and admins do everything, including `assigned` and
+        `verified`; auditors only read). `verified` needs someone other than the resolver. The mover of a
+        fault to `remediated` is credited as `resolved_by`. Each move is a revision with who, when and,
+        when the phone sends `point`, where. A stale `If-Match` is 412 `version_conflict` with the current
+        `flag`; a move the state machine refuses is 409 `invalid_transition`; one the role may not make
+        is 403 `forbidden`.
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdemKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HazardFlagTransition' }
+      responses:
+        '200':
+          description: Moved
+          headers:
+            ETag: { $ref: '#/components/headers/ETag' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HazardFlag' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -836,6 +972,11 @@ components:
       in: path
       required: true
       schema: { type: string, minLength: 1, maxLength: 64 }
+    Fid:
+      name: fid
+      in: path
+      required: true
+      schema: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
     DeviceId:
       name: id
       in: path
@@ -1006,6 +1147,75 @@ components:
         sha256: { $ref: '#/components/schemas/Sha256Hex' }
         words: { type: integer, minimum: 0 }
         received_at: { type: string, format: date-time }
+
+    HazardFlagStatus:
+      type: string
+      enum: [reported, assigned, in_progress, remediated, verified, cancelled, duplicate]
+
+    HazardType:
+      type: string
+      pattern: '^[a-z][a-z0-9_]{0,47}$'
+      description: 'A snake_case damage or hazard code, e.g. `wire_down_unguarded`, `broken_pole`, `flooding`. Templates per org come with T6.17'
+
+    HazardFlagCreate:
+      type: object
+      additionalProperties: false
+      required: [hazard_type, severity, point]
+      properties:
+        hazard_type: { $ref: '#/components/schemas/HazardType' }
+        severity: { type: string, enum: [info, low, medium, high, critical] }
+        point: { $ref: './review-bundle.schema.json#/$defs/point' }
+        note: { type: string, maxLength: 500 }
+        confirm_new: { type: boolean, description: "true after the worker said no to 'Add to the existing report?'" }
+
+    HazardFlagTransition:
+      type: object
+      additionalProperties: false
+      required: [to]
+      properties:
+        to: { $ref: '#/components/schemas/HazardFlagStatus' }
+        point: { $ref: './review-bundle.schema.json#/$defs/point' }
+        duplicate_of: { type: string, pattern: '^flt_[0-9a-f]{32}$', description: 'required when `to` is `duplicate`' }
+        note: { type: string, maxLength: 500 }
+
+    HazardFlagChange:
+      type: object
+      required: [version, from, to, actor, at]
+      properties:
+        version: { type: integer, minimum: 1 }
+        from: { oneOf: [{ $ref: '#/components/schemas/HazardFlagStatus' }, { type: 'null' }] }
+        to: { $ref: '#/components/schemas/HazardFlagStatus' }
+        actor: { type: string, format: uuid }
+        at: { type: string, format: date-time }
+        point: { oneOf: [{ $ref: './review-bundle.schema.json#/$defs/point' }, { type: 'null' }] }
+        note: { type: ['string', 'null'] }
+
+    HazardFlag:
+      type: object
+      required: [id, version, hazard_type, severity, status, point, identified_by, created_at, updated_at]
+      properties:
+        id: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+        version: { type: integer, minimum: 1 }
+        hazard_type: { $ref: '#/components/schemas/HazardType' }
+        severity: { type: string, enum: [info, low, medium, high, critical] }
+        status: { $ref: '#/components/schemas/HazardFlagStatus' }
+        point: { $ref: './review-bundle.schema.json#/$defs/point' }
+        note: { type: ['string', 'null'] }
+        report_id: { type: ['string', 'null'], description: 'the confirmed hazard Report it came from, if any' }
+        duplicate_of: { type: ['string', 'null'] }
+        identified_by: { type: string, format: uuid }
+        resolved_by: { type: ['string', 'null'], format: uuid }
+        verified_by: { type: ['string', 'null'], format: uuid }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        distance_m: { type: number, description: 'only in `listHazardFlags`' }
+        history: { type: array, items: { $ref: '#/components/schemas/HazardFlagChange' }, description: 'only in `getHazardFlag`' }
+
+    HazardFlagList:
+      type: object
+      required: [flags]
+      properties:
+        flags: { type: array, items: { $ref: '#/components/schemas/HazardFlag' } }
 
     SupportTicket:
       type: object

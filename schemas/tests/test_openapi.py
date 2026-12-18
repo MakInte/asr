@@ -48,6 +48,10 @@ EXPECTED = {
     ("post", "/telemetry/metrics"): "postMetrics",  # the phone's metrics, content-free (T5.18)
     ("post", "/support/tickets"): "postSupportTicket",  # report a problem, content-free (T6.21)
     ("get", "/support/tickets"): "listSupportTickets",  # the worker's tickets and support's replies (T6.21)
+    ("post", "/hazard-flags"): "createHazardFlag",  # faults (plan 14 T6.6, T6.12)
+    ("get", "/hazard-flags"): "listHazardFlags",
+    ("get", "/hazard-flags/{fid}"): "getHazardFlag",
+    ("post", "/hazard-flags/{fid}/transitions"): "transitionHazardFlag",  # the fault status workflow (T6.13)
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
