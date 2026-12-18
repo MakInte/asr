@@ -125,7 +125,8 @@ COLUMNS = """id, version, hazard_type, severity, status, ST_X(geom::geometry) AS
 POINT_SQL = "ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography"
 
 
-def render(row: dict[str, Any]) -> dict[str, Any]:
+def render(row: dict[str, Any], me: Any = None) -> dict[str, Any]:
+    """The wire fault; with [me] (the caller's user id), whether the caller filed or fixed it."""
     out = {
         "id": row["id"], "version": row["version"], "hazard_type": row["hazard_type"], "severity": row["severity"],
         "status": row["status"], "point": {"type": "Point", "coordinates": [row["lon"], row["lat"]]},
@@ -135,16 +136,19 @@ def render(row: dict[str, Any]) -> dict[str, Any]:
         "verified_by": str(row["verified_by"]) if row["verified_by"] else None,
         "created_at": row["created_at"].isoformat(), "updated_at": row["updated_at"].isoformat(),
     }
+    if me is not None:
+        out["identified_by_me"] = row["identified_by"] == me
+        out["resolved_by_me"] = row["resolved_by"] == me
     if "distance_m" in row:
         out["distance_m"] = round(float(row["distance_m"]), 1)
     return out
 
 
-def respond(row: dict[str, Any], status: int = 200, replay: bool = False, **extra: Any) -> JSONResponse:
+def respond(row: dict[str, Any], me: Any, status: int = 200, replay: bool = False, **extra: Any) -> JSONResponse:
     headers = {"ETag": etag(row["version"])}
     if replay:
         headers["Idempotent-Replayed"] = "true"
-    return JSONResponse({**render(row), **extra}, status_code=status, headers=headers)
+    return JSONResponse({**render(row, me), **extra}, status_code=status, headers=headers)
 
 
 def digest(kind: str, raw: Any) -> bytes:
@@ -198,7 +202,7 @@ async def create_hazard_flag(request: Request, p: Principal = Depends(require(RE
             if prev is not None:
                 if bytes(prev["create_sha256"]) != sha:
                     raise ApiError(422, "idempotency_key_reused", "this Idempotency-Key was used with another body")
-                return respond(prev, replay=True)
+                return respond(prev, p.user_id, replay=True)
         if not body.confirm_new:
             near = await (await conn.execute(
                 f"""SELECT {COLUMNS}, ST_Distance(geom, {POINT_SQL}) AS distance_m FROM app.hazard_flag
@@ -207,11 +211,11 @@ async def create_hazard_flag(request: Request, p: Principal = Depends(require(RE
                 (lon, lat, body.hazard_type, list(OPEN), lon, lat, DUPLICATE_RADIUS_M))).fetchall()
             if near:
                 raise ApiError(409, "possible_duplicate", "an open fault of this type is within 150 ft",
-                               extra={"existing": [render(r) for r in near]})
+                               extra={"existing": [render(r, p.user_id) for r in near]})
         row = await file_flag(conn, p, hazard_type=body.hazard_type, severity=body.severity, lon=lon, lat=lat,
                               note=body.note, report_id=None, key=key, request_sha256=sha,
                               request_id=request.state.request_id)
-    return respond(row, status=201)
+    return respond(row, p.user_id, status=201)
 
 
 @router.get("/hazard-flags", operation_id="listHazardFlags")
@@ -228,7 +232,7 @@ async def list_hazard_flags(request: Request,
                 WHERE status = ANY(%s) AND ST_DWithin(geom, {POINT_SQL}, %s)
                 ORDER BY distance_m, id LIMIT %s""",
             (lon, lat, statuses, lon, lat, radius_m, LIST_LIMIT))).fetchall()
-    return {"flags": [render(r) for r in rows]}
+    return {"flags": [render(r, p.user_id) for r in rows]}
 
 
 @router.get("/hazard-flags/{fid}", operation_id="getHazardFlag")
@@ -240,7 +244,7 @@ async def get_hazard_flag(fid: Fid, request: Request, p: Principal = Depends(req
             """SELECT version, from_status, to_status, actor, created_at, note,
                       ST_X(geom::geometry) AS lon, ST_Y(geom::geometry) AS lat
                FROM app.hazard_flag_revision WHERE flag_id = %s ORDER BY version""", (fid,))).fetchall()
-    return respond(row, history=[{
+    return respond(row, p.user_id, history=[{
         "version": h["version"], "from": h["from_status"], "to": h["to_status"], "actor": str(h["actor"]),
         "at": h["created_at"].isoformat(), "note": h["note"],
         "point": None if h["lon"] is None else {"type": "Point", "coordinates": [h["lon"], h["lat"]]},
@@ -269,13 +273,13 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
             if prev is not None:
                 if bytes(prev["request_sha256"]) != sha:
                     raise ApiError(422, "idempotency_key_reused", "this Idempotency-Key was used with another body")
-                return respond(row, replay=True)
+                return respond(row, p.user_id, replay=True)
         if if_match is None:
             raise ApiError(428, "precondition_required", 'If-Match: "<version>" is required')
         if etag(row["version"]) not in [t.strip().removeprefix("W/") for t in if_match.split(",")]:
             raise ApiError(412, "version_conflict", f"the fault is at version {row['version']}",
                            headers={"ETag": etag(row["version"])},
-                           extra={"current_version": row["version"], "flag": render(row)})
+                           extra={"current_version": row["version"], "flag": render(row, p.user_id)})
         frm, to = row["status"], body.to
         if not allowed(frm, to):
             raise ApiError(409, "invalid_transition", f"a {frm} fault can't become {to}")
@@ -315,7 +319,7 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
         await audit.record(conn, p.org_id, str(p.user_id), f"fault.{to}", fid, {"from": frm, "version": row["version"] + 1},
                            request.state.request_id)
         new = await load(conn, fid)
-    return respond(new)
+    return respond(new, p.user_id)
 
 
 # ---- from a confirmed hazard Report ------------------------------------------------------------

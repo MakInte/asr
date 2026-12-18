@@ -1206,6 +1206,8 @@ components:
         identified_by: { type: string, format: uuid }
         resolved_by: { type: ['string', 'null'], format: uuid }
         verified_by: { type: ['string', 'null'], format: uuid }
+        identified_by_me: { type: boolean, description: 'the caller filed it' }
+        resolved_by_me: { type: boolean, description: 'the caller fixed it' }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
         distance_m: { type: number, description: 'only in `listHazardFlags`' }

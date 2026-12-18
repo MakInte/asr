@@ -94,11 +94,13 @@ def test_a_fault_is_filed_and_every_crew_in_the_org_sees_it_nearest_first(client
     flag = r.json()
     assert flag["status"] == "reported" and flag["version"] == 1 and r.headers["ETag"] == '"1"'
     assert flag["id"].startswith("flt_") and flag["resolved_by"] is None
+    assert flag["identified_by_me"] is True and flag["resolved_by_me"] is False
     far = file(finder, *offset(lon, lat, east_m=2_000), hazard_type="flooding").json()
     out = file(finder, *offset(lon, lat, east_m=20_000), hazard_type="broken_pole").json()
 
     seen = near(other_crew, *offset(lon, lat, north_m=10))
     assert [f["id"] for f in seen] == [flag["id"], far["id"]], "within 5 miles, nearest first"
+    assert seen[0]["identified_by_me"] is False, "another crew's view"
     assert 5 <= seen[0]["distance_m"] <= 15
     assert out["id"] in [f["id"] for f in near(other_crew, lon, lat, radius_m=25_000)]
     assert near(other_org, lon, lat) == []
