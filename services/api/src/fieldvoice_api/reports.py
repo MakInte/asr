@@ -21,7 +21,7 @@ from fieldvoice_core.review import GeoPoint, Report
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import audit
+from . import audit, faults
 from .auth import READ
 from .db import Database, Principal
 from .deps import db, require
@@ -183,6 +183,9 @@ async def confirm_report(rid: Rid, request: Request, if_match: IfMatch = None, i
             return report_response(row)
         new, _ = await save(conn, p, row, kind="confirmation", raw=raw, digest=digest, key=idem,
                             before=render(row), **changes)
+        if new["review_state"] in ("confirmed", "auto_accepted"):
+            # 14 T6.6: a confirmed hazard Report with a pin becomes a fault every crew sees.
+            await faults.flag_from_report(conn, p, new, request.state.request_id)
     return report_response(new)
 
 
