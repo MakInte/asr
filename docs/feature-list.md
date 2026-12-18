@@ -157,6 +157,7 @@ The middle column explains each feature in everyday terms.
 | Claude skills: `add-spatial-conditional`, `add-report-type`, `eval-geo-resolver` | Ready-made instructions that help an AI assistant add new Report types or location rules. | 🔭 `skills-draft/` |
 | Battery bench sampler and export | A special test build that measures how much battery a shift uses. | ✅ T1.10 |
 | Observability: end of speech → result latency (phone and API), upload queue lag, battery % per shift, to an OpenTelemetry collector | Measures how long Reports take to come back, how long uploads wait, and battery use per shift, with no recording content. | ✅ T5.18 |
+| Report a problem to support, with support's replies in the app | A "Report a problem" button sends what the worker writes, the app version, a cleaned-up recent log and how many uploads are waiting. Never recordings, transcripts or locations. Support answers from the admin tool and the reply shows in the app. | ✅ T6.21 |
 | Samsung battery-killer onboarding | Walks Samsung users through settings so the phone doesn't shut the app down to save battery. | 📋 T5.10 [HW] |
 | Battery mitigations (energy-gated keyword spotting), only if M1 measures over 15 % per shift | Ways to save battery, such as listening less when the phone is face-down. Only built if the battery tests show a problem. | 📋 T5.11 [HW] |
 | Remote wipe and `device_revoked`; reproducible builds and SBOM gates | Erasing a lost phone's data remotely, and checks that the app we ship is exactly the code we wrote. | 🔭 after M5 |
