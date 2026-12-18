@@ -62,6 +62,9 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import fieldvoice.capture.sdk.runtime.FaultApproachWatcher
+import fieldvoice.core.faults.WatchedFault
+import fieldvoice.sync.faults.FaultCatalog
 
 /**
  * THE capture service (08 §1.8, §8.1): a foreground service of type `microphone|location` that hosts
@@ -86,6 +89,8 @@ class CaptureService : Service(), CaptureHost {
     @Volatile private var inForeground = false
     /** Earcons, speech and haptics (T3.4), on their own thread. */
     private lateinit var feedback: AndroidFeedback
+    /** The approach alert's thread (T6.14); null before [onCreate] and after [onDestroy]. */
+    private var faultIo: java.util.concurrent.ExecutorService? = null
     /** Uploads during the shift (F4); created on the capture thread (it opens the encrypted database). */
     private var inService: InServiceUploader? = null
     /** F6: swipes of the ongoing notification in this shift (capture thread). */
@@ -173,7 +178,20 @@ class CaptureService : Service(), CaptureHost {
         val signals = SignalQueue()
         capture = CaptureSdk.micForTests?.invoke(rt.clock, signals::offer)
             ?: AndroidAudioCapture(this, rt.clock, onSignal = signals::offer)
-        val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p -> controller.onTrailPoint(p) }
+        // T6.14: the approach alert, on its own thread (it reads the fault cache from Room).
+        val watcher = FaultApproachWatcher(
+            openFaults = {
+                runBlocking { rt.faults.cachedOpen() }.map { WatchedFault(it.id, it.lat, it.lon, FaultCatalog.label(it.hazardType)) }
+            },
+            cue = { feedback.cue(it) },
+            verbose = { CaptureSdk.verboseFeedback },
+            log = { name, fields -> rt.config.telemetry.event(name, fields) },
+        )
+        faultIo = Executors.newSingleThreadExecutor { r -> Thread(r, "fv-fault-watch") }
+        val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p ->
+            controller.onTrailPoint(p)
+            faultIo?.execute { runCatching { watcher.onPoint(p.lat, p.lon) } }
+        }
         val review = voiceReview(rt)
         controller = CaptureController(
             capture = capture,
@@ -266,6 +284,8 @@ class CaptureService : Service(), CaptureHost {
         }
         bench?.stop()
         bench = null
+        faultIo?.shutdownNow()
+        faultIo = null
         feedback.shutdown(FEEDBACK_DRAIN_MS)
         wakeLock(false, 0)
         // Whatever the shift didn't finish uploading continues as WorkManager work (08 §3.5).

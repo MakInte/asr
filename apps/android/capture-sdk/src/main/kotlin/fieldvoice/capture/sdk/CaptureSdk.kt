@@ -132,6 +132,14 @@ import fieldvoice.sync.api.SupportQueueState
 import fieldvoice.sync.api.SupportTicket
 import fieldvoice.sync.api.SupportTicketList
 import fieldvoice.sync.support.SupportBundle
+import fieldvoice.sync.faults.FaultRepository
+import fieldvoice.sync.faults.FaultApi
+import fieldvoice.context.sensors.location.CurrentLocation
+import fieldvoice.context.sensors.location.LatLon
+import fieldvoice.core.faults.Position
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 
 /** What a vertical tells the SDK (08 §7, reduced to what T1.7 needs). */
 data class CaptureSdkConfig(
@@ -300,6 +308,11 @@ object CaptureSdk {
         /** `Settings.Global.BOOT_COUNT`: tells the read gate whether `elapsedRealtime` still counts from the contact. */
         private fun bootCount(): Int? =
             runCatching { android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT) }.getOrNull()
+
+        /** Nearby faults, cached in Room for offline use (T6.12). */
+        val faults: FaultRepository by lazy {
+            FaultRepository({ uploads.repo.faultCache() }, { config.readClient()?.let(FaultApi::of) })
+        }
 
         /** When an authenticated API call last succeeded (10 §6.6); the app's API clients record it. */
         val serverContact: ServerContact = FileServerContact(
@@ -830,6 +843,18 @@ object CaptureSdk {
             api.postSupportTicket(body)
         }
     }
+
+    /** Faults near the worker (plan 14 T6.12, T6.13): null before [configure]. */
+    val faults: FaultRepository? get() = runtime?.faults
+
+    /** One fresh position for the fault screen; null without permission or a fix within [timeoutMs]. */
+    suspend fun currentPosition(context: android.content.Context, timeoutMs: Long = 15_000): Position? =
+        withTimeoutOrNull(timeoutMs) {
+            suspendCancellableCoroutine<LatLon?> { cont ->
+                val cancel = CurrentLocation.request(context.applicationContext) { if (cont.isActive) cont.resume(it) }
+                cont.invokeOnCancellation { cancel() }
+            }
+        }?.let { Position(it.lat, it.lon, System.currentTimeMillis()) }
 
     /** The worker's support tickets with status and support's replies (T6.21). */
     suspend fun supportTickets(): ApiResult<SupportTicketList> {
