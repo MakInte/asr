@@ -217,3 +217,19 @@ data class MetricPointEntity(
     val attrsJson: String,
     val utcMs: Long,
 )
+
+/**
+ * Nearby faults as the server last listed them (plan 14 T6.12, 15 APP-FLT-2), so the fault screen works with
+ * no signal. [json] is the `HazardFlag` wire object; the columns are what the phone sorts and filters on.
+ * Replaced as a whole by each successful refresh.
+ */
+@Entity(tableName = "fault_cache")
+data class FaultCacheEntity(
+    @PrimaryKey val id: String,
+    val json: String,
+    val lat: Double,
+    val lon: Double,
+    val status: String,
+    val fetchedUtcMs: Long,
+)
+

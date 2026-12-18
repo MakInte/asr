@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import fieldvoice.core.model.session.EndReason
@@ -425,6 +426,28 @@ interface MetricPointDao {
     /** Keeps the newest [keep] rows: a phone offline for weeks drops its oldest measurements, never its reports. */
     @Query("DELETE FROM metric_point WHERE id NOT IN (SELECT id FROM metric_point ORDER BY id DESC LIMIT :keep)")
     suspend fun trim(keep: Int): Int
+}
+
+@Dao
+interface FaultCacheDao {
+    @Query("SELECT * FROM fault_cache")
+    suspend fun all(): List<FaultCacheEntity>
+
+    @Query("DELETE FROM fault_cache")
+    suspend fun clear()
+
+    @Upsert
+    suspend fun upsert(rows: List<FaultCacheEntity>)
+
+    /** One fault changed on this phone (a status move): keep the cache in step until the next refresh. */
+    @Upsert
+    suspend fun upsert(row: FaultCacheEntity)
+
+    @Transaction
+    suspend fun replaceAll(rows: List<FaultCacheEntity>) {
+        clear()
+        upsert(rows)
+    }
 }
 
 /** A count and the oldest row's creation time (null when there are none). */
