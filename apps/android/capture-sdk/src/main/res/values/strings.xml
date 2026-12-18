@@ -61,6 +61,8 @@
     <string name="fv_say_battery_low_paused">Battery low. Listening paused.</string>
     <!-- Interruptions (T3.5). -->
     <string name="fv_say_mic_blocked_toggle">The microphone is blocked in system settings. Listening paused.</string>
+    <!-- The approach alert (T6.14): the line is built in code, e.g. "Downed wire, about 500 feet ahead". -->
+    <string name="fv_say_fault_ahead">%1$s.</string>
     <string name="fv_say_paused_for">Listening paused for %1$s.</string>
     <string name="fv_say_paused_until_resume">Listening paused until you resume.</string>
     <string name="fv_say_paused">Listening is paused.</string>

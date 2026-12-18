@@ -228,6 +228,7 @@ class AndroidFeedback(
             else r.getQuantityString(R.plurals.fv_say_minutes, (s / 60).toInt(), (s / 60).toInt())
             return r.getString(R.string.fv_say_mic_lost_saved, dur)
         }
+        if (c.key == "fault_ahead") return r.getString(R.string.fv_say_fault_ahead, c.args["line"].orEmpty())
         if (c.key == "paused_for") {
             val min = (c.args["min"]?.toLongOrNull() ?: 0).toInt()
             return r.getString(R.string.fv_say_paused_for, r.getQuantityString(R.plurals.fv_say_minutes, min, min))
