@@ -64,6 +64,10 @@ def seeded(client, stub_client, pg, tmp_path_factory):
         r = stub_client.post(f"/api/v1/reports/{rpt['id']}/confirmations", headers={**s.read, "If-Match": f'"{rpt["version"]}"'},
                              json={"action": "confirm", "channel": "voice"})
         assert r.status_code == 200, r.text
+        r = client.post("/api/v1/support/tickets", headers=c.read, json={  # support_ticket (T6.21)
+            "description": "uploads stuck", "app_version": "0.1.0", "os_version": "35", "logs": [],
+            "queue": {"sessions_pending": 0, "chunks_pending": 0, "revisions_pending": 0, "metrics_pending": 0}})
+        assert r.status_code == 201, r.text
         out[org] = uuid.UUID(pg["orgs"][org])
     return out
 
