@@ -274,6 +274,8 @@ data class HazardFlag(
     val identifiedBy: String,
     val resolvedBy: String? = null,
     val verifiedBy: String? = null,
+    val identifiedByMe: Boolean = false,
+    val resolvedByMe: Boolean = false,
     val createdAt: String,
     val updatedAt: String,
     val distanceM: Double? = null,
