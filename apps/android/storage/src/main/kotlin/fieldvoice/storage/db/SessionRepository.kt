@@ -90,6 +90,9 @@ class SessionRepository(
     /** The phone's measurements until they are exported (T5.18). */
     val metrics: MetricStore = MetricStore(db.metrics())
 
+    /** The nearby-fault cache (T6.12). */
+    fun faultCache(): FaultCacheDao = db.faults()
+
     /** Upload-queue counts for "Report a problem" (T6.21): counts only, never which Session. */
     suspend fun queueCounts(): QueueCounts {
         val pending = sessions.pendingUpload()

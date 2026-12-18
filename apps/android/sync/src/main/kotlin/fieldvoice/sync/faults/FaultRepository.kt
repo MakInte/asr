@@ -82,6 +82,11 @@ class FaultRepository(
         return NearbyFaults(sorted(flags.filter { it.status.open || it.status == FaultStatus.REMEDIATED }, lat, lon), fresh = false, rows.minOfOrNull { it.fetchedUtcMs })
     }
 
+    /** The cached faults still to fix (red pins), for the approach alert (T6.14). No network. */
+    suspend fun cachedOpen(): List<HazardFlag> = dao().all()
+        .mapNotNull { runCatching { FieldVoiceJson.decodeFromString(HazardFlag.serializer(), it.json) }.getOrNull() }
+        .filter { it.status.open }
+
     suspend fun file(hazardType: String, severity: Severity, lat: Double, lon: Double, note: String? = null, confirmNew: Boolean = false): FileOutcome {
         val client = api() ?: return FileOutcome.Failed(ApiFailure.NoCredential)
         val body = HazardFlagCreate(hazardType, severity, point(lat, lon), note?.takeIf { it.isNotBlank() }, confirmNew.takeIf { it })
