@@ -396,4 +396,56 @@ class ApiClientTest {
         assertEquals("fixed on our side", list.value.tickets.single().replies.single().message)
         assertEquals("GET", taken().method)
     }
+
+    private fun flagJson(status: String = "reported", version: Int = 1) =
+        """{"id":"flt_${"a".repeat(32)}","version":$version,"hazard_type":"wire_down_unguarded","severity":"high",""" +
+            """"status":"$status","point":{"type":"Point","coordinates":[-87.6,41.9]},"identified_by":"u-1",""" +
+            """"created_at":"2026-12-17T10:00:00+00:00","updated_at":"2026-12-17T10:00:00+00:00","distance_m":12.5}"""
+
+    @Test fun `faults are filed, listed near a point and moved with the read token`() {
+        val point = fieldvoice.core.model.review.GeoPoint("Point", listOf(-87.6, 41.9))
+        respond(201, flagJson(), "application/json", "ETag" to "\"1\"")
+        val made = read.createHazardFlag(HazardFlagCreate("wire_down_unguarded", fieldvoice.core.model.review.Severity.HIGH, point), "k-1")
+        assertIs<ApiResult.Ok<HazardFlag>>(made)
+        assertEquals(FaultStatus.REPORTED, made.value.status)
+        assertEquals(41.9, made.value.lat)
+        taken().let {
+            assertEquals("/api/v1/hazard-flags", it.url.encodedPath)
+            assertEquals("k-1", it.headers["Idempotency-Key"])
+            assertEquals("Bearer read-token", it.headers["Authorization"])
+            val sent = Json.parseToJsonElement(it.body!!.utf8()).jsonObject
+            assertEquals(setOf("hazard_type", "severity", "point"), sent.keys, "no confirm_new unless asked")
+        }
+
+        respond(200, """{"flags":[${flagJson("remediated")}]}""")
+        val list = read.listHazardFlags(41.9, -87.6)
+        assertIs<ApiResult.Ok<HazardFlagList>>(list)
+        assertEquals(FaultStatus.REMEDIATED, list.value.flags.single().status)
+        assertEquals(12.5, list.value.flags.single().distanceM)
+        taken().let {
+            assertEquals("GET", it.method)
+            assertEquals("41.9", it.url.queryParameter("lat"))
+            assertEquals("-87.6", it.url.queryParameter("lon"))
+            assertNull(it.url.queryParameter("radius_m"))
+        }
+
+        respond(200, flagJson("in_progress", 2))
+        val moved = read.transitionHazardFlag("flt_${"a".repeat(32)}", reportEtag(1), HazardFlagTransition(FaultStatus.IN_PROGRESS))
+        assertIs<ApiResult.Ok<HazardFlag>>(moved)
+        taken().let {
+            assertEquals("/api/v1/hazard-flags/flt_${"a".repeat(32)}/transitions", it.url.encodedPath)
+            assertEquals("\"1\"", it.headers["If-Match"])
+            assertEquals("""{"to":"in_progress"}""", it.body!!.utf8())
+        }
+    }
+
+    @Test fun `a possible duplicate comes back with the existing faults`() {
+        respond(409, """{"type":"https://errors.fieldvoice.invalid/possible_duplicate","title":"t","status":409,""" +
+            """"code":"possible_duplicate","existing":[${flagJson()}]}""", "application/problem+json")
+        val point = fieldvoice.core.model.review.GeoPoint("Point", listOf(-87.6, 41.9))
+        val r = read.createHazardFlag(HazardFlagCreate("wire_down_unguarded", fieldvoice.core.model.review.Severity.HIGH, point))
+        assertIs<ApiFailure.Http>(r)
+        assertEquals("possible_duplicate", r.problem?.code)
+        assertEquals(1, r.problem?.existing?.size)
+    }
 }

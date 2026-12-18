@@ -34,6 +34,10 @@ data class Problem(
     val report: JsonObject? = null,
     val reason: String? = null,
     val installId: String? = null,
+    /** 409 `possible_duplicate` on `createHazardFlag` (T6.37): the open faults of that type within 150 ft. */
+    val existing: List<HazardFlag>? = null,
+    /** 412 `version_conflict` on `transitionHazardFlag`: the fault as it is now. */
+    val flag: HazardFlag? = null,
 )
 
 /** The server's view of a Session (`Session`), not the review bundle's `SessionState`. */
@@ -236,3 +240,78 @@ data class SupportReply(val at: String, val message: String)
 
 @Serializable
 data class SupportTicketList(val tickets: List<SupportTicket>)
+
+// ---- faults (plan 14 T6.6, T6.12, T6.13) ---------------------------------------------------------
+
+/** A fault's status (15 §3.5). [wire] is the API's spelling. */
+@Serializable
+enum class FaultStatus(val wire: String) {
+    @SerialName("reported") REPORTED("reported"),
+    @SerialName("assigned") ASSIGNED("assigned"),
+    @SerialName("in_progress") IN_PROGRESS("in_progress"),
+    @SerialName("remediated") REMEDIATED("remediated"),
+    @SerialName("verified") VERIFIED("verified"),
+    @SerialName("cancelled") CANCELLED("cancelled"),
+    @SerialName("duplicate") DUPLICATE("duplicate"),
+    ;
+
+    /** A red pin: still to be fixed. */
+    val open: Boolean get() = this == REPORTED || this == ASSIGNED || this == IN_PROGRESS
+}
+
+/** `HazardFlag`: a fault, with [distanceM] in lists and [history] when read alone. */
+@Serializable
+data class HazardFlag(
+    val id: String,
+    val version: Int,
+    val hazardType: String,
+    val severity: Severity,
+    val status: FaultStatus,
+    val point: GeoPoint,
+    val note: String? = null,
+    val reportId: String? = null,
+    val duplicateOf: String? = null,
+    val identifiedBy: String,
+    val resolvedBy: String? = null,
+    val verifiedBy: String? = null,
+    val createdAt: String,
+    val updatedAt: String,
+    val distanceM: Double? = null,
+    val history: List<HazardFlagChange> = emptyList(),
+) {
+    val lon: Double get() = point.coordinates[0]
+    val lat: Double get() = point.coordinates[1]
+}
+
+@Serializable
+data class HazardFlagChange(
+    val version: Int,
+    val from: FaultStatus? = null,
+    val to: FaultStatus,
+    val actor: String,
+    val at: String,
+    val point: GeoPoint? = null,
+    val note: String? = null,
+)
+
+@Serializable
+data class HazardFlagList(val flags: List<HazardFlag>)
+
+/** `HazardFlagCreate`. [confirmNew]: the worker said no to "Add to the existing report?". */
+@Serializable
+data class HazardFlagCreate(
+    val hazardType: String,
+    val severity: Severity,
+    val point: GeoPoint,
+    val note: String? = null,
+    val confirmNew: Boolean? = null,
+)
+
+/** `HazardFlagTransition`: [duplicateOf] with, and only with, [FaultStatus.DUPLICATE]. */
+@Serializable
+data class HazardFlagTransition(
+    val to: FaultStatus,
+    val point: GeoPoint? = null,
+    val duplicateOf: String? = null,
+    val note: String? = null,
+)

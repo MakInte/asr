@@ -95,6 +95,54 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         { ApiResult.Ok(core.decode(it, SupportTicketList.serializer()), it.code) },
     )
 
+    /**
+     * Files a fault (T6.6). 201 with the fault; 409 `possible_duplicate` carries `Problem.existing` (T6.37),
+     * after which the worker either opens that one or files again with `confirmNew`.
+     */
+    @ApiOperation("createHazardFlag")
+    fun createHazardFlag(request: HazardFlagCreate, idempotencyKey: String? = null): ApiResult<HazardFlag> = core.exchange(
+        {
+            url(core.url("hazard-flags")).post(core.json(request, HazardFlagCreate.serializer()))
+            idempotencyKey?.let { header("Idempotency-Key", it) }
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, HazardFlag.serializer()), it.code, it.header("ETag")) },
+    )
+
+    /** Faults within [radiusM] of a point, nearest first (T6.12; the server's default is 5 miles). */
+    @ApiOperation("listHazardFlags")
+    fun listHazardFlags(lat: Double, lon: Double, radiusM: Double? = null, includeClosed: Boolean = false): ApiResult<HazardFlagList> =
+        core.exchange(
+            {
+                val u = core.url("hazard-flags").newBuilder()
+                    .addQueryParameter("lat", lat.toString()).addQueryParameter("lon", lon.toString())
+                radiusM?.let { u.addQueryParameter("radius_m", it.toString()) }
+                if (includeClosed) u.addQueryParameter("include_closed", "true")
+                url(u.build()).get()
+            },
+            { it },
+            { ApiResult.Ok(core.decode(it, HazardFlagList.serializer()), it.code) },
+        )
+
+    @ApiOperation("getHazardFlag")
+    fun getHazardFlag(fid: String): ApiResult<HazardFlag> = core.exchange(
+        { url(core.url("hazard-flags", fid)).get() },
+        { it },
+        { ApiResult.Ok(core.decode(it, HazardFlag.serializer()), it.code, it.header("ETag")) },
+    )
+
+    /** Moves a fault (T6.13). A stale [ifMatch] is 412 with `Problem.flag`; a refused move 409 or 403. */
+    @ApiOperation("transitionHazardFlag")
+    fun transitionHazardFlag(fid: String, ifMatch: String, request: HazardFlagTransition, idempotencyKey: String? = null): ApiResult<HazardFlag> =
+        core.exchange(
+            {
+                url(core.url("hazard-flags", fid, "transitions")).post(core.json(request, HazardFlagTransition.serializer()))
+                versioned(ifMatch, idempotencyKey)
+            },
+            { it },
+            { ApiResult.Ok(core.decode(it, HazardFlag.serializer()), it.code, it.header("ETag")) },
+        )
+
     private fun Request.Builder.versioned(ifMatch: String, idempotencyKey: String?) {
         header("If-Match", ifMatch)
         idempotencyKey?.let { header("Idempotency-Key", it) }
