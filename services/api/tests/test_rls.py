@@ -68,6 +68,11 @@ def seeded(client, stub_client, pg, tmp_path_factory):
             "description": "uploads stuck", "app_version": "0.1.0", "os_version": "35", "logs": [],
             "queue": {"sessions_pending": 0, "chunks_pending": 0, "revisions_pending": 0, "metrics_pending": 0}})
         assert r.status_code == 201, r.text
+        # hazard_flag and hazard_flag_revision (T6.6), then a move so both tables have changed rows
+        r = client.post("/api/v1/hazard-flags", headers=c.read, json={
+            "hazard_type": "flooding", "severity": "low", "point": {"type": "Point", "coordinates": [-100.5, 35.5]},
+            "confirm_new": True})
+        assert r.status_code == 201, r.text
         out[org] = uuid.UUID(pg["orgs"][org])
     return out
 

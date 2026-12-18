@@ -447,17 +447,22 @@ READ_BODIES = {
     "confirmReport": lambda: {"action": "confirm", "channel": "voice"},
     "reviseReport": lambda: {"ops": []},
     "postSupportTicket": lambda: json.loads((SCHEMAS / "examples" / "support-ticket.json").read_text()),
+    "createHazardFlag": lambda: {"hazard_type": "flooding", "severity": "low",
+                                 "point": {"type": "Point", "coordinates": [-100.0, 35.0]}, "confirm_new": True},
+    "transitionHazardFlag": lambda: {"to": "in_progress"},
 }
 
 
 def concrete(path: str, sid: str, device: str) -> str:
     return (path.replace("{sid}", sid).replace("{id}", device).replace("{rid}", "rpt_1")
-            .replace("{seq}", "1").replace("{part}", "1").replace("{batch_id}", ulid()))
+            .replace("{fid}", "flt_" + "0" * 32).replace("{seq}", "1").replace("{part}", "1").replace("{batch_id}", ulid()))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
     assert set(READ_ONLY_OPERATIONS) == {"getSession", "getSessionResult", "registerDevice", "putPushToken",
-                                         "confirmReport", "reviseReport", "postSupportTicket", "listSupportTickets"}
+                                         "confirmReport", "reviseReport", "postSupportTicket", "listSupportTickets",
+                                         "createHazardFlag", "listHazardFlags", "getHazardFlag",
+                                         "transitionHazardFlag"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
