@@ -125,6 +125,13 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import fieldvoice.core.telemetry.RecentLogTelemetry
+import fieldvoice.sync.api.ApiFailure
+import fieldvoice.sync.api.ApiResult
+import fieldvoice.sync.api.SupportQueueState
+import fieldvoice.sync.api.SupportTicket
+import fieldvoice.sync.api.SupportTicketList
+import fieldvoice.sync.support.SupportBundle
 
 /** What a vertical tells the SDK (08 §7, reduced to what T1.7 needs). */
 data class CaptureSdkConfig(
@@ -798,6 +805,38 @@ object CaptureSdk {
     fun reviewQueue(): Flow<QueueSnapshot> {
         val rt = runtime ?: return flowOf(QueueSnapshot(emptyList(), null))
         return flow { emitAll(rt.uploads.screen.queue()) }.flowOn(Dispatchers.IO)
+    }
+
+    /**
+     * "Report a problem" (T6.21): the worker's [description], app and Android versions, the newest redacted
+     * log lines (when [CaptureSdkConfig.telemetry] is a [RecentLogTelemetry]) and
+     * upload-queue counts, posted with the read client. Never audio, transcripts or locations.
+     */
+    suspend fun reportProblem(description: String): ApiResult<SupportTicket> {
+        val rt = runtime ?: return ApiFailure.NoCredential
+        return withContext(Dispatchers.IO) {
+            val c = rt.uploads.repo.queueCounts()
+            val now = System.currentTimeMillis()
+            val queue = SupportQueueState(
+                c.sessions, c.chunks, c.revisions, c.metrics,
+                c.oldestPendingUtcMs?.let { ((now - it) / 1000).coerceAtLeast(0) },
+            )
+            val lines = (rt.config.telemetry as? RecentLogTelemetry)?.recent().orEmpty()
+            val body = SupportBundle.build(
+                description, rt.config.tool.version, android.os.Build.VERSION.SDK_INT, lines, queue,
+                DefaultRedactor,
+            )
+            val api = rt.config.readClient() ?: return@withContext ApiFailure.NoCredential
+            api.postSupportTicket(body)
+        }
+    }
+
+    /** The worker's support tickets with status and support's replies (T6.21). */
+    suspend fun supportTickets(): ApiResult<SupportTicketList> {
+        val rt = runtime ?: return ApiFailure.NoCredential
+        return withContext(Dispatchers.IO) {
+            rt.config.readClient()?.listSupportTickets() ?: ApiFailure.NoCredential
+        }
     }
 
     /** One report for the review screen, with the worker's unsent edits on it; null once it is gone. */
