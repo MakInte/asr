@@ -79,6 +79,22 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
             { ApiResult.Ok(core.decode(it, RevisionAccepted.serializer()), it.code, it.header("ETag")) },
         )
 
+    /** "Report a problem" (T6.21): 201 with the stored ticket; 422 if the API refuses its shape. */
+    @ApiOperation("postSupportTicket")
+    fun postSupportTicket(request: SupportTicketRequest): ApiResult<SupportTicket> = core.exchange(
+        { url(core.url("support", "tickets")).post(core.json(request, SupportTicketRequest.serializer())) },
+        { it },
+        { ApiResult.Ok(core.decode(it, SupportTicket.serializer()), it.code) },
+    )
+
+    /** The worker's own tickets, newest first, with status and support's replies (T6.21). */
+    @ApiOperation("listSupportTickets")
+    fun listSupportTickets(): ApiResult<SupportTicketList> = core.exchange(
+        { url(core.url("support", "tickets")).get() },
+        { it },
+        { ApiResult.Ok(core.decode(it, SupportTicketList.serializer()), it.code) },
+    )
+
     private fun Request.Builder.versioned(ifMatch: String, idempotencyKey: String?) {
         header("If-Match", ifMatch)
         idempotencyKey?.let { header("Idempotency-Key", it) }

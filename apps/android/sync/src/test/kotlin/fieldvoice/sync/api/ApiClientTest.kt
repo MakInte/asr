@@ -375,4 +375,25 @@ class ApiClientTest {
             assertEquals("""{"fcm_token":"fcm-abc"}""", it.body!!.utf8())
         }
     }
+
+    @Test fun `support tickets go up and come back with the read token`() {
+        respond(201, """{"id":"t-1","status":"open","description":"stuck","created_at":"2026-12-17T10:00:00+00:00","replies":[]}""")
+        val req = SupportTicketRequest("stuck", "0.1.0", "35", listOf("upload_failed status=503"), SupportQueueState(1, 2, 0, 0))
+        val made = read.postSupportTicket(req)
+        assertIs<ApiResult.Ok<SupportTicket>>(made)
+        assertEquals("open", made.value.status)
+        taken().let {
+            assertEquals("POST", it.method)
+            assertEquals("/api/v1/support/tickets", it.url.encodedPath)
+            assertEquals("Bearer read-token", it.headers["Authorization"])
+            val sent = Json.parseToJsonElement(it.body!!.utf8()).jsonObject
+            assertEquals(setOf("description", "app_version", "os_version", "logs", "queue"), sent.keys)
+        }
+        respond(200, """{"tickets":[{"id":"t-1","status":"answered","description":"stuck","created_at":"2026-12-17T10:00:00+00:00",""" +
+            """"replies":[{"at":"2026-12-17T11:00:00+00:00","message":"fixed on our side"}]}]}""")
+        val list = read.listSupportTickets()
+        assertIs<ApiResult.Ok<SupportTicketList>>(list)
+        assertEquals("fixed on our side", list.value.tickets.single().replies.single().message)
+        assertEquals("GET", taken().method)
+    }
 }

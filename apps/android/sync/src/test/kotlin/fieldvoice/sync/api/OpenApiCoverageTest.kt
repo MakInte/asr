@@ -33,7 +33,8 @@ class OpenApiCoverageTest {
 
     @Test fun `spec parses to the T0_7 slice`() {
         // 14 + putDraft (T5.17) + postMetrics (T5.18) + cancelSession + discardSession (red team, round 2)
-        assertEquals(18, operations.size, operations.keys.toString())
+        // + postSupportTicket + listSupportTickets (T6.21)
+        assertEquals(20, operations.size, operations.keys.toString())
         assertTrue("discardSession" in operations && operations.getValue("discardSession"), "discardSession takes the upload scope")
     }
 

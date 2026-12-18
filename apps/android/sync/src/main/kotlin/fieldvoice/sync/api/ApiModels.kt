@@ -200,3 +200,39 @@ sealed interface RevisionOp {
 @Serializable data class RevisionRequest(val ops: List<RevisionOp>, val reason: String? = null)
 
 @Serializable data class RevisionAccepted(val revisionId: String, val version: Int, val rerun: String? = null)
+
+/** `postSupportTicket` (T6.21), support-ticket.schema.json. Build it with `fieldvoice.sync.support.SupportBundle`. */
+@Serializable
+data class SupportTicketRequest(
+    val description: String,
+    val appVersion: String,
+    val osVersion: String,
+    val logs: List<String>,
+    val queue: SupportQueueState,
+)
+
+/** Upload-queue counts for support; counts only, never which Session. */
+@Serializable
+data class SupportQueueState(
+    val sessionsPending: Int,
+    val chunksPending: Int,
+    val revisionsPending: Int,
+    val metricsPending: Int,
+    val oldestPendingAgeS: Long? = null,
+)
+
+/** A ticket as the worker sees it: status and support's replies (openapi `SupportTicket`). */
+@Serializable
+data class SupportTicket(
+    val id: String,
+    val status: String,
+    val description: String,
+    val createdAt: String,
+    val replies: List<SupportReply> = emptyList(),
+)
+
+@Serializable
+data class SupportReply(val at: String, val message: String)
+
+@Serializable
+data class SupportTicketList(val tickets: List<SupportTicket>)
