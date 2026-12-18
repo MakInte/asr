@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fieldvoice.example.invalid/schemas/support-ticket.schema.json",
+  "title": "Support ticket",
+  "description": "T6.21: what the phone sends when the worker taps \"Report a problem\". The worker's own description, the app and Android versions, the last lines of the phone's own log (already redacted on the phone by the T2.10 Redactor), and counts from the upload queue. Closed on purpose: there is no field for audio, a transcript, a location, a Session ID or a device ID, and the API refuses unknown keys. The log lines are TelemetryFormat lines (`name k=v ...`), which the phone redacts again before sending.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["description", "app_version", "os_version", "logs", "queue"],
+  "properties": {
+    "description": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "What went wrong, in the worker's words" },
+    "app_version": { "type": "string", "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$" },
+    "os_version": { "type": "string", "pattern": "^[1-9][0-9]{1,2}$", "description": "The Android API level" },
+    "logs": {
+      "type": "array",
+      "maxItems": 200,
+      "items": { "type": "string", "maxLength": 2000 },
+      "description": "The newest redacted log lines, oldest first"
+    },
+    "queue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sessions_pending", "chunks_pending", "revisions_pending", "metrics_pending"],
+      "properties": {
+        "sessions_pending": { "type": "integer", "minimum": 0, "description": "Sealed or recording Sessions not yet finalized at the server" },
+        "chunks_pending": { "type": "integer", "minimum": 0, "description": "Audio chunks not yet uploaded" },
+        "revisions_pending": { "type": "integer", "minimum": 0, "description": "Report confirmations and revisions in the outbox" },
+        "metrics_pending": { "type": "integer", "minimum": 0, "description": "Metric measurements not yet exported (T5.18)" },
+        "oldest_pending_age_s": { "type": "integer", "minimum": 0, "description": "Age of the oldest pending upload, when there is one" }
+      }
+    }
+  }
+}

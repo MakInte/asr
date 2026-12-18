@@ -46,6 +46,8 @@ EXPECTED = {
     ("post", "/reports/{rid}/confirmations"): "confirmReport",
     ("post", "/reports/{rid}/revisions"): "reviseReport",
     ("post", "/telemetry/metrics"): "postMetrics",  # the phone's metrics, content-free (T5.18)
+    ("post", "/support/tickets"): "postSupportTicket",  # report a problem, content-free (T6.21)
+    ("get", "/support/tickets"): "listSupportTickets",  # the worker's tickets and support's replies (T6.21)
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

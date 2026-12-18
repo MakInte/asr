@@ -35,6 +35,7 @@ tags:
   - name: devices
   - name: reports
   - name: telemetry
+  - name: support
 
 paths:
   /sessions/{sid}:
@@ -751,6 +752,57 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /support/tickets:
+    post:
+      operationId: postSupportTicket
+      security:
+        - oidc: [read]
+      tags: [support]
+      summary: Report a problem to support
+      description: |
+        Plan T6.21. The worker's description of a problem, the app and Android versions, the phone's
+        newest log lines (redacted on the phone) and upload-queue counts, as support-ticket.schema.json.
+        Closed to content: never audio, a transcript, a location or an ID. Unknown keys are 422
+        `schema_invalid_fields`. The ticket starts `open`; support answers with `fieldvoice-admin
+        support-reply`, which the worker sees in `listSupportTickets`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: './support-ticket.schema.json'
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportTicket' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listSupportTickets
+      security:
+        - oidc: [read]
+      tags: [support]
+      summary: The caller's own support tickets, newest first, with support's replies
+      description: |
+        Plan T6.21. Only the caller's tickets (author only); at most the 50 newest. Each carries its status
+        and support's replies, but not the logs or queue counts the phone sent.
+      responses:
+        '200':
+          description: The caller's tickets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SupportTicketList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -954,6 +1006,29 @@ components:
         sha256: { $ref: '#/components/schemas/Sha256Hex' }
         words: { type: integer, minimum: 0 }
         received_at: { type: string, format: date-time }
+
+    SupportTicket:
+      type: object
+      required: [id, status, description, created_at, replies]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [open, answered, closed] }
+        description: { type: string }
+        created_at: { type: string, format: date-time }
+        replies:
+          type: array
+          items:
+            type: object
+            required: [at, message]
+            properties:
+              at: { type: string, format: date-time }
+              message: { type: string }
+
+    SupportTicketList:
+      type: object
+      required: [tickets]
+      properties:
+        tickets: { type: array, items: { $ref: '#/components/schemas/SupportTicket' } }
 
     MetricsReceipt:
       type: object

@@ -23,7 +23,7 @@ def validator(name: str) -> Draft202012Validator:
 
 
 SCHEMAS = ["session-event", "session-manifest", "session-open", "trail-point", "review-bundle", "draft-transcript",
-           "phone-metrics"]
+           "phone-metrics", "support-ticket"]
 
 
 @pytest.mark.parametrize("name", SCHEMAS)
@@ -255,3 +255,34 @@ def test_bad_phone_metrics_fail(mutate):
     bad = copy.deepcopy(PHONE_METRICS)
     mutate(bad)
     assert list(validator("phone-metrics").iter_errors(bad)), "should be invalid"
+
+
+# ---- support ticket (T6.21) -------------------------------------------------------------------
+
+SUPPORT_TICKET = json.loads((EXAMPLES / "support-ticket.json").read_text())
+
+
+def test_support_ticket_example_validates():
+    validator("support-ticket").validate(SUPPORT_TICKET)
+
+
+@pytest.mark.parametrize("mutate", [
+    # No room for content or identity: unknown keys are refused at the top and in the queue counts.
+    lambda t: t.__setitem__("transcript", "pole down on Main"),
+    lambda t: t.__setitem__("audio", "ZkxhQw=="),
+    lambda t: t.__setitem__("location", {"lat": 40.0, "lon": -105.0}),
+    lambda t: t.__setitem__("session_id", "01JF3Z8Q4K7M2N5P8R1S3T6V9W"),
+    lambda t: t.__setitem__("device_id", "abc"),
+    lambda t: t["queue"].__setitem__("last_session", "01JF3Z8Q4K7M2N5P8R1S3T6V9W"),
+    lambda t: t["logs"].append({"line": "structured"}),
+    lambda t: t.__setitem__("logs", ["x"] * 201),
+    lambda t: t.__setitem__("description", ""),
+    lambda t: t.__setitem__("app_version", "0.1.0 built by Sam"),
+    lambda t: t.__setitem__("os_version", "Android 15"),
+    lambda t: t["queue"].__setitem__("chunks_pending", -1),
+    lambda t: t.pop("queue"),
+])
+def test_bad_support_ticket_fails(mutate):
+    bad = copy.deepcopy(SUPPORT_TICKET)
+    mutate(bad)
+    assert list(validator("support-ticket").iter_errors(bad)), "should be invalid"

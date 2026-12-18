@@ -1,0 +1,17 @@
+{
+  "description": "Uploads stuck since this morning, the banner says waiting for network but I have signal.",
+  "app_version": "0.1.0",
+  "os_version": "35",
+  "logs": [
+    "upload_failed status=503 attempt=3",
+    "upload_retry_scheduled delay_s=120",
+    "auth_refresh ok=true slot=UPLOAD"
+  ],
+  "queue": {
+    "sessions_pending": 2,
+    "chunks_pending": 14,
+    "revisions_pending": 1,
+    "metrics_pending": 6,
+    "oldest_pending_age_s": 5400
+  }
+}
