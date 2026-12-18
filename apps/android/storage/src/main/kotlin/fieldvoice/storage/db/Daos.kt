@@ -14,6 +14,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SessionDao {
+    /** Sessions not yet finalized at the server, and when the oldest was made (T6.21: counts for support). */
+    @Query("SELECT COUNT(*) AS n, MIN(createdUtcMs) AS oldestUtcMs FROM session WHERE status IN ('RECORDING','CLOSING','SEALED','UPLOADING')")
+    suspend fun pendingUpload(): PendingCount
+
     /** Returns -1 if the row already exists (Session creation is idempotent). */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insert(s: SessionEntity): Long
@@ -192,6 +196,10 @@ interface ChunkDao {
     @Query("SELECT * FROM audio_chunk WHERE sessionId = :id AND status = 'ENCODED' ORDER BY seq")
     suspend fun pendingUpload(id: String): List<AudioChunkEntity>
 
+    /** Chunks written but not yet uploaded (T6.21: counts for support). */
+    @Query("SELECT COUNT(*) FROM audio_chunk WHERE status IN ('PART_CLOSED','ENCODED')")
+    suspend fun notUploaded(): Int
+
     @Query("SELECT * FROM audio_chunk WHERE status = 'PART_CLOSED'")
     suspend fun unencoded(): List<AudioChunkEntity>
 
@@ -290,6 +298,9 @@ interface ReportDao {
 interface RevisionDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun enqueue(r: RevisionOutboxEntity): Long
+
+    @Query("SELECT COUNT(*) FROM revision_outbox WHERE status IN ('PENDING','SENDING')")
+    suspend fun pendingCount(): Int
 
     @Query("SELECT * FROM revision_outbox WHERE status IN ('PENDING','SENDING') ORDER BY createdUtcMs")
     suspend fun pending(): List<RevisionOutboxEntity>
@@ -415,3 +426,6 @@ interface MetricPointDao {
     @Query("DELETE FROM metric_point WHERE id NOT IN (SELECT id FROM metric_point ORDER BY id DESC LIMIT :keep)")
     suspend fun trim(keep: Int): Int
 }
+
+/** A count and the oldest row's creation time (null when there are none). */
+data class PendingCount(val n: Int, val oldestUtcMs: Long?)

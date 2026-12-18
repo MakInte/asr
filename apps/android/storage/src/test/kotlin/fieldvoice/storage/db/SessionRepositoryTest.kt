@@ -78,6 +78,19 @@ open class SessionRepositoryTest {
         assertTrue(repo.get(u.id)!!.serverAcked)
     }
 
+    @Test fun `queue counts cover what has not reached the server, and nothing else`(): Unit = runBlocking {
+        assertEquals(QueueCounts(0, 0, 0, 0, null), repo.queueCounts())
+        val first = recording(created = clock() - 60_000)
+        recording()
+        val done = recording()
+        assertTrue(repo.transition(done.id, setOf(RECORDING), TRASHED, SessionPatch()))
+        for ((seq, st) in listOf(ChunkStatus.ENCODED, ChunkStatus.PART_CLOSED, ChunkStatus.UPLOADED).withIndex()) {
+            db.chunks().upsert(AudioChunkEntity(first.id, seq + 1, 1, seq * 16_000L, 16_000, st))
+        }
+        val counts = repo.queueCounts()
+        assertEquals(QueueCounts(2, 2, 0, 0, first.createdUtcMs), counts)
+    }
+
     @Test fun `create is idempotent and must start RECORDING`(): Unit = runBlocking {
         val s = recording()
         assertFalse(repo.createRecording(s.copy(micRoute = "bt_sco")))

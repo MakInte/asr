@@ -90,6 +90,12 @@ class SessionRepository(
     /** The phone's measurements until they are exported (T5.18). */
     val metrics: MetricStore = MetricStore(db.metrics())
 
+    /** Upload-queue counts for "Report a problem" (T6.21): counts only, never which Session. */
+    suspend fun queueCounts(): QueueCounts {
+        val pending = sessions.pendingUpload()
+        return QueueCounts(pending.n, chunks.notUploaded(), db.revisions().pendingCount(), metrics.count(), pending.oldestUtcMs)
+    }
+
     /** Inserts a RECORDING row. Returns false if the Session already exists (idempotent restart). */
     suspend fun createRecording(row: SessionEntity): Boolean {
         require(row.status == SessionStatus.RECORDING) { "a new Session starts RECORDING, not ${row.status}" }
@@ -656,4 +662,13 @@ data class QueueRows(
     val reports: List<ReportEntity>,
     val revisions: List<RevisionOutboxEntity>,
     val drafts: List<DraftText> = emptyList(),
+)
+
+/** See [SessionRepository.queueCounts]. */
+data class QueueCounts(
+    val sessions: Int,
+    val chunks: Int,
+    val revisions: Int,
+    val metrics: Int,
+    val oldestPendingUtcMs: Long?,
 )
