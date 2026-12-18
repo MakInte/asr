@@ -7,6 +7,8 @@ import fieldvoice.app.fieldcrew.devtools.DevTools
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.CaptureSdkConfig
 import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.core.telemetry.RecentLogTelemetry
+import fieldvoice.security.LogcatTelemetry
 import fieldvoice.ui.widget.ShiftWidgetUpdater
 
 @HiltAndroidApp
@@ -29,6 +31,8 @@ class FieldCrewApp : Application() {
                 readClient = { AuthGraph.get(this).clients.read },
                 // Bench build only (T1.10, 08 §9.4): the 5-min battery sampler. Null in debug and release.
                 bench = DevTools.bench,
+                // T6.21: keeps the newest redacted log lines for "Report a problem"; logcat as before.
+                telemetry = RecentLogTelemetry(LogcatTelemetry()),
             ),
         )
         ShiftWidgetUpdater.install(this)

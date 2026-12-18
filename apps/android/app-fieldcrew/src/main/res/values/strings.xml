@@ -116,4 +116,21 @@
     <string name="gate_try_now">Try now</string>
     <string name="gate_capture_continues">Recording and sending reports keep working.</string>
     <string name="gate_back">Back</string>
+    <!-- Report a problem (T6.21) -->
+    <string name="support_open">Report a problem</string>
+    <string name="support_title">Report a problem</string>
+    <string name="support_what_is_sent">Support gets what you write, the app and Android versions, the app\'s recent log with names, places and IDs removed, and how many uploads are waiting. Never recordings, transcripts or locations.</string>
+    <string name="support_describe">What went wrong?</string>
+    <string name="support_send">Send to support</string>
+    <string name="support_sent">Sent. Support\'s reply will show here.</string>
+    <string name="support_sign_in">Sign in first, then send again.</string>
+    <string name="support_failed">Couldn\'t send. Check the connection and try again.</string>
+    <string name="support_your_tickets">Your reports</string>
+    <string name="support_no_tickets">No reports yet.</string>
+    <string name="support_tickets_unavailable">Your reports can\'t be loaded right now.</string>
+    <string name="support_refresh">Check for replies</string>
+    <string name="support_status_open">Waiting for support</string>
+    <string name="support_status_answered">Support replied</string>
+    <string name="support_status_closed">Closed</string>
+    <string name="support_reply">Support: %1$s</string>
 </resources>

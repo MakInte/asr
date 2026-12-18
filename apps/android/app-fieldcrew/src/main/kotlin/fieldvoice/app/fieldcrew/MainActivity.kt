@@ -130,7 +130,9 @@ class MainActivity : ComponentActivity() {
                 Route.Queue -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { QueueRoute(go, it) }
                 is Route.Review -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { ReviewRoute(route, go, it) }
                 // The shift and its buttons first, then the way to the reports (T4.6).
-                Route.Home -> Home(modifier, onReports = { go(Route.Queue) })
+                // T6.21: not behind the read gate, so a worker locked out by a fault can still report it.
+                Route.Support -> SupportRoute(go, modifier)
+                Route.Home -> Home(modifier, onReports = { go(Route.Queue) }, onSupport = { go(Route.Support) })
             }
         } else {
             Onboard(plan, step, modifier)
@@ -216,7 +218,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Home(modifier: Modifier, onReports: () -> Unit) {
+    private fun Home(modifier: Modifier, onReports: () -> Unit, onSupport: () -> Unit) {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
@@ -355,6 +357,9 @@ class MainActivity : ComponentActivity() {
             afterActions = {
                 ReportsButton(queue.needsReview.size, onReports)
                 SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
+                OutlinedButton(onClick = onSupport, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                    Text(stringResource(R.string.support_open))
+                }
             },
             highContrast = highContrast.value,
             onHighContrast = { on ->
