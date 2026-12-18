@@ -19,7 +19,7 @@ class FaultApproachWatcherTest {
     private val fault = WatchedFault("f1", north(300.0), lon0, "Downed wire")
 
     private fun watcher() = FaultApproachWatcher(
-        openFaults = { loads++; listOf(fault) }, cue = { cues += it }, verbose = { verbose }, nowMs = { now }, reloadMs = 60_000,
+        openFaults = { _, _ -> loads++; listOf(fault) }, cue = { cues += it }, verbose = { verbose }, nowMs = { now }, reloadMs = 60_000,
     )
 
     @Test fun `driving toward a fault plays the earcon and says the line once`() {

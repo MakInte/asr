@@ -180,8 +180,10 @@ class CaptureService : Service(), CaptureHost {
             ?: AndroidAudioCapture(this, rt.clock, onSignal = signals::offer)
         // T6.14: the approach alert, on its own thread (it reads the fault cache from Room).
         val watcher = FaultApproachWatcher(
-            openFaults = {
-                runBlocking { rt.faults.cachedOpen() }.map { WatchedFault(it.id, it.lat, it.lon, FaultCatalog.label(it.hazardType)) }
+            // Refreshes the nearby list (and its cache) while online; the cache answers offline.
+            openFaults = { lat, lon ->
+                runBlocking { rt.faults.nearby(lat, lon) }.faults.filter { it.status.open }
+                    .map { WatchedFault(it.id, it.lat, it.lon, FaultCatalog.label(it.hazardType)) }
             },
             cue = { feedback.cue(it) },
             verbose = { CaptureSdk.verboseFeedback },
