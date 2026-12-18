@@ -19,6 +19,11 @@
                                                  under S3 Object Lock when FV_AUDIT_LOCK_DAYS is set
   fieldvoice-admin integrity SLUG                per device, as JSON: seal seqs never received (gaps),
                                                  discarded seqs, broken hash links, clock flags
+  fieldvoice-admin support-list SLUG [STATUS]    the org's support tickets (T6.21) as JSON, newest first,
+                                                 with the logs and queue counts the phone sent
+  fieldvoice-admin support-reply TICKET_ID open|answered|closed MESSAGE…
+                                                 add support's reply and set the status; the worker sees
+                                                 both in the app
 """
 
 from __future__ import annotations
@@ -304,6 +309,46 @@ def integrity(slug: str, url: str | None = None) -> dict:
     return {"org": slug, "devices": devices}
 
 
+def support_list(slug: str, status: str | None = None, url: str | None = None) -> list[dict]:
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"], row_factory=dict_row) as conn, \
+            conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,)).fetchone()
+        if org is None:
+            raise SystemExit(f"no org {slug!r}")
+        rows = conn.execute(
+            "SELECT * FROM app.support_ticket WHERE org_id = %s AND (%s::text IS NULL OR status = %s) "
+            "ORDER BY created_at DESC", (org["id"], status, status)).fetchall()
+    return [{**r, "id": str(r["id"]), "org_id": str(r["org_id"]), "user_id": str(r["user_id"]),
+             "created_at": r["created_at"].isoformat(), "updated_at": r["updated_at"].isoformat()} for r in rows]
+
+
+SUPPORT_STATUSES = ("open", "answered", "closed")
+
+
+def support_reply(ticket_id: str, status: str, message: str, url: str | None = None) -> None:
+    """Appends support's reply to the ticket and sets its status (T6.21); recorded in the audit log."""
+    from datetime import UTC, datetime
+
+    from psycopg.types.json import Jsonb
+
+    if status not in SUPPORT_STATUSES:
+        raise SystemExit(f"status must be one of {', '.join(SUPPORT_STATUSES)}")
+    if not message.strip():
+        raise SystemExit("an empty reply")
+    reply = {"at": datetime.now(UTC).isoformat(), "message": message.strip()}
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"]) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        row = conn.execute(
+            "UPDATE app.support_ticket SET status = %s, replies = replies || %s, updated_at = now() "
+            "WHERE id = %s RETURNING org_id", (status, Jsonb([reply]), ticket_id)).fetchone()
+        if row is None:
+            raise SystemExit(f"no ticket {ticket_id!r}")
+        audit.record_sync(conn, row[0], operator(), "support.reply", ticket_id, {"status": status})
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["migrate"]:
@@ -334,6 +379,12 @@ def main(argv: list[str] | None = None) -> int:
         import json
 
         print(json.dumps(audit_anchor(args[1])))
+    elif args[:1] == ["support-list"] and len(args) in (2, 3):
+        import json
+
+        print(json.dumps(support_list(*args[1:]), indent=2))
+    elif args[:1] == ["support-reply"] and len(args) >= 4:
+        support_reply(args[1], args[2], " ".join(args[3:]))
     else:
         print(__doc__, file=sys.stderr)
         return 2
