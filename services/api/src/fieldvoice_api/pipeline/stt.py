@@ -25,7 +25,8 @@ import numpy as np
 
 SAMPLE_RATE = 16000
 WINDOW_S = 25.0            # Parakeet takes far more; shorter windows keep latency and memory even
-TAIL_PAD_S = 0.8           # a streaming model needs trailing silence to flush its last words
+TAIL_PAD_S = 1.0           # a streaming model needs trailing silence to flush its last words
+LEAD_PAD_S = 1.0           # and leading silence, or it drops the first words (measured: evals/stt/README.md)
 MAX_HOTWORDS = 400
 
 
@@ -209,13 +210,14 @@ class SherpaEngine:
             r = self.recognizer
             s = r.create_stream(hw) if hw else r.create_stream()
             if self.mode == "online":
+                s.accept_waveform(SAMPLE_RATE, np.zeros(int(LEAD_PAD_S * SAMPLE_RATE), np.float32))
                 s.accept_waveform(SAMPLE_RATE, pcm)
                 s.accept_waveform(SAMPLE_RATE, np.zeros(int(TAIL_PAD_S * SAMPLE_RATE), np.float32))
                 s.input_finished()
                 while r.is_ready(s):
                     r.decode_stream(s)
                 res = r.get_result_all(s)
-                return res.text, list(res.tokens), list(res.timestamps)
+                return res.text, list(res.tokens), [max(0.0, t - LEAD_PAD_S) for t in res.timestamps]
             s.accept_waveform(SAMPLE_RATE, pcm)
             r.decode_stream(s)
             return s.result.text, list(s.result.tokens), list(s.result.timestamps)
