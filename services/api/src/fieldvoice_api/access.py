@@ -78,6 +78,8 @@ PERMISSIONS: dict[str, Rule] = {
     "photo.read": Rule(ALL_ROLES),
     "sign_off.create": Rule(OPERATORS),                  # plan 3.5
     "sign_off.read": Rule(ALL_ROLES),
+    "guide.read": Rule(ALL_ROLES),                       # plan 3.6
+    "guide.manage": Rule(MANAGERS),
 }
 
 
