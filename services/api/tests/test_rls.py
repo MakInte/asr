@@ -127,7 +127,8 @@ def seed_core_entities(pg, org, kc_sub):
         q("INSERT INTO app.material_item (org_id, code, name, unit) VALUES (%s, 'POLE-40-3', '40 ft class 3 pole', "
           "'each') ON CONFLICT DO NOTHING RETURNING 1")
         q("INSERT INTO app.sign_off (org_id, kind, work_order_id, template_code, template_version, signer, "
-          "signer_name, request_sha256) VALUES (%s, 'safe_to_reenergize', %s, 'safe_to_reenergize', 1, %s, 'A', %s) "
+          "signer_name, request_sha256, geom) VALUES (%s, 'safe_to_reenergize', %s, 'safe_to_reenergize', 1, %s, 'A', %s, "
+          "'SRID=4326;POINT(-90 40)') "
           "RETURNING 1", wo, user, bytes(32))
         q("INSERT INTO app.critical_load (org_id, category, name, geom, source, source_date, external_id) VALUES "
           "(%s, 'hospital', 'General', 'SRID=4326;POINT(-90 40)', 'test', '2026-12-01', %s) RETURNING 1", f"H-{uuid.uuid4()}")

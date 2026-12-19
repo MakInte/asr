@@ -54,6 +54,8 @@ SETTINGS: dict[str, Setting] = {
     "nearby_radius_mi": Setting("number", 5.0, 0.1, 50.0, None, "faults near me: the default radius"),
     "after_photo_required": Setting("bool", True, tighten="on",
                                     doc="a fault can't become remediated without an after photo (APP-PHO-4)"),
+    "reenergize_checklist_required": Setting("bool", True, tighten="on",
+                                             doc="a fault can't become verified without a Safe to Re-Energize sign-off"),
     "nearby_crews_enabled": Setting("bool", False, tighten="off",
                                     doc="crews see each other's coarse positions (X6; legal review first)"),
     "trail_interval_s": Setting("int", 30, 5, 600, None, "seconds between trail points during a shift"),
