@@ -550,7 +550,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "listWeatherLayers", "getWeatherLayer", "retireWeatherLayer",
                                          "listCustomerCounts", "listTileLayers", "getTile", "getBasemap",
                                          "getFaultSummaryByArea", "getFaultSummaryForPolygon",
-                                         "getFaultSummaryByUser"}
+                                         "getFaultSummaryByUser", "exportLayer"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

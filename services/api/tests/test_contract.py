@@ -5,9 +5,9 @@ from __future__ import annotations
 import yaml
 from fastapi.routing import APIRoute
 
-from fieldvoice_api import (accuracy_api, assets, config, crewalerts, dataimport, devices, events, faults, fleet,
-                            guides, kpis, layers, materialuse, mutualaid, operations, patrol, photos, reports, reportview,
-                            sessions, setup, signoffs, summaries, support, telemetry, tiles, triage)
+from fieldvoice_api import (accuracy_api, assets, config, crewalerts, dataimport, devices, events, exports, faults,
+                            fleet, guides, kpis, layers, materialuse, mutualaid, operations, patrol, photos, reports,
+                            reportview, sessions, setup, signoffs, summaries, support, telemetry, tiles, triage)
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import API_PREFIX, PUBLIC_ROUTES, create_app
 from fieldvoice_api.settings import Settings
@@ -38,7 +38,8 @@ def all_routes():
     yield from ((r.path, r) for r in app().routes if isinstance(r, APIRoute))
     for module in (sessions, devices, reports, telemetry, support, faults, events, config, dataimport, assets,
                    setup, accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid,
-                   triage, patrol, reportview, kpis, materialuse, fleet, layers, tiles, summaries):
+                   triage, patrol, reportview, kpis, materialuse, fleet, layers, tiles, summaries,
+                   exports):
         yield from ((API_PREFIX + r.path, r) for r in module.router.routes)
 
 

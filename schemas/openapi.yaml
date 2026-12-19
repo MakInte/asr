@@ -53,6 +53,7 @@ tags:
   - name: patrol
   - name: layers
   - name: summaries
+  - name: exports
 
 paths:
   /sessions/{sid}:
@@ -3696,6 +3697,61 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /exports/{layer}:
+    get:
+      operationId: exportLayer
+      security:
+        - oidc: [read]
+      tags: [exports]
+      summary: Download a layer as CSV, GeoJSON, KML or a zipped Shapefile
+      description: |
+        Plan 5.2. Rows are the ones row-level security lets the caller see; columns the caller's role may
+        not see are left out (who identified, resolved and verified a fault needs `user.read`; an asset's
+        customer count needs `customer_count.read`). `X-Export-Columns` names the columns sent. Without
+        `storm_event_id`, faults of exercise storm events are left out. Times are UTC. CSV cells that
+        start with `=`, `+`, `-` or `@` are prefixed with `'`. A Shapefile holding more than one geometry
+        family is split into one set of files per family inside the zip. Every download is written to
+        the audit log. 413 `export_too_large` past 200000 rows: narrow it with `bbox`, `storm_event_id`
+        or `from`/`to`.
+      parameters:
+        - name: layer
+          in: path
+          required: true
+          schema: { type: string, enum: [faults, assets, critical_loads, patrol_zones] }
+        - name: format
+          in: query
+          required: true
+          schema: { type: string, enum: [csv, geojson, kml, shapefile] }
+        - $ref: '#/components/parameters/SummaryStorm'
+        - $ref: '#/components/parameters/SummaryFrom'
+        - $ref: '#/components/parameters/SummaryTo'
+        - name: bbox
+          in: query
+          description: minLon,minLat,maxLon,maxLat (WGS 84)
+          schema: { type: string }
+      responses:
+        '200':
+          description: The layer as a file to save
+          headers:
+            Content-Disposition: { schema: { type: string } }
+            X-Export-Rows: { schema: { type: integer, minimum: 0 } }
+            X-Export-Columns: { schema: { type: string } }
+          content:
+            text/csv:
+              schema: { type: string }
+            application/geo+json:
+              schema: { type: object }
+            application/vnd.google-earth.kml+xml:
+              schema: { type: string }
+            application/zip:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
 components:
