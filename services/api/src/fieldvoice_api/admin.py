@@ -73,7 +73,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import audit
+from . import anchoring, audit
 
 MIGRATIONS = Path(__file__).resolve().parent / "migrations"  # shipped inside the package
 
@@ -265,8 +265,11 @@ def anchor_prefix(org_id) -> str:
     return f"audit-anchors/{org_id}"
 
 
-def audit_verify(slug: str, objects=None, url: str | None = None) -> tuple[int, list[str]]:
-    """(events checked, problems). A problem is a break in the chain or an anchor the chain no longer has."""
+def audit_verify(slug: str, objects=None, url: str | None = None,
+                 cert_der: bytes | None = None) -> tuple[int, list[str]]:
+    """(events checked, problems). A problem is a break in the chain, an anchor the chain no longer has, or a
+    checkpoint (plan 5.4) whose head or Merkle root the chain no longer gives; with [cert_der] (the TSA
+    certificate, from FV_TSA_CERT_FILE on the command line) each checkpoint's time-stamp is checked too."""
     import asyncio
     import json
 
@@ -280,8 +283,12 @@ def audit_verify(slug: str, objects=None, url: str | None = None) -> tuple[int, 
             raise SystemExit(f"no org {slug!r}")
         org_id = org_id["id"]
         rows = conn.execute("SELECT * FROM app.audit_event WHERE org_id = %s ORDER BY seq", (org_id,)).fetchall()
+        checkpoints = conn.execute(f"SELECT {anchoring.CHECKPOINT_COLUMNS} FROM app.audit_checkpoint "
+                                   "WHERE org_id = %s ORDER BY seq", (org_id,)).fetchall()
     n, problem = audit.verify_rows(org_id, rows)
     problems = [problem] if problem else []
+    problems += anchoring.check_checkpoints(org_id, {r["seq"]: bytes(r["hash"]) for r in rows},
+                                            [anchoring.checkpoint_json(org_id, c) for c in checkpoints], cert_der)
     store = _objects(objects)
 
     async def anchors() -> list[dict]:
@@ -658,7 +665,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args[:1] == ["create-upload-key"] and len(args) == 3:
         print(create_upload_key(args[1], args[2]))
     elif args[:1] == ["audit-verify"] and len(args) == 2:
-        n, problems = audit_verify(args[1])
+        from . import tsa
+        from .settings import Settings
+
+        cert = tsa.cert_from_settings(Settings())
+        der = cert.public_bytes(tsa.serialization.Encoding.DER) if cert else None
+        n, problems = audit_verify(args[1], cert_der=der)
         for p in problems:
             print(p, file=sys.stderr)
         print(f"{n} events, {'BROKEN' if problems else 'intact'}")
