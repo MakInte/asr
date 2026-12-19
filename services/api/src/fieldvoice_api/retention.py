@@ -35,6 +35,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
+from psycopg.types.json import Jsonb
 from pydantic import Field
 
 from . import audit, jobqueue
@@ -55,7 +56,9 @@ BATCH = 5000            # per run and data type; what is left goes next run (`mo
 RUN_RE = r"^rr_[0-9a-f]{20}$"
 HOLD_RE = r"^lh_[0-9a-f]{20}$"
 
-# What active holds keep, as SQL over the current org (RLS). `:held_sessions` etc. are spliced in below.
+# What active holds keep, as SQL over the current org (RLS), spliced in below. A NULL column (a photo with no
+# flag) makes `x IN (...)` NULL, so each use is wrapped in coalesce(..., false); otherwise such a row would be
+# neither held nor deleted.
 HELD_SESSIONS = """(
   SELECT s.id FROM app.session s WHERE
     EXISTS (SELECT 1 FROM app.legal_hold h WHERE h.released_at IS NULL AND (
@@ -119,14 +122,14 @@ async def _objects(conn, store, kind: str, params: dict, org_held: bool) -> tupl
     base, held_sql = (AUDIO, AUDIO_HELD) if kind == "audio" else (PHOTO, PHOTO_HELD)
     if org_held:
         return [], await _count(conn, base, params), 0, False, []
-    held = await _count(conn, f"{base} AND {held_sql}", params)
+    held = await _count(conn, f"{base} AND coalesce({held_sql}, false)", params)
     if kind == "audio":
         rows = await (await conn.execute(
-            f"SELECT c.session_id, c.seq, c.object_key, c.sha256 {base} AND NOT {held_sql} "
+            f"SELECT c.session_id, c.seq, c.object_key, c.sha256 {base} AND NOT coalesce({held_sql}, false) "
             "ORDER BY c.received_at LIMIT %(limit)s FOR UPDATE OF c SKIP LOCKED", params)).fetchall()
     else:
         rows = await (await conn.execute(
-            f"SELECT ph.id, ph.object_key, ph.sha256 {base} AND NOT {held_sql} "
+            f"SELECT ph.id, ph.object_key, ph.sha256 {base} AND NOT coalesce({held_sql}, false) "
             "ORDER BY ph.created_at LIMIT %(limit)s FOR UPDATE OF ph SKIP LOCKED", params)).fetchall()
     lines, items, failed = [], [], 0
     for r in rows:
@@ -168,9 +171,9 @@ async def _rows(conn, kind: str, params: dict, org_held: bool) -> tuple[list[str
         if org_held:
             held += await _count(conn, base, params)
             continue
-        held += await _count(conn, f"{base} AND {held_sql}", params)
+        held += await _count(conn, f"{base} AND coalesce({held_sql}, false)", params)
         doomed = await (await conn.execute(
-            f"SELECT t.ctid AS tid, {line} AS line {base} AND NOT {held_sql} "
+            f"SELECT t.ctid AS tid, {line} AS line {base} AND NOT coalesce({held_sql}, false) "
             "LIMIT %(limit)s FOR UPDATE OF t SKIP LOCKED", params)).fetchall()
         if not doomed:
             continue
@@ -201,8 +204,6 @@ async def run_type(conn, store, org_id: UUID | str, data_type: str, days: int, n
                "finished_at": datetime.now(UTC), "deleted": len(lines), "held": held, "failed": failed,
                "more": more, "items_sha256": digest, "verified": failed == 0,
                "detail": {"org_hold": org_held, "items": items}}
-    from psycopg.types.json import Jsonb
-
     await conn.execute(
         """INSERT INTO app.retention_run (org_id, id, data_type, days, cutoff, started_at, finished_at, deleted,
                                           held, failed, more, items_sha256, verified, detail)
