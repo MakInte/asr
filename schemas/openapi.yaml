@@ -1791,6 +1791,7 @@ paths:
         - { name: radius_m, in: query, schema: { type: number, exclusiveMinimum: 0, maximum: 200000 } }
         - { name: include_inactive, in: query, schema: { type: boolean, default: false } }
         - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: alert_type, in: query, schema: { type: string, enum: [roadblock, flooding] } }
       responses:
         '200':
           description: Alerts

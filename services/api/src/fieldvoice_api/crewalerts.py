@@ -112,9 +112,11 @@ async def list_alerts(request: Request, p: Principal = Depends(permit("crew_aler
                       lon: Annotated[float | None, Query(ge=-180, le=180)] = None,
                       radius_m: Annotated[float | None, Query(gt=0, le=200_000)] = None,
                       include_inactive: bool = False,
-                      storm_event_id: Annotated[str | None, Query(pattern=r"^stm_[0-9a-f]{32}$")] = None):
+                      storm_event_id: Annotated[str | None, Query(pattern=r"^stm_[0-9a-f]{32}$")] = None,
+                      alert_type: Literal["roadblock", "flooding"] | None = None):
     """Active alerts (not cleared, not expired), nearest first around (lon, lat) within `radius_m` (the
-    org's alert radius by default), or newest first with no point. `include_inactive` adds the rest."""
+    org's alert radius by default), or newest first with no point. `include_inactive` adds the rest;
+    `alert_type` keeps one kind (the map's roadblock and flooding layers, plan 4.6)."""
     if (lat is None) != (lon is None):
         raise ApiError(422, "invalid_request", "give both lat and lon, or neither")
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
@@ -123,6 +125,9 @@ async def list_alerts(request: Request, p: Principal = Depends(permit("crew_aler
         if storm_event_id:
             where.append("storm_event_id = %s")
             args.append(storm_event_id)
+        if alert_type:
+            where.append("alert_type = %s")
+            args.append(alert_type)
         if lon is not None:
             radius_m = radius_m or await nearby.alert_radius_m(conn, p.org_id)
             sql = (f"SELECT {COLUMNS}, ST_Distance(geom, {POINT_SQL}) AS distance_m FROM app.crew_alert "

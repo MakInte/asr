@@ -105,6 +105,11 @@ def test_an_alert_reaches_the_crews_near_it_and_no_one_else(gclient, org_g, crew
     flood = gclient.post("/api/v1/crew-alerts", headers=reporter.read,
                          json={"alert_type": "flooding", "point": point(TWENTY_MILES_N)}).json()
     assert flood["notified"] == 1   # the far crew, this time
+    kinds = {t: [x["alert_type"] for x in gclient.get("/api/v1/crew-alerts", headers=far.read,
+                                                       params={"alert_type": t}).json()["alerts"]]
+             for t in ("roadblock", "flooding")}
+    assert set(kinds["roadblock"]) == {"roadblock"} and set(kinds["flooding"]) == {"flooding"}
+    assert gclient.get("/api/v1/crew-alerts", headers=far.read, params={"alert_type": "fire"}).status_code == 400
     assert gclient.post("/api/v1/crew-alerts", headers=Caller(gclient, org="G", roles=("auditor",)).read,
                         json={"alert_type": "flooding", "point": point(HERE)}).status_code == 403
 
