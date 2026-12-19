@@ -133,6 +133,12 @@ EXPECTED = {
     ("get", "/storm-events/{storm_id}/kpis"): "getStormKpis",
     ("get", "/storm-events/{storm_id}/materials"): "getMaterialRollup",
     ("get", "/fleet"): "getFleetHealth",
+    ("get", "/layers"): "listLayers",
+    ("post", "/weather-layers"): "importWeatherLayer",
+    ("get", "/weather-layers"): "listWeatherLayers",
+    ("get", "/weather-layers/{wx_id}"): "getWeatherLayer",
+    ("delete", "/weather-layers/{wx_id}"): "retireWeatherLayer",
+    ("get", "/customer-counts"): "listCustomerCounts",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

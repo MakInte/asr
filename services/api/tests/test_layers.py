@@ -9,6 +9,7 @@ import pytest
 
 from .conftest import Caller
 from .test_operations import org_w  # noqa: F401  (fixture)
+from .test_reports import conforms
 
 LON, LAT = -97.31, 32.72
 
@@ -41,6 +42,7 @@ def test_weather_layers_are_imported_by_hand_drawn_and_retired(client, org_w, su
     r = client.post("/api/v1/weather-layers", headers=sup.read, json=layer_body(tag))
     assert r.status_code == 201, r.text
     wx = r.json()
+    conforms(wx, "WeatherLayer")
     assert (wx["feature_count"], wx["kind"], wx["source"], wx["retired_at"]) == (2, "warning_area", f"nws-manual-{tag}", None)
     assert superuser.execute("SELECT detail->>'features' FROM app.audit_event WHERE action = 'weather.imported' "
                              "AND subject = %s", (wx["id"],)).fetchone() == ("2",)
@@ -53,7 +55,9 @@ def test_weather_layers_are_imported_by_hand_drawn_and_retired(client, org_w, su
     away = client.get(f"/api/v1/weather-layers/{wx['id']}", headers=worker.read, params={"bbox": "10,10,11,11"})
     assert away.json()["features"] == []
 
-    catalogue = {x["id"]: x for x in client.get("/api/v1/layers", headers=worker.read).json()["layers"]}
+    listing = client.get("/api/v1/layers", headers=worker.read).json()
+    conforms(listing, "LayerCatalogue")
+    catalogue = {x["id"]: x for x in listing["layers"]}
     assert catalogue[wx["id"]]["group"] == "weather" and catalogue[wx["id"]]["count"] == 2
     assert catalogue[wx["id"]]["sources"] == [{"source": f"nws-manual-{tag}", "as_of": wx["issued_at"], "count": 2}]
 
