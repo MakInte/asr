@@ -3248,6 +3248,81 @@ paths:
         '410': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /storm-events/{storm_id}/kpis:
+    parameters:
+      - $ref: '#/components/parameters/StormId'
+    get:
+      operationId: getStormKpis
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: Fault counts, funnel, time in each status and a labelled customers-out estimate for one storm event
+      description: |
+        Plan 4.7. Supervisors, admins and auditors. `as_of` (default: now, or the storm event's end once
+        it is closed) replays the numbers at that moment: each fault's status comes from its history.
+        `customers_out` is always an estimate (`kind: estimate`) built from imported customer counts, with
+        what it is missing listed. An exercise storm event is marked `exercise`.
+      parameters:
+        - { name: as_of, in: query, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: The storm event's KPIs
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StormKpis' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /storm-events/{storm_id}/materials:
+    parameters:
+      - $ref: '#/components/parameters/StormId'
+    get:
+      operationId: getMaterialRollup
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: Materials named in the storm event's reports, in total, per circuit and per patrol zone
+      description: |
+        Plan 4.8. Reports made in the storm event's time window, withdrawn ones left out. `quantity` adds
+        up the quantities said; `unquantified` counts mentions with none, which are not zeros.
+      responses:
+        '200':
+          description: The roll-up
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MaterialRollup' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /fleet:
+    get:
+      operationId: getFleetHealth
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: Each enrolled phone's last upload, upload queue, battery and app version
+      description: |
+        Plan 4.8. Supervisors, admins and auditors. Built only from what phones already send. A phone is
+        `stale` when nothing has arrived from it for `stale_after_min` minutes. `reported_queue` comes
+        from the user's newest support ticket, the one place the phone reports its own queue.
+      parameters:
+        - { name: stale_after_min, in: query, schema: { type: integer, minimum: 1, maximum: 10080, default: 60 } }
+      responses:
+        '200':
+          description: The fleet
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FleetHealth' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -4643,3 +4718,243 @@ components:
               after: { type: object }
               rerun: { type: [string, 'null'] }
               at: { type: string, format: date-time }
+    CountsByFaultStatus:
+      type: object
+      additionalProperties: false
+      required: [reported, assigned, in_progress, remediated, verified, cancelled, duplicate]
+      properties:
+        reported: { type: integer, minimum: 0 }
+        assigned: { type: integer, minimum: 0 }
+        in_progress: { type: integer, minimum: 0 }
+        remediated: { type: integer, minimum: 0 }
+        verified: { type: integer, minimum: 0 }
+        cancelled: { type: integer, minimum: 0 }
+        duplicate: { type: integer, minimum: 0 }
+    TimeInStatus:
+      type: object
+      additionalProperties: false
+      required: [finished, median_seconds, p90_seconds, current, oldest_current_seconds]
+      description: Finished spells in a status (nearest-rank median and 90th percentile) and those still in it.
+      properties:
+        finished: { type: integer, minimum: 0 }
+        median_seconds: { type: [number, 'null'], minimum: 0 }
+        p90_seconds: { type: [number, 'null'], minimum: 0 }
+        current: { type: integer, minimum: 0 }
+        oldest_current_seconds: { type: [number, 'null'], minimum: 0 }
+    StormKpis:
+      type: object
+      additionalProperties: false
+      required: [storm_event, as_of, exercise, faults, funnel, time_in_status, work_orders, reports, customers_out]
+      properties:
+        storm_event:
+          type: object
+          additionalProperties: false
+          required: [id, name, status, exercise, started_at, ended_at]
+          properties:
+            id: { type: string, pattern: '^stm_[0-9a-f]{32}$' }
+            name: { type: string }
+            status: { enum: [active, closed] }
+            exercise: { type: boolean }
+            started_at: { type: string, format: date-time }
+            ended_at: { type: [string, 'null'], format: date-time }
+        as_of: { type: string, format: date-time }
+        exercise: { type: boolean }
+        faults:
+          type: object
+          additionalProperties: false
+          required: [total, open, by_status, open_by_severity]
+          properties:
+            total: { type: integer, minimum: 0 }
+            open: { type: integer, minimum: 0 }
+            by_status: { $ref: '#/components/schemas/CountsByFaultStatus' }
+            open_by_severity:
+              type: object
+              additionalProperties: false
+              required: [critical, high, medium, low, info]
+              properties:
+                critical: { type: integer, minimum: 0 }
+                high: { type: integer, minimum: 0 }
+                medium: { type: integer, minimum: 0 }
+                low: { type: integer, minimum: 0 }
+                info: { type: integer, minimum: 0 }
+        funnel:
+          type: array
+          description: Faults that reached each stage, in order; duplicates left out. `share` is of those reported.
+          items:
+            type: object
+            additionalProperties: false
+            required: [stage, reached, share]
+            properties:
+              stage: { enum: [reported, assigned, in_progress, remediated, verified] }
+              reached: { type: integer, minimum: 0 }
+              share: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        time_in_status:
+          type: object
+          additionalProperties: false
+          required: [reported, assigned, in_progress, remediated]
+          properties:
+            reported: { $ref: '#/components/schemas/TimeInStatus' }
+            assigned: { $ref: '#/components/schemas/TimeInStatus' }
+            in_progress: { $ref: '#/components/schemas/TimeInStatus' }
+            remediated: { $ref: '#/components/schemas/TimeInStatus' }
+        work_orders:
+          type: object
+          additionalProperties: false
+          required: [total, by_status]
+          properties:
+            total: { type: integer, minimum: 0 }
+            by_status:
+              type: object
+              additionalProperties: false
+              required: [open, assigned, in_progress, complete, cancelled]
+              properties:
+                open: { type: integer, minimum: 0 }
+                assigned: { type: integer, minimum: 0 }
+                in_progress: { type: integer, minimum: 0 }
+                complete: { type: integer, minimum: 0 }
+                cancelled: { type: integer, minimum: 0 }
+        reports:
+          type: object
+          additionalProperties: false
+          required: [total, urgent, by_review_state]
+          properties:
+            total: { type: integer, minimum: 0 }
+            urgent: { type: integer, minimum: 0 }
+            by_review_state:
+              type: object
+              additionalProperties: false
+              required: [machine_draft, pending_review, confirmed, auto_accepted, withdrawn]
+              properties:
+                machine_draft: { type: integer, minimum: 0 }
+                pending_review: { type: integer, minimum: 0 }
+                confirmed: { type: integer, minimum: 0 }
+                auto_accepted: { type: integer, minimum: 0 }
+                withdrawn: { type: integer, minimum: 0 }
+        customers_out:
+          type: object
+          additionalProperties: false
+          required: [kind, label, value, assets_counted, assets_nested, counts_as_of, missing]
+          description: Never a measured number. Show `label` next to `value` wherever it is shown.
+          properties:
+            kind: { const: estimate }
+            label: { type: string }
+            value: { type: [integer, 'null'], minimum: 0 }
+            assets_counted: { type: integer, minimum: 0 }
+            assets_nested: { type: integer, minimum: 0, description: Assets left out because a parent is counted }
+            counts_as_of:
+              type: [object, 'null']
+              additionalProperties: false
+              required: [oldest, newest]
+              properties:
+                oldest: { type: string, format: date }
+                newest: { type: string, format: date }
+            missing:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [input, count, detail]
+                properties:
+                  input: { enum: [fault_asset, customer_count] }
+                  count: { type: integer, minimum: 1 }
+                  detail: { type: string }
+    MaterialLine:
+      type: object
+      additionalProperties: false
+      required: [code, name, unit, quantity, reports, unquantified]
+      properties:
+        code: { type: string }
+        name: { type: [string, 'null'] }
+        unit: { type: [string, 'null'] }
+        quantity: { type: number, minimum: 0 }
+        reports: { type: integer, minimum: 1 }
+        unquantified: { type: integer, minimum: 0 }
+    MaterialRollup:
+      type: object
+      additionalProperties: false
+      required: [storm_event_id, exercise, reports, reports_with_materials, totals, by_circuit, by_zone]
+      properties:
+        storm_event_id: { type: string, pattern: '^stm_[0-9a-f]{32}$' }
+        exercise: { type: boolean }
+        reports: { type: integer, minimum: 0 }
+        reports_with_materials: { type: integer, minimum: 0 }
+        totals: { type: array, items: { $ref: '#/components/schemas/MaterialLine' } }
+        by_circuit:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [circuit, materials]
+            properties:
+              circuit: { type: [string, 'null'], description: null for reports that named no circuit }
+              materials: { type: array, items: { $ref: '#/components/schemas/MaterialLine' } }
+        by_zone:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [zone_id, zone_name, materials]
+            properties:
+              zone_id: { type: [string, 'null'], description: null for reports outside every patrol zone }
+              zone_name: { type: [string, 'null'] }
+              materials: { type: array, items: { $ref: '#/components/schemas/MaterialLine' } }
+    FleetDevice:
+      type: object
+      additionalProperties: false
+      required: [device_id, user_id, display_name, model, app_version, os_sdk, enrolled_at, last_upload_at, stale,
+                 sessions_receiving, reported_queue, battery]
+      properties:
+        device_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        display_name: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        app_version: { type: [string, 'null'] }
+        os_sdk: { type: [integer, 'null'] }
+        enrolled_at: { type: string, format: date-time }
+        last_upload_at: { type: [string, 'null'], format: date-time }
+        stale: { type: boolean }
+        sessions_receiving: { type: integer, minimum: 0 }
+        reported_queue:
+          type: [object, 'null']
+          required: [reported_at]
+          properties:
+            sessions_pending: { type: integer, minimum: 0 }
+            chunks_pending: { type: integer, minimum: 0 }
+            revisions_pending: { type: integer, minimum: 0 }
+            metrics_pending: { type: integer, minimum: 0 }
+            oldest_pending_age_s: { type: integer, minimum: 0 }
+            reported_at: { type: string, format: date-time }
+        battery:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [pct, charging, at]
+          properties:
+            pct: { type: integer, minimum: 0, maximum: 100 }
+            charging: { type: boolean }
+            at: { type: [string, 'null'], format: date-time }
+    FleetHealth:
+      type: object
+      additionalProperties: false
+      required: [as_of, stale_after_min, summary, devices]
+      properties:
+        as_of: { type: string, format: date-time }
+        stale_after_min: { type: integer, minimum: 1 }
+        summary:
+          type: object
+          additionalProperties: false
+          required: [devices, stale, low_battery, sessions_receiving, app_versions]
+          properties:
+            devices: { type: integer, minimum: 0 }
+            stale: { type: integer, minimum: 0 }
+            low_battery: { type: integer, minimum: 0, description: Below 20 % and not charging }
+            sessions_receiving: { type: integer, minimum: 0 }
+            app_versions:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [app_version, devices]
+                properties:
+                  app_version: { type: string }
+                  devices: { type: integer, minimum: 1 }
+        devices: { type: array, items: { $ref: '#/components/schemas/FleetDevice' } }

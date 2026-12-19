@@ -11,6 +11,7 @@ from fieldvoice_api.materialuse import rollup
 
 from .conftest import Caller, flac
 from .test_api import put_chunk
+from .test_reports import conforms
 from .test_reportview import report
 
 
@@ -64,6 +65,7 @@ def test_the_storm_rollup_groups_by_circuit_and_zone(sworker, boss, superuser):
     r = boss.client.get(path, headers=boss.read)
     assert r.status_code == 200, r.text
     got = r.json()
+    conforms(got, "MaterialRollup")
     xf = [m for m in got["totals"] if m["code"] == "XF25"]
     assert xf == [{"code": "XF25", "name": "Transformer", "unit": "ea", "quantity": 2, "reports": 2,
                    "unquantified": 1}]
@@ -85,6 +87,7 @@ def test_fleet_health_shows_last_upload_battery_and_version(sworker, boss, super
     r = boss.client.get("/api/v1/fleet", headers=boss.read)
     assert r.status_code == 200, r.text
     got = r.json()
+    conforms(got, "FleetHealth")
     mine = next(d for d in got["devices"] if d["device_id"] == device)
     assert mine["last_upload_at"] and mine["stale"] is False
     assert mine["battery"]["pct"] == 12 and mine["battery"]["charging"] is False

@@ -17,6 +17,7 @@ from fieldvoice_api.kpis import compute
 
 from .conftest import Caller
 from .test_operations import org_w  # noqa: F401 - fixture
+from .test_reports import conforms
 
 GOLDEN = Path(__file__).parent / "fixtures" / "kpis"
 
@@ -38,6 +39,7 @@ def _load(name: str):
 @pytest.mark.parametrize("name", ["storm", "empty"])
 def test_kpis_match_the_golden_files(name):
     got = _load(name)
+    conforms(json.loads(json.dumps(got)), "StormKpis")
     path = GOLDEN / f"{name}_expected.json"
     if os.environ.get("FV_UPDATE_GOLDEN"):
         path.write_text(json.dumps(got, indent=1, sort_keys=True) + "\n")
@@ -84,6 +86,7 @@ def test_the_endpoint_follows_faults_through_the_storm(client, org_w):
             "point": {"type": "Point", "coordinates": [lon + i / 100, lat]}})
         assert r.status_code == 201, r.text
     k = client.get(path, headers=boss.read).json()
+    conforms(k, "StormKpis")
     assert k["storm_event"]["id"] == storm and k["exercise"] is False
     assert k["faults"]["by_status"]["reported"] == 3 and k["funnel"][0]["reached"] == 3
     assert k["customers_out"]["value"] is None
