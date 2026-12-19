@@ -1196,8 +1196,16 @@ paths:
                 allOf:
                   - $ref: '#/components/schemas/AssetFeature'
                   - type: object
-                    required: [parent, children]
+                    required: [parent, children, customers, customers_below]
                     properties:
+                      customers:
+                        type: [object, 'null']
+                        description: This asset's customer count from the latest CIS export (circuits, transformers)
+                        properties:
+                          count: { type: integer, minimum: 0 }
+                          as_of: { type: string, format: date }
+                          source: { type: string }
+                      customers_below: { type: [integer, 'null'], description: sum of the counts on assets below this one }
                       parent:
                         type: [object, 'null']
                         properties:
@@ -1247,6 +1255,66 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /critical-loads:
+    get:
+      operationId: listCriticalLoads
+      security:
+        - oidc: [read]
+      tags: [assets]
+      summary: Critical loads as GeoJSON, each with its source and date
+      description: |
+        Plan 1.5. Hospitals, water and wastewater, emergency services and prisons (from signed public data
+        packs) and the utility's own critical customers (from its file). Rows marked `restricted`
+        (residential critical care, D12) are returned only to supervisors, admins and auditors; the
+        database itself hides them from everyone else.
+      parameters:
+        - { name: bbox, in: query, schema: { type: string }, description: 'min_lon,min_lat,max_lon,max_lat' }
+        - { name: category, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 } }
+        - { name: after, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: A page of critical loads
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [type, features, next]
+                properties:
+                  type: { const: FeatureCollection }
+                  next: { type: [string, 'null'] }
+                  features:
+                    type: array
+                    items:
+                      type: object
+                      required: [type, id, geometry, properties]
+                      properties:
+                        type: { const: Feature }
+                        id: { type: string, pattern: '^crl_[0-9a-f]{32}$' }
+                        geometry: { type: object }
+                        properties:
+                          type: object
+                          required: [category, name, restricted, source, source_date, asset_id, pack]
+                          properties:
+                            category: { type: string }
+                            name: { type: string }
+                            restricted: { type: boolean }
+                            source: { type: string }
+                            source_date: { type: string, format: date }
+                            asset_id: { type: [string, 'null'] }
+                            pack:
+                              type: [object, 'null']
+                              properties:
+                                pack: { type: string }
+                                version: { type: string }
+                                title: { type: string }
+                                source: { type: string }
+                                licence: { type: string }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
 components:
@@ -1844,6 +1912,17 @@ components:
         wkt: { type: string }
         srid: { type: integer, minimum: 1024, maximum: 999999, description: EPSG code when the file has none }
         layer: { type: string, description: the layer to read from a multi-layer file }
+        customers: { type: string, description: 'customer_counts: column with the number of customers' }
+        as_of: { type: string, description: 'customer_counts: column with the date of the count' }
+        as_of_value: { type: string, format: date }
+        asset: { type: string, description: "critical_loads: column with the feeding asset's external id" }
+        asset_source: { type: string, default: gis, description: the source whose external ids those are }
+        category: { type: string, description: 'critical_loads: column with the category (hospital, water...)' }
+        category_value: { type: string }
+        restricted: { type: string, description: 'critical_loads: column, true for residential critical care (D12)' }
+        restricted_value: { type: boolean }
+        source_date: { type: string, description: 'critical_loads: column with the date of the data' }
+        source_date_value: { type: string, format: date }
 
     DataImportCreate:
       type: object
@@ -1853,10 +1932,12 @@ components:
         kind: { enum: [assets, customer_counts, critical_loads] }
         source: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
         filename: { type: string, minLength: 1, maxLength: 255 }
-        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm] }
+        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm, datapack] }
         mapping:
           $ref: '#/components/schemas/DataImportMapping'
-          description: Required, except for an OSM extract (`format` osm, `source` osm), whose mapping is fixed.
+          description: |
+            Required, except for an OSM extract (`format` osm, `source` osm) and a signed data pack
+            (`format` datapack, `.fvpack.zip`, `source` the pack's name), whose mappings are fixed.
         dry_run: { type: boolean, default: false, description: do everything, then roll it back }
         full: { type: boolean, default: false, description: retire this source's assets the file no longer lists }
 
@@ -1868,7 +1949,7 @@ components:
         id: { type: string, pattern: '^imp_[0-9a-f]{32}$' }
         kind: { enum: [assets, customer_counts, critical_loads] }
         source: { type: string }
-        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm] }
+        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm, datapack] }
         filename: { type: string }
         mapping: { $ref: '#/components/schemas/DataImportMapping' }
         dry_run: { type: boolean }
@@ -1880,7 +1961,9 @@ components:
           type: [object, 'null']
           description: |
             For assets: read, inserted, updated, unchanged, rejected, linked (parent links set),
-            parent_missing (imported without their parent), retired (full loads).
+            parent_missing (imported without their parent), retired (full loads). Customer counts and
+            critical loads: read, inserted, updated, unchanged, rejected, removed (full loads); critical
+            loads also restricted and asset_missing.
           additionalProperties: { type: integer }
         rejects:
           type: array
@@ -1894,6 +1977,9 @@ components:
               reason: { type: string }
               warning: { type: boolean }
         error: { type: [string, 'null'] }
+        pack:
+          type: [object, 'null']
+          description: A data pack's verified manifest (pack, kind, version, title, source, source_date, licence, files, kid)
         created_at: { type: string, format: date-time }
         started_at: { type: [string, 'null'], format: date-time }
         finished_at: { type: [string, 'null'], format: date-time }

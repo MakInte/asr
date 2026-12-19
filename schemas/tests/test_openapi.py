@@ -63,6 +63,7 @@ EXPECTED = {
     ("get", "/assets/coverage"): "getAssetCoverage",
     ("get", "/assets/{asset_id}"): "getAsset",
     ("get", "/assets/{asset_id}/faults"): "listAssetFaults",
+    ("get", "/critical-loads"): "listCriticalLoads",  # plan 1.5
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

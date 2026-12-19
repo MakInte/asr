@@ -475,7 +475,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "transitionHazardFlag", "streamDeviceEvents", "streamDashboardEvents",
                                          "getConfig", "createDataImport", "listDataImports", "getDataImport",
                                          "putDataImportFile", "listAssets", "getAssetCoverage", "getAsset",
-                                         "listAssetFaults"}
+                                         "listAssetFaults", "listCriticalLoads"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
