@@ -46,6 +46,7 @@ tags:
   - name: field
   - name: operations
   - name: photos
+  - name: closeout
 
 paths:
   /sessions/{sid}:
@@ -922,7 +923,9 @@ paths:
         when the phone sends `point`, where. A stale `If-Match` is 412 `version_conflict` with the current
         `flag`; a move the state machine refuses is 409 `invalid_transition`; one the role may not make
         is 403 `forbidden`. `remediated` is 409 `after_photo_required` without an after photo of the
-        fault while the org's `after_photo_required` is on (plan 3.4).
+        fault while the org's `after_photo_required` is on (plan 3.4); `verified` is 409 `checklist_required`
+        without a `safe_to_reenergize` sign-off for the fault or a work order it is on while the org's
+        `reenergize_checklist_required` is on (plan 3.5).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdemKey'
@@ -2436,6 +2439,98 @@ paths:
         '500': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /sign-offs:
+    post:
+      operationId: createSignOff
+      security:
+        - oidc: [read]
+      tags: [closeout]
+      summary: Sign a closeout checklist for a fault, a work order or both
+      description: |
+        Plan 3.5. Answers one version of an org checklist template (the newest unless `template_version`
+        is given). Every required item must be answered with a value of its kind: `check` true, `yes_no`
+        a boolean, `number` within `min`/`max`, `choice` one of `choices`, `text` non-empty, `photo` the id
+        of a photo of the fault (or of a fault on the work order). Otherwise 422 `checklist_incomplete`
+        with one error per item. The server records the signer, the name they typed, its own time and
+        `point`. A sign-off is never changed: a correction is a new one with `supersedes`, at most one per
+        sign-off (409 `already_superseded`). A field worker signs for their own crew's work orders only
+        (422 `unknown_work_order`). Other 422 codes: `unlinked_sign_off`, `unknown_template`,
+        `unknown_flag`, `unknown_sign_off`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [template_code, answers, signer_name, point]
+              properties:
+                template_code: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' }
+                template_version: { type: [integer, 'null'], minimum: 1 }
+                flag_id: { type: [string, 'null'], pattern: '^flt_[0-9a-f]{32}$' }
+                work_order_id: { type: [string, 'null'], pattern: '^wo_[0-9a-f]{32}$' }
+                answers:
+                  type: object
+                  description: Item id to answer
+                  propertyNames: { pattern: '^[a-z][a-z0-9_]{0,47}$' }
+                signer_name: { type: string, minLength: 1, maxLength: 200, description: The name as the signer typed it }
+                point: { $ref: './review-bundle.schema.json#/$defs/point' }
+                supersedes: { type: [string, 'null'], pattern: '^sgn_[0-9a-f]{32}$' }
+      responses:
+        '201':
+          description: Signed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignOff' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listSignOffs
+      security:
+        - oidc: [read]
+      tags: [closeout]
+      summary: A fault's or a work order's sign-offs (give exactly one), oldest first
+      parameters:
+        - { name: flag_id, in: query, schema: { type: string, pattern: '^flt_[0-9a-f]{32}$' } }
+        - { name: work_order_id, in: query, schema: { type: string, pattern: '^wo_[0-9a-f]{32}$' } }
+      responses:
+        '200':
+          description: Sign-offs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sign_offs]
+                properties:
+                  sign_offs: { type: array, items: { $ref: '#/components/schemas/SignOff' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sign-offs/{sign_off_id}:
+    parameters:
+      - $ref: '#/components/parameters/SignOffId'
+    get:
+      operationId: getSignOff
+      security:
+        - oidc: [read]
+      tags: [closeout]
+      summary: One sign-off
+      responses:
+        '200':
+          description: The sign-off
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SignOff' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -2505,6 +2600,11 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+    SignOffId:
+      name: sign_off_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^sgn_[0-9a-f]{32}$' }
     Aid:
       name: aid
       in: path
@@ -3481,3 +3581,22 @@ components:
           description: Whether the place agrees with the device's own trail at that time
         trail_distance_m: { type: [number, 'null'], minimum: 0 }
         created_at: { type: string, format: date-time }
+
+    SignOff:
+      type: object
+      required: [id, kind, flag_id, work_order_id, template_code, template_version, answers, signer, signer_name,
+                 point, supersedes, superseded_by, signed_at]
+      properties:
+        id: { type: string, pattern: '^sgn_[0-9a-f]{32}$' }
+        kind: { type: string, description: The template code; `safe_to_reenergize` gates `verified` }
+        flag_id: { type: [string, 'null'] }
+        work_order_id: { type: [string, 'null'] }
+        template_code: { type: string }
+        template_version: { type: integer, minimum: 1 }
+        answers: { type: object }
+        signer: { type: string, format: uuid }
+        signer_name: { type: string }
+        point: { $ref: './review-bundle.schema.json#/$defs/point' }
+        supersedes: { type: [string, 'null'] }
+        superseded_by: { type: [string, 'null'], description: The correction in force instead, if any }
+        signed_at: { type: string, format: date-time, description: The server's clock }

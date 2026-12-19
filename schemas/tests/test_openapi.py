@@ -104,6 +104,9 @@ EXPECTED = {
     ("put", "/photos/{photo_id}"): "putPhoto",
     ("get", "/photos/{photo_id}"): "getPhoto",
     ("get", "/photos/{photo_id}/content"): "getPhotoContent",
+    ("post", "/sign-offs"): "createSignOff",
+    ("get", "/sign-offs"): "listSignOffs",
+    ("get", "/sign-offs/{sign_off_id}"): "getSignOff",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
