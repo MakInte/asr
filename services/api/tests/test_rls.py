@@ -86,7 +86,44 @@ def seeded(client, stub_client, pg, tmp_path_factory):
         admin.config_import(slug, admin.config_sign(pem, slug, "tenant", "", int(time.time()),
                                                     {"alert_radius_mi": 2}, url=pg["migrate"]), url=pg["migrate"])
         out[org] = uuid.UUID(pg["orgs"][org])
+        seed_core_entities(pg, out[org], c.sub)  # 0020: no API writes these yet
     return out
+
+
+def seed_core_entities(pg, org, kc_sub):
+    """One row in each phase 1.1 table, written as the superuser until the APIs that write them exist."""
+    with psycopg.connect(pg["super"], autocommit=True) as su:
+        q = lambda sql, *a: su.execute(sql, (org, *a)).fetchone()  # noqa: E731
+        user = su.execute("SELECT id FROM app.app_user WHERE org_id = %s AND kc_sub = %s", (org, kc_sub)).fetchone()[0]
+        flag = su.execute("SELECT id FROM app.hazard_flag WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
+        storm = q("INSERT INTO app.storm_event (org_id, name) VALUES (%s, 'Ice storm') RETURNING id")[0]
+        circuit = q("INSERT INTO app.asset (org_id, source, external_id, asset_type, geom) "
+                    "VALUES (%s, 'gis', 'C-1', 'circuit', 'SRID=4326;POINT(-90 40)') RETURNING id")[0]
+        crew = q("INSERT INTO app.crew (org_id, name, storm_event_id) VALUES (%s, 'Crew 1', %s) RETURNING id", storm)[0]
+        q("INSERT INTO app.crew_member (org_id, crew_id, user_id) VALUES (%s, %s, %s) RETURNING 1", crew, user)
+        wo = q("INSERT INTO app.work_order (org_id, storm_event_id, crew_id, status, created_by) "
+               "VALUES (%s, %s, %s, 'assigned', %s) RETURNING id", storm, crew, user)[0]
+        q("INSERT INTO app.work_order_flag (org_id, work_order_id, flag_id) VALUES (%s, %s, %s) RETURNING 1", wo, flag)
+        q("INSERT INTO app.patrol_zone (org_id, storm_event_id, name, geom, created_by) VALUES (%s, %s, 'Zone 1', "
+          "'SRID=4326;MULTIPOLYGON(((-91 39,-89 39,-89 41,-91 41,-91 39)))', %s) RETURNING 1", storm, user)
+        q("INSERT INTO app.crew_alert (org_id, alert_type, geom, created_by, expires_at) "
+          "VALUES (%s, 'roadblock', 'SRID=4326;POINT(-90 40)', %s, now() + interval '12 hours') RETURNING 1", user)
+        guide = q("INSERT INTO app.guide (org_id, title, current_version) VALUES (%s, 'Pole set', 1) RETURNING id")[0]
+        q("INSERT INTO app.guide_version (org_id, guide_id, version, object_key, sha256, size, content_type) "
+          "VALUES (%s, %s, 1, 'guides/x', %s, 1, 'application/pdf') RETURNING 1", guide, bytes(32))
+        q("INSERT INTO app.template (org_id, code, version, kind, name, body) "
+          "VALUES (%s, 'safe_to_reenergize', 1, 'checklist', 'Safe to re-energize', '{}') RETURNING 1")
+        q("INSERT INTO app.material_item (org_id, code, name, unit) VALUES (%s, 'POLE-40-3', '40 ft class 3 pole', "
+          "'each') RETURNING 1")
+        q("INSERT INTO app.sign_off (org_id, kind, work_order_id, template_code, template_version, signer, "
+          "signer_name, request_sha256) VALUES (%s, 'safe_to_reenergize', %s, 'safe_to_reenergize', 1, %s, 'A', %s) "
+          "RETURNING 1", wo, user, bytes(32))
+        q("INSERT INTO app.critical_load (org_id, category, name, geom, source, source_date, external_id) VALUES "
+          "(%s, 'hospital', 'General', 'SRID=4326;POINT(-90 40)', 'test', '2026-12-01', 'H-1') RETURNING 1")
+        q("INSERT INTO app.customer_count (org_id, asset_id, customers, as_of, source) "
+          "VALUES (%s, %s, 1200, '2026-12-01', 'cis') RETURNING 1", circuit)
+        q("INSERT INTO app.entity_revision (org_id, entity, entity_id, version, actor, changes) "
+          "VALUES (%s, 'work_order', %s, 1, %s, '{}') RETURNING 1", wo, user)
 
 
 @pytest.fixture
