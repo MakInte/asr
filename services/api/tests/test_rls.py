@@ -75,6 +75,10 @@ def seeded(client, stub_client, pg, tmp_path_factory):
             "hazard_type": "flooding", "severity": "low", "point": {"type": "Point", "coordinates": [-100.5, 35.5]},
             "confirm_new": True})
         assert r.status_code == 201, r.text
+        r = client.post("/api/v1/data-imports", headers=Caller(client, org=org, roles=("admin",)).read, json={
+            "kind": "assets", "source": "gis", "filename": "a.csv",   # data_import (1.3)
+            "mapping": {"external_id": "ID", "asset_type_value": "pole", "lat": "Y", "lon": "X"}})
+        assert r.status_code == 201, r.text
         # work_function, territory, user_access (0.5); config_key, config_layer (0.6) through the admin CLI
         slug = f"org-{org.lower()}"
         admin.add_work_function(slug, "line", "Line crew", url=pg["migrate"])
@@ -98,7 +102,7 @@ def seed_core_entities(pg, org, kc_sub):
         flag = su.execute("SELECT id FROM app.hazard_flag WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
         storm = q("INSERT INTO app.storm_event (org_id, name) VALUES (%s, 'Ice storm') RETURNING id")[0]
         circuit = q("INSERT INTO app.asset (org_id, source, external_id, asset_type, geom) "
-                    "VALUES (%s, 'gis', 'C-1', 'circuit', 'SRID=4326;POINT(-90 40)') RETURNING id")[0]
+                    "VALUES (%s, 'gis', %s, 'circuit', 'SRID=4326;POINT(-90 40)') RETURNING id", f"C-{uuid.uuid4()}")[0]
         crew = q("INSERT INTO app.crew (org_id, name, storm_event_id) VALUES (%s, 'Crew 1', %s) RETURNING id", storm)[0]
         q("INSERT INTO app.crew_member (org_id, crew_id, user_id) VALUES (%s, %s, %s) RETURNING 1", crew, user)
         wo = q("INSERT INTO app.work_order (org_id, storm_event_id, crew_id, status, created_by) "
@@ -112,14 +116,14 @@ def seed_core_entities(pg, org, kc_sub):
         q("INSERT INTO app.guide_version (org_id, guide_id, version, object_key, sha256, size, content_type) "
           "VALUES (%s, %s, 1, 'guides/x', %s, 1, 'application/pdf') RETURNING 1", guide, bytes(32))
         q("INSERT INTO app.template (org_id, code, version, kind, name, body) "
-          "VALUES (%s, 'safe_to_reenergize', 1, 'checklist', 'Safe to re-energize', '{}') RETURNING 1")
+          "VALUES (%s, 'safe_to_reenergize', 1, 'checklist', 'Safe to re-energize', '{}') ON CONFLICT DO NOTHING RETURNING 1")
         q("INSERT INTO app.material_item (org_id, code, name, unit) VALUES (%s, 'POLE-40-3', '40 ft class 3 pole', "
-          "'each') RETURNING 1")
+          "'each') ON CONFLICT DO NOTHING RETURNING 1")
         q("INSERT INTO app.sign_off (org_id, kind, work_order_id, template_code, template_version, signer, "
           "signer_name, request_sha256) VALUES (%s, 'safe_to_reenergize', %s, 'safe_to_reenergize', 1, %s, 'A', %s) "
           "RETURNING 1", wo, user, bytes(32))
         q("INSERT INTO app.critical_load (org_id, category, name, geom, source, source_date, external_id) VALUES "
-          "(%s, 'hospital', 'General', 'SRID=4326;POINT(-90 40)', 'test', '2026-12-01', 'H-1') RETURNING 1")
+          "(%s, 'hospital', 'General', 'SRID=4326;POINT(-90 40)', 'test', '2026-12-01', %s) RETURNING 1", f"H-{uuid.uuid4()}")
         q("INSERT INTO app.customer_count (org_id, asset_id, customers, as_of, source) "
           "VALUES (%s, %s, 1200, '2026-12-01', 'cis') RETURNING 1", circuit)
         q("INSERT INTO app.entity_revision (org_id, entity, entity_id, version, actor, changes) "
