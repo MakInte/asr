@@ -51,7 +51,7 @@ os.environ.setdefault("GDAL_HTTP_TIMEOUT", "1")
 os.environ.setdefault("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".none")
 
 Kind = Literal["assets", "customer_counts", "critical_loads"]
-Format = Literal["geojson", "csv", "shapefile", "filegdb", "gpkg"]
+Format = Literal["geojson", "csv", "shapefile", "filegdb", "gpkg", "osm"]
 CODE = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
 MAX_REJECTS = 200
 
@@ -70,11 +70,13 @@ def detect_format(filename: str) -> str:
         return "csv"
     if name.endswith(".gpkg"):
         return "gpkg"
+    if name.endswith((".osm.pbf", ".pbf", ".osm")):
+        return "osm"
     if name.endswith((".gdb", ".gdb.zip")):
         return "filegdb"
     if name.endswith((".shp", ".zip")):
         return "shapefile"
-    raise MappingError(f"can't tell the format of {filename!r}: name it .geojson, .csv, .zip, .gdb.zip or .gpkg")
+    raise MappingError(f"can't tell the format of {filename!r}: name it .geojson, .csv, .zip, .gdb.zip, .gpkg or .osm.pbf")
 
 
 def _gdal_path(path: Path, fmt: str) -> str:
@@ -177,7 +179,44 @@ def read_csv(path: Path, lat: str | None, lon: str | None, wkt: str | None, srid
         yield r
 
 
+# ---- the OSM seed (plan 1.4, SRV-DM-4) ---------------------------------------------------------------------
+
+#: OSM `power=*` values that are grid assets, kept with the same name. Generators and plants (rooftop solar
+#: is most of them) are not.
+OSM_POWER = ("pole", "tower", "portal", "line", "minor_line", "cable", "substation", "transformer", "switch",
+             "busbar", "bay", "compensator", "converter", "terminal", "insulator", "switchgear")
+OSM_LAYERS = {"points": "node", "lines": "way", "multilinestrings": "relation", "multipolygons": None}
+OSM_CONFIG = Path(__file__).with_name("osmconf-power.ini")
+OSM_ATTRIBUTION = "© OpenStreetMap contributors, ODbL 1.0"
+OSM_MAPPING = {"external_id": "osm_id", "asset_type": "power", "name": "name"}
+
+
+def read_osm(path: Path) -> Iterator[Raw]:
+    """Power features from an offline OSM extract (`.osm.pbf` or `.osm`), as rows with an `osm_id` of
+    `node/1`, `way/2` or `relation/3` and the tags `osmconf-power.ini` keeps."""
+    import pyogrio
+    from pyogrio import raw
+
+    if not path.is_file():
+        raise MappingError(f"no such file: {path}")
+    pyogrio.set_gdal_config_options({"OSM_CONFIG_FILE": str(OSM_CONFIG)})
+    where = "power IN (" + ", ".join(f"'{v}'" for v in OSM_POWER) + ")"
+    n = 0
+    for layer, kind in OSM_LAYERS.items():
+        meta, _fids, geoms, values = raw.read(str(path), layer=layer, where=where)
+        names = [str(f) for f in meta["fields"]]
+        for i in range(len(geoms)):
+            rec = {name: _plain(values[j][i]) for j, name in enumerate(names)}
+            way = rec.pop("osm_way_id", None)
+            oid = rec.pop("osm_id", None)
+            rec["osm_id"] = f"way/{way}" if way else f"{kind or 'relation'}/{oid}" if oid else None
+            n += 1
+            yield Raw(n, rec, wkb=bytes(geoms[i]) if geoms[i] is not None else None, srid=4326)
+
+
 def read_file(path: Path, fmt: str, m: Mapping) -> Iterator[Raw]:
+    if fmt == "osm":
+        return read_osm(path)
     if fmt == "csv":
         return read_csv(path, m.lat, m.lon, m.wkt, m.srid)
     return read_gdal(path, fmt, m.layer, m.srid)
@@ -205,6 +244,8 @@ class Mapping(BaseModel):
     layer: str | None = None
 
     def check(self, kind: str, fmt: str) -> None:
+        if fmt == "osm" and self.model_dump(exclude_none=True, exclude_defaults=True) != OSM_MAPPING:
+            raise MappingError("an OSM extract has a fixed mapping: leave `mapping` out")
         if kind == "assets" and (self.asset_type is None) == (self.asset_type_value is None):
             raise MappingError("give exactly one of asset_type (a column) and asset_type_value")
         if fmt == "csv" and self.wkt is None and (self.lat is None or self.lon is None):
@@ -424,9 +465,21 @@ class DataImportCreate(BaseModel):
     source: str = Field(pattern=r"^[a-z][a-z0-9_]{0,31}$")
     filename: str = Field(min_length=1, max_length=255)
     format: Format | None = None
-    mapping: Mapping
+    mapping: Mapping | None = Field(None, description="required, except for an OSM extract (fixed mapping)")
     dry_run: bool = False
     full: bool = False
+
+
+def default_mapping(kind: str, fmt: str, source: str, mapping: Mapping | None) -> Mapping:
+    """The mapping to record: an OSM extract's fixed one, else the caller's, checked for the format."""
+    if fmt == "osm":
+        if kind != "assets" or source != "osm":
+            raise MappingError("an OSM extract imports assets with source `osm`")
+        mapping = mapping or Mapping.model_validate(OSM_MAPPING)
+    if mapping is None:
+        raise MappingError("give a mapping of the file's columns")
+    mapping.check(kind, fmt)
+    return mapping
 
 
 def view(row: dict) -> dict:
@@ -443,14 +496,14 @@ async def create_import(body: DataImportCreate, request: Request, p: Principal =
     """Describes an import; the file follows with `PUT /data-imports/{id}/file`."""
     try:
         fmt = body.format or detect_format(body.filename)
-        body.mapping.check(body.kind, fmt)
+        mapping = default_mapping(body.kind, fmt, body.source, body.mapping)
     except MappingError as e:
         raise ApiError(422, "invalid_mapping", str(e)) from e
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         row = await (await conn.execute(
             """INSERT INTO app.data_import (org_id, kind, source, format, filename, mapping, dry_run, full_load,
                  created_by) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING *""",
-            (p.org_id, body.kind, body.source, fmt, body.filename, body.mapping.model_dump_json(exclude_none=True),
+            (p.org_id, body.kind, body.source, fmt, body.filename, mapping.model_dump_json(exclude_none=True, exclude_defaults=True),
              body.dry_run, body.full, p.user_id))).fetchone()
     return view(row)
 
