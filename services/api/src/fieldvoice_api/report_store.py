@@ -42,21 +42,28 @@ def _columns(report: dict[str, Any]) -> tuple[dict[str, Any], tuple]:
 
 
 async def create_stub_result(conn, session: dict[str, Any], fixture: str, bundle: dict[str, Any]) -> bool:
-    """Store a fixture as the session's result. False if another request stored one first.
+    """Store a fixture as the session's result. False if another request stored one first."""
+    return await create_result(conn, session, f"stub:{fixture}", bundle) is not None
+
+
+async def create_result(conn, session: dict[str, Any], source: str, bundle: dict[str, Any]) -> list[str] | None:
+    """Store a review bundle as the session's result: the ids of its reports in order, or None if a result
+    was stored first (by a stub fetch, or an earlier run of the same job).
 
     An urgent placeholder (09 §4.7) is upgraded in place by the first report rather than duplicated:
-    the fixture may raise severity but never lower it, urgency stays, and a review the worker already
+    the result may raise severity but never lower it, urgency stays, and a review the worker already
     made (confirm, cancel) is kept.
     """
     sid = session["id"]
     ins = await (await conn.execute(
         """INSERT INTO app.session_result (org_id, session_id, source, outcome, transcript, answer)
            VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING session_id""",
-        (session["org_id"], sid, f"stub:{fixture}", bundle["session"].get("outcome"),
+        (session["org_id"], sid, source, bundle["session"].get("outcome"),
          Jsonb(bundle.get("transcript")) if bundle.get("transcript") is not None else None,
          Jsonb(bundle.get("answer")) if bundle.get("answer") is not None else None))).fetchone()
     if ins is None:
-        return False
+        return None
+    ids: list[str] = []
     reports = list(bundle.get("reports") or [])
     placeholders = await (await conn.execute(
         "SELECT * FROM app.report WHERE session_id = %s AND placeholder ORDER BY created_at FOR UPDATE",
@@ -72,13 +79,15 @@ async def create_stub_result(conn, session: dict[str, Any], fixture: str, bundle
             """UPDATE app.report SET body = %s, report_type = %s, severity = %s, urgent = true, review_state = %s,
                    placeholder = false, version = version + 1, updated_at = now() WHERE id = %s""",
             (Jsonb(body), rtype, severity, state, ph["id"]))
+        ids.append(ph["id"])
     for ord_, report in enumerate(reports, start=1):
         body, (rtype, severity, urgent, state) = _columns(report)
-        await conn.execute(
+        row = await (await conn.execute(
             """INSERT INTO app.report (org_id, session_id, user_id, ord, report_type, severity, urgent, review_state, body)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-            (session["org_id"], sid, session["user_id"], ord_, rtype, severity, urgent, state, Jsonb(body)))
-    return True
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (session["org_id"], sid, session["user_id"], ord_, rtype, severity, urgent, state, Jsonb(body)))).fetchone()
+        ids.append(row["id"])
+    return ids
 
 
 async def stub_result(conn, sid: str) -> dict[str, Any] | None:
