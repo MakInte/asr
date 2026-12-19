@@ -181,31 +181,37 @@ async def storm_kpis(storm_id: Annotated[str, Path(pattern=STM)], request: Reque
         moment = as_of or min(now, storm["ended_at"] or now)
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=timezone.utc)
-        flags = await (await conn.execute(
-            "SELECT id, severity, asset_id, created_at FROM app.hazard_flag WHERE storm_event_id = %s",
-            (storm_id,))).fetchall()
-        revisions = await (await conn.execute(
-            """SELECT r.flag_id, r.version, r.to_status, r.created_at FROM app.hazard_flag_revision r
-               JOIN app.hazard_flag f ON f.id = r.flag_id WHERE f.storm_event_id = %s""",
-            (storm_id,))).fetchall()
-        work_orders = await (await conn.execute(
-            "SELECT status, created_at FROM app.work_order WHERE storm_event_id = %s", (storm_id,))).fetchall()
-        reports = await (await conn.execute(
-            f"SELECT r.review_state, r.urgent, r.created_at FROM app.report r WHERE {STORM_REPORTS}",
-            storm_params(storm))).fetchall()
-        assets = {r["id"]: {"customers": r["customers"], "as_of": r["as_of"], "ancestors": r["ancestors"]}
-                  for r in await (await conn.execute(
-                      """WITH RECURSIVE up AS (
-                           SELECT a.id AS start, a.parent_id, 1 AS depth FROM app.asset a
-                           WHERE a.id IN (SELECT asset_id FROM app.hazard_flag
-                                          WHERE storm_event_id = %s AND asset_id IS NOT NULL)
-                           UNION ALL
-                           SELECT up.start, a.parent_id, up.depth + 1 FROM up JOIN app.asset a ON a.id = up.parent_id
-                           WHERE up.depth < 32)
-                         SELECT s.start AS id, c.customers, c.as_of,
-                                coalesce(array_agg(s.parent_id ORDER BY s.depth)
-                                         FILTER (WHERE s.parent_id IS NOT NULL), '{}') AS ancestors
-                         FROM up s LEFT JOIN app.customer_count c ON c.asset_id = s.start
-                         GROUP BY s.start, c.customers, c.as_of""", (storm_id,))).fetchall()}
+        return await storm_kpis_at(conn, storm, moment)
+
+
+async def storm_kpis_at(conn, storm: dict, moment: datetime) -> dict[str, Any]:
+    """The KPIs of a loaded storm as they stood at `moment` (also used by the storm summary PDF)."""
+    storm_id = storm["id"]
+    flags = await (await conn.execute(
+        "SELECT id, severity, asset_id, created_at FROM app.hazard_flag WHERE storm_event_id = %s",
+        (storm_id,))).fetchall()
+    revisions = await (await conn.execute(
+        """SELECT r.flag_id, r.version, r.to_status, r.created_at FROM app.hazard_flag_revision r
+           JOIN app.hazard_flag f ON f.id = r.flag_id WHERE f.storm_event_id = %s""",
+        (storm_id,))).fetchall()
+    work_orders = await (await conn.execute(
+        "SELECT status, created_at FROM app.work_order WHERE storm_event_id = %s", (storm_id,))).fetchall()
+    reports = await (await conn.execute(
+        f"SELECT r.review_state, r.urgent, r.created_at FROM app.report r WHERE {STORM_REPORTS}",
+        storm_params(storm))).fetchall()
+    assets = {r["id"]: {"customers": r["customers"], "as_of": r["as_of"], "ancestors": r["ancestors"]}
+              for r in await (await conn.execute(
+                  """WITH RECURSIVE up AS (
+                       SELECT a.id AS start, a.parent_id, 1 AS depth FROM app.asset a
+                       WHERE a.id IN (SELECT asset_id FROM app.hazard_flag
+                                      WHERE storm_event_id = %s AND asset_id IS NOT NULL)
+                       UNION ALL
+                       SELECT up.start, a.parent_id, up.depth + 1 FROM up JOIN app.asset a ON a.id = up.parent_id
+                       WHERE up.depth < 32)
+                     SELECT s.start AS id, c.customers, c.as_of,
+                            coalesce(array_agg(s.parent_id ORDER BY s.depth)
+                                     FILTER (WHERE s.parent_id IS NOT NULL), '{}') AS ancestors
+                     FROM up s LEFT JOIN app.customer_count c ON c.asset_id = s.start
+                     GROUP BY s.start, c.customers, c.as_of""", (storm_id,))).fetchall()}
     return compute(dict(storm), [dict(f) for f in flags], [dict(r) for r in revisions],
                    [dict(w) for w in work_orders], [dict(r) for r in reports], assets, moment)
