@@ -1,0 +1,73 @@
+"""Speech to text with a real local model (plan 2.1, pipeline/stt.py). The audio is synthetic: macOS `say`
+(voice Samantha) reading a made-up report, resampled to 16 kHz FLAC and cut in two chunks, as the phone
+sends them. The model is the small streaming Zipformer the phone ships (apps/android/models, not in git):
+the tests that need it skip without it. The appliance runs Parakeet TDT through the same class."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import numpy as np
+import pytest
+from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
+
+from fieldvoice_api.pipeline.stt import SAMPLE_RATE, AudioError, SherpaEngine, Tokenizer, decode_flac, hotword_string, windows
+
+from .conftest import SCHEMAS
+from .test_reports import BUNDLE_SCHEMA
+
+AUDIO = Path(__file__).parent / "fixtures" / "audio"
+MODEL = Path(os.environ.get("FV_TEST_STT_MODEL", Path(__file__).parents[3] / "apps" / "android" / "models" / "stt" /
+                            "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17"))
+TRANSCRIPT = Draft202012Validator({"$ref": "urn:fieldvoice:schema:review-bundle:1#/$defs/transcript"},
+                                  registry=Registry().with_resource(BUNDLE_SCHEMA["$id"], Resource.from_contents(BUNDLE_SCHEMA)))
+needs_model = pytest.mark.skipif(not (MODEL / "tokens.txt").exists(), reason=f"no local speech model at {MODEL}")
+
+
+def chunks() -> list[bytes]:
+    return [(AUDIO / f"pole-report-{i}.flac").read_bytes() for i in (1, 2)]
+
+
+def test_flac_chunks_join_in_order_and_bad_audio_is_refused():
+    pcm = decode_flac(chunks())
+    assert pcm.dtype == np.float32 and 8.0 < len(pcm) / SAMPLE_RATE < 9.0
+    with pytest.raises(AudioError, match="chunk 2 is not readable FLAC"):
+        decode_flac([chunks()[0], b"fLaC" + b"x" * 64])
+
+
+def test_long_audio_is_cut_in_the_quiet():
+    rng = np.random.default_rng(1)
+    pcm = rng.normal(0, 0.3, 70 * SAMPLE_RATE).astype(np.float32)
+    pcm[22 * SAMPLE_RATE: 22 * SAMPLE_RATE + SAMPLE_RATE // 5] = 0   # a pause at 22 s
+    ws = windows(pcm)
+    assert ws[0][0] == 0 and ws[-1][1] == len(pcm) and all(a[1] == b[0] for a, b in zip(ws, ws[1:]))
+    assert all(e - s <= 25 * SAMPLE_RATE for s, e in ws)
+    assert 22 * SAMPLE_RATE <= ws[0][1] <= 22.2 * SAMPLE_RATE
+
+
+@needs_model
+def test_hotwords_are_spelled_in_the_models_own_tokens():
+    tok = Tokenizer(MODEL / "tokens.txt")
+    assert tok.encode("crossarms") == ["▁C", "RO", "S", "S", "AR", "M", "S"]
+    assert hotword_string(tok, ["crossarms", "Crossarms", "pole", "§§"]) == "▁C RO S S AR M S/▁PO LE"
+
+
+@needs_model
+def test_a_local_model_transcribes_the_report_with_word_times():
+    t = SherpaEngine(str(MODEL), mode="online", threads=2).transcribe(decode_flac(chunks()), [])
+    TRANSCRIPT.validate(t.as_dict("trn_x"))
+    assert "one zero zero one is leaning toward the road" in t.text and "insulators" in t.text
+    words = t.segments[0].words
+    assert [w.w for w in words[-3:]] == ["customers", "are", "out"]
+    assert all(a.t_ms <= b.t_ms for a, b in zip(words, words[1:])) and words[-1].end_ms <= t.audio_ms
+
+
+@needs_model
+def test_phrase_boosting_brings_out_the_orgs_words():
+    """The small model hears "cross arms"; told the org stocks crossarms, it hears "crossarms"."""
+    engine = SherpaEngine(str(MODEL), mode="online", threads=2, hotwords_score=4.0)
+    pcm = decode_flac(chunks())
+    assert "cross arms" in engine.transcribe(pcm, []).text
+    assert "crossarms" in engine.transcribe(pcm, ["crossarms", "insulators"]).text
