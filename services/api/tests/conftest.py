@@ -330,6 +330,32 @@ def photo_put(c: Caller, device: str, data: bytes | None = None, *, photo_id: st
         "Photo-Manifest": b64u(json.dumps(manifest).encode()), "Photo-Signature": c.key.sign_photo(manifest)})
 
 
+REENERGIZE = json.loads((SCHEMAS / "examples" / "templates" / "safe-to-reenergize.json").read_text())
+REENERGIZE_ANSWERS = {"crew_clear": True, "grounds_removed": True, "grounds_count": 2, "tags_cleared": True,
+                      "device": "Fuse"}
+
+
+def reenergize_template(client: TestClient, org: str) -> int:
+    """The org's Safe to Re-Energize checklist (plan 3.5), saved by an admin if it has none; its version."""
+    admin_ = {"Authorization": f"Bearer {mint(f'user-{uuid.uuid4()}', org, 'openid read', ('admin',))}"}
+    r = client.get("/api/v1/setup/templates/safe_to_reenergize", headers=admin_)
+    if r.status_code == 200 and r.json()["body"] == REENERGIZE:
+        return r.json()["version"]
+    r = client.post("/api/v1/setup/templates/safe_to_reenergize", headers=admin_,
+                    json={"kind": "checklist", "name": "Safe to Re-Energize", "body": REENERGIZE})
+    assert r.status_code == 201, r.text
+    return r.json()["version"]
+
+
+def sign_reenergize(c: Caller, flag_id: str | None = None, *, work_order_id: str | None = None, where=(-100.0, 40.0),
+                    answers: dict | None = None, **extra):
+    reenergize_template(c.client, c.org)
+    return c.client.post("/api/v1/sign-offs", headers=c.read, json={
+        "template_code": "safe_to_reenergize", "flag_id": flag_id, "work_order_id": work_order_id,
+        "answers": REENERGIZE_ANSWERS if answers is None else answers, "signer_name": "Pat Lineworker",
+        "point": {"type": "Point", "coordinates": list(where)}, **extra})
+
+
 def registration(install_id: str | None = None) -> dict:
     return {"install_id": install_id or f"inst-{uuid.uuid4()}", "platform": "android", "manufacturer": "Google",
             "model": "Pixel 7a", "os_sdk": 36, "app_version": "0.1.0",

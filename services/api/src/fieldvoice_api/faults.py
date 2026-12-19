@@ -295,6 +295,13 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
         if to == "verified":
             if row["resolved_by"] == p.user_id:
                 raise ApiError(409, "invalid_transition", "someone other than the resolver verifies a fault")
+            if (config.merge(await config.layers_for(conn, p.org_id)).settings["reenergize_checklist_required"]
+                    and await (await conn.execute(   # signoffs.reenergize_signed, inline: signoffs imports faults
+                        """SELECT 1 FROM app.sign_off s WHERE s.kind = 'safe_to_reenergize' AND (s.flag_id = %s
+                             OR s.work_order_id IN (SELECT work_order_id FROM app.work_order_flag WHERE flag_id = %s))
+                           LIMIT 1""", (fid, fid))).fetchone() is None):
+                raise ApiError(409, "checklist_required",
+                               "sign the Safe to Re-Energize checklist for this fault first (plan 3.5)")
             changes["verified_by"] = p.user_id
         if to == "duplicate":
             if body.duplicate_of == fid:

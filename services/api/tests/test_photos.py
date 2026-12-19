@@ -7,6 +7,7 @@ import json
 import random
 import time
 
+import psycopg
 import pytest
 
 from fieldvoice_api import admin
@@ -25,15 +26,16 @@ def org_h(pg):
 
 @pytest.fixture(scope="module")
 def tenant_config(pg, org_h, tmp_path_factory):
-    """Signs and imports org-h's tenant layer; versions grow across runs on a reused database."""
+    """Signs and imports org-h's tenant layer, each time as the newest version (the database may be reused)."""
     pem = str(tmp_path_factory.mktemp("cfg") / "org-h.pem")
     made = admin.config_keygen(pem)
     admin.add_config_key("org-h", json.dumps(made), url=pg["migrate"])
-    version = [int(time.time() * 1000) % 2_000_000_000]
 
     def set_(settings: dict) -> None:
-        version[0] += 1
-        admin.config_import("org-h", admin.config_sign(pem, "org-h", "tenant", "", version[0], settings,
+        with psycopg.connect(pg["super"]) as su:
+            latest = su.execute("SELECT coalesce(max(version), 0) FROM app.config_layer WHERE org_id = %s "
+                                "AND layer = 'tenant'", (org_h,)).fetchone()[0]
+        admin.config_import("org-h", admin.config_sign(pem, "org-h", "tenant", "", latest + 1, settings,
                                                        url=pg["migrate"]), url=pg["migrate"])
 
     set_({"after_photo_required": True})

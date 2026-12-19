@@ -76,6 +76,8 @@ PERMISSIONS: dict[str, Rule] = {
     "work_order.progress": Rule(OPERATORS),              # in_progress, complete: the assigned crew
     "photo.upload": Rule(OPERATORS),                     # plan 3.4
     "photo.read": Rule(ALL_ROLES),
+    "sign_off.create": Rule(OPERATORS),                  # plan 3.5
+    "sign_off.read": Rule(ALL_ROLES),
 }
 
 

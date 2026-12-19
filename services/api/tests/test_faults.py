@@ -9,7 +9,7 @@ import pytest
 
 from fieldvoice_api.faults import NEXT, may_move
 
-from .conftest import Caller, photo_put
+from .conftest import Caller, photo_put, sign_reenergize
 from .test_reports import confirm, stub_report
 
 STATUSES = ["reported", "assigned", "in_progress", "remediated", "verified", "cancelled", "duplicate"]
@@ -169,6 +169,9 @@ def test_found_by_one_crew_fixed_by_another_verified_by_a_supervisor(client, sup
     assert flag["identified_by"] == str(ids[0]) and flag["resolved_by"] == str(ids[1])
     assert move(fixer, flag, "verified").status_code == 403
     assert flag["id"] in [f["id"] for f in near(finder, lon, lat)], "the green pin still shows"
+    r = move(boss, flag, "verified")
+    assert (r.status_code, r.json()["code"]) == (409, "checklist_required")
+    assert sign_reenergize(fixer, flag["id"], where=(lon, lat)).status_code == 201
     flag = move(boss, flag, "verified").json()
     assert flag["status"] == "verified" and flag["verified_by"] is not None
     assert flag["id"] not in [f["id"] for f in near(finder, lon, lat)]
