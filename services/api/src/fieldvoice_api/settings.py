@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     public_url: str | None = None
     dpop_iat_window_s: int = 60
     dpop_nonce_ttl_s: int = 300
+    # Step-up (plan 5.5): approving break-glass, legal holds and retention rules need a sign-in this recent
+    # (the token's auth_time); otherwise 401 insufficient_user_authentication (RFC 9470) asks for a new one.
+    step_up_max_age_s: int = 300
     dpop_require_nonce: bool = True
     dpop_nonce_secret: str | None = None
 

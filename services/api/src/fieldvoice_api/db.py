@@ -31,6 +31,8 @@ class Principal:
     sub: str
     jkt: str | None = None   # the DPoP key the request proved (T5.2); None for a bearer token
     gis_key_id: str | None = None   # set when the caller used a GIS key (plan 5.2, giskeys.py), not a token
+    auth_time: int | None = None    # the token's auth_time: when the user last signed in (step-up)
+    break_glass: str | None = None  # the break-glass grant that gave a role for this request (access.permit)
 
 
 class Database:

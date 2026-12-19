@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import time
 from collections.abc import Callable
 from uuid import UUID
 
@@ -101,7 +102,7 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
             if not device["live"]:
                 raise ApiError(403, "device_key_unknown", "no device of this user is enrolled with this DPoP key")
     return Principal(org_id=org_id, user_id=user["id"], roles=tuple(user["roles"]), scopes=tok.scopes, sub=tok.sub,
-                     jkt=tok.jkt)
+                     jkt=tok.jkt, auth_time=tok.auth_time)
 
 
 async def use_jti(conn, org_id: UUID, tok: Token) -> None:
@@ -129,3 +130,15 @@ def require(*accepted: str, enrolment: bool = False) -> Callable:
 
     dep.accepted_scopes = frozenset(accepted)  # type: ignore[attr-defined]
     return dep
+
+
+def fresh_sign_in(request: Request, p: Principal) -> None:
+    """Step-up (plan 5.5, RFC 9470): the user signed in within `step_up_max_age_s`, by the token's
+    `auth_time`. A token without one, or an older sign-in, gets 401 `insufficient_user_authentication` with
+    the `max_age` the client passes to Keycloak (`prompt=login&max_age=…`) to sign in again."""
+    max_age = request.app.state.settings.step_up_max_age_s
+    if p.auth_time is not None and time.time() - p.auth_time <= max_age:
+        return
+    raise ApiError(401, "step_up_required", f"sign in again (within {max_age} s) to do this",
+                   headers={"WWW-Authenticate": f'Bearer realm="fieldvoice", error="insufficient_user_authentication", '
+                                                f'error_description="a recent sign-in is required", max_age={max_age}'})
