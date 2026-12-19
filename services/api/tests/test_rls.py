@@ -79,6 +79,9 @@ def seeded(client, stub_client, pg, tmp_path_factory):
             "kind": "assets", "source": "gis", "filename": "a.csv",   # data_import (1.3)
             "mapping": {"external_id": "ID", "asset_type_value": "pole", "lat": "Y", "lon": "X"}})
         assert r.status_code == 201, r.text
+        r = client.put("/api/v1/setup/lists/damage_code/D1", headers=Caller(client, org=org, roles=("admin",)).read,
+                       json={"name": "Broken crossarm"})   # code_list_item (1.6)
+        assert r.status_code == 200, r.text
         # work_function, territory, user_access (0.5); config_key, config_layer (0.6) through the admin CLI
         slug = f"org-{org.lower()}"
         admin.add_work_function(slug, "line", "Line crew", url=pg["migrate"])
@@ -116,7 +119,9 @@ def seed_core_entities(pg, org, kc_sub):
         q("INSERT INTO app.guide_version (org_id, guide_id, version, object_key, sha256, size, content_type) "
           "VALUES (%s, %s, 1, 'guides/x', %s, 1, 'application/pdf') RETURNING 1", guide, bytes(32))
         q("INSERT INTO app.template (org_id, code, version, kind, name, body) "
-          "VALUES (%s, 'safe_to_reenergize', 1, 'checklist', 'Safe to re-energize', '{}') ON CONFLICT DO NOTHING RETURNING 1")
+          "VALUES (%s, 'safe_to_reenergize', 1, 'checklist', 'Safe to re-energize', "
+          "'{\"items\": [{\"id\": \"crew_clear\", \"text\": \"Crew clear\", \"kind\": \"check\"}]}') "
+          "ON CONFLICT DO NOTHING RETURNING 1")
         q("INSERT INTO app.material_item (org_id, code, name, unit) VALUES (%s, 'POLE-40-3', '40 ft class 3 pole', "
           "'each') ON CONFLICT DO NOTHING RETURNING 1")
         q("INSERT INTO app.sign_off (org_id, kind, work_order_id, template_code, template_version, signer, "
