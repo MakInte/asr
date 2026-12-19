@@ -273,5 +273,8 @@ def test_the_stream_ends_when_the_device_is_revoked(server, client, pg, superuse
     assert s.next()["event"] == "ready"
     superuser.execute("UPDATE app.device SET revoked_at = now() WHERE id = %s", (device,))
     emit_as_app(pg, org_id(pg, "org-c"), "device", "hazard_flag")
-    assert s.next() == {"event": "end", "data": {"t": "end", "reason": "device_revoked"}}
+    frame = s.next()
+    while frame == {"comment": "hb"}:  # a heartbeat may come first on a slow machine
+        frame = s.next()
+    assert frame == {"event": "end", "data": {"t": "end", "reason": "device_revoked"}}
     s.close()
