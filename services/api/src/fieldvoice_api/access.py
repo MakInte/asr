@@ -97,6 +97,7 @@ PERMISSIONS: dict[str, Rule] = {
     "gis_key.manage": Rule(OVERSIGHT),                   # plan 5.2: own keys for desktop GIS (OGC API)
     "gis_key.manage_all": Rule(frozenset({"admin"})),    # see and revoke anyone's
     "audit.read": Rule(frozenset({"admin", "auditor"})),  # plan 5.4: checkpoints, anchor files, SIEM export
+    "evidence.export": Rule(OVERSIGHT),                  # plan 5.3: a work order's evidence pack (audio included)
 }
 
 
