@@ -44,6 +44,7 @@ SCHEMAS = ROOT.parents[1] / "schemas"
 EXAMPLE = next((SCHEMAS / "examples").glob("session-*"))
 PG_IMAGE = "postgis/postgis:18-3.7"  # amd64 only; runs emulated on Apple silicon
 SEAWEED_IMAGE = "chrislusf/seaweedfs:4.56"  # the version deploy/docker-compose.yml runs
+PGBOUNCER_IMAGE = "edoburu/pgbouncer:v1.26.1-p0"  # likewise
 S3_KEY, S3_SECRET = "fvtestkey", "fv-test-secret-key"
 ISSUER = "https://idp.test/auth/realms/fieldvoice"
 AUDIENCE = "fieldvoice-api"
@@ -130,6 +131,39 @@ def pg(pg_superuser_url):
         admin.require_dpop(slug, False, url=mig)
     return {"super": pg_superuser_url, "migrate": mig, "app": _with_user(pg_superuser_url, "fv_app", APP_PW),
             "orgs": orgs}
+
+
+@pytest.fixture(scope="session")
+def pgbouncer(pg):
+    """PgBouncer in transaction mode in front of the test database, as fv_app, with a server pool of 2: the
+    api's URL through it. Skips without Docker. It reaches Postgres on the host's published port."""
+    why = _docker_ok()
+    if why:
+        pytest.skip(f"no PgBouncer: start Docker ({why})")
+    parts = urlsplit(pg["app"])
+    name = f"fv-bouncer-test-{uuid.uuid4().hex[:8]}"
+    subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--add-host", "host.docker.internal:host-gateway",
+                    "-e", f"DATABASE_URL=postgres://fv_app:{APP_PW}@host.docker.internal:{parts.port}{parts.path}",
+                    "-e", "POOL_MODE=transaction", "-e", "AUTH_TYPE=scram-sha-256", "-e", "DEFAULT_POOL_SIZE=2",
+                    "-e", "MAX_CLIENT_CONN=200", "-e", "MAX_PREPARED_STATEMENTS=200", "-p", "127.0.0.1::5432",
+                    PGBOUNCER_IMAGE], check=True, capture_output=True, timeout=120)
+    try:
+        port = subprocess.run(["docker", "port", name, "5432/tcp"], check=True, capture_output=True, text=True,
+                              timeout=30).stdout.strip().splitlines()[0].rsplit(":", 1)[1]
+        url = f"postgresql://fv_app:{APP_PW}@127.0.0.1:{port}{parts.path}"
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                with psycopg.connect(url, connect_timeout=2) as c:
+                    c.execute("SELECT 1")
+                break
+            except psycopg.OperationalError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.3)
+        yield url
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
 
 
 # ---- tokens ----------------------------------------------------------------------------------
