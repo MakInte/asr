@@ -15,8 +15,10 @@
                                                  ({kid, jwk}): public half only (T5.8)
   fieldvoice-admin audit-verify SLUG             recompute the org's audit hash chain and check its anchors;
                                                  exit 1 on a break
-  fieldvoice-admin audit-anchor SLUG             copy the chain head to the object store (audit-anchors/),
+  fieldvoice-admin audit-anchor SLUG             copy the chain head to the evidence bucket (audit-anchors/),
                                                  under S3 Object Lock when FV_AUDIT_LOCK_DAYS is set
+  fieldvoice-admin init-store                    create the upload bucket and the evidence bucket (versioning
+                                                 + Object Lock) if missing; idempotent (FV_S3_* settings)
   fieldvoice-admin integrity SLUG                per device, as JSON: seal seqs never received (gaps),
                                                  discarded seqs, broken hash links, clock flags
   fieldvoice-admin support-list SLUG [STATUS]    the org's support tickets (T6.21) as JSON, newest first,
@@ -201,12 +203,25 @@ def _org(conn, slug: str):
 
 
 def _objects(objects=None):
+    """The evidence store (audit anchors live in the Object Lock bucket), unless a test passes its own."""
     if objects is not None:
         return objects
     from .main import make_store
     from .settings import Settings
 
-    return make_store(Settings())
+    return make_store(Settings(), evidence=True)
+
+
+def init_store(client=None) -> list[str]:
+    """Creates the S3 buckets the api needs; returns the ones it made. A no-op for `FV_STORE=file`."""
+    from .settings import Settings
+    from .store import ensure_buckets, s3_client
+
+    s = Settings()
+    if s.store != "s3":
+        return []
+    client = client or s3_client(s.s3_endpoint, s.s3_region, s.s3_access_key_id, s.s3_secret_access_key)
+    return ensure_buckets(client, s.s3_bucket, s.s3_evidence_bucket)
 
 
 def anchor_prefix(org_id) -> str:
@@ -379,6 +394,9 @@ def main(argv: list[str] | None = None) -> int:
         import json
 
         print(json.dumps(audit_anchor(args[1])))
+    elif args[:1] == ["init-store"] and len(args) == 1:
+        made = init_store()
+        print(f"created {', '.join(made)}" if made else "buckets ready")
     elif args[:1] == ["support-list"] and len(args) in (2, 3):
         import json
 

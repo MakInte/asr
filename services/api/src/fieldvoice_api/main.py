@@ -30,11 +30,12 @@ PUBLIC_ROUTES = {"/healthz", "/readyz"}
 HTTP_CODES = {404: "not_found", 405: "invalid_request", 413: "payload_too_large", 415: "unsupported_media_type"}
 
 
-def make_store(s: Settings) -> ObjectStore:
+def make_store(s: Settings, *, evidence: bool = False) -> ObjectStore:
+    """The upload store, or with `evidence` the store for audit anchors (the Object Lock bucket)."""
     if s.store == "file":
-        return FileStore(s.file_store_root)
-    return S3Store(s.s3_bucket, endpoint=s.s3_endpoint, region=s.s3_region, access_key_id=s.s3_access_key_id,
-                   secret_access_key=s.s3_secret_access_key)
+        return FileStore(s.file_store_root.rstrip("/") + ("-evidence" if evidence else ""))
+    return S3Store(s.s3_evidence_bucket if evidence else s.s3_bucket, endpoint=s.s3_endpoint, region=s.s3_region,
+                   access_key_id=s.s3_access_key_id, secret_access_key=s.s3_secret_access_key)
 
 
 def create_app(settings: Settings | None = None, *, store: ObjectStore | None = None,

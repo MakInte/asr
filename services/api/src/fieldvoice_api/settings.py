@@ -60,14 +60,16 @@ class Settings(BaseSettings):
     otel_export_interval_ms: int = 10_000
 
     # Audit anchors (audit.py, `fieldvoice-admin audit-anchor`): with a number of days, each anchor is written
-    # with S3 Object Lock in compliance mode for that long (the bucket needs Object Lock enabled).
+    # to the evidence bucket with S3 Object Lock in compliance mode for that long.
     audit_lock_days: int | None = None
 
-    # Object store. `s3` is Garage in Compose; `file` is a local directory for development.
+    # Object store. `s3` is SeaweedFS in Compose; `file` is a local directory for development. Uploads go to
+    # `s3_bucket`; audit anchors and evidence to `s3_evidence_bucket` (versioning + Object Lock, store.py).
     store: Literal["s3", "file"] = "s3"
     s3_endpoint: str | None = None
-    s3_region: str = "garage"
+    s3_region: str = "us-east-1"
     s3_bucket: str = "fv-audio"
+    s3_evidence_bucket: str = "fv-evidence"
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None
     file_store_root: str = "./.objects"

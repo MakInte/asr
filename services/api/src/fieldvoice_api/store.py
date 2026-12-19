@@ -1,4 +1,10 @@
-"""Object store behind one small interface (S3 API for Garage; a local directory for development)."""
+"""Object store behind one small interface (S3 API for SeaweedFS; a local directory for development).
+
+Two buckets (plan phase 0.1): `fv-audio` for uploads, plain, so a discarded or expired object is really
+gone; and `fv-evidence` for audit anchors and later evidence, created with versioning and S3 Object Lock so
+`put_locked` objects can't be deleted or shortened by anyone, the bucket owner included (compliance mode).
+`ensure_buckets` creates both; `fieldvoice-admin init-store` runs it at install.
+"""
 
 from __future__ import annotations
 
@@ -102,21 +108,12 @@ class FileStore:
 
 
 class S3Store:
-    """S3 API (Garage in Compose). boto3 is blocking, so calls run in a worker thread."""
+    """S3 API (SeaweedFS in Compose). boto3 is blocking, so calls run in a worker thread."""
 
     def __init__(self, bucket: str, *, endpoint: str | None, region: str, access_key_id: str | None,
                  secret_access_key: str | None, client=None) -> None:
         if client is None:
-            import boto3
-            from botocore.config import Config
-
-            client = boto3.client(
-                "s3", endpoint_url=endpoint, region_name=region, aws_access_key_id=access_key_id,
-                aws_secret_access_key=secret_access_key,
-                # Path-style addressing and checksums only when required: what S3-compatible stores expect.
-                config=Config(s3={"addressing_style": "path"}, request_checksum_calculation="when_required",
-                              response_checksum_validation="when_required", retries={"max_attempts": 3}),
-            )
+            client = s3_client(endpoint, region, access_key_id, secret_access_key)
         self.client, self.bucket = client, bucket
 
     async def _call(self, fn, **kwargs):
@@ -167,3 +164,40 @@ class S3Store:
 
     async def ping(self) -> None:
         await self._call(self.client.head_bucket)
+
+
+def s3_client(endpoint: str | None, region: str, access_key_id: str | None, secret_access_key: str | None):
+    import boto3
+    from botocore.config import Config
+
+    return boto3.client(
+        "s3", endpoint_url=endpoint, region_name=region, aws_access_key_id=access_key_id,
+        aws_secret_access_key=secret_access_key,
+        # Path-style addressing and checksums only when required: what S3-compatible stores expect.
+        config=Config(s3={"addressing_style": "path"}, request_checksum_calculation="when_required",
+                      response_checksum_validation="when_required", retries={"max_attempts": 3}),
+    )
+
+
+def ensure_buckets(client, bucket: str, evidence_bucket: str) -> list[str]:
+    """Creates `bucket` (plain) and `evidence_bucket` (versioning + Object Lock) if missing; idempotent.
+    Returns what it created. Refuses an existing evidence bucket without Object Lock: S3 can't turn it on
+    afterwards, and anchors written there could be deleted."""
+    from botocore.exceptions import ClientError
+
+    existing = {b["Name"] for b in client.list_buckets().get("Buckets", [])}
+    made = []
+    if bucket not in existing:
+        client.create_bucket(Bucket=bucket)
+        made.append(bucket)
+    if evidence_bucket not in existing:
+        client.create_bucket(Bucket=evidence_bucket, ObjectLockEnabledForBucket=True)
+        made.append(evidence_bucket)
+    try:
+        cfg = client.get_object_lock_configuration(Bucket=evidence_bucket)["ObjectLockConfiguration"]
+    except ClientError as e:
+        raise RuntimeError(f"bucket {evidence_bucket} has no Object Lock ({e.response['Error']['Code']}); "
+                           "it must be created with it") from e
+    if cfg.get("ObjectLockEnabled") != "Enabled":
+        raise RuntimeError(f"bucket {evidence_bucket} has no Object Lock; it must be created with it")
+    return made
