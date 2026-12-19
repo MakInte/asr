@@ -3157,6 +3157,97 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /reports:
+    get:
+      operationId: listReports
+      security:
+        - oidc: [read]
+      tags: [reports]
+      summary: Reports by time, author, review state, urgency and storm event, newest first
+      description: |
+        Plan 4.2. Field workers get only their own; everyone only those in their territories.
+        `storm_event_id` keeps reports made within the storm event's time window. `cursor` is the
+        `next_cursor` of the previous page (422 `invalid_cursor` otherwise).
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: user_id, in: query, schema: { type: string, format: uuid } }
+        - name: review_state
+          in: query
+          style: form
+          explode: true
+          schema:
+            type: array
+            items: { enum: [machine_draft, pending_review, confirmed, auto_accepted, withdrawn] }
+        - { name: urgent, in: query, schema: { type: boolean } }
+        - { name: since, in: query, schema: { type: string, format: date-time } }
+        - { name: until, in: query, schema: { type: string, format: date-time } }
+        - { name: cursor, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+      responses:
+        '200':
+          description: One page of reports
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /reports/{rid}:
+    parameters:
+      - $ref: '#/components/parameters/Rid'
+    get:
+      operationId: getReport
+      security:
+        - oidc: [read]
+      tags: [reports]
+      summary: One report with its verifier flags, transcript, photos, trail, audio chunks and revisions
+      description: |
+        Plan 4.2. `trail` is the session device's trail from 10 minutes before the session opened until
+        it was complete (at most 2000 points; `trail_truncated` says when there were more). `audio` lists
+        the stored chunks; play one with `getSessionAudio`.
+      responses:
+        '200':
+          description: The report and what a reviewer needs beside it
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportDetail' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sessions/{sid}/audio/{seq}:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+      - $ref: '#/components/parameters/Seq'
+    get:
+      operationId: getSessionAudio
+      security:
+        - oidc: [read]
+      tags: [reports]
+      summary: Play one stored audio chunk of a Session (supervisor, admin, auditor)
+      description: |
+        Plan 4.2. The FLAC chunk as uploaded; a hardened session's is opened through the unwrap service
+        (503 `audio_unavailable` when that fails). Every playback is written to the audit log. 410
+        `audio_gone` when the chunk was never stored or has been deleted (discard, retention).
+      responses:
+        '200':
+          description: The chunk
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            audio/flac:
+              schema: { type: string, format: binary }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '410': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -4448,3 +4539,107 @@ components:
         trail_points: { type: integer, minimum: 0, description: the crew's trail points in or near the zone }
         share: { type: [number, 'null'], minimum: 0, maximum: 1 }
         note: { type: [string, 'null'] }
+
+    ReportSummary:
+      type: object
+      required: [id, version, session_id, user_id, type, severity, urgent, review_state, review_reason, location,
+                 flag_count, spoken_summary, created_at, updated_at]
+      properties:
+        id: { type: string }
+        version: { type: integer, minimum: 1 }
+        session_id: { type: string }
+        user_id: { type: string, format: uuid }
+        type: { type: string }
+        severity: { enum: [info, low, medium, high, critical] }
+        urgent: { type: boolean }
+        review_state: { enum: [machine_draft, pending_review, confirmed, auto_accepted, withdrawn] }
+        review_reason: { type: [string, 'null'] }
+        location: { type: [object, 'null'], description: the report's review-bundle location }
+        flag_count: { type: integer, minimum: 0, description: the verifier's flags on this report }
+        spoken_summary: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    ReportList:
+      type: object
+      required: [reports, next_cursor]
+      properties:
+        reports: { type: array, items: { $ref: '#/components/schemas/ReportSummary' } }
+        next_cursor: { type: [string, 'null'] }
+
+    ReportDetail:
+      type: object
+      required: [report, verification, session, transcript, photos, audio, trail, trail_truncated, revisions]
+      properties:
+        report: { type: object, description: 'the review-bundle report at its current version' }
+        verification:
+          type: object
+          required: [ok, flags]
+          properties:
+            ok: { type: boolean }
+            flags: { type: array, items: { type: object } }
+        session:
+          type: [object, 'null']
+          properties:
+            id: { type: string }
+            user_id: { type: string, format: uuid }
+            device_id: { type: string, format: uuid }
+            purpose: { type: string }
+            tz: { type: string }
+            t0_utc: { type: string, format: date-time }
+            state: { type: string }
+            stage: { type: [string, 'null'] }
+            outcome: { type: [string, 'null'] }
+            completed_at: { type: [string, 'null'], format: date-time }
+        transcript:
+          type: [object, 'null']
+          required: [source, engine, text, audio_ms, body]
+          properties:
+            source: { type: string, description: '`pipeline`, or the stub fixture it came from' }
+            engine: { type: [string, 'null'] }
+            text: { type: [string, 'null'] }
+            audio_ms: { type: [integer, 'null'] }
+            body: { type: [object, 'null'] }
+        photos: { type: array, items: { $ref: '#/components/schemas/Photo' } }
+        audio:
+          type: array
+          items:
+            type: object
+            required: [seq, bytes, codec, offset_ms, dur_ms, encrypted]
+            properties:
+              seq: { type: integer, minimum: 1 }
+              bytes: { type: integer, minimum: 0 }
+              codec: { type: string }
+              offset_ms: { type: integer, minimum: 0 }
+              dur_ms: { type: integer, minimum: 0 }
+              encrypted: { type: boolean }
+        trail:
+          type: array
+          items:
+            type: object
+            required: [t, point, accuracy_m, speed_mps]
+            properties:
+              t: { type: string, format: date-time }
+              point:
+                type: object
+                required: [type, coordinates]
+                properties:
+                  type: { const: Point }
+                  coordinates: { type: array, minItems: 2, maxItems: 2, items: { type: number } }
+              accuracy_m: { type: [number, 'null'] }
+              speed_mps: { type: [number, 'null'] }
+        trail_truncated: { type: boolean }
+        revisions:
+          type: array
+          items:
+            type: object
+            required: [version, kind, actor, request, before, after, rerun, at]
+            properties:
+              version: { type: integer, minimum: 1 }
+              kind: { enum: [confirmation, revision] }
+              actor: { type: string }
+              request: { type: object }
+              before: { type: object }
+              after: { type: object }
+              rerun: { type: [string, 'null'] }
+              at: { type: string, format: date-time }
