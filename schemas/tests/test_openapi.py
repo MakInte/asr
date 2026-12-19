@@ -120,6 +120,13 @@ EXPECTED = {
     ("get", "/mutual-aid/guests"): "listGuests",
     ("post", "/mutual-aid/guests/{user_id}/end"): "endGuest",
     ("get", "/briefing"): "getBriefing",
+    ("get", "/queue"): "getQueue",
+    ("get", "/hazard-flags/{fid}/priority"): "getHazardFlagPriority",
+    ("post", "/patrol-zones"): "createPatrolZone",
+    ("get", "/patrol-zones"): "listPatrolZones",
+    ("get", "/patrol-zones/{zone_id}"): "getPatrolZone",
+    ("patch", "/patrol-zones/{zone_id}"): "updatePatrolZone",
+    ("get", "/patrol-zones/{zone_id}/coverage"): "getPatrolCoverage",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

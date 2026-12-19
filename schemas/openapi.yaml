@@ -49,6 +49,8 @@ tags:
   - name: closeout
   - name: guides
   - name: mutual-aid
+  - name: triage
+  - name: patrol
 
 paths:
   /sessions/{sid}:
@@ -2935,6 +2937,226 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /queue:
+    get:
+      operationId: getQueue
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: The dispatcher's fault queue with each fault's priority (supervisor, admin, auditor)
+      description: |
+        Plan 4.1, 4.4, 4.5. Open faults by default; `status` repeats to choose others. `territory_id` keeps
+        the faults inside that territory. `sort=priority` (default) is the highest score first, then the
+        oldest. Each fault carries the work order it is on (the newest one not cancelled). The dashboard
+        refetches when a `hazard_flag` or `work_order` event arrives on its stream.
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: territory_id, in: query, schema: { type: string, pattern: '^ter_[0-9a-f]{32}$' } }
+        - name: status
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, items: { $ref: '#/components/schemas/HazardFlagStatus' } }
+        - name: severity
+          in: query
+          style: form
+          explode: true
+          schema: { type: array, items: { type: string, enum: [info, low, medium, high, critical] } }
+        - { name: hazard_type, in: query, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' } }
+        - { name: sort, in: query, schema: { type: string, enum: [priority, newest, oldest], default: priority } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        '200':
+          description: The queue
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [flags, count]
+                properties:
+                  flags: { type: array, items: { $ref: '#/components/schemas/QueueItem' } }
+                  count: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /hazard-flags/{fid}/priority:
+    parameters:
+      - $ref: '#/components/parameters/Fid'
+    get:
+      operationId: getHazardFlagPriority
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: One fault's priority score, the reasons for it and the inputs that are missing
+      responses:
+        '200':
+          description: The priority
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Priority'
+                  - type: object
+                    required: [flag_id]
+                    properties:
+                      flag_id: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /patrol-zones:
+    post:
+      operationId: createPatrolZone
+      security:
+        - oidc: [read]
+      tags: [patrol]
+      summary: Draw a patrol zone in a storm event and optionally assign it to a crew (supervisor, admin)
+      description: |
+        Plan 4.3. `geometry` is a GeoJSON Polygon or MultiPolygon (or a Feature of one) in WGS 84, at most
+        5000 vertices; it is stored as a MultiPolygon. 422: `invalid_geometry`, `unknown_storm_event`,
+        `unknown_crew`. A zone with a crew starts `assigned`, otherwise `open`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [storm_event_id, name, geometry]
+              properties:
+                storm_event_id: { type: string, pattern: '^stm_[0-9a-f]{32}$' }
+                name: { type: string, minLength: 1, maxLength: 100 }
+                geometry: { type: object }
+                crew_id: { type: [string, 'null'], pattern: '^crw_[0-9a-f]{32}$' }
+      responses:
+        '201':
+          description: The zone
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatrolZone' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listPatrolZones
+      security:
+        - oidc: [read]
+      tags: [patrol]
+      summary: Patrol zones, by storm event or crew (anyone in the org)
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: crew_id, in: query, schema: { type: string, pattern: '^crw_[0-9a-f]{32}$' } }
+      responses:
+        '200':
+          description: The zones (at most 1000), by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [zones]
+                properties:
+                  zones: { type: array, items: { $ref: '#/components/schemas/PatrolZone' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /patrol-zones/{zone_id}:
+    parameters:
+      - $ref: '#/components/parameters/ZoneId'
+    get:
+      operationId: getPatrolZone
+      security:
+        - oidc: [read]
+      tags: [patrol]
+      summary: One patrol zone with its revisions
+      responses:
+        '200':
+          description: The zone
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatrolZone' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    patch:
+      operationId: updatePatrolZone
+      security:
+        - oidc: [read]
+      tags: [patrol]
+      summary: Rename, redraw, reassign or close a patrol zone (supervisor, admin)
+      description: |
+        Needs `If-Match` (428 without, 412 when stale). Setting a crew on an `open` zone makes it
+        `assigned`; `clear_crew` on an `assigned` zone makes it `open`, unless `status` says otherwise.
+        Each change is a revision.
+      parameters:
+        - { name: If-Match, in: header, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: [string, 'null'], minLength: 1, maxLength: 100 }
+                geometry: { type: [object, 'null'] }
+                crew_id: { type: [string, 'null'], pattern: '^crw_[0-9a-f]{32}$' }
+                clear_crew: { type: boolean, default: false }
+                status: { enum: [open, assigned, patrolled, closed, null] }
+      responses:
+        '200':
+          description: The zone after the change
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatrolZone' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '428': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /patrol-zones/{zone_id}/coverage:
+    parameters:
+      - $ref: '#/components/parameters/ZoneId'
+    get:
+      operationId: getPatrolCoverage
+      security:
+        - oidc: [read]
+      tags: [patrol]
+      summary: The share of a zone's spans its crew passed within a buffer
+      description: |
+        Plan 4.8. A span (an asset of type `span` in the zone) counts as patrolled when a device trail
+        point of a member of the zone's crew, taken while they were on the crew and since the storm event
+        began, lies within `buffer_ft` feet of it. Without spans in the register `share` is null and
+        `note` says why.
+      parameters:
+        - { name: buffer_ft, in: query, schema: { type: number, exclusiveMinimum: 0, maximum: 1000, default: 100 } }
+      responses:
+        '200':
+          description: The coverage
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PatrolCoverage' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -3024,6 +3246,11 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^imp_[0-9a-f]{32}$' }
+    ZoneId:
+      name: zone_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^pz_[0-9a-f]{32}$' }
     Fid:
       name: fid
       in: path
@@ -4141,3 +4368,83 @@ components:
               expires_at: { type: string, format: date-time }
               point: { $ref: './review-bundle.schema.json#/$defs/point' }
               distance_m: { type: number, minimum: 0 }
+
+    Priority:
+      type: object
+      description: |
+        Plan 4.5. `score` is 0–100, the sum of `reasons[].points`. Factors: severity, safety, customers
+        (log scale, from the customer counts on the asset or its nearest ancestor), hierarchy (substation,
+        circuit or feeder, transformer, other), critical_loads (on the circuit) and repair_time (the hazard
+        type's `repair_hours`). `missing` names the inputs the org has not supplied: customer_counts,
+        asset, repair_hours.
+      required: [score, reasons, missing]
+      properties:
+        score: { type: number, minimum: 0, maximum: 100 }
+        reasons:
+          type: array
+          items:
+            type: object
+            required: [factor, points, detail]
+            properties:
+              factor: { enum: [severity, safety, customers, hierarchy, critical_loads, repair_time] }
+              points: { type: number, minimum: 0 }
+              detail: { type: string }
+        missing:
+          type: array
+          items: { enum: [customer_counts, asset, repair_hours] }
+
+    QueueItem:
+      allOf:
+        - $ref: '#/components/schemas/HazardFlag'
+        - type: object
+          required: [asset_id, storm_event_id, work_order, priority]
+          properties:
+            asset_id: { type: [string, 'null'] }
+            storm_event_id: { type: [string, 'null'] }
+            work_order:
+              type: [object, 'null']
+              required: [id, crew_id, etr]
+              properties:
+                id: { type: string, pattern: '^wo_[0-9a-f]{32}$' }
+                crew_id: { type: [string, 'null'] }
+                etr: { type: [string, 'null'], format: date-time }
+            priority: { $ref: '#/components/schemas/Priority' }
+
+    PatrolZone:
+      type: object
+      required: [id, version, storm_event_id, name, geometry, crew_id, status, created_by, created_at, updated_at]
+      properties:
+        id: { type: string, pattern: '^pz_[0-9a-f]{32}$' }
+        version: { type: integer, minimum: 1 }
+        storm_event_id: { type: string }
+        name: { type: string }
+        geometry: { type: object, description: GeoJSON MultiPolygon in WGS 84 }
+        crew_id: { type: [string, 'null'] }
+        status: { enum: [open, assigned, patrolled, closed] }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        revisions:
+          type: array
+          description: Every change, oldest first; `changes` maps a field to [before, after]. Single fetch only.
+          items:
+            type: object
+            required: [version, actor, changes, at]
+            properties:
+              version: { type: integer, minimum: 1 }
+              actor: { type: [string, 'null'] }
+              changes: { type: object }
+              at: { type: string, format: date-time }
+
+    PatrolCoverage:
+      type: object
+      required: [zone_id, crew_id, buffer_ft, spans, spans_patrolled, trail_points, share, note]
+      properties:
+        zone_id: { type: string, pattern: '^pz_[0-9a-f]{32}$' }
+        crew_id: { type: [string, 'null'] }
+        buffer_ft: { type: number }
+        spans: { type: integer, minimum: 0 }
+        spans_patrolled: { type: integer, minimum: 0 }
+        trail_points: { type: integer, minimum: 0, description: the crew's trail points in or near the zone }
+        share: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        note: { type: [string, 'null'] }
