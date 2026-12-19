@@ -150,6 +150,12 @@ EXPECTED = {
     ("post", "/gis-keys"): "createGisKey",
     ("get", "/gis-keys"): "listGisKeys",
     ("delete", "/gis-keys/{key_id}"): "revokeGisKey",
+    ("get", "/ogc"): "getOgcLanding",
+    ("get", "/ogc/conformance"): "getOgcConformance",
+    ("get", "/ogc/collections"): "listOgcCollections",
+    ("get", "/ogc/collections/{collection_id}"): "getOgcCollection",
+    ("get", "/ogc/collections/{collection_id}/items"): "getOgcItems",
+    ("get", "/ogc/collections/{collection_id}/items/{feature_id}"): "getOgcItem",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

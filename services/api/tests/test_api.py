@@ -521,6 +521,7 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{gid}", "gde_" + "0" * 32).replace("{version}", "1")
             .replace("{code_id}", "enr_" + "0" * 32).replace("{zone_id}", "pz_" + "0" * 32)
             .replace("{wx_id}", "wx_" + "0" * 32).replace("{key_id}", "gk_" + "0" * 32)
+            .replace("{collection_id}", "faults").replace("{feature_id}", "flt_" + "0" * 32)
             .replace("{layer}", "faults").replace("{z}", "1").replace("{x}", "0").replace("{y}", "0"))
 
 
@@ -554,7 +555,9 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "listCustomerCounts", "listTileLayers", "getTile", "getBasemap",
                                          "getFaultSummaryByArea", "getFaultSummaryForPolygon",
                                          "getFaultSummaryByUser", "exportLayer", "getStormSummaryPdf",
-                                         "createGisKey", "listGisKeys", "revokeGisKey"}
+                                         "createGisKey", "listGisKeys", "revokeGisKey", "getOgcLanding",
+                                         "getOgcConformance", "listOgcCollections", "getOgcCollection",
+                                         "getOgcItems", "getOgcItem"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

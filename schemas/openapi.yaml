@@ -3877,8 +3877,205 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /ogc:
+    get:
+      operationId: getOgcLanding
+      security:
+        - oidc: [read]
+        - gisKey: []
+      tags: [gis]
+      summary: OGC API Features landing page, for desktop GIS
+      description: |
+        Plan 5.2. Read-only OGC API - Features Part 1 (Core, GeoJSON, CRS84) for ArcGIS Pro and ArcGIS
+        Enterprise on the utility's own network. Every OGC operation takes a GIS key (`createGisKey`) as
+        HTTP Basic or Bearer, or a normal token. Links are absolute.
+      parameters:
+        - { name: f, in: query, schema: { type: string, enum: [json] } }
+      responses:
+        '200':
+          description: The landing page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [links]
+                properties:
+                  title: { type: string }
+                  description: { type: string }
+                  links: { type: array, items: { $ref: '#/components/schemas/OgcLink' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /ogc/conformance:
+    get:
+      operationId: getOgcConformance
+      security:
+        - oidc: [read]
+        - gisKey: []
+      tags: [gis]
+      summary: The OGC conformance classes served
+      parameters:
+        - { name: f, in: query, schema: { type: string, enum: [json] } }
+      responses:
+        '200':
+          description: Core and GeoJSON
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [conformsTo]
+                properties:
+                  conformsTo: { type: array, items: { type: string } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /ogc/collections:
+    get:
+      operationId: listOgcCollections
+      security:
+        - oidc: [read]
+        - gisKey: []
+      tags: [gis]
+      summary: The layers the caller may read, with their extents
+      description: |
+        Faults, assets, critical loads and patrol zones, as the exports (`exportLayer`): only those the
+        caller's role may read. Extents leave out exercise storm events.
+      parameters:
+        - { name: f, in: query, schema: { type: string, enum: [json] } }
+      responses:
+        '200':
+          description: The collections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [links, collections]
+                properties:
+                  links: { type: array, items: { $ref: '#/components/schemas/OgcLink' } }
+                  collections: { type: array, items: { $ref: '#/components/schemas/OgcCollection' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /ogc/collections/{collection_id}:
+    parameters:
+      - $ref: '#/components/parameters/OgcCollectionId'
+    get:
+      operationId: getOgcCollection
+      security:
+        - oidc: [read]
+        - gisKey: []
+      tags: [gis]
+      summary: One layer and its extent
+      parameters:
+        - { name: f, in: query, schema: { type: string, enum: [json] } }
+      responses:
+        '200':
+          description: The collection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OgcCollection' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /ogc/collections/{collection_id}/items:
+    parameters:
+      - $ref: '#/components/parameters/OgcCollectionId'
+    get:
+      operationId: getOgcItems
+      security:
+        - oidc: [read]
+        - gisKey: []
+      tags: [gis]
+      summary: A page of a layer's features as GeoJSON
+      description: |
+        Rows by row-level security, columns by role (as `exportLayer`); exercise storm events are left
+        out unless `storm_event_id` names one. `datetime` (RFC 3339 instant or interval, ends inclusive,
+        `..` open) narrows faults and patrol zones by when they were filed or made, and is ignored for
+        layers with no time. `next` and `prev` links page through. Every request is written to the audit
+        log with the credential it used.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 100 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - name: bbox
+          in: query
+          description: minLon,minLat,maxLon,maxLat in CRS84
+          schema: { type: string }
+        - { name: datetime, in: query, schema: { type: string, maxLength: 80 } }
+        - $ref: '#/components/parameters/SummaryStorm'
+        - { name: f, in: query, schema: { type: string, enum: [json, geojson] } }
+      responses:
+        '200':
+          description: A FeatureCollection
+          content:
+            application/geo+json:
+              schema:
+                type: object
+                required: [type, features, numberMatched, numberReturned, timeStamp, links]
+                properties:
+                  type: { const: FeatureCollection }
+                  features: { type: array, items: { $ref: '#/components/schemas/OgcFeature' } }
+                  numberMatched: { type: integer, minimum: 0 }
+                  numberReturned: { type: integer, minimum: 0 }
+                  timeStamp: { type: string, format: date-time }
+                  links: { type: array, items: { $ref: '#/components/schemas/OgcLink' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /ogc/collections/{collection_id}/items/{feature_id}:
+    parameters:
+      - $ref: '#/components/parameters/OgcCollectionId'
+      - { name: feature_id, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' } }
+    get:
+      operationId: getOgcItem
+      security:
+        - oidc: [read]
+        - gisKey: []
+      tags: [gis]
+      summary: One feature as GeoJSON
+      description: A feature of an exercise storm event is not found here. Audited, as the pages are.
+      parameters:
+        - { name: f, in: query, schema: { type: string, enum: [json, geojson] } }
+      responses:
+        '200':
+          description: The feature
+          content:
+            application/geo+json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/OgcFeature'
+                  - type: object
+                    required: [links]
+                    properties:
+                      links: { type: array, items: { $ref: '#/components/schemas/OgcLink' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
+    gisKey:
+      type: http
+      scheme: basic
+      description: |
+        A GIS key from `createGisKey` (`fvk_...`), for desktop GIS that can't sign DPoP proofs: as the
+        Basic password (any user name), or as `Authorization: Bearer fvk_...`. Accepted by the OGC API
+        Features operations only. It reads what its owner may read, while they are active, until it
+        expires or is revoked.
+
     oidc:
       type: openIdConnect
       description: |
@@ -3895,6 +4092,8 @@ components:
       openIdConnectUrl: https://pilot.example.invalid/auth/realms/fieldvoice/.well-known/openid-configuration
 
   parameters:
+    OgcCollectionId:
+      { name: collection_id, in: path, required: true, schema: { type: string, maxLength: 64 } }
     SummaryStorm:
       { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
     SummaryFrom:
@@ -4036,6 +4235,47 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
+    OgcLink:
+      type: object
+      required: [href, rel]
+      properties:
+        href: { type: string, format: uri }
+        rel: { type: string }
+        type: { type: string }
+        title: { type: string }
+    OgcCollection:
+      type: object
+      required: [id, title, itemType, crs, extent, links]
+      properties:
+        id: { type: string, enum: [faults, assets, critical_loads, patrol_zones] }
+        title: { type: string }
+        itemType: { const: feature }
+        crs: { type: array, items: { type: string } }
+        extent:
+          type: object
+          required: [spatial]
+          properties:
+            spatial:
+              type: object
+              properties:
+                bbox: { type: array, items: { type: array, items: { type: number }, minItems: 4, maxItems: 4 } }
+                crs: { type: string }
+            temporal:
+              type: object
+              properties:
+                interval: { type: array, items: { type: array, items: { type: [string, 'null'] } } }
+                trs: { type: string }
+        links: { type: array, items: { $ref: '#/components/schemas/OgcLink' } }
+    OgcFeature:
+      type: object
+      required: [type, id, geometry, properties]
+      properties:
+        type: { const: Feature }
+        id: { type: string }
+        geometry: { type: [object, 'null'] }
+        properties:
+          type: object
+          description: The layer's columns the caller may see, as in `exportLayer`
     GisKey:
       type: object
       additionalProperties: false
