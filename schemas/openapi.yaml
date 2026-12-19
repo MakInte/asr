@@ -3754,6 +3754,45 @@ paths:
         '413': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /storm-events/{storm_id}/summary.pdf:
+    parameters:
+      - $ref: '#/components/parameters/StormId'
+    get:
+      operationId: getStormSummaryPdf
+      security:
+        - oidc: [read]
+      tags: [exports]
+      summary: One storm event as a PDF (supervisor, admin, auditor)
+      description: |
+        Plan 5.2. US Letter: headline numbers, damage by type, by circuit, by patrol zone and by day, known
+        costs, the faults (the 500 most severe) and up to `photos` fault photos, worst severity first.
+        Duplicates are left out of every count; an exercise storm carries a banner on every page. Costs
+        are the materials crews reported, priced at the catalogue's unit cost; a material with no unit cost
+        or a report with no quantity is listed as not priced, never counted as zero. JPEG and plain PNG
+        photos are drawn once their hash matches the signed one; others are listed as not shown. Every
+        download is written to the audit log.
+      parameters:
+        - name: tz
+          in: query
+          description: IANA time zone for days and times, such as America/Chicago
+          schema: { type: string, maxLength: 64, default: UTC }
+        - name: photos
+          in: query
+          schema: { type: integer, minimum: 0, maximum: 48, default: 24 }
+      responses:
+        '200':
+          description: The PDF
+          headers:
+            Content-Disposition: { schema: { type: string } }
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:

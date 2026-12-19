@@ -499,7 +499,7 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "listGuests", "endGuest", "getQueue", "getHazardFlagPriority", "createPatrolZone",
               "updatePatrolZone", "getSessionAudio", "getStormKpis", "getMaterialRollup", "getFleetHealth",
               "importWeatherLayer", "retireWeatherLayer", "listCustomerCounts", "getFaultSummaryByArea",
-              "getFaultSummaryForPolygon", "getFaultSummaryByUser"}
+              "getFaultSummaryForPolygon", "getFaultSummaryByUser", "getStormSummaryPdf"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -550,7 +550,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "listWeatherLayers", "getWeatherLayer", "retireWeatherLayer",
                                          "listCustomerCounts", "listTileLayers", "getTile", "getBasemap",
                                          "getFaultSummaryByArea", "getFaultSummaryForPolygon",
-                                         "getFaultSummaryByUser", "exportLayer"}
+                                         "getFaultSummaryByUser", "exportLayer", "getStormSummaryPdf"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

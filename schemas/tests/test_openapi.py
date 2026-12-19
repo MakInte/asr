@@ -146,6 +146,7 @@ EXPECTED = {
     ("post", "/fault-summaries/area"): "getFaultSummaryForPolygon",
     ("get", "/fault-summaries/users"): "getFaultSummaryByUser",
     ("get", "/exports/{layer}"): "exportLayer",
+    ("get", "/storm-events/{storm_id}/summary.pdf"): "getStormSummaryPdf",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
