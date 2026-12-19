@@ -55,7 +55,9 @@ PERMISSIONS: dict[str, Rule] = {
     "access.manage": Rule(frozenset({"admin"})),
     "data.import": Rule(frozenset({"admin"})),
     "asset.read": Rule(ALL_ROLES),
-    "critical_load.read": Rule(ALL_ROLES),               # restricted rows: RLS, migration 0020         # asset registers, customer counts, critical loads
+    "critical_load.read": Rule(ALL_ROLES),               # restricted rows: RLS, migration 0020
+    "setup.read": Rule(ALL_ROLES),                       # the catalogue the phone syncs
+    "setup.manage": Rule(frozenset({"admin"})),          # the setup tool (plan 1.6)         # asset registers, customer counts, critical loads
 }
 
 
