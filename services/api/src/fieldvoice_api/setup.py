@@ -98,7 +98,7 @@ class ListItem(BaseModel):
 
 def check_attrs(list_: str, code: str, attrs: dict[str, Any]) -> dict[str, Any]:
     """Per list: what `attrs` may hold. Unknown keys are refused, so a typo doesn't silently do nothing."""
-    allowed = {"hazard_type": {"spoken"}, "damage_code": {"description"}, "circuit": {"aliases", "substation"},
+    allowed = {"hazard_type": {"spoken", "severity", "safety"}, "damage_code": {"description"}, "circuit": {"aliases", "substation"},
                "asset_id_format": {"pattern", "example"}}[list_]
     if extra := set(attrs) - allowed:
         raise ApiError(422, "invalid_attrs", f"{list_} items take only {', '.join(sorted(allowed))}: not "
@@ -109,6 +109,11 @@ def check_attrs(list_: str, code: str, attrs: dict[str, Any]) -> dict[str, Any]:
                 raise ApiError(422, "invalid_attrs", "aliases is a list of up to 20 names")
         elif not (isinstance(v, str) and 0 < len(v) <= 500):
             raise ApiError(422, "invalid_attrs", f"{k} is a string of up to 500 characters")
+    if list_ == "hazard_type":
+        if attrs.get("severity", "medium") not in ("info", "low", "medium", "high", "critical"):
+            raise ApiError(422, "invalid_attrs", "severity is one of info, low, medium, high, critical")
+        if attrs.get("safety", "no") not in ("yes", "no"):
+            raise ApiError(422, "invalid_attrs", "safety is yes or no (a safety hazard alerts at once)")
     if list_ == "asset_id_format":
         if "pattern" not in attrs or "example" not in attrs:
             raise ApiError(422, "invalid_attrs", "an asset id format needs a pattern and an example")

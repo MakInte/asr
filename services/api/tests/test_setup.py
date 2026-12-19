@@ -87,6 +87,8 @@ def test_saving_a_template_makes_a_new_version_and_the_result_validates(client, 
 def test_lists_take_only_their_own_attributes(client, admin_):
     put = lambda lst, code, body: client.put(f"/api/v1/setup/lists/{lst}/{code}", headers=admin_.read, json=body)  # noqa: E731
     assert put("hazard_type", f"tree_{RUN}", {"name": "Tree on line", "attrs": {"spoken": "tree on the line"}}).status_code == 200
+    assert put("hazard_type", f"wire_{RUN}", {"name": "Wire down", "attrs": {
+        "spoken": "wire down, line down", "severity": "critical", "safety": "yes"}}).status_code == 200
     assert put("circuit", f"C11_{RUN}", {"name": "Circuit 11", "attrs": {"aliases": ["eleven", "north feeder"]}}).status_code == 200
     r = put("asset_id_format", f"pole_{RUN}", {"name": "Pole", "attrs": {"pattern": r"P-\d{4,6}", "example": "P-1001"}})
     assert r.status_code == 200, r.text
@@ -94,7 +96,9 @@ def test_lists_take_only_their_own_attributes(client, admin_):
                             ("asset_id_format", {"pattern": "P-(", "example": "P-("}, "not a regular"),
                             ("asset_id_format", {"pattern": "P"}, "needs a pattern and an example"),
                             ("circuit", {"aliases": "eleven"}, "aliases"),
-                            ("damage_code", {"colour": "red"}, "take only")):
+                            ("damage_code", {"colour": "red"}, "take only"),
+                            ("hazard_type", {"severity": "dire"}, "severity is one of"),
+                            ("hazard_type", {"safety": "true"}, "safety is yes or no")):
         r = put(lst, f"bad_{RUN}", {"name": "X", "attrs": attrs})
         assert (r.status_code, r.json()["code"]) == (422, "invalid_attrs") and why in r.json()["detail"], (lst, r.text)
     assert client.get("/api/v1/setup/lists/colours", headers=admin_.read).status_code == 404
