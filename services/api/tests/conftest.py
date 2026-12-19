@@ -330,7 +330,7 @@ def seaweed():
                     "-p", "127.0.0.1::8333",
                     "--entrypoint", "sh", SEAWEED_IMAGE, "-c",
                     'printf "%s" "$S3_CONFIG" > /tmp/s3.json && exec /entrypoint.sh server -dir=/data -s3 '
-                    "-s3.config=/tmp/s3.json -master.volumeSizeLimitMB=64 -volume.max=20"],
+                    "-s3.config=/tmp/s3.json -master.telemetry=false -master.volumeSizeLimitMB=64 -volume.max=20"],
                    check=True, capture_output=True, timeout=300)
     try:
         port = subprocess.run(["docker", "port", name, "8333/tcp"], check=True, capture_output=True, text=True,

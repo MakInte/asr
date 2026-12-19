@@ -30,9 +30,7 @@ sed -e "s|^FV_DB_SUPERUSER_PASSWORD=.*|FV_DB_SUPERUSER_PASSWORD=$(pw)|" \
     -e "s|^FV_RECEIPT_KEY_SECRET=.*|FV_RECEIPT_KEY_SECRET=$(hex 32)|" \
     -e "s|^FV_UNWRAP_TOKEN=.*|FV_UNWRAP_TOKEN=$(hex 32)|" \
     -e "s|^FV_ATTESTATION_APPS=.*|FV_ATTESTATION_APPS=$apps|" \
-    -e "s|^GARAGE_RPC_SECRET=.*|GARAGE_RPC_SECRET=$(hex 32)|" \
-    -e "s|^GARAGE_ADMIN_TOKEN=.*|GARAGE_ADMIN_TOKEN=$(pw)|" \
-    -e "s|^FV_S3_ACCESS_KEY_ID=.*|FV_S3_ACCESS_KEY_ID=GK$(hex 12)|" \
+    -e "s|^FV_S3_ACCESS_KEY_ID=.*|FV_S3_ACCESS_KEY_ID=fv$(hex 12)|" \
     -e "s|^FV_S3_SECRET_ACCESS_KEY=.*|FV_S3_SECRET_ACCESS_KEY=$(hex 32)|" \
     .env.example > .env
 echo "wrote deploy/.env; set FV_PUBLIC_URL to your tunnel's https origin before exposing it"

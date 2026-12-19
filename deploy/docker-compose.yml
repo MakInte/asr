@@ -1,8 +1,8 @@
-# Development server for the phone (plan 13 P9, T2.4): Postgres 18 + PostGIS, Garage (S3), Keycloak,
+# Development server for the phone (plan 13 P9, T2.4): Postgres 18 + PostGIS, SeaweedFS (S3), Keycloak,
 # the api, the OpenTelemetry collector (T5.18) and Caddy. Expose it with deploy/tunnel.sh. Usage: deploy/README.md.
 #
 #   deploy/gen-env.sh            # once: writes deploy/.env with random secrets (gitignored)
-#   deploy/up.sh                 # compose up + Garage bucket/key + dev org
+#   deploy/up.sh                 # compose up; `migrate` makes the buckets and the dev org
 name: fieldvoice
 
 x-api: &api
@@ -21,9 +21,9 @@ x-api: &api
     FV_RECEIPT_KEY_SECRET: ${FV_RECEIPT_KEY_SECRET:?}   # derives each org's receipt-signing key (T5.4); never change it
     FV_ATTESTATION_ALLOW_SOFTWARE: ${FV_ATTESTATION_ALLOW_SOFTWARE:-false}   # gen-env.sh turns it on for the dev stack
     FV_STORE: s3
-    FV_S3_ENDPOINT: http://s3:3900
-    FV_S3_REGION: garage
+    FV_S3_ENDPOINT: http://s3:8333
     FV_S3_BUCKET: fv-audio
+    FV_S3_EVIDENCE_BUCKET: fv-evidence   # versioning + Object Lock: audit anchors (fieldvoice-admin init-store)
     FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
     FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
     # Stub report endpoint (plan 13 P7): canned review bundles until the pipeline exists. Dev only.
@@ -57,20 +57,33 @@ services:
   migrate:
     <<: *api
     restart: "no"
-    command: ["sh", "-c", "fieldvoice-admin migrate && fieldvoice-admin seed-org ${FV_DEV_ORG_ALIAS:-dev-org} 'Dev org' && fieldvoice-admin require-dpop ${FV_DEV_ORG_ALIAS:-dev-org} ${FV_DEV_ORG_DPOP:-on}"]
-    depends_on: { db: { condition: service_healthy } }
+    command: ["sh", "-c", "fieldvoice-admin migrate && fieldvoice-admin init-store && fieldvoice-admin seed-org ${FV_DEV_ORG_ALIAS:-dev-org} 'Dev org' && fieldvoice-admin require-dpop ${FV_DEV_ORG_ALIAS:-dev-org} ${FV_DEV_ORG_DPOP:-on}"]
+    depends_on:
+      db: { condition: service_healthy }
+      s3: { condition: service_healthy }
 
+  # SeaweedFS (plan phase 0.1): master, volume, filer and S3 API in one process, on the internal network only.
+  # The api's key comes from .env and is written to the S3 config at start. Telemetry is OFF: SeaweedFS
+  # reports cluster statistics to telemetry.seaweedfs.com by default, and the appliance makes no outbound
+  # calls (tests/test_deploy.py checks the flag). GOMEMLIMIT keeps it from crowding a small Docker VM.
   s3:
-    image: dxflrs/garage:v2.6.0
+    image: chrislusf/seaweedfs:4.56
     environment:
-      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?}
-      GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?}
-    volumes:
-      - ./garage.toml:/etc/garage.toml:ro
-      - garage-meta:/var/lib/garage/meta
-      - garage-data:/var/lib/garage/data
+      FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
+      FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
+      GOMEMLIMIT: ${FV_S3_MEMORY_LIMIT:-512MiB}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        printf '{"identities":[{"name":"fv-api","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$FV_S3_ACCESS_KEY_ID" "$$FV_S3_SECRET_ACCESS_KEY" > /tmp/s3.json
+        chown seaweed:seaweed /tmp/s3.json && chmod 600 /tmp/s3.json
+        exec /entrypoint.sh server -dir=/data -s3 -s3.config=/tmp/s3.json -master.telemetry=false
+    volumes: [seaweed-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 5s
+      retries: 30
     restart: unless-stopped
-    # bucket fv-audio and the api key are created by deploy/garage-init.sh (the image has no shell)
 
   idp:
     image: quay.io/keycloak/keycloak:26.8.2
@@ -147,12 +160,12 @@ services:
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}   # named tunnel whose public hostname routes to http://caddy:80
     # Only on edge: whatever routes the Cloudflare dashboard adds, the tunnel can reach Caddy and nothing
-    # else (not db:5432, the Garage admin API, unwrap, the collector or Keycloak's own port).
+    # else (not db:5432, SeaweedFS's master, filer or S3 ports, unwrap, the collector or Keycloak's own port).
     networks: [edge]
     depends_on: [caddy]
     restart: unless-stopped
 
-volumes: { pg: {}, garage-meta: {}, garage-data: {}, caddy-data: {}, unwrap-keys: {} }
+volumes: { pg: {}, seaweed-data: {}, caddy-data: {}, unwrap-keys: {} }
 
 networks:
   default: {}

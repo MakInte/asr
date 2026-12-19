@@ -1,11 +1,11 @@
 # Development server (plan 13 T2.4, P9)
 
-Docker Compose on the Mac, reached by the phone through an HTTPS tunnel. Services: Postgres 18 + PostGIS 3.7 (`db`), Garage S3 (`s3`), Keycloak 26.8 with the dev realm (`idp`), the api (`api`, plus a one-shot `migrate`), and Caddy on `127.0.0.1:8088` routing `/api/*` and only the `fieldvoice` realm of `/auth/*` (`/auth/realms/fieldvoice/*`, `/auth/resources/*`): the Keycloak admin console and the master realm are not reachable through Caddy or the tunnel; use `kcadm.sh` inside the `idp` container (below).
+Docker Compose on the Mac, reached by the phone through an HTTPS tunnel. Services: Postgres 18 + PostGIS 3.7 (`db`), SeaweedFS 4.56 S3 (`s3`), Keycloak 26.8 with the dev realm (`idp`), the api (`api`, plus a one-shot `migrate`), and Caddy on `127.0.0.1:8088` routing `/api/*` and only the `fieldvoice` realm of `/auth/*` (`/auth/realms/fieldvoice/*`, `/auth/resources/*`): the Keycloak admin console and the master realm are not reachable through Caddy or the tunnel; use `kcadm.sh` inside the `idp` container (below).
 
 ```sh
 deploy/gen-env.sh                 # once: deploy/.env with random secrets (gitignored)
 # edit FV_PUBLIC_URL in deploy/.env to the tunnel's https origin (see below)
-deploy/up.sh                      # compose up --build, Garage layout/key/bucket, waits for /healthz and Keycloak
+deploy/up.sh                      # compose up --build (migrate makes the buckets), waits for /healthz and Keycloak
 deploy/tunnel.sh cloudflare       # or: deploy/tunnel.sh tailscale
 docker compose -f deploy/docker-compose.yml down       # add -v to wipe the database and objects
 ```
@@ -53,7 +53,9 @@ Each later enrolment or check-in returns the newest key signed by the org's rece
 
 Metrics (T5.18): the `otel` service is an OpenTelemetry collector (contrib 0.166.0, `otel-collector.yaml`). The api sends it its own histograms over OTLP (`FV_OTEL_ENDPOINT`): `fv_speech_end_to_report_seconds` (the phone's end of speech, computed from the manifest exactly as the phone does, to the report committed) and `fv_session_e2e_seconds` (finalize to report). Phones post their own metrics to the api (`POST /api/v1/telemetry/metrics`), which refuses anything outside `schemas/phone-metrics.schema.json` and passes the rest on: `fv_phone_speech_end_to_report_milliseconds`, `fv_phone_upload_queue_lag_milliseconds`, `fv_phone_shift_battery_used_percent`, `fv_phone_shift_duration_minutes`. The phone sends delta histograms; the collector's `deltatocumulative` turns them into running totals. Read them on loopback: `curl -s http://127.0.0.1:8889/metrics | grep '^fv_'` (`FV_METRICS_PORT`). The totals live in the collector's memory and start again at zero when it restarts.
 
-Audit and integrity: the api keeps a hash-chained audit log per org (`app.audit_event`: enrolments, role changes, finalizes, cancels and discards, dropped chunks, seal conflicts and clock flags, report confirmations and revisions, admin commands), which nobody can update or delete through the database roles. In the `api` container: `fieldvoice-admin audit-verify dev-org` recomputes the chain and checks it against the anchors (exit 1 on a break); `fieldvoice-admin audit-anchor dev-org` copies the chain head to the object store (`audit-anchors/`), under S3 Object Lock in compliance mode for `FV_AUDIT_LOCK_DAYS` days when set (the bucket must have Object Lock enabled; Garage has no Object Lock, so on the dev stack the anchor is a plain object). Run the anchor on a schedule. `fieldvoice-admin integrity dev-org` prints, per device, the seal numbers of Sessions the phone sealed that never arrived, the ones the worker discarded, and Sessions whose clock looked wrong (`seal` in the manifest).
+Audit and integrity: the api keeps a hash-chained audit log per org (`app.audit_event`: enrolments, role changes, finalizes, cancels and discards, dropped chunks, seal conflicts and clock flags, report confirmations and revisions, admin commands), which nobody can update or delete through the database roles. In the `api` container: `fieldvoice-admin audit-verify dev-org` recomputes the chain and checks it against the anchors (exit 1 on a break); `fieldvoice-admin audit-anchor dev-org` copies the chain head to the evidence bucket `fv-evidence` (`audit-anchors/`), under S3 Object Lock in compliance mode for `FV_AUDIT_LOCK_DAYS` days when set: nobody, the S3 admin included, can then delete that anchor or shorten its lock until the date passes. Run the anchor on a schedule. `fieldvoice-admin integrity dev-org` prints, per device, the seal numbers of Sessions the phone sealed that never arrived, the ones the worker discarded, and Sessions whose clock looked wrong (`seal` in the manifest).
+
+Object store (plan phase 0.1): SeaweedFS runs master, volume, filer and S3 API in one container on the internal network (volume `seaweed-data`), with its telemetry turned off (`-master.telemetry=false`; it reports to telemetry.seaweedfs.com by default). `migrate` runs `fieldvoice-admin init-store`, which creates `fv-audio` (uploads, unversioned, so a discarded recording is really deleted) and `fv-evidence` (versioning and Object Lock, for audit anchors) if they are missing. A stack created before this change has its objects in Garage's volumes, which nothing reads any more: `docker compose down` then `docker volume rm fieldvoice_garage-meta fieldvoice_garage-data` once nothing there is needed, and remove `GARAGE_*` from `.env`.
 
 ## Environment (`deploy/.env`)
 
@@ -70,8 +72,8 @@ Audit and integrity: the api keeps a hash-chained audit log per org (`app.audit_
 | `KC_DB_PASSWORD`, `KC_ADMIN_PASSWORD` | db, idp | Keycloak's own database role, and the bootstrap admin (`admin`) |
 | `FV_DEV_PASSWORD` | idp | Password of the dev realm users (substituted into the realm import) |
 | `FV_DEV_ORG_ALIAS` | migrate | Keycloak organization alias seeded as the api's org (default `dev-org`) |
-| `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN` | s3 | Garage node secrets (32-byte hex; any string) |
-| `FV_S3_ACCESS_KEY_ID`, `FV_S3_SECRET_ACCESS_KEY` | s3, api | The api's Garage key (`GK` + 24 hex; 64 hex), imported by `garage-init.sh` |
+| `FV_S3_ACCESS_KEY_ID`, `FV_S3_SECRET_ACCESS_KEY` | s3, api | The api's SeaweedFS S3 key (hex), written into SeaweedFS's S3 config each time `s3` starts |
+| `FV_S3_MEMORY_LIMIT` | s3 | SeaweedFS's Go heap limit (`GOMEMLIMIT`, default `512MiB`) |
 | `CLOUDFLARE_TUNNEL_TOKEN` | tunnel | Named Cloudflare Tunnel token; its public hostname routes to `http://caddy:80` |
 
 The api reads `FV_*` settings (`services/api/src/fieldvoice_api/settings.py`); Compose sets them from the table above. Others with defaults: `FV_URGENT_HINTS_PER_DEVICE_PER_HOUR` (10, 12 R7), `FV_MAX_CHUNK_BYTES` (8 MiB), `FV_MAX_NDJSON_BYTES` (5 MiB), `FV_STORE` (`s3` or `file` with `FV_FILE_STORE_ROOT`).
