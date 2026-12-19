@@ -453,6 +453,10 @@ READ_BODIES = {
 }
 
 
+# Event streams never end, so the test client can't read one: test_events reads them with the read slot.
+STREAMS = {"streamDeviceEvents", "streamDashboardEvents"}
+
+
 def concrete(path: str, sid: str, device: str) -> str:
     return (path.replace("{sid}", sid).replace("{id}", device).replace("{rid}", "rpt_1")
             .replace("{fid}", "flt_" + "0" * 32).replace("{seq}", "1").replace("{part}", "1").replace("{batch_id}", ulid()))
@@ -462,7 +466,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
     assert set(READ_ONLY_OPERATIONS) == {"getSession", "getSessionResult", "registerDevice", "putPushToken",
                                          "confirmReport", "reviseReport", "postSupportTicket", "listSupportTickets",
                                          "createHazardFlag", "listHazardFlags", "getHazardFlag",
-                                         "transitionHazardFlag"}
+                                         "transitionHazardFlag", "streamDeviceEvents", "streamDashboardEvents"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
@@ -476,7 +480,8 @@ def test_upload_only_token_is_rejected_on_every_read_endpoint(worker, scopes):
         r = worker.client.request(method, path, headers=upload_only, json=body)
         assert (r.status_code, r.json()["code"]) == (403, "forbidden"), (op, scopes)
         # The same call with the read slot gets past authorization: the 403 above is the scope, not the call.
-        assert worker.client.request(method, path, headers=worker.read, json=body).status_code not in (401, 403), op
+        if op not in STREAMS:
+            assert worker.client.request(method, path, headers=worker.read, json=body).status_code not in (401, 403), op
 
 
 def test_a_token_without_read_or_upload_is_rejected_everywhere(worker):

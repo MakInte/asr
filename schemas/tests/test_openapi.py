@@ -52,6 +52,8 @@ EXPECTED = {
     ("get", "/hazard-flags"): "listHazardFlags",
     ("get", "/hazard-flags/{fid}"): "getHazardFlag",
     ("post", "/hazard-flags/{fid}/transitions"): "transitionHazardFlag",  # the fault status workflow (T6.13)
+    ("get", "/events/device"): "streamDeviceEvents",  # fetch notices over SSE, replacing FCM (plan 0.4)
+    ("get", "/events/dashboard"): "streamDashboardEvents",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
@@ -216,6 +218,17 @@ def test_push_messages_only_ask_the_phone_to_fetch():
     assert set(push["properties"]) == {"t", "v"}, "push content needs an R10 and 10 §7.4 review"
     assert push["properties"]["t"] == {"const": "sync"}
     assert not words(push["properties"]["t"]["const"]) & FORBIDDEN
+
+
+def test_stream_events_only_ask_the_client_to_fetch():
+    """Plan 0.4: the SSE frames are as closed as the push message. Any new field or value needs an R10 review."""
+    ev = SPEC["components"]["schemas"]["StreamEvent"]
+    assert ev["additionalProperties"] is False
+    assert set(ev["properties"]) == {"t", "type", "high", "reason"}, "stream content needs an R10 review"
+    assert set(ev["properties"]["t"]["enum"]) == {"sync", "ready", "reset", "end"}
+    for values in (ev["properties"]["t"]["enum"], ev["properties"]["type"]["enum"], ev["properties"]["reason"]["enum"]):
+        for v in values:
+            assert not words(v) & FORBIDDEN, v
 
 
 def test_no_inline_property_or_enum_mentions_capture():

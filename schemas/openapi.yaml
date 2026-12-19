@@ -37,6 +37,7 @@ tags:
   - name: telemetry
   - name: support
   - name: faults
+  - name: events
 
 paths:
   /sessions/{sid}:
@@ -939,6 +940,62 @@ paths:
         '428': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /events/device:
+    get:
+      operationId: streamDeviceEvents
+      security:
+        - oidc: [read]
+      tags: [events]
+      summary: The phone's stream of fetch notices (Server-Sent Events)
+      description: |
+        Plan phase 0.4; replaces FCM (T5.15). A `text/event-stream` the phone keeps open through a shift.
+        Each `message` event is a `StreamEvent` with `t: sync` and the `type` of thing to fetch over the
+        API; nothing else, so the stream reveals no ids, names, places or text (10 §0.8) and can't make the
+        phone do anything but fetch (12 R10). Each carries an `id` (the org's event sequence number).
+
+        With `Last-Event-ID`, the stream first replays every event after that id, each once and in order.
+        Without it, the stream begins at the org's newest event (`event: ready` with its `id`): connect
+        first, then do the full fetch. `event: reset` means the id can't be replayed (older than the 7 days
+        kept, or unknown): do a full fetch. A comment line comes every 30 s. `event: end` closes the stream
+        when the token expires or the device is revoked: reconnect with a fresh token and `Last-Event-ID`.
+        With a DPoP-bound token, events meant for one device go to the device enrolled with that key.
+      parameters:
+        - $ref: '#/components/parameters/LastEventId'
+      responses:
+        '200':
+          description: The stream
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/StreamEvent' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /events/dashboard:
+    get:
+      operationId: streamDashboardEvents
+      security:
+        - oidc: [read]
+      tags: [events]
+      summary: The dashboard's stream of fetch notices (Server-Sent Events)
+      description: |
+        Plan phase 0.4. As `streamDeviceEvents`, for the web dashboard: supervisors, admins and auditors
+        only (403 otherwise). A browser's `EventSource` can't send an Authorization header, so the
+        dashboard reads the stream with `fetch` and parses the frames itself.
+      parameters:
+        - $ref: '#/components/parameters/LastEventId'
+      responses:
+        '200':
+          description: The stream
+          content:
+            text/event-stream:
+              schema: { $ref: '#/components/schemas/StreamEvent' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -957,6 +1014,12 @@ components:
       openIdConnectUrl: https://pilot.example.invalid/auth/realms/fieldvoice/.well-known/openid-configuration
 
   parameters:
+    LastEventId:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: The `id` of the last event the client handled; the stream resumes after it.
+      schema: { type: string, pattern: '^[0-9]{1,18}$' }
     Sid:
       name: sid
       in: path
@@ -1381,6 +1444,22 @@ components:
       properties:
         t: { const: sync }
         v: { const: "1" }
+
+    StreamEvent:
+      type: object
+      description: |
+        The `data` of one event-stream frame (plan 0.4). `sync`: fetch the `type` named over the API
+        (`high`: there is something to review now, 08 F9). `ready`: the stream is live. `reset`: do a full
+        fetch. `end`: the stream closes (`reason`); reconnect. Like PushMessage, it carries no ids, names,
+        places or text, and nothing in it can make the phone do anything but fetch (12 R10). A new `type`
+        is a deliberate change to this enum and to `events.TYPES`.
+      required: [t]
+      additionalProperties: false
+      properties:
+        t: { enum: [sync, ready, reset, end] }
+        type: { enum: [session_result, report, hazard_flag] }
+        high: { const: true }
+        reason: { enum: [token_expired, device_revoked] }
 
     TrailReceipt:
       type: object
