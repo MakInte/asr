@@ -17,6 +17,9 @@
                                                  exit 1 on a break
   fieldvoice-admin audit-anchor SLUG             copy the chain head to the evidence bucket (audit-anchors/),
                                                  under S3 Object Lock when FV_AUDIT_LOCK_DAYS is set
+  fieldvoice-admin tsa-init DIR                  a key (DIR/tsa.key, 0600) and self-signed certificate (DIR/tsa.pem)
+                                                 for the local time-stamp authority (plan 5.4); set
+                                                 FV_TSA_KEY_FILE and FV_TSA_CERT_FILE to them
   fieldvoice-admin init-store                    create the upload bucket and the evidence bucket (versioning
                                                  + Object Lock) if missing; idempotent (FV_S3_* settings)
   fieldvoice-admin integrity SLUG                per device, as JSON: seal seqs never received (gaps),
@@ -668,6 +671,11 @@ def main(argv: list[str] | None = None) -> int:
         import json
 
         print(json.dumps(audit_anchor(args[1])))
+    elif args[:1] == ["tsa-init"] and len(args) == 2:
+        from . import tsa
+
+        key_path, cert_path = tsa.save(tsa.generate(), args[1])
+        print(f"FV_TSA_KEY_FILE={key_path}\nFV_TSA_CERT_FILE={cert_path}")
     elif args[:1] == ["init-store"] and len(args) == 1:
         made = init_store()
         print(f"created {', '.join(made)}" if made else "buckets ready")

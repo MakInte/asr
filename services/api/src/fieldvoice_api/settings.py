@@ -77,6 +77,10 @@ class Settings(BaseSettings):
     # Audit anchors (audit.py, `fieldvoice-admin audit-anchor`): with a number of days, each anchor is written
     # to the evidence bucket with S3 Object Lock in compliance mode for that long.
     audit_lock_days: int | None = None
+    # The local time-stamp authority (plan 5.4, tsa.py): a P-256 key and its TSA certificate, made with
+    # `fieldvoice-admin tsa-init DIR`. Unset: audit checkpoints are made without a time-stamp token.
+    tsa_key_file: str | None = None
+    tsa_cert_file: str | None = None
 
     # Object store. `s3` is SeaweedFS in Compose; `file` is a local directory for development. Uploads go to
     # `s3_bucket`; audit anchors and evidence to `s3_evidence_bucket` (versioning + Object Lock, store.py).
