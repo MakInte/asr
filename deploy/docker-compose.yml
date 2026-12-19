@@ -36,6 +36,8 @@ x-api: &api
     FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
     # Metrics (T5.18): the api's own and the phone's relayed batches go to the collector.
     FV_OTEL_ENDPOINT: http://otel:4318
+    # The speech pipeline (plan phase 2): off until the `ai` profile runs (stt-worker and ai below).
+    FV_PIPELINE: ${FV_PIPELINE:-false}
   restart: unless-stopped
 
 services:
@@ -137,10 +139,53 @@ services:
   # over containers with FV_WORKER_CLASSES, e.g. "safety,notify" here and the rest elsewhere.
   worker:
     <<: *api
-    command: ["sh", "-c", "exec fieldvoice-worker ${FV_WORKER_CLASSES:-}"]
+    # Every queue class but speech and extraction, which stt-worker runs next to the GPU.
+    command: ["sh", "-c", "exec fieldvoice-worker ${FV_WORKER_CLASSES:-safety,notify,ingest,geo,export,import,maint}"]
     depends_on:
       pgbouncer: { condition: service_started }
       migrate: { condition: service_completed_successfully }
+
+  # Speech to text and extraction (plan 2.1, 2.2), profile `ai`: Parakeet TDT through sherpa-onnx in this
+  # worker, Qwen3-8B on vLLM in `ai`. Weights are read from FV_MODELS_DIR (copied there from the install
+  # media); nothing is downloaded. Set FV_PIPELINE=true with the profile, or sessions wait in `queued`.
+  stt-worker:
+    <<: *api
+    profiles: [ai]
+    command: ["fieldvoice-worker", "stt,extract"]
+    environment:
+      <<: *api-env
+      FV_PIPELINE: "true"
+      FV_STT_MODEL_DIR: /models/stt/${FV_STT_MODEL:-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8}
+      FV_STT_MODE: offline
+      FV_STT_PROVIDER: ${FV_STT_PROVIDER:-cpu}   # cuda needs sherpa-onnx's CUDA build in the image
+      FV_STT_THREADS: ${FV_STT_THREADS:-8}
+      FV_LLM_URL: http://ai:8000/v1
+      FV_LLM_MODEL: Qwen/Qwen3-8B
+    volumes: ["${FV_MODELS_DIR:-/srv/birdseye/models}:/models:ro"]
+    networks: [default, ai]
+    depends_on:
+      pgbouncer: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+
+  # The extraction model. On `ai` only, an internal network: no route out, even if something in the image
+  # tried. Usage statistics are off as well. The tag is the one to verify on the GPU box (plan 2.5).
+  ai:
+    profiles: [ai]
+    image: vllm/vllm-openai:${FV_VLLM_VERSION:-v0.11.0}
+    command: ["--model", "/models/llm/Qwen3-8B", "--served-model-name", "Qwen/Qwen3-8B",
+              "--max-model-len", "8192", "--gpu-memory-utilization", "${FV_LLM_GPU_SHARE:-0.6}"]
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+    volumes: ["${FV_MODELS_DIR:-/srv/birdseye/models}:/models:ro"]
+    networks: [ai]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
 
   # The KMS stand-in (T5.8): the only holder of upload private keys. Internal; Caddy never routes to it.
   unwrap:
@@ -195,3 +240,4 @@ volumes: { pg: {}, seaweed-data: {}, caddy-data: {}, unwrap-keys: {} }
 networks:
   default: {}
   edge: {}   # Caddy and the tunnel
+  ai: { internal: true }   # the extraction model and the worker that calls it; no way out

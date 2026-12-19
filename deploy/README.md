@@ -85,6 +85,19 @@ Connection pooling (plan phase 0.3): the api and the workers reach Postgres thro
 
 The api reads `FV_*` settings (`services/api/src/fieldvoice_api/settings.py`); Compose sets them from the table above. Others with defaults: `FV_URGENT_HINTS_PER_DEVICE_PER_HOUR` (10, 12 R7), `FV_MAX_CHUNK_BYTES` (8 MiB), `FV_MAX_NDJSON_BYTES` (5 MiB), `FV_STORE` (`s3` or `file` with `FV_FILE_STORE_ROOT`).
 
+## Speech pipeline (profile `ai`)
+
+Off by default: finished sessions wait in `queued` (or get stub results in development). With the models
+copied from the install media into `FV_MODELS_DIR` (default `/srv/birdseye/models`):
+
+    models/stt/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/   encoder, decoder, joiner .onnx + tokens.txt
+    models/llm/Qwen3-8B/                                     the Hugging Face checkpoint
+
+set `FV_PIPELINE=true` and start with `--profile ai`. `stt-worker` runs the `stt` and `extract` queues
+(sherpa-onnx in process); `ai` serves Qwen3-8B with vLLM on an internal-only network with offline flags and
+usage statistics off. Nothing is downloaded at runtime. Without `ai`, extraction uses the rules alone
+(`FV_LLM_URL` unset). Accuracy and sizing: `evals/stt/README.md`; plan 2.5 for the GPU measurements.
+
 ## Tunnel
 
 Quick tunnels (`trycloudflare.com`) change hostname every run, which breaks the token issuer, so `tunnel.sh` supports only a **named Cloudflare Tunnel** (runs `cloudflared` as the Compose `tunnel` profile) or **Tailscale Funnel** (`https://<machine>.<tailnet>.ts.net`, runs on the Mac). Set `FV_PUBLIC_URL` first, then `up.sh`, then `tunnel.sh`.
