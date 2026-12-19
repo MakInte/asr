@@ -13,6 +13,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The appliance makes no outbound connections: no hosts outside it in config or server code, no tunnel
+  # images, no Google services in the app. Known exceptions: tools/egress-baseline.txt (only shrinks).
+  egress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check-egress.py
+
   android:
     runs-on: ubuntu-latest
     defaults:

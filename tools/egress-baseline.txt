@@ -1,0 +1,16 @@
+# Known outbound dependencies, one per line: path<TAB>finding<TAB>why. tools/check-egress.py fails on
+# anything not listed here, and on a line that no longer matches (remove it when the dependency goes).
+# The app lines are phone work still to do: SSE (plan 0.4) replaces FCM; the platform LocationManager
+# replaces fused location from Play services.
+services/api/src/fieldvoice_api/attestation.py	host android.googleapis.com	a docstring recording where the bundled attestation roots were downloaded from; nothing fetches it
+deploy/docker-compose.yml	image cloudflared	the dev-only `tunnel` profile (deploy/tunnel.sh); not started on an appliance, to be dropped from the appliance bundle (plan 6.2)
+apps/android/app-fieldcrew/build.gradle.kts	google com.google.firebase	FCM push (T5.15): phone work, to be replaced by the SSE stream (plan 0.4)
+apps/android/app-fieldcrew/src/main/AndroidManifest.xml	google com.google.firebase	FCM push service: phone work, to be replaced by SSE
+apps/android/app-fieldcrew/src/main/kotlin/fieldvoice/app/fieldcrew/push/FieldVoiceMessagingService.kt	google com.google.firebase	FCM push service: phone work, to be replaced by SSE
+apps/android/context-sensors/src/main/kotlin/fieldvoice/context/sensors/location/CurrentLocation.kt	google com.google.android.gms	fused location (Play services): phone work, to be replaced by LocationManager
+apps/android/context-sensors/src/main/kotlin/fieldvoice/context/sensors/location/LocationTrailSource.kt	google com.google.android.gms	fused location (Play services): phone work, to be replaced by LocationManager
+apps/android/gradle/libs.versions.toml	google com.google.android.gms	the Play services location dependency: phone work
+apps/android/gradle/libs.versions.toml	google com.google.firebase	the Firebase messaging dependency: phone work
+apps/android/gradle/libs.versions.toml	google firebase-	the Firebase BOM and messaging library: phone work
+apps/android/gradle/libs.versions.toml	google google-services	the google-services Gradle plugin: phone work
+apps/android/gradle/libs.versions.toml	google play-services	the Play services location library: phone work
