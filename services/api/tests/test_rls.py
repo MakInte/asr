@@ -176,6 +176,16 @@ def seed_core_entities(pg, org, kc_sub):
           "FROM (SELECT %s::uuid AS o) x RETURNING 1")
         q("INSERT INTO app.siem_cursor (org_id, last_seq) VALUES (%s, 0) ON CONFLICT (org_id) DO UPDATE SET at = now() "
           "RETURNING 1")
+        # Break-glass and retention (0035)
+        q("INSERT INTO app.break_glass (org_id, id, requested_by, role, reason, minutes) "
+          "VALUES (%s, %s, %s, 'admin', 'storm night, admin away', 30) RETURNING 1", f"bg_{uuid.uuid4().hex[:20]}", user)
+        q("INSERT INTO app.retention_rule (org_id, data_type, days, updated_by) VALUES (%s, 'trail', 365, %s) "
+          "ON CONFLICT (org_id, data_type) DO UPDATE SET updated_at = now() RETURNING 1", user)
+        q("INSERT INTO app.legal_hold (org_id, id, scope, subject, reason, set_by) "
+          "VALUES (%s, %s, 'work_order', %s, 'claim 42', %s) RETURNING 1", f"lh_{uuid.uuid4().hex[:20]}", wo, user)
+        q("INSERT INTO app.retention_run (org_id, id, data_type, days, cutoff, started_at, finished_at, deleted, held, "
+          "failed, more, items_sha256, verified) VALUES (%s, %s, 'trail', 365, now(), now(), now(), 0, 0, 0, false, "
+          "%s, true) RETURNING 1", f"rr_{uuid.uuid4().hex[:20]}", bytes(32))
 
 
 @pytest.fixture
