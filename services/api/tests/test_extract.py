@@ -1,0 +1,132 @@
+"""Extraction (plan 2.2, pipeline/extract.py): the rule extractor, the local model's answers, and the merge
+that lets the model raise severity but never lower it. The "model" here is a stub HTTP server on
+127.0.0.1 speaking vLLM's OpenAI-compatible API; nothing leaves the machine."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+from jsonschema import Draft202012Validator
+
+from fieldvoice_api.pipeline.extract import (Circuit, Extraction, ExtractorUnavailable, HazardType, LlmExtractor,
+                                             Material, RuleExtractor, Vocabulary, _material_names, fields_schema,
+                                             merge)
+
+VOCAB = Vocabulary(materials=(Material("XARM8", "Crossarm, 8 ft", "each", _material_names("Crossarm, 8 ft")),
+                              Material("INS-15", "Insulator, 15 kV", "each", _material_names("Insulator, 15 kV"))),
+                   circuits=(Circuit("CKT-11", "Circuit 11", ("eleven",)),), id_formats={"pole": r"P-\d{4}"})
+
+
+def rules(text, vocab=VOCAB) -> Extraction:
+    return RuleExtractor().run(text, vocab)
+
+
+def test_material_names_are_said_the_way_crews_say_them():
+    assert set(_material_names("Crossarm, 8 ft fiberglass")) == {"crossarm", "crossarms", "cross arm", "cross arms"}
+    assert _material_names("25 kVA transformer") == ("transformer", "transformers")
+
+
+def test_rules_read_a_routine_report():
+    e = rules("pole p one zero zero one is leaning toward the road, we need two cross arms and three insulators, "
+              "about one hundred twenty customers are out")
+    assert (e.severity, e.safety) == ("medium", False)
+    f = e.fields
+    assert (f["hazard"], f["asset_type"], f["asset_id"], f["customers_out"], f["energized"]) == (
+        "leaning_pole", "pole", "P1001", 120, "unknown")
+    assert [(m["code"], m["quantity"]) for m in f["materials"]] == [("XARM8", 2), ("INS-15", 3)]
+    assert e.evidence["asset_id"] == "p one zero zero one" and e.evidence["materials/0"] == "two cross arms"
+
+
+def test_rules_take_the_gravest_hazard_and_the_equipment_not_the_circuit():
+    e = rules("tree on the line on circuit eleven, wire down at pole P-1002, still energized and sparking")
+    assert (e.fields["hazard"], e.severity, e.safety) == ("wire_down", "critical", True)
+    assert (e.fields["asset_type"], e.fields["asset_id"], e.fields["circuit"]) == ("pole", "P1002", "CKT-11")
+    assert e.fields["energized"] == "yes"
+
+
+def test_a_material_without_a_spoken_quantity_gets_none():
+    (m,) = rules("replaced the crossarm on pole p one zero zero one").fields["materials"]
+    assert m == {"code": "XARM8", "name": "Crossarm, 8 ft", "unit": "each"}
+
+
+def test_an_orgs_own_hazard_types_replace_the_defaults():
+    vocab = Vocabulary(hazards=(HazardType("gas_smell", "Gas smell", ("smell gas", "gas leak"), "high", True),))
+    e = rules("I smell gas near the meter", vocab)
+    assert (e.fields["hazard"], e.severity, e.safety, e.fields["asset_type"]) == ("gas_smell", "high", True, "meter")
+    assert "hazard" not in rules("pole is leaning", vocab).fields
+
+
+def test_the_model_answers_inside_a_closed_schema_and_unknown_codes_are_dropped():
+    schema = fields_schema(VOCAB)
+    Draft202012Validator.check_schema(schema)
+    assert schema["properties"]["materials"]["items"]["properties"]["code"] == {"enum": ["XARM8", "INS-15"]}
+    out = LlmExtractor("http://127.0.0.1:9/v1", "m").parse(json.dumps({
+        "hazard": "alien_invasion", "severity": "high", "safety_hazard": False, "energized": "maybe",
+        "asset_type": "pole", "asset_id": "p-1001", "materials": [{"code": "XARM8", "quantity": 2},
+                                                                   {"code": "GOLD", "quantity": 9}],
+        "customers_out": True, "summary": "Leaning pole."}), VOCAB)
+    assert out.fields == {"asset_type": "pole", "asset_id": "P1001", "energized": "unknown", "safety_hazard": False,
+                          "materials": [{"code": "XARM8", "name": "Crossarm, 8 ft", "quantity": 2, "unit": "each"}],
+                          "summary": "Leaning pole."}
+    with pytest.raises(ExtractorUnavailable):
+        LlmExtractor("http://127.0.0.1:9/v1", "m").parse("not json", VOCAB)
+
+
+def test_the_model_raises_severity_but_never_lowers_it_nor_clears_a_safety_hazard():
+    base = rules("wire down at pole p one zero zero one")
+    calm = Extraction({"energized": "unknown", "safety_hazard": False, "summary": "fine"}, "low", False, {}, "llm:m")
+    m = merge(base, calm)
+    assert (m.severity, m.safety, m.fields["safety_hazard"], m.fields["hazard"]) == ("critical", True, True, "wire_down")
+    assert m.source == "rules+llm:m" and m.fields["summary"] == "fine"
+    up = merge(rules("pole is leaning"), Extraction({"hazard": "pole_down"}, "high", True, {}, "llm:m"))
+    assert (up.severity, up.safety, up.fields["hazard"]) == ("high", True, "pole_down")
+
+
+class _Vllm(BaseHTTPRequestHandler):
+    answer = "{}"
+    seen: list = []
+
+    def do_POST(self):  # noqa: N802
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        _Vllm.seen.append((self.path, body))
+        out = json.dumps({"choices": [{"message": {"content": _Vllm.answer}}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+
+    def log_message(self, *a):
+        pass
+
+
+@pytest.fixture
+def vllm():
+    srv = HTTPServer(("127.0.0.1", 0), _Vllm)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    _Vllm.seen.clear()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/v1"
+    srv.shutdown()
+
+
+def test_the_local_model_is_asked_for_schema_guided_json(vllm):
+    _Vllm.answer = json.dumps({"hazard": "tree_on_line", "severity": "high", "safety_hazard": False,
+                               "energized": "no", "summary": "Tree on line, de-energized."})
+    out = asyncio.run(LlmExtractor(vllm, "Qwen/Qwen3-8B").extract("tree on the line, it's dead", VOCAB))
+    (path, body), = _Vllm.seen
+    assert path == "/v1/chat/completions" and body["model"] == "Qwen/Qwen3-8B" and body["temperature"] == 0
+    assert body["response_format"]["type"] == "json_schema"
+    assert body["response_format"]["json_schema"]["schema"] == fields_schema(VOCAB)
+    assert "XARM8 (Crossarm, 8 ft, each)" in body["messages"][0]["content"]
+    assert body["messages"][1]["content"] == "tree on the line, it's dead"
+    assert (out.fields["hazard"], out.severity, out.fields["energized"], out.source) == (
+        "tree_on_line", "high", "no", "llm:Qwen/Qwen3-8B")
+
+
+def test_an_unreachable_model_is_reported_not_fatal():
+    with pytest.raises(ExtractorUnavailable, match="didn't answer"):
+        asyncio.run(LlmExtractor("http://127.0.0.1:9/v1", "m", timeout_s=2).extract("pole down", VOCAB))
