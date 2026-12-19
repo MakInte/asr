@@ -41,6 +41,7 @@ tags:
   - name: config
   - name: imports
   - name: assets
+  - name: setup
 
 paths:
   /sessions/{sid}:
@@ -1317,6 +1318,233 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /setup/lists/{list_name}:
+    parameters:
+      - { name: list_name, in: path, required: true, schema: { enum: [hazard_type, damage_code, circuit, asset_id_format] } }
+    get:
+      operationId: getSetupList
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: One of the org's lists, inactive items included
+      description: |
+        Plan 1.6 (SRV-CFG-4). `hazard_type` (attrs `spoken`), `damage_code` (attrs `description`), `circuit`
+        (attrs `aliases`, `substation`: names crews say, for speech recognition) and `asset_id_format` (attrs
+        `pattern`, a regular expression the utility's ids of that asset type match, and an `example`).
+      responses:
+        '200':
+          description: The list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SetupList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/lists/{list_name}/{code}:
+    parameters:
+      - { name: list_name, in: path, required: true, schema: { enum: [hazard_type, damage_code, circuit, asset_id_format] } }
+      - { name: code, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$' } }
+    put:
+      operationId: putSetupListItem
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: Add or change a list item (admin); active false retires it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetupListItemIn' }
+      responses:
+        '200':
+          description: The item
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SetupListItem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/materials:
+    get:
+      operationId: listMaterials
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: The material catalogue, inactive items included
+      responses:
+        '200':
+          description: Materials
+          content:
+            application/json:
+              schema: { type: object, required: [materials], properties: { materials: { type: array, items: { $ref: '#/components/schemas/Material' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/materials/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$' } }
+    put:
+      operationId: putMaterial
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: Add or change one material (admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, unit]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+                unit: { type: string, minLength: 1, maxLength: 20 }
+                category: { type: [string, 'null'], maxLength: 100 }
+                active: { type: boolean, default: true }
+      responses:
+        '200':
+          description: The material
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Material' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/materials/upload:
+    post:
+      operationId: uploadMaterials
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: Upload the catalogue as a spreadsheet (admin)
+      description: |
+        The body is a CSV (UTF-8) or .xlsx (first sheet) whose first row names the columns code, name, unit
+        and optionally category and active. Rows upsert on code; `full` retires codes the sheet doesn't list.
+      parameters:
+        - { name: full, in: query, schema: { type: boolean, default: false } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        '200':
+          description: What changed, and the rows refused
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MaterialUpload' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/templates:
+    get:
+      operationId: listTemplates
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: The newest version of every checklist and briefing template
+      responses:
+        '200':
+          description: Templates
+          content:
+            application/json:
+              schema: { type: object, required: [templates], properties: { templates: { type: array, items: { $ref: '#/components/schemas/Template' } } } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/templates/{code}:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' } }
+    get:
+      operationId: getTemplate
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: A template's newest version, or `version`
+      parameters:
+        - { name: version, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: The template
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Template' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      operationId: saveTemplate
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: Save a new version of a template (admin)
+      description: |
+        The body must validate against template.schema.json (422 `invalid_template`, with `errors` pointing
+        at what doesn't). Versions are immutable; each save is the next version.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, name, body]
+              properties:
+                kind: { enum: [checklist, briefing] }
+                name: { type: string, minLength: 1, maxLength: 200 }
+                body: { $ref: 'template.schema.json' }
+      responses:
+        '201':
+          description: The new version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Template' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/catalogue:
+    get:
+      operationId: getCatalogue
+      security:
+        - oidc: [read]
+      tags: [setup]
+      summary: Everything active, for the phone to keep offline
+      description: |
+        Every active list item, active material and the newest version of each template. Send the last
+        `ETag` as `If-None-Match`; 304 when nothing changed.
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: The catalogue
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Catalogue' }
+        '304':
+          description: Unchanged since that ETag
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -2042,3 +2270,104 @@ components:
                 maxItems: 4
               updated_at: { type: string, format: date-time }
               attribution: { type: [string, 'null'] }
+
+    SetupListItemIn:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        attrs: { type: object, description: per list; see getSetupList }
+        active: { type: boolean, default: true }
+        sort: { type: integer, minimum: -1000, maximum: 1000, default: 0 }
+
+    SetupListItem:
+      type: object
+      required: [code, name, attrs, active, sort, updated_at]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        attrs: { type: object }
+        active: { type: boolean }
+        sort: { type: integer }
+        updated_at: { type: string, format: date-time }
+
+    SetupList:
+      type: object
+      required: [list, items]
+      properties:
+        list: { enum: [hazard_type, damage_code, circuit, asset_id_format] }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SetupListItem' }
+
+    Material:
+      type: object
+      required: [code, name, unit, category, active]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        category: { type: [string, 'null'] }
+        active: { type: boolean }
+
+    MaterialUpload:
+      type: object
+      required: [counts, rejects]
+      properties:
+        counts:
+          type: object
+          required: [read, inserted, updated, unchanged, rejected, retired]
+          additionalProperties: { type: integer }
+        rejects:
+          type: array
+          items:
+            type: object
+            required: [row, code, reason]
+            properties:
+              row: { type: integer, minimum: 2 }
+              code: { type: [string, 'null'] }
+              reason: { type: string }
+
+    Template:
+      type: object
+      required: [code, version, kind, name, body]
+      properties:
+        code: { type: string }
+        version: { type: integer, minimum: 1 }
+        kind: { enum: [checklist, briefing] }
+        name: { type: string }
+        body: { $ref: 'template.schema.json' }
+        created_at: { type: string, format: date-time }
+
+    Catalogue:
+      type: object
+      required: [lists, materials, templates, etag]
+      properties:
+        lists:
+          type: object
+          required: [hazard_type, damage_code, circuit, asset_id_format]
+          additionalProperties:
+            type: array
+            items:
+              type: object
+              required: [code, name, attrs, sort]
+              properties:
+                code: { type: string }
+                name: { type: string }
+                attrs: { type: object }
+                sort: { type: integer }
+        materials:
+          type: array
+          items:
+            type: object
+            required: [code, name, unit, category]
+            properties:
+              code: { type: string }
+              name: { type: string }
+              unit: { type: string }
+              category: { type: [string, 'null'] }
+        templates:
+          type: array
+          items: { $ref: '#/components/schemas/Template' }
+        etag: { type: string }

@@ -64,6 +64,15 @@ EXPECTED = {
     ("get", "/assets/{asset_id}"): "getAsset",
     ("get", "/assets/{asset_id}/faults"): "listAssetFaults",
     ("get", "/critical-loads"): "listCriticalLoads",  # plan 1.5
+    ("get", "/setup/lists/{list_name}"): "getSetupList",  # the setup tool (plan 1.6)
+    ("put", "/setup/lists/{list_name}/{code}"): "putSetupListItem",
+    ("get", "/setup/materials"): "listMaterials",
+    ("put", "/setup/materials/{code}"): "putMaterial",
+    ("post", "/setup/materials/upload"): "uploadMaterials",
+    ("get", "/setup/templates"): "listTemplates",
+    ("get", "/setup/templates/{code}"): "getTemplate",
+    ("post", "/setup/templates/{code}"): "saveTemplate",
+    ("get", "/setup/catalogue"): "getCatalogue",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
