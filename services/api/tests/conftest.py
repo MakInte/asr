@@ -187,6 +187,7 @@ ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-
               "H": {"org-h": {"id": "kc-org-h"}},  # seeded by test_photos, which turns after_photo_required off
               "P": {"org-p": {"id": "kc-org-p"}},  # seeded by test_pipeline, with its own lists
               "W": {"org-w": {"id": "kc-org-w"}},  # seeded by test_operations: storms, crews, work orders
+              "K": {"org-k": {"id": "kc-org-k"}},  # seeded by test_anchoring: checkpoints, anchors, tampering
               "R": {"org-r": {"id": "kc-org-r"}},  # seeded by test_signing, which rotates its receipt key
               "U": {"org-u": {"id": "kc-org-u"}}, "V": {"org-v": {"id": "kc-org-v"}}}  # test_signing's upload keys
 
