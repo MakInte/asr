@@ -166,11 +166,16 @@ def seed_core_entities(pg, org, kc_sub):
           "VALUES (%s, %s, 'ArcGIS Pro', %s, 'fvk_test', now() + interval '1 day') RETURNING 1",
           user, uuid.uuid4().bytes * 2)
         # Audit anchoring (0034)
+        # (the next free seq and day: the test database may be reused, and these tables are append-only)
         q("INSERT INTO app.audit_checkpoint (org_id, seq, first_seq, last_seq, head_hash, merkle_root, prev_hash, "
-          "hash, at) VALUES (%s, 1, 1, 1, %s, %s, %s, %s, now()) RETURNING 1", *[bytes(32)] * 4)
-        q("INSERT INTO app.audit_anchor_file (org_id, day, jws, checkpoints) VALUES (%s, current_date, 'a.b.c', 1) "
+          "hash, at) SELECT o, n, n, n, h, h, h, h, now() FROM (SELECT o, h, (SELECT coalesce(max(seq), 0) + 1 "
+          "FROM app.audit_checkpoint WHERE org_id = o) AS n FROM (SELECT %s::uuid AS o, %s::bytea AS h) x) y "
+          "RETURNING 1", bytes(32))
+        q("INSERT INTO app.audit_anchor_file (org_id, day, jws, checkpoints) SELECT o, current_date - "
+          "(SELECT count(*) FROM app.audit_anchor_file WHERE org_id = o)::int, 'a.b.c', 1 "
+          "FROM (SELECT %s::uuid AS o) x RETURNING 1")
+        q("INSERT INTO app.siem_cursor (org_id, last_seq) VALUES (%s, 0) ON CONFLICT (org_id) DO UPDATE SET at = now() "
           "RETURNING 1")
-        q("INSERT INTO app.siem_cursor (org_id, last_seq) VALUES (%s, 0) RETURNING 1")
 
 
 @pytest.fixture
