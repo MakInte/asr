@@ -89,6 +89,7 @@ PERMISSIONS: dict[str, Rule] = {
     "audio.play": Rule(OVERSIGHT),                       # plan 4.2: every playback is audited
     "kpi.read": Rule(OVERSIGHT),                         # plan 4.7, 4.8: storm KPIs, roll-ups, fleet health
     "summary.read": Rule(OVERSIGHT),                     # plan 5.1: faults by area and by user
+    "export.read": Rule(ALL_ROLES),                      # plan 5.2: rows by RLS, columns by role
     "layer.read": Rule(ALL_ROLES),                       # plan 4.6: the map's layer catalogue
     "weather.read": Rule(ALL_ROLES),
     "weather.import": Rule(MANAGERS),                    # weather only from a manual upload
