@@ -14,3 +14,4 @@ apps/android/gradle/libs.versions.toml	google com.google.firebase	the Firebase m
 apps/android/gradle/libs.versions.toml	google firebase-	the Firebase BOM and messaging library: phone work
 apps/android/gradle/libs.versions.toml	google google-services	the google-services Gradle plugin: phone work
 apps/android/gradle/libs.versions.toml	google play-services	the Play services location library: phone work
+services/api/src/fieldvoice_api/geoformats.py	host www.opengis.net	the KML 2.2 XML namespace name written into exported files; an identifier, nothing fetches it
