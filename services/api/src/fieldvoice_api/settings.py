@@ -102,6 +102,7 @@ class Settings(BaseSettings):
     events_heartbeat_s: float = 30.0
     events_max_stream_s: int = 3600
     import_max_bytes: int = 200 * 1024 * 1024   # one uploaded utility export (plan 1.3)
+    datapack_keys_file: str | None = None        # JWKS of the vendor keys that sign data packs (plan 1.5)
 
     # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent
     # (no FCM sender until there is a Firebase project); `none` drops them.

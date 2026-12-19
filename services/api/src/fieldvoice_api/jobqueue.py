@@ -90,6 +90,7 @@ class Resources:
     """What tasks use: the database as fv_app (tasks set their own org context) and the object store."""
     db: Any
     store: Any
+    settings: Any = None
 
 
 _resources: Resources | None = None
@@ -156,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
         app = make_app(settings.database_url)
         db = Database(settings.database_url)
         await db.open()
-        bind(Resources(db, make_store(settings)))
+        bind(Resources(db, make_store(settings), settings))
         async with app.open_async():
             runner = asyncio.ensure_future(run_workers(app, classes))
             loop = asyncio.get_running_loop()

@@ -51,7 +51,7 @@ os.environ.setdefault("GDAL_HTTP_TIMEOUT", "1")
 os.environ.setdefault("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".none")
 
 Kind = Literal["assets", "customer_counts", "critical_loads"]
-Format = Literal["geojson", "csv", "shapefile", "filegdb", "gpkg", "osm"]
+Format = Literal["geojson", "csv", "shapefile", "filegdb", "gpkg", "osm", "datapack"]
 CODE = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
 MAX_REJECTS = 200
 
@@ -72,11 +72,13 @@ def detect_format(filename: str) -> str:
         return "gpkg"
     if name.endswith((".osm.pbf", ".pbf", ".osm")):
         return "osm"
+    if name.endswith(".fvpack.zip"):
+        return "datapack"
     if name.endswith((".gdb", ".gdb.zip")):
         return "filegdb"
     if name.endswith((".shp", ".zip")):
         return "shapefile"
-    raise MappingError(f"can't tell the format of {filename!r}: name it .geojson, .csv, .zip, .gdb.zip, .gpkg or .osm.pbf")
+    raise MappingError(f"can't tell the format of {filename!r}: name it .geojson, .csv, .zip, .gdb.zip, .gpkg, .osm.pbf or .fvpack.zip")
 
 
 def _gdal_path(path: Path, fmt: str) -> str:
@@ -242,19 +244,46 @@ class Mapping(BaseModel):
     wkt: str | None = None
     srid: int | None = Field(None, ge=1024, le=999999)
     layer: str | None = None
+    # customer counts (external_id names the circuit or transformer) and critical loads
+    customers: str | None = Field(None, description="column with the number of customers")
+    as_of: str | None = Field(None, description="column with the date the count is from")
+    as_of_value: date | None = Field(None, description="one date for every count")
+    asset: str | None = Field(None, description="critical loads: column with the feeding asset's external id")
+    asset_source: str = Field("gis", pattern=r"^[a-z][a-z0-9_]{0,31}$",
+                              description="the source whose external ids those are")
+    category: str | None = Field(None, description="critical loads: column with the category")
+    category_value: str | None = None
+    restricted: str | None = Field(None, description="critical loads: column, true for residential critical care")
+    restricted_value: bool | None = None
+    source_date: str | None = Field(None, description="critical loads: column with the date of the data")
+    source_date_value: date | None = None
 
     def check(self, kind: str, fmt: str) -> None:
         if fmt == "osm" and self.model_dump(exclude_none=True, exclude_defaults=True) != OSM_MAPPING:
             raise MappingError("an OSM extract has a fixed mapping: leave `mapping` out")
-        if kind == "assets" and (self.asset_type is None) == (self.asset_type_value is None):
-            raise MappingError("give exactly one of asset_type (a column) and asset_type_value")
-        if fmt == "csv" and self.wkt is None and (self.lat is None or self.lon is None):
-            raise MappingError("a CSV needs lat and lon columns, or a wkt column")
+        if fmt == "datapack":
+            if kind != "critical_loads":
+                raise MappingError("a data pack holds critical loads")
+            return   # its mapping comes from the pack itself
+        one_of = {"assets": [("asset_type", "asset_type_value")],
+                  "customer_counts": [("as_of", "as_of_value")],
+                  "critical_loads": [("category", "category_value"), ("source_date", "source_date_value")]}
+        for col, value in one_of[kind]:
+            if (getattr(self, col) is None) == (getattr(self, value) is None):
+                raise MappingError(f"give exactly one of {col} (a column) and {value}")
+        if kind == "customer_counts" and self.customers is None:
+            raise MappingError("give the customers column")
+        if kind == "critical_loads" and self.name is None:
+            raise MappingError("give the name column")
+        if kind != "customer_counts":
+            if fmt == "csv" and self.wkt is None and (self.lat is None or self.lon is None):
+                raise MappingError("a CSV needs lat and lon columns, or a wkt column")
         if fmt != "csv" and (self.lat or self.lon or self.wkt):
             raise MappingError("lat, lon and wkt are for CSV files; other formats carry their geometry")
 
     def used(self) -> set[str]:
-        return {c for c in (self.external_id, self.asset_type, self.name, self.parent, self.lat, self.lon, self.wkt)
+        return {c for c in (self.external_id, self.asset_type, self.name, self.parent, self.lat, self.lon, self.wkt,
+                            self.customers, self.as_of, self.asset, self.category, self.restricted, self.source_date)
                 if c is not None}
 
 
@@ -393,19 +422,197 @@ def _get(row, key: str, i: int):
     return row[key] if isinstance(row, dict) else row[i]
 
 
-LOADERS = {"assets": load_assets}
+# ---- customer counts and critical loads (plan 1.5) ---------------------------------------------------------
+
+def _date(rec: dict, col: str | None, value: date | None) -> date | None:
+    if col is None:
+        return value
+    v = rec.get(col)
+    if v in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except ValueError:
+        return None
 
 
-async def run_import(conn, org_id, imp: dict, path: Path) -> Result:
-    """Runs one recorded import in the caller's transaction and records the outcome (not on failure)."""
+TRUE = {"1", "true", "t", "yes", "y"}
+
+COUNT_STAGE_SQL = """
+CREATE TEMP TABLE count_stage (n int, asset_ext text, customers int, as_of date, asset_id text) ON COMMIT DROP"""
+
+COUNT_UPSERT_SQL = """
+WITH up AS (
+  INSERT INTO app.customer_count AS c (org_id, asset_id, customers, as_of, source, import_id)
+  SELECT %(org)s, asset_id, customers, as_of, %(source)s, %(imp)s FROM count_stage WHERE asset_id IS NOT NULL
+  ON CONFLICT (org_id, asset_id) DO UPDATE
+    SET customers = EXCLUDED.customers, as_of = EXCLUDED.as_of, source = EXCLUDED.source,
+        import_id = EXCLUDED.import_id
+    WHERE (c.customers, c.as_of, c.source) IS DISTINCT FROM (EXCLUDED.customers, EXCLUDED.as_of, EXCLUDED.source)
+  RETURNING (xmax = 0) AS inserted)
+SELECT count(*) FILTER (WHERE inserted) AS inserted, count(*) FILTER (WHERE NOT inserted) AS updated FROM up"""
+
+
+async def load_customer_counts(conn, org_id, source: str, import_id: str | None, rows: Iterator[Raw], m: Mapping,
+                               full: bool = False) -> Result:
+    """Customers per circuit or transformer, from a CIS export. Each row names an asset already in the
+    register (by `asset_source` external id); a count for an asset we don't have is a reject."""
+    result = Result({"read": 0, "inserted": 0, "updated": 0, "unchanged": 0, "rejected": 0, "removed": 0})
+    staged, seen = [], set()
+    for r in rows:
+        result.counts["read"] += 1
+        ext = _text(r.fields, m.external_id, 200)
+        raw = r.fields.get(m.customers)
+        try:
+            customers = int(float(str(raw).replace(",", ""))) if raw not in (None, "") else None
+        except ValueError:
+            customers = None
+        as_of = _date(r.fields, m.as_of, m.as_of_value)
+        if ext is None:
+            result.reject(r.n, None, f"no {m.external_id}")
+        elif ext in seen:
+            result.reject(r.n, ext, "the same asset appears earlier in the file")
+        elif customers is None or customers < 0:
+            result.reject(r.n, ext, "customers is not a whole number from 0")
+        elif as_of is None:
+            result.reject(r.n, ext, "no date (YYYY-MM-DD) for the count")
+        else:
+            seen.add(ext)
+            staged.append((r.n, ext, customers, as_of))
+    await conn.execute(COUNT_STAGE_SQL)
+    async with conn.cursor() as cur, cur.copy("COPY count_stage (n, asset_ext, customers, as_of) FROM STDIN") as cp:
+        for row in staged:
+            await cp.write_row(row)
+    p = {"org": org_id, "source": source, "imp": import_id, "asset_source": m.asset_source}
+    await conn.execute("""UPDATE count_stage s SET asset_id = a.id FROM app.asset a
+                          WHERE a.org_id = %(org)s AND a.source = %(asset_source)s AND a.external_id = s.asset_ext""", p)
+    for b in await (await conn.execute("SELECT n, asset_ext FROM count_stage WHERE asset_id IS NULL ORDER BY n")).fetchall():
+        result.reject(_get(b, "n", 0), _get(b, "asset_ext", 1),
+                      f"no asset with this id in source {m.asset_source!r}: import the register first")
+    up = await (await conn.execute(COUNT_UPSERT_SQL, p)).fetchone()
+    result.counts["inserted"], result.counts["updated"] = _get(up, "inserted", 0), _get(up, "updated", 1)
+    if full:
+        result.counts["removed"] = (await conn.execute(
+            """DELETE FROM app.customer_count c WHERE c.org_id = %(org)s AND c.source = %(source)s
+               AND NOT EXISTS (SELECT 1 FROM count_stage s WHERE s.asset_id = c.asset_id)""", p)).rowcount
+    matched = await (await conn.execute("SELECT count(*) AS n FROM count_stage WHERE asset_id IS NOT NULL")).fetchone()
+    result.counts["unchanged"] = _get(matched, "n", 0) - result.counts["inserted"] - result.counts["updated"]
+    return result
+
+
+LOAD_STAGE_SQL = """
+CREATE TEMP TABLE load_stage (n int, external_id text, name text, category text, restricted boolean,
+  asset_ext text, source_date date, wkt text, wkb bytea, srid int, geom geography, asset_id text) ON COMMIT DROP"""
+
+LOAD_UPSERT_SQL = """
+WITH up AS (
+  INSERT INTO app.critical_load AS c (org_id, category, name, geom, restricted, asset_id, source, source_date,
+                                      external_id, import_id)
+  SELECT %(org)s, category, name, geom, restricted, asset_id, %(source)s, source_date, external_id, %(imp)s
+  FROM load_stage
+  ON CONFLICT (org_id, source, external_id) DO UPDATE
+    SET category = EXCLUDED.category, name = EXCLUDED.name, geom = EXCLUDED.geom, restricted = EXCLUDED.restricted,
+        asset_id = EXCLUDED.asset_id, source_date = EXCLUDED.source_date, import_id = EXCLUDED.import_id
+    WHERE (c.category, c.name, ST_AsEWKB(c.geom::geometry), c.restricted, c.asset_id, c.source_date)
+          IS DISTINCT FROM (EXCLUDED.category, EXCLUDED.name, ST_AsEWKB(EXCLUDED.geom::geometry), EXCLUDED.restricted,
+                            EXCLUDED.asset_id, EXCLUDED.source_date)
+  RETURNING (xmax = 0) AS inserted)
+SELECT count(*) FILTER (WHERE inserted) AS inserted, count(*) FILTER (WHERE NOT inserted) AS updated FROM up"""
+
+
+async def load_critical_loads(conn, org_id, source: str, import_id: str | None, rows: Iterator[Raw], m: Mapping,
+                              full: bool = False) -> Result:
+    """Hospitals, water plants, emergency services, prisons, and the utility's own critical customers. A
+    row marked `restricted` (residential critical care, D12) is stored, and only supervisors, admins and
+    auditors ever read it (a RESTRICTIVE policy, migration 0020). Polygons are stored as a point inside."""
+    result = Result({"read": 0, "inserted": 0, "updated": 0, "unchanged": 0, "rejected": 0, "removed": 0,
+                     "restricted": 0, "asset_missing": 0})
+    staged, seen = [], set()
+    for r in rows:
+        result.counts["read"] += 1
+        ext, name = _text(r.fields, m.external_id, 200), _text(r.fields, m.name, 200)
+        cat_raw = m.category_value if m.category is None else r.fields.get(m.category)
+        cat = None if cat_raw is None else str(cat_raw).strip().lower().replace(" ", "_").replace("-", "_")
+        restricted = (m.restricted_value if m.restricted is None
+                      else str(r.fields.get(m.restricted) or "").strip().lower() in TRUE) or False
+        when = _date(r.fields, m.source_date, m.source_date_value)
+        if r.reason:
+            result.reject(r.n, ext, r.reason)
+        elif ext is None:
+            result.reject(r.n, None, f"no {m.external_id}")
+        elif ext in seen:
+            result.reject(r.n, ext, "the same id appears earlier in the file")
+        elif name is None:
+            result.reject(r.n, ext, "no name")
+        elif cat is None or not CODE.match(cat):
+            result.reject(r.n, ext, "no usable category (letters, digits and _)")
+        elif when is None:
+            result.reject(r.n, ext, "no date (YYYY-MM-DD) for the data")
+        elif r.wkt is None and r.wkb is None:
+            result.reject(r.n, ext, "no location")
+        else:
+            seen.add(ext)
+            staged.append((r.n, ext, name, cat, restricted, _text(r.fields, m.asset, 200), when, r.wkt, r.wkb,
+                           r.srid))
+    await conn.execute(LOAD_STAGE_SQL)
+    async with conn.cursor() as cur, cur.copy(
+            "COPY load_stage (n, external_id, name, category, restricted, asset_ext, source_date, wkt, wkb, srid) "
+            "FROM STDIN") as cp:
+        for row in staged:
+            await cp.write_row(row)
+    await conn.execute("UPDATE load_stage SET geom = ST_PointOnSurface(app.try_geography(wkt, wkb, srid)::geometry)"
+                       "::geography")
+    for b in await (await conn.execute("DELETE FROM load_stage WHERE geom IS NULL RETURNING n, external_id")).fetchall():
+        result.reject(_get(b, "n", 0), _get(b, "external_id", 1), "geometry doesn't parse or is out of range")
+    p = {"org": org_id, "source": source, "imp": import_id, "asset_source": m.asset_source}
+    await conn.execute("""UPDATE load_stage s SET asset_id = a.id FROM app.asset a
+                          WHERE a.org_id = %(org)s AND a.source = %(asset_source)s AND a.external_id = s.asset_ext""", p)
+    for o in await (await conn.execute(
+            "SELECT n, external_id, asset_ext FROM load_stage WHERE asset_ext IS NOT NULL AND asset_id IS NULL "
+            "ORDER BY n")).fetchall():
+        result.counts["asset_missing"] += 1
+        if len(result.rejects) < MAX_REJECTS:
+            result.rejects.append({"row": _get(o, "n", 0), "external_id": _get(o, "external_id", 1), "warning": True,
+                                   "reason": f"feeding asset {_get(o, 'asset_ext', 2)!r} not found; imported without it"})
+    up = await (await conn.execute(LOAD_UPSERT_SQL, p)).fetchone()
+    result.counts["inserted"], result.counts["updated"] = _get(up, "inserted", 0), _get(up, "updated", 1)
+    if full:
+        result.counts["removed"] = (await conn.execute(
+            """DELETE FROM app.critical_load c WHERE c.org_id = %(org)s AND c.source = %(source)s
+               AND NOT EXISTS (SELECT 1 FROM load_stage s WHERE s.external_id = c.external_id)""", p)).rowcount
+    total = await (await conn.execute(
+        "SELECT count(*) AS n, count(*) FILTER (WHERE restricted) AS r FROM load_stage")).fetchone()
+    result.counts["unchanged"] = _get(total, "n", 0) - result.counts["inserted"] - result.counts["updated"]
+    result.counts["restricted"] = _get(total, "r", 1)
+    return result
+
+
+LOADERS = {"assets": load_assets, "customer_counts": load_customer_counts, "critical_loads": load_critical_loads}
+
+
+async def run_import(conn, org_id, imp: dict, path: Path, pack_keys: dict | None = None) -> Result:
+    """Runs one recorded import in the caller's transaction and records the outcome (not on failure). A
+    data pack is verified against `pack_keys` first, and always replaces its older version's rows."""
+    from . import datapack
+
     m = Mapping.model_validate(imp["mapping"])
     m.check(imp["kind"], imp["format"])
-    loader = LOADERS.get(imp["kind"])
-    if loader is None:
-        raise MappingError(f"{imp['kind']} imports aren't built yet")
-    async with conn.transaction(force_rollback=imp["dry_run"]):
-        result = await loader(conn, org_id, imp["source"], imp["id"], read_file(path, imp["format"], m), m,
-                              full=imp["full_load"])
+    loader = LOADERS[imp["kind"]]
+    with tempfile.TemporaryDirectory(prefix="fv-pack-") as work:
+        full, rows = imp["full_load"], None
+        if imp["format"] == "datapack":
+            pack = datapack.verify(path, pack_keys or {}, Path(work))
+            if (pack.manifest["pack"], pack.manifest["kind"]) != (imp["source"], imp["kind"]):
+                raise MappingError(f"this is the {pack.manifest['pack']!r} {pack.manifest['kind']} pack, "
+                                   f"not {imp['source']!r} {imp['kind']}")
+            m, full = Mapping.model_validate(datapack.mapping_for(pack)), True
+            await conn.execute("UPDATE app.data_import SET pack = %s, mapping = %s WHERE org_id = %s AND id = %s",
+                               (json.dumps({**pack.manifest, "kid": pack.kid}),
+                                m.model_dump_json(exclude_none=True, exclude_defaults=True), org_id, imp["id"]))
+            rows = read_gdal(pack.data, "geojson")
+        async with conn.transaction(force_rollback=imp["dry_run"]):
+            result = await loader(conn, org_id, imp["source"], imp["id"],
+                                  rows if rows is not None else read_file(path, imp["format"], m), m, full=full)
     await conn.execute(
         "UPDATE app.data_import SET status = 'done', counts = %s, rejects = %s, error = NULL, finished_at = now() "
         "WHERE org_id = %s AND id = %s",
@@ -439,12 +646,15 @@ async def data_import(org_id: str, import_id: str) -> None:
         path = Path(d) / Path(imp["filename"]).name
         path.write_bytes(data)
         try:
+            from .datapack import load_keys
+
+            keys = load_keys(getattr(res.settings, "datapack_keys_file", None))
             async with res.db.tx(org_id) as conn:
-                result = await run_import(conn, org_id, imp, path)
+                result = await run_import(conn, org_id, imp, path, keys)
                 if not imp["dry_run"]:
                     await audit.record(conn, org_id, "job:import", "import.done", import_id,
                                        {"kind": imp["kind"], "source": imp["source"], **result.counts})
-        except (MappingError, ValueError) as e:
+        except ValueError as e:   # MappingError, PackError, SignatureError: the file's fault, not ours
             async with res.db.tx(org_id) as conn:
                 await fail(conn, org_id, import_id, str(e))
         except Exception as e:
@@ -471,7 +681,13 @@ class DataImportCreate(BaseModel):
 
 
 def default_mapping(kind: str, fmt: str, source: str, mapping: Mapping | None) -> Mapping:
-    """The mapping to record: an OSM extract's fixed one, else the caller's, checked for the format."""
+    """The mapping to record: an OSM extract's or a data pack's fixed one, else the caller's, checked."""
+    if fmt == "datapack":
+        from .datapack import MAPPING as PACK_MAPPING
+
+        if mapping is not None:
+            raise MappingError("a data pack has a fixed mapping: leave `mapping` out")
+        mapping = Mapping.model_validate(PACK_MAPPING)
     if fmt == "osm":
         if kind != "assets" or source != "osm":
             raise MappingError("an OSM extract imports assets with source `osm`")
@@ -487,7 +703,7 @@ def view(row: dict) -> dict:
             "filename": row["filename"], "mapping": row["mapping"], "dry_run": row["dry_run"],
             "full": row["full_load"], "status": row["status"],
             "sha256": row["sha256"].hex() if row["sha256"] else None, "size": row["size"],
-            "counts": row["counts"], "rejects": row["rejects"] or [], "error": row["error"],
+            "counts": row["counts"], "rejects": row["rejects"] or [], "error": row["error"], "pack": row["pack"],
             "created_at": row["created_at"], "started_at": row["started_at"], "finished_at": row["finished_at"]}
 
 
