@@ -10,7 +10,8 @@ CREATE ROLE fv_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHER
 
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE SCHEMA app AUTHORIZATION fv_owner;
+CREATE SCHEMA jobs AUTHORIZATION fv_owner;                      -- the job queue (migration 0017)
 GRANT USAGE ON SCHEMA app TO fv_app;
-ALTER ROLE fv_app SET search_path = app, public;
+ALTER ROLE fv_app SET search_path = app, public, jobs;   -- jobs: the Procrastinate queue (migration 0017)
 ALTER ROLE fv_app SET statement_timeout = '30s';
 ALTER ROLE fv_app SET idle_in_transaction_session_timeout = '60s';
