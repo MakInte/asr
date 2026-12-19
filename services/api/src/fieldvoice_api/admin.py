@@ -29,6 +29,13 @@
                                                  territories (names or ids, comma-separated, or `all`);
                                                  EXPIRES an ISO time for a storm guest. The user must have
                                                  signed in once
+  fieldvoice-admin config-keygen PEM_OUT         a config-signing key for the org's administrator: the private
+                                                 half to the new file PEM_OUT (0600), {kid, jwk} printed
+  fieldvoice-admin config-key SLUG JSON          register a config key's public half ({kid, jwk}) (plan 0.6)
+  fieldvoice-admin config-sign PEM SLUG LAYER SCOPE VERSION SETTINGS
+                                                 sign a layer file (SETTINGS: a JSON file of settings; SCOPE
+                                                 "" for tenant); prints the JWS. Run where the key lives
+  fieldvoice-admin config-import SLUG FILE       verify a signed layer file and make it the newest version
   fieldvoice-admin support-list SLUG [STATUS]    the org's support tickets (T6.21) as JSON, newest first,
                                                  with the logs and queue counts the phone sent
   fieldvoice-admin support-reply TICKET_ID open|answered|closed MESSAGE…
@@ -375,6 +382,84 @@ def set_access(slug: str, kc_sub: str, functions: list[str], territories: list[s
         return detail
 
 
+def config_keygen(pem_out: str) -> dict:
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    from .dpop import jwk_thumbprint
+    from .signing import jwk_of
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                            serialization.NoEncryption())
+    fd = os.open(pem_out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(pem)
+    jwk = jwk_of(key.public_key())
+    return {"kid": jwk_thumbprint(jwk), "jwk": jwk}
+
+
+def add_config_key(slug: str, key_json: str, url: str | None = None) -> str:
+    import json
+
+    from psycopg.types.json import Jsonb
+
+    from .dpop import jwk_thumbprint
+    from .signing import public_key_of
+
+    key = json.loads(key_json)
+    jwk = {k: key["jwk"][k] for k in ("kty", "crv", "x", "y")}
+    public_key_of(jwk)
+    kid = jwk_thumbprint(jwk)
+    if key.get("kid", kid) != kid:
+        raise SystemExit("kid is not the key's thumbprint")
+    with psycopg.connect(_url(url)) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = _org(conn, slug)
+        conn.execute("INSERT INTO app.config_key (org_id, kid, jwk) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                     (org, kid, Jsonb(jwk)))
+        audit.record_sync(conn, org, operator(), "config.key_added", kid)
+    return kid
+
+
+def config_sign(pem: str, slug: str, layer: str, scope: str, version: int, settings: dict,
+                url: str | None = None) -> str:
+    from cryptography.hazmat.primitives import serialization
+
+    from . import config
+    from .dpop import jwk_thumbprint
+    from .signing import jwk_of, sign_jws
+
+    key = serialization.load_pem_private_key(Path(pem).read_bytes(), None)
+    config.validate(settings)
+    with psycopg.connect(_url(url)) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = _org(conn, slug)
+    kid = jwk_thumbprint(jwk_of(key.public_key()))
+    return sign_jws(key, {"typ": config.CONFIG_TYP, "kid": kid},
+                    config.layer_payload(org, layer, scope, version, settings))
+
+
+def config_import(slug: str, compact: str, url: str | None = None) -> dict:
+    import asyncio
+
+    from psycopg.rows import dict_row
+
+    from . import config
+
+    async def go():
+        async with await psycopg.AsyncConnection.connect(_url(url), row_factory=dict_row) as conn:
+            async with conn.transaction():
+                await conn.execute("SET LOCAL ROLE fv_owner")
+                org = await (await conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,))).fetchone()
+                if org is None:
+                    raise SystemExit(f"no org {slug!r}")
+                lf = await config.import_layer(conn, org["id"], compact.strip(), operator())
+                return {"layer": lf.layer, "scope": lf.scope, "version": lf.version, "kid": lf.kid}
+
+    return asyncio.run(go())
+
+
 def integrity(slug: str, url: str | None = None) -> dict:
     """The org's seal sequences, per device registration: what the phones sealed and the server never got
     (`gaps`: below the highest seq seen, so a Session dropped after the last upload shows once the next
@@ -495,6 +580,27 @@ def main(argv: list[str] | None = None) -> int:
         functions = [] if args[3] == "-" else [f for f in args[3].split(",") if f]
         territories = None if args[4] == "all" else [t for t in args[4].split(",") if t]
         print(json.dumps(set_access(args[1], args[2], functions, territories, args[5] if len(args) == 6 else None)))
+    elif args[:1] == ["config-keygen"] and len(args) == 2:
+        import json
+
+        print(json.dumps(config_keygen(args[1])))
+    elif args[:1] == ["config-key"] and len(args) == 3:
+        print(add_config_key(args[1], args[2]))
+    elif args[:1] == ["config-sign"] and len(args) == 7:
+        import json
+
+        print(config_sign(args[1], args[2], args[3], args[4], int(args[5]), json.loads(Path(args[6]).read_text())))
+    elif args[:1] == ["config-import"] and len(args) == 3:
+        import json
+
+        from .config import ConfigError
+        from .signing import SignatureError
+
+        try:
+            print(json.dumps(config_import(args[1], Path(args[2]).read_text())))
+        except (ConfigError, SignatureError) as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
     elif args[:1] == ["support-list"] and len(args) in (2, 3):
         import json
 
