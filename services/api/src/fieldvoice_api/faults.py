@@ -24,6 +24,7 @@ from .auth import READ
 from .db import Database, Principal
 from .deps import db, require
 from .digest import jcs
+from .events import emit_both
 from .problems import ApiError, not_found
 from .report_store import etag
 from .sessions import read_json, validation_errors
@@ -179,7 +180,9 @@ async def file_flag(conn, p: Principal, *, hazard_type: str, severity: str, lon:
         (p.org_id, row["id"], p.user_id, lon, lat, note, request_sha256))
     await audit.record(conn, p.org_id, str(p.user_id), "fault.reported", row["id"],
                        {"hazard_type": hazard_type, "report_id": report_id}, request_id)
-    return await load(conn, row["id"])
+    flag = await load(conn, row["id"])
+    await emit_both(conn, p.org_id, "hazard_flag")  # every map refetches (plan 0.4); last write
+    return flag
 
 
 # ---- routes ------------------------------------------------------------------------------------
@@ -319,6 +322,7 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
         await audit.record(conn, p.org_id, str(p.user_id), f"fault.{to}", fid, {"from": frm, "version": row["version"] + 1},
                            request.state.request_id)
         new = await load(conn, fid)
+        await emit_both(conn, p.org_id, "hazard_flag")
     return respond(new, p.user_id)
 
 

@@ -23,6 +23,7 @@ from .digest import jcs, parse_repr_digest, repr_digest
 from .hardened import FVE1_MAGIC, DecryptError, StreamingKey, decrypt_fve1, file_aad, info
 from .problems import ApiError, not_found
 from .push import session_device_token
+from .events import emit
 from .push import sync as push_sync
 from .report_store import create_placeholder, create_stub_result, session_reports, stub_result
 from .signing import OrgKey, SignatureError, verify_manifest
@@ -260,10 +261,13 @@ def _b64u(s: str) -> bytes:
 
 
 async def result_push_token(conn, request: Request, before, after) -> str | None:
-    """The device to tell "fetch your result" (T4.2), when this request completed the Session. Only the
-    stub has results at completion; the pipeline will push when it has one (separate server plan)."""
+    """The device to tell "fetch your result" (T4.2), when this request completed the Session: queues the
+    `session_result` event for that device's stream (plan 0.4) and returns its FCM token for the legacy push.
+    Only the stub has results at completion; the pipeline will tell when it has one (separate server plan)."""
     if request.app.state.fixtures is None or before["state"] != "receiving" or after["state"] != "queued":
         return None
+    await emit(conn, after["org_id"], "device", "session_result", user_id=after["user_id"],
+               device_id=after["device_id"], high=True)
     return await session_device_token(conn, after["id"])
 
 
