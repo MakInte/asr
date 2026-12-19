@@ -39,6 +39,15 @@
   fieldvoice-admin import-assets SLUG FILE SOURCE MAPPING [--dry-run] [--full]
                                                  load an asset register export (plan 1.3); MAPPING is a
                                                  JSON file of column names; prints counts and rejects
+  fieldvoice-admin import-data SLUG KIND FILE SOURCE MAPPING [--dry-run] [--full]
+                                                 the same for KIND customer_counts or critical_loads (1.5)
+  fieldvoice-admin datapack-import SLUG PACK.fvpack.zip [--dry-run]
+                                                 verify a signed public data pack against the keys in
+                                                 FV_DATAPACK_KEYS_FILE and import it (replaces its older
+                                                 version)
+  fieldvoice-admin datapack-build KEY.pem DATA.geojson META.json OUT.fvpack.zip
+                                                 vendor side: sign a pack (META: pack, version, title,
+                                                 source, source_date, licence); make KEY with config-keygen
   fieldvoice-admin import-osm SLUG FILE [--dry-run] [--full]
                                                  seed the register with the power features of an offline
                                                  OSM extract (.osm.pbf), source `osm` (plan 1.4)
@@ -542,7 +551,7 @@ def support_reply(ticket_id: str, status: str, message: str, url: str | None = N
 
 
 def import_data(slug: str, kind: str, path: str, source: str, mapping: dict | None, dry_run: bool = False,
-                full: bool = False, url: str | None = None) -> dict:
+                full: bool = False, url: str | None = None, pack_keys: dict | None = None) -> dict:
     """Records and runs one file import inline, as fv_owner (what the `import` job does for an upload)."""
     import asyncio
     import json
@@ -568,13 +577,26 @@ def import_data(slug: str, kind: str, path: str, source: str, mapping: dict | No
                        RETURNING *""",
                     (org["id"], kind, source, fmt, Path(path).name, m.model_dump_json(exclude_none=True, exclude_defaults=True), dry_run,
                      full))).fetchone()
-                result = await dataimport.run_import(conn, org["id"], imp, Path(path))
+                result = await dataimport.run_import(conn, org["id"], imp, Path(path), pack_keys)
                 if not dry_run:
                     await audit.record(conn, org["id"], operator(), "import.done", imp["id"],
                                        {"kind": kind, "source": source, "full": full, **result.counts})
                 return {"id": imp["id"], "counts": result.counts, "rejects": result.rejects}
 
     return asyncio.run(go())
+
+
+def datapack_import(slug: str, path: str, keys_file: str | None = None, dry_run: bool = False,
+                    url: str | None = None) -> dict:
+    """Verifies a signed data pack against the appliance's trusted keys and imports it (plan 1.5)."""
+    import tempfile
+
+    from . import datapack
+
+    keys = datapack.load_keys(keys_file or os.environ.get("FV_DATAPACK_KEYS_FILE"))
+    with tempfile.TemporaryDirectory() as d:
+        pack = datapack.verify(Path(path), keys, Path(d))
+    return import_data(slug, pack.manifest["kind"], path, pack.manifest["pack"], None, dry_run, True, url, keys)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -659,6 +681,42 @@ def main(argv: list[str] | None = None) -> int:
             print(f"refused: {e}", file=sys.stderr)
             return 1
         print(json.dumps(out, indent=2))
+    elif args[:1] == ["import-data"] and len(args) >= 6 and args[2] in ("assets", "customer_counts", "critical_loads"):
+        import json
+
+        from .dataimport import MappingError
+
+        flags = set(args[6:])
+        if flags - {"--dry-run", "--full"}:
+            print(__doc__, file=sys.stderr)
+            return 2
+        try:
+            out = import_data(args[1], args[2], args[3], args[4], json.loads(Path(args[5]).read_text()),
+                              "--dry-run" in flags, "--full" in flags)
+        except MappingError as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
+        print(json.dumps(out, indent=2))
+    elif args[:1] == ["datapack-import"] and len(args) in (3, 4):
+        import json
+
+        from .datapack import PackError
+
+        if args[3:] not in ([], ["--dry-run"]):
+            print(__doc__, file=sys.stderr)
+            return 2
+        try:
+            print(json.dumps(datapack_import(args[1], args[2], dry_run=args[3:] == ["--dry-run"]), indent=2))
+        except PackError as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
+    elif args[:1] == ["datapack-build"] and len(args) == 5:
+        import json
+
+        from . import datapack
+
+        meta = json.loads(Path(args[3]).read_text())
+        print(json.dumps(datapack.build(args[1], args[4], data=Path(args[2]).read_bytes(), **meta), indent=2))
     elif args[:1] == ["import-osm"] and len(args) >= 3:
         import json
 
