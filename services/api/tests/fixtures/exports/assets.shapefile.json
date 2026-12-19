@@ -1,0 +1,129 @@
+{
+ "assets_lines": {
+  "fields": [
+   "id",
+   "ext_id",
+   "type",
+   "name",
+   "parent_id",
+   "source",
+   "customers",
+   "updated"
+  ],
+  "geometry_bytes": [
+   57,
+   91
+  ],
+  "geometry_type": "LineString",
+  "rows": [
+   [
+    "ast_0001",
+    "FDR-12",
+    "feeder",
+    "Feeder 12",
+    null,
+    "gis",
+    1840,
+    "2026-08-01T00:00:00Z"
+   ],
+   [
+    "ast_0011",
+    "FDR-14",
+    "feeder",
+    "Feeder 14 (two parts)",
+    null,
+    "gis",
+    312,
+    "2026-08-03T10:00:00Z"
+   ]
+  ]
+ },
+ "assets_lines.cpg": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824",
+ "assets_lines.cpg:text": "UTF-8",
+ "assets_lines.dbf": "21e92592acb577d6d324362d657b283666fa51ba2546a61f6f83d266c6783c02",
+ "assets_lines.prj": "a02a27b1d1982c8516d83398e85a3c8b1aef1713c13ef4d84d7bde17430c07c4",
+ "assets_lines.prj:text": "GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]]",
+ "assets_lines.shp": "3f1735e75eba51d031d32f0c8949ad65525b5ec954fe5016c6fed87a4b7ceeca",
+ "assets_lines.shx": "9afebbc6cbdc535acf35a6d0c9624eae8bce2f3dd2eed96abc3424a25523c635",
+ "assets_points": {
+  "fields": [
+   "id",
+   "ext_id",
+   "type",
+   "name",
+   "parent_id",
+   "source",
+   "customers",
+   "updated"
+  ],
+  "geometry_bytes": [
+   21,
+   null
+  ],
+  "geometry_type": "Point",
+  "rows": [
+   [
+    "ast_0007",
+    "P-4471",
+    "pole",
+    null,
+    "ast_0001",
+    "gis",
+    null,
+    "2026-08-01T00:00:00Z"
+   ],
+   [
+    "ast_0010",
+    "SVC-1",
+    "service_point",
+    "No location yet",
+    null,
+    "gis",
+    1.0,
+    "2026-08-02T10:00:00Z"
+   ]
+  ]
+ },
+ "assets_points.cpg": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824",
+ "assets_points.cpg:text": "UTF-8",
+ "assets_points.dbf": "40436fc912a84e09402b5dd14a2962154853fc7442eb3a7e41288d82f2258766",
+ "assets_points.prj": "a02a27b1d1982c8516d83398e85a3c8b1aef1713c13ef4d84d7bde17430c07c4",
+ "assets_points.prj:text": "GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]]",
+ "assets_points.shp": "44aa34615d500e14f500cdcfc288f5d4e9fee8912a871e0419a7c3c4bf4af377",
+ "assets_points.shx": "237ef55a388757ea9300652b4c043b274ff1c7f6312dc5a8d31d43d5c721bce5",
+ "assets_polygons": {
+  "fields": [
+   "id",
+   "ext_id",
+   "type",
+   "name",
+   "parent_id",
+   "source",
+   "customers",
+   "updated"
+  ],
+  "geometry_bytes": [
+   77
+  ],
+  "geometry_type": "Polygon",
+  "rows": [
+   [
+    "ast_0009",
+    "SUB-3",
+    "substation",
+    "Mesa Sub, north yard",
+    null,
+    "gis",
+    null,
+    "2026-08-02T10:00:00Z"
+   ]
+  ]
+ },
+ "assets_polygons.cpg": "3ad3031f5503a4404af825262ee8232cc04d4ea6683d42c5dd0a2f2a27ac9824",
+ "assets_polygons.cpg:text": "UTF-8",
+ "assets_polygons.dbf": "e85bbb6b6e51bbaf12680168cbc834c377cc9db36c676fc76c47915f0ce7e5ec",
+ "assets_polygons.prj": "a02a27b1d1982c8516d83398e85a3c8b1aef1713c13ef4d84d7bde17430c07c4",
+ "assets_polygons.prj:text": "GEOGCS[\"GCS_WGS_1984\",DATUM[\"D_WGS_1984\",SPHEROID[\"WGS_1984\",6378137.0,298.257223563]],PRIMEM[\"Greenwich\",0.0],UNIT[\"Degree\",0.0174532925199433]]",
+ "assets_polygons.shp": "6b3648492e7c76aec1a86ab053dc322f9e7db0d3e83293f9775adb80bff07ebd",
+ "assets_polygons.shx": "ed1392789632329488a80fa02a09160ea35c20c7a92b221d88ae65e22ef6d492"
+}

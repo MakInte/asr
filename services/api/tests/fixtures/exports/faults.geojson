@@ -1,0 +1,95 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "flt_0001",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -97.1234568,
+     35.5
+    ]
+   },
+   "properties": {
+    "id": "flt_0001",
+    "hazard_type": "tree_on_line",
+    "severity": "high",
+    "status": "verified",
+    "storm_event_id": "stm_00a1",
+    "asset_id": "ast_0007",
+    "circuit": "Feeder 12",
+    "note": "=HYPERLINK(\"http://x\")",
+    "report_id": "rpt_1",
+    "duplicate_of": null,
+    "external_ref": null,
+    "source": "birdseye",
+    "created_at": "2026-09-14T13:05:00Z",
+    "updated_at": "2026-09-14T18:40:12.5Z",
+    "identified_by": "Dana Ruiz",
+    "resolved_by": "Dana Ruiz",
+    "verified_by": "Sam Ortega"
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "flt_0002",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -97.0,
+     35.25
+    ]
+   },
+   "properties": {
+    "id": "flt_0002",
+    "hazard_type": "pole_down",
+    "severity": "critical",
+    "status": "reported",
+    "storm_event_id": "stm_00a1",
+    "asset_id": null,
+    "circuit": null,
+    "note": "Line on road, \"live\"?\nKeep back <30 ft> & call",
+    "report_id": null,
+    "duplicate_of": null,
+    "external_ref": "OMS-88",
+    "source": "birdseye",
+    "created_at": "2026-09-14T13:07:30Z",
+    "updated_at": "2026-09-14T13:07:30Z",
+    "identified_by": "José Peña",
+    "resolved_by": null,
+    "verified_by": null
+   }
+  },
+  {
+   "type": "Feature",
+   "id": "flt_0003",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -97.00001,
+     35.25001
+    ]
+   },
+   "properties": {
+    "id": "flt_0003",
+    "hazard_type": "pole_down",
+    "severity": "low",
+    "status": "duplicate",
+    "storm_event_id": null,
+    "asset_id": null,
+    "circuit": null,
+    "note": "-1, same as flt_0002",
+    "report_id": null,
+    "duplicate_of": "flt_0002",
+    "external_ref": null,
+    "source": "birdseye",
+    "created_at": "2026-09-14T13:09:00Z",
+    "updated_at": "2026-09-14T13:10:00Z",
+    "identified_by": "Dana Ruiz",
+    "resolved_by": null,
+    "verified_by": null
+   }
+  }
+ ]
+}
