@@ -55,6 +55,7 @@ tags:
   - name: summaries
   - name: exports
   - name: gis
+  - name: audit
 
 paths:
   /sessions/{sid}:
@@ -4065,6 +4066,108 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /audit/checkpoints:
+    get:
+      operationId: listAuditCheckpoints
+      security:
+        - oidc: [read]
+      tags: [audit]
+      summary: The audit log's 15-minute checkpoints (admins and auditors)
+      description: |
+        Oldest first. Each checkpoint covers the events since the one before it: the chain's hash at its
+        last event and the RFC 6962 Merkle root of those events' hashes, chained to the previous checkpoint
+        and time-stamped (RFC 3161) by the appliance's local TSA, whose certificate comes with the list.
+      parameters:
+        - { name: after_seq, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
+      responses:
+        '200':
+          description: The checkpoints
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditCheckpointList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /audit/anchors:
+    get:
+      operationId: listAuditAnchors
+      security:
+        - oidc: [read]
+      tags: [audit]
+      summary: The signed daily anchor files (admins and auditors)
+      description: Newest first. One file a day (UTC), made just after midnight, covering that day's checkpoints.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 400, default: 31 } }
+      responses:
+        '200':
+          description: The files
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditAnchorList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /audit/anchors/{day}:
+    parameters:
+      - { name: day, in: path, required: true, schema: { type: string, format: date } }
+    get:
+      operationId: getAuditAnchor
+      security:
+        - oidc: [read]
+      tags: [audit]
+      summary: Download one day's anchor file (admins and auditors)
+      description: |
+        A JWS (compact) signed by the org's receipt key, as `tools/birdseye-verify.py audit --anchor`
+        reads it. Keep it off the appliance: it is what shows a later rewrite of the audit log. Audited.
+      responses:
+        '200':
+          description: The file
+          content:
+            application/jose:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /audit/events:
+    get:
+      operationId: exportAuditEvents
+      security:
+        - oidc: [read]
+      tags: [audit]
+      summary: Export audit events for a SIEM or the verifier (admins and auditors)
+      description: |
+        Events after `after_seq`, oldest first, as JSON lines (what the verifier checks) or RFC 5424 syslog
+        lines. Poll with the `Fv-Last-Seq` header of the last page. Audited at most once an hour per caller.
+      parameters:
+        - { name: after_seq, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 10000, default: 1000 } }
+        - { name: format, in: query, schema: { type: string, enum: [jsonl, syslog], default: jsonl } }
+      responses:
+        '200':
+          description: The events
+          headers:
+            Fv-Last-Seq:
+              description: The seq of the last event in the page (`after_seq` when it is empty)
+              schema: { type: integer }
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+            text/plain:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     gisKey:
@@ -4235,6 +4338,41 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
+    AuditCheckpoint:
+      type: object
+      required: [org_id, seq, first_seq, last_seq, head_hash, merkle_root, prev_hash, at, hash, tst]
+      properties:
+        org_id: { type: string }
+        seq: { type: integer, minimum: 1 }
+        first_seq: { type: integer, minimum: 1, description: The first audit event it covers }
+        last_seq: { type: integer, minimum: 1, description: The last audit event it covers }
+        head_hash: { type: string, pattern: '^[0-9a-f]{64}$', description: "The chain's hash at last_seq" }
+        merkle_root: { type: string, pattern: '^[0-9a-f]{64}$', description: RFC 6962 root of the events' hashes }
+        prev_hash: { type: string, pattern: '^[0-9a-f]{64}$', description: The previous checkpoint's hash }
+        at: { type: string, format: date-time }
+        hash: { type: string, pattern: '^[0-9a-f]{64}$', description: SHA-256 of the JCS of the fields above }
+        tst:
+          type: [string, 'null']
+          description: The RFC 3161 time-stamp token (DER, base64) over `hash`; null when no TSA was configured
+    AuditCheckpointList:
+      type: object
+      required: [checkpoints, tsa_certificate]
+      properties:
+        checkpoints: { type: array, items: { $ref: '#/components/schemas/AuditCheckpoint' } }
+        tsa_certificate: { type: [string, 'null'], description: "The local TSA's certificate (PEM)" }
+    AuditAnchorList:
+      type: object
+      required: [anchors]
+      properties:
+        anchors:
+          type: array
+          items:
+            type: object
+            required: [day, checkpoints, made_at]
+            properties:
+              day: { type: string, format: date }
+              checkpoints: { type: integer, minimum: 0 }
+              made_at: { type: string, format: date-time }
     OgcLink:
       type: object
       required: [href, rel]

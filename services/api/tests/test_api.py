@@ -502,7 +502,8 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "updatePatrolZone", "getSessionAudio", "getStormKpis", "getMaterialRollup", "getFleetHealth",
               "importWeatherLayer", "retireWeatherLayer", "listCustomerCounts", "getFaultSummaryByArea",
               "getFaultSummaryForPolygon", "getFaultSummaryByUser", "getStormSummaryPdf", "createGisKey",
-              "listGisKeys", "revokeGisKey"}
+              "listGisKeys", "revokeGisKey", "listAuditCheckpoints", "listAuditAnchors", "getAuditAnchor",
+              "exportAuditEvents"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -522,7 +523,8 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{code_id}", "enr_" + "0" * 32).replace("{zone_id}", "pz_" + "0" * 32)
             .replace("{wx_id}", "wx_" + "0" * 32).replace("{key_id}", "gk_" + "0" * 32)
             .replace("{collection_id}", "faults").replace("{feature_id}", "flt_" + "0" * 32)
-            .replace("{layer}", "faults").replace("{z}", "1").replace("{x}", "0").replace("{y}", "0"))
+            .replace("{layer}", "faults").replace("{z}", "1").replace("{x}", "0").replace("{y}", "0")
+            .replace("{day}", "2026-01-01"))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -557,7 +559,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getFaultSummaryByUser", "exportLayer", "getStormSummaryPdf",
                                          "createGisKey", "listGisKeys", "revokeGisKey", "getOgcLanding",
                                          "getOgcConformance", "listOgcCollections", "getOgcCollection",
-                                         "getOgcItems", "getOgcItem"}
+                                         "getOgcItems", "getOgcItem", "listAuditCheckpoints",
+                                         "listAuditAnchors", "getAuditAnchor", "exportAuditEvents"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
