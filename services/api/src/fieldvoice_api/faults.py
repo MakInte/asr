@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.review import GeoPoint
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import access, audit
+from . import access, audit, config
 from .access import allows
 from .auth import READ
 from .db import Database, Principal
@@ -39,8 +39,7 @@ Fid = Annotated[str, Path(pattern=FID_RE)]
 OPEN = ("reported", "assigned", "in_progress")
 SHOWN = (*OPEN, "remediated")  # the map's red and green pins
 CLOSED = ("verified", "cancelled", "duplicate")
-DUPLICATE_RADIUS_M = 45.72  # 150 ft (15 APP-FLT-7, a default org setting once T6.25 exists)
-NEAR_RADIUS_M = 8046.72  # 5 miles (15 APP-FLT-2, likewise)
+FT, MI = 0.3048, 1609.344  # metres; the radii are org settings (config.py: duplicate_distance_ft, nearby_radius_mi)
 MAX_RADIUS_M = 80_000.0
 LIST_LIMIT = 500
 
@@ -198,13 +197,14 @@ async def create_hazard_flag(request: Request, p: Principal = Depends(require(RE
                     raise ApiError(422, "idempotency_key_reused", "this Idempotency-Key was used with another body")
                 return respond(prev, p.user_id, replay=True)
         if not body.confirm_new:
+            dup_m = (await config.effective_for(conn, p)).settings["duplicate_distance_ft"] * FT
             near = await (await conn.execute(
                 f"""SELECT {COLUMNS}, ST_Distance(geom, {POINT_SQL}) AS distance_m FROM app.hazard_flag
                     WHERE hazard_type = %s AND status = ANY(%s) AND ST_DWithin(geom, {POINT_SQL}, %s)
                     ORDER BY distance_m LIMIT 5""",
-                (lon, lat, body.hazard_type, list(OPEN), lon, lat, DUPLICATE_RADIUS_M))).fetchall()
+                (lon, lat, body.hazard_type, list(OPEN), lon, lat, dup_m))).fetchall()
             if near:
-                raise ApiError(409, "possible_duplicate", "an open fault of this type is within 150 ft",
+                raise ApiError(409, "possible_duplicate", f"an open fault of this type is within {dup_m / FT:g} ft",
                                extra={"existing": [render(r, p.user_id) for r in near]})
         row = await file_flag(conn, p, hazard_type=body.hazard_type, severity=body.severity, lon=lon, lat=lat,
                               note=body.note, report_id=None, key=key, request_sha256=sha,
@@ -216,11 +216,13 @@ async def create_hazard_flag(request: Request, p: Principal = Depends(require(RE
 async def list_hazard_flags(request: Request,
                             lat: Annotated[float, Query(ge=-90, le=90)],
                             lon: Annotated[float, Query(ge=-180, le=180)],
-                            radius_m: Annotated[float, Query(gt=0, le=MAX_RADIUS_M)] = NEAR_RADIUS_M,
+                            radius_m: Annotated[float | None, Query(gt=0, le=MAX_RADIUS_M)] = None,
                             include_closed: bool = False,
                             p: Principal = Depends(require(READ)), database: Database = Depends(db)):
     statuses = list(SHOWN + CLOSED) if include_closed else list(SHOWN)
     async with database.as_principal(p, request.state.request_id) as conn:
+        if radius_m is None:
+            radius_m = (await config.effective_for(conn, p)).settings["nearby_radius_mi"] * MI
         rows = await (await conn.execute(
             f"""SELECT {COLUMNS}, ST_Distance(geom, {POINT_SQL}) AS distance_m FROM app.hazard_flag
                 WHERE status = ANY(%s) AND ST_DWithin(geom, {POINT_SQL}, %s)
