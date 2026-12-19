@@ -239,3 +239,14 @@ def test_a_redelivered_job_does_nothing_twice(pclient, pg, store, org_p, superus
     assert len(engine.calls) == 1
     (n,) = superuser.execute("SELECT count(*) FROM app.report WHERE session_id = %s", (sid,)).fetchone()
     assert n == 1
+
+
+def test_pipeline_stats_are_the_sizing_measurements(pclient, pg, store, org_p):
+    """Plan 2.5: the figures come from real runs. Here: the scripted runs above, so the numbers mean nothing."""
+    c = Caller(pclient, org="P")
+    run_pipeline(pg, store, org_p, finished_session(c, audio()), ScriptedEngine("pole p one zero zero one"))
+    stats = admin.pipeline_stats("org-p", 1, url=pg["migrate"])
+    stt = next(s for s in stats if s["stage"] == "stt" and s["engine"] == "scripted")
+    assert stt["runs"] >= 1 and stt["audio_h"] > 0 and stt["real_time_factor"] is not None
+    assert {s["stage"] for s in stats} == {"stt", "extract"}
+    assert admin.pipeline_stats(None, 1, url=pg["migrate"])   # every org

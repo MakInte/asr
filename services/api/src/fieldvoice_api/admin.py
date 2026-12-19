@@ -51,6 +51,10 @@
   fieldvoice-admin import-osm SLUG FILE [--dry-run] [--full]
                                                  seed the register with the power features of an offline
                                                  OSM extract (.osm.pbf), source `osm` (plan 1.4)
+  fieldvoice-admin pipeline-stats [SLUG] [HOURS]  speech pipeline throughput per stage and engine over the
+                                                 last HOURS (default 24), every org without SLUG: runs,
+                                                 failures, audio hours, p50/p95 latency, real-time factor
+                                                 (plan 2.5: the GPU sizing figures come from here)
   fieldvoice-admin support-list SLUG [STATUS]    the org's support tickets (T6.21) as JSON, newest first,
                                                  with the logs and queue counts the phone sent
   fieldvoice-admin support-reply TICKET_ID open|answered|closed MESSAGE…
@@ -475,6 +479,41 @@ def config_import(slug: str, compact: str, url: str | None = None) -> dict:
     return asyncio.run(go())
 
 
+PIPELINE_STATS_SQL = """
+SELECT stage, engine, count(*) AS runs, count(*) FILTER (WHERE NOT ok) AS failed,
+       round(coalesce(sum(audio_ms), 0) / 3600000.0, 3) AS audio_h,
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY elapsed_ms) AS p50_ms,
+       percentile_cont(0.95) WITHIN GROUP (ORDER BY elapsed_ms) AS p95_ms,
+       round((sum(elapsed_ms) FILTER (WHERE ok AND audio_ms > 0))::numeric
+             / nullif(sum(audio_ms) FILTER (WHERE ok AND audio_ms > 0), 0), 4) AS real_time_factor,
+       min(created_at) AS first, max(created_at) AS last
+FROM app.pipeline_run
+WHERE created_at > now() - make_interval(hours => %(hours)s)
+  AND (%(org)s::uuid IS NULL OR org_id = %(org)s)
+GROUP BY stage, engine ORDER BY stage, engine"""
+
+
+def pipeline_stats(slug: str | None = None, hours: int = 24, url: str | None = None) -> list[dict]:
+    """Per stage and engine: what the pipeline did in the last `hours`. Real-time factor is wall time per
+    second of audio, summed over successful runs: under 1 keeps up with one stream; the number of streams a
+    box keeps up with is roughly concurrency / factor (measured, plan 2.5, not computed from specs)."""
+    from psycopg.rows import dict_row
+
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"], row_factory=dict_row) as conn, \
+            conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = None
+        if slug:
+            row = conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,)).fetchone()
+            if row is None:
+                raise SystemExit(f"no org {slug!r}")
+            org = row["id"]
+        rows = conn.execute(PIPELINE_STATS_SQL, {"hours": hours, "org": org}).fetchall()
+    return [{**r, "real_time_factor": float(r["real_time_factor"]) if r["real_time_factor"] is not None else None,
+             "audio_h": float(r["audio_h"]), "first": r["first"].isoformat(), "last": r["last"].isoformat()}
+            for r in rows]
+
+
 def integrity(slug: str, url: str | None = None) -> dict:
     """The org's seal sequences, per device registration: what the phones sealed and the server never got
     (`gaps`: below the highest seq seen, so a Session dropped after the last upload shows once the next
@@ -732,6 +771,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"refused: {e}", file=sys.stderr)
             return 1
         print(json.dumps(out, indent=2))
+    elif args[:1] == ["pipeline-stats"] and len(args) <= 3:
+        import json
+
+        rest = args[1:]
+        hours = int(rest.pop()) if rest and rest[-1].isdigit() else 24
+        print(json.dumps(pipeline_stats(rest[0] if rest else None, hours), indent=2))
     elif args[:1] == ["support-list"] and len(args) in (2, 3):
         import json
 
