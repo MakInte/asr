@@ -36,6 +36,9 @@
                                                  sign a layer file (SETTINGS: a JSON file of settings; SCOPE
                                                  "" for tenant); prints the JWS. Run where the key lives
   fieldvoice-admin config-import SLUG FILE       verify a signed layer file and make it the newest version
+  fieldvoice-admin import-assets SLUG FILE SOURCE MAPPING [--dry-run] [--full]
+                                                 load an asset register export (plan 1.3); MAPPING is a
+                                                 JSON file of column names; prints counts and rejects
   fieldvoice-admin support-list SLUG [STATUS]    the org's support tickets (T6.21) as JSON, newest first,
                                                  with the logs and queue counts the phone sent
   fieldvoice-admin support-reply TICKET_ID open|answered|closed MESSAGE…
@@ -535,6 +538,42 @@ def support_reply(ticket_id: str, status: str, message: str, url: str | None = N
         audit.record_sync(conn, row[0], operator(), "support.reply", ticket_id, {"status": status})
 
 
+def import_data(slug: str, kind: str, path: str, source: str, mapping: dict, dry_run: bool = False,
+                full: bool = False, url: str | None = None) -> dict:
+    """Records and runs one file import inline, as fv_owner (what the `import` job does for an upload)."""
+    import asyncio
+    import json
+
+    from psycopg.rows import dict_row
+
+    from . import dataimport
+
+    fmt = dataimport.detect_format(path)
+    m = dataimport.Mapping.model_validate(mapping)
+    m.check(kind, fmt)
+
+    async def go() -> dict:
+        async with await psycopg.AsyncConnection.connect(_url(url), row_factory=dict_row) as conn:
+            async with conn.transaction():
+                await conn.execute("SET LOCAL ROLE fv_owner")
+                org = await (await conn.execute("SELECT id FROM app.org WHERE slug = %s", (slug,))).fetchone()
+                if org is None:
+                    raise SystemExit(f"no org {slug!r}")
+                imp = await (await conn.execute(
+                    """INSERT INTO app.data_import (org_id, kind, source, format, filename, mapping, dry_run,
+                         full_load, status, started_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'running', now())
+                       RETURNING *""",
+                    (org["id"], kind, source, fmt, Path(path).name, m.model_dump_json(exclude_none=True), dry_run,
+                     full))).fetchone()
+                result = await dataimport.run_import(conn, org["id"], imp, Path(path))
+                if not dry_run:
+                    await audit.record(conn, org["id"], operator(), "import.done", imp["id"],
+                                       {"kind": kind, "source": source, "full": full, **result.counts})
+                return {"id": imp["id"], "counts": result.counts, "rejects": result.rejects}
+
+    return asyncio.run(go())
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["migrate"]:
@@ -601,6 +640,22 @@ def main(argv: list[str] | None = None) -> int:
         except (ConfigError, SignatureError) as e:
             print(f"refused: {e}", file=sys.stderr)
             return 1
+    elif args[:1] == ["import-assets"] and len(args) >= 5:
+        import json
+
+        from .dataimport import MappingError
+
+        flags = set(args[5:])
+        if flags - {"--dry-run", "--full"}:
+            print(__doc__, file=sys.stderr)
+            return 2
+        try:
+            out = import_data(args[1], "assets", args[2], args[3], json.loads(Path(args[4]).read_text()),
+                              "--dry-run" in flags, "--full" in flags)
+        except MappingError as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
+        print(json.dumps(out, indent=2))
     elif args[:1] == ["support-list"] and len(args) in (2, 3):
         import json
 
