@@ -85,6 +85,8 @@ PERMISSIONS: dict[str, Rule] = {
     "triage.read": Rule(OVERSIGHT),                      # plan 4.1, 4.5: the queue and priority scores
     "patrol.read": Rule(ALL_ROLES),                      # plan 4.3, 4.8
     "patrol.manage": Rule(MANAGERS),
+    "report.read": Rule(ALL_ROLES),                      # plan 4.2: field workers see their own (RLS)
+    "audio.play": Rule(OVERSIGHT),                       # plan 4.2: every playback is audited
 }
 
 
