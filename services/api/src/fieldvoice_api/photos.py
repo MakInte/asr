@@ -238,7 +238,7 @@ async def list_photos(request: Request, p: Principal = Depends(permit("photo.rea
 
 @router.get("/photos/{photo_id}", operation_id="getPhoto")
 async def get_photo(photo_id: PhotoId, request: Request, p: Principal = Depends(permit("photo.read"))):
-    """The photo's record, with the signed manifest it was stored under."""
+    """The photo's details, with the signed manifest it was stored under."""
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         row = await _visible(conn, photo_id)
     return {**view(row), "manifest": row["manifest"], "manifest_jws": row["manifest_jws"]}

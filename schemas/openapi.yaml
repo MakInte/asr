@@ -45,6 +45,7 @@ tags:
   - name: accuracy
   - name: field
   - name: operations
+  - name: photos
 
 paths:
   /sessions/{sid}:
@@ -920,7 +921,8 @@ paths:
         fault to `remediated` is credited as `resolved_by`. Each move is a revision with who, when and,
         when the phone sends `point`, where. A stale `If-Match` is 412 `version_conflict` with the current
         `flag`; a move the state machine refuses is 409 `invalid_transition`; one the role may not make
-        is 403 `forbidden`.
+        is 403 `forbidden`. `remediated` is 409 `after_photo_required` without an after photo of the
+        fault while the org's `after_photo_required` is on (plan 3.4).
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdemKey'
@@ -2304,6 +2306,136 @@ paths:
         '428': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /photos:
+    get:
+      operationId: listPhotos
+      security:
+        - oidc: [read]
+      tags: [photos]
+      summary: A fault's or a Session's photos (give exactly one), each drawing after the photo it's on
+      parameters:
+        - { name: flag_id, in: query, schema: { type: string, pattern: '^flt_[0-9a-f]{32}$' } }
+        - { name: session_id, in: query, schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' } }
+      responses:
+        '200':
+          description: Photos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photos]
+                properties:
+                  photos: { type: array, items: { $ref: '#/components/schemas/Photo' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /photos/{photo_id}:
+    parameters:
+      - $ref: '#/components/parameters/PhotoId'
+    put:
+      operationId: putPhoto
+      security:
+        - oidc: [upload]
+        - oidc: [read]
+      tags: [photos]
+      summary: Upload a photo or drawing with its signed manifest (idempotent)
+      description: |
+        Plan 3.4 (APP-PHO-1..4). The body is the image; `Photo-Manifest` is the base64url (no padding) of
+        the PhotoManifest JSON, and `Photo-Signature` the device key's detached ES256 JWS (typ
+        `fv-photo+jws`) over its RFC 8785 (JCS) bytes. The device must be the caller's and active. Time
+        and place are taken from the manifest; EXIF is never read. The bytes are encrypted before they
+        are stored. The place is compared with the device's trail around `taken_at` (`trail_check`); a
+        mismatch is recorded, not refused.
+
+        The same manifest again answers 200 with `Idempotent-Replayed: true`; another photo under the
+        same id is 409 `photo_exists`. 422: `manifest_mismatch` (size, sha256, id or a future time),
+        `manifest_signature_invalid`, `unlinked_photo`, `unknown_flag`, `unknown_session` (not the
+        caller's), `invalid_pair`, `invalid_drawing`. 415 when the bytes aren't the declared type. 503
+        when photo storage isn't configured. Maximum 15 MiB.
+      parameters:
+        - { name: Photo-Manifest, in: header, required: true, schema: { type: string, maxLength: 8192 } }
+        - { name: Photo-Signature, in: header, required: true, schema: { type: string, maxLength: 4096 } }
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema: { type: string, contentMediaType: image/jpeg }
+          image/png:
+            schema: { type: string, contentMediaType: image/png }
+          image/webp:
+            schema: { type: string, contentMediaType: image/webp }
+      responses:
+        '201':
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Photo' }
+        '200':
+          description: A replay of the same manifest
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Photo' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: getPhoto
+      security:
+        - oidc: [read]
+      tags: [photos]
+      summary: One photo's details, with the signed manifest it was stored under
+      responses:
+        '200':
+          description: The photo
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/Photo' }
+                  - type: object
+                    required: [manifest, manifest_jws]
+                    properties:
+                      manifest: { $ref: '#/components/schemas/PhotoManifest' }
+                      manifest_jws: { type: string }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /photos/{photo_id}/content:
+    parameters:
+      - $ref: '#/components/parameters/PhotoId'
+    get:
+      operationId: getPhotoContent
+      security:
+        - oidc: [read]
+      tags: [photos]
+      summary: The image, decrypted and checked against its hash
+      responses:
+        '200':
+          description: 'The image (`Cache-Control: private, no-store`)'
+          content:
+            image/jpeg:
+              schema: { type: string, contentMediaType: image/jpeg }
+            image/png:
+              schema: { type: string, contentMediaType: image/png }
+            image/webp:
+              schema: { type: string, contentMediaType: image/webp }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '410': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -2368,6 +2500,11 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^wo_[0-9a-f]{32}$' }
+    PhotoId:
+      name: photo_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
     Aid:
       name: aid
       in: path
@@ -3295,3 +3432,52 @@ components:
               actor: { type: [string, 'null'] }
               changes: { type: object, additionalProperties: { type: array, minItems: 2, maxItems: 2 } }
               at: { type: string, format: date-time }
+
+    PhotoManifest:
+      type: object
+      description: What the phone signs for a photo (plan 3.4). Signed as RFC 8785 (JCS) bytes.
+      additionalProperties: false
+      required: [v, photo_id, device_id, sha256, size, content_type, taken_at_utc_ms, lat, lon, kind]
+      properties:
+        v: { const: 1 }
+        photo_id: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        device_id: { type: string, format: uuid }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$', description: Of the image bytes }
+        size: { type: integer, minimum: 1 }
+        content_type: { enum: [image/jpeg, image/png, image/webp] }
+        taken_at_utc_ms: { type: integer, minimum: 1 }
+        lat: { type: number, minimum: -90, maximum: 90 }
+        lon: { type: number, minimum: -180, maximum: 180 }
+        acc_m: { type: [number, 'null'], minimum: 0 }
+        kind: { enum: [before, after, during] }
+        layer: { enum: [photo, drawing], default: photo, description: A drawing is a PNG on top of a photo }
+        flag_id: { type: [string, 'null'], pattern: '^flt_[0-9a-f]{32}$' }
+        session_id: { type: [string, 'null'], pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        pair_of: { type: [string, 'null'], description: 'An after photo: the before photo of the same fault' }
+        drawing_of: { type: [string, 'null'], description: 'A drawing: the photo it is drawn on' }
+
+    Photo:
+      type: object
+      required: [id, flag_id, session_id, kind, layer, pair_of, drawing_of, sha256, size, content_type, taken_at,
+                 point, acc_m, device_id, uploaded_by, trail_check, trail_distance_m, created_at]
+      properties:
+        id: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        flag_id: { type: [string, 'null'] }
+        session_id: { type: [string, 'null'] }
+        kind: { enum: [before, after, during] }
+        layer: { enum: [photo, drawing] }
+        pair_of: { type: [string, 'null'] }
+        drawing_of: { type: [string, 'null'] }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        size: { type: integer, minimum: 1 }
+        content_type: { enum: [image/jpeg, image/png, image/webp] }
+        taken_at: { type: string, format: date-time, description: From the signed manifest }
+        point: { $ref: './review-bundle.schema.json#/$defs/point' }
+        acc_m: { type: [number, 'null'] }
+        device_id: { type: string, format: uuid }
+        uploaded_by: { type: string, format: uuid }
+        trail_check:
+          enum: [match, mismatch, no_trail]
+          description: Whether the place agrees with the device's own trail at that time
+        trail_distance_m: { type: [number, 'null'], minimum: 0 }
+        created_at: { type: string, format: date-time }

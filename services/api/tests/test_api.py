@@ -490,7 +490,8 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{list_name}", "damage_code").replace("{code}", "probe").replace("{term}", "probe")
             .replace("{aid}", "alr_" + "0" * 32)
             .replace("{storm_id}", "stm_" + "0" * 32).replace("{crew_id}", "crw_" + "0" * 32)
-            .replace("{user_id}", "00000000-0000-0000-0000-000000000000").replace("{wo_id}", "wo_" + "0" * 32))
+            .replace("{user_id}", "00000000-0000-0000-0000-000000000000").replace("{wo_id}", "wo_" + "0" * 32)
+            .replace("{photo_id}", ulid()))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -509,7 +510,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "listUsers", "createStormEvent", "listStormEvents", "getStormEvent",
                                          "closeStormEvent", "createCrew", "listCrews", "getMyCrew", "getCrew",
                                          "putCrewMember", "deleteCrewMember", "createWorkOrder", "listWorkOrders",
-                                         "getWorkOrder", "updateWorkOrder"}
+                                         "getWorkOrder", "updateWorkOrder", "listPhotos", "getPhoto",
+                                         "getPhotoContent"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

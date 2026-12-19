@@ -100,13 +100,19 @@ EXPECTED = {
     ("get", "/work-orders"): "listWorkOrders",
     ("get", "/work-orders/{wo_id}"): "getWorkOrder",
     ("patch", "/work-orders/{wo_id}"): "updateWorkOrder",
+    ("get", "/photos"): "listPhotos",
+    ("put", "/photos/{photo_id}"): "putPhoto",
+    ("get", "/photos/{photo_id}"): "getPhoto",
+    ("get", "/photos/{photo_id}/content"): "getPhotoContent",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
 # T3.6 and T5.17; and the phone's metrics, write-only and closed to content, sent by the uploader's worker, T5.18;
-# and taking back what the worker trashed, which only deletes the caller's own uploads).
+# and taking back what the worker trashed, which only deletes the caller's own uploads; and photos, which the
+# uploader sends like chunks, plan 3.4).
 UPLOAD_ONLY_ALLOWED = {"putSession", "putChunk", "headChunk", "putEvents", "putPartialEvents", "putDraft",
-                       "finalizeSession", "cancelSession", "discardSession", "putTrailBatch", "postMetrics"}
+                       "finalizeSession", "cancelSession", "discardSession", "putTrailBatch", "postMetrics",
+                       "putPhoto"}
 
 
 def test_operation_set_is_the_minimum_slice():
