@@ -15,11 +15,12 @@ table, change it here and nowhere else.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 from fastapi import Depends, Request
 
+from . import audit
 from .auth import KNOWN_ROLES, READ
 from .db import Principal
 from .deps import require
@@ -98,6 +99,11 @@ PERMISSIONS: dict[str, Rule] = {
     "gis_key.manage_all": Rule(frozenset({"admin"})),    # see and revoke anyone's
     "audit.read": Rule(frozenset({"admin", "auditor"})),  # plan 5.4: checkpoints, anchor files, SIEM export
     "evidence.export": Rule(OVERSIGHT),                  # plan 5.3: a work order's evidence pack (audio included)
+    "break_glass.request": Rule(ALL_ROLES),              # plan 5.5: ask for a role for a while; see own requests
+    "break_glass.read_all": Rule(frozenset({"admin", "auditor"})),
+    "break_glass.decide": Rule(frozenset({"admin"})),    # never the requester; step-up (breakglass.py)
+    "retention.read": Rule(frozenset({"admin", "auditor"})),  # plan 5.5: rules, deletion receipts, legal holds
+    "retention.manage": Rule(frozenset({"admin"})),      # step-up; not by a break-glass grant
 }
 
 
@@ -145,7 +151,7 @@ def permit(action: str, *scopes: str, base: Callable | None = None) -> Callable:
 
     async def dep(request: Request, p: Principal = Depends(base)) -> Principal:
         if not PERMISSIONS.get(action, Rule(frozenset())).roles & set(p.roles):
-            raise ApiError(403, "forbidden", f"your role can't do {action}")
+            p = await break_glass(request, p, action)
         async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
             access = await load(conn, p)
         if not allows(p.roles, action, access.work_functions):
@@ -155,3 +161,24 @@ def permit(action: str, *scopes: str, base: Callable | None = None) -> Callable:
 
     dep.accepted_scopes = base.accepted_scopes  # type: ignore[attr-defined]  # test_contract reads it
     return dep
+
+
+async def break_glass(request: Request, p: Principal, action: str) -> Principal:
+    """The caller's role can't do `action`: a live break-glass grant of a role that can (plan 5.5,
+    breakglass.py) lets them, and this use is an audit event in its own transaction (kept even if the
+    request then fails). No grant: 403. A GIS key never uses one."""
+    roles = sorted(PERMISSIONS.get(action, Rule(frozenset())).roles)
+    grant = None
+    if roles and p.gis_key_id is None:
+        async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+            grant = await (await conn.execute(
+                """SELECT id, role FROM app.break_glass
+                   WHERE requested_by = %s AND approved AND revoked_at IS NULL AND now() < expires_at
+                     AND role = ANY(%s) ORDER BY expires_at DESC LIMIT 1""", (p.user_id, roles))).fetchone()
+            if grant is not None:
+                await audit.record(conn, p.org_id, str(p.user_id), "break_glass.used", grant["id"],
+                                   {"role": grant["role"], "action": action, "method": request.method,
+                                    "path": request.url.path}, request.state.request_id)
+    if grant is None:
+        raise ApiError(403, "forbidden", f"your role can't do {action}")
+    return replace(p, roles=(*p.roles, grant["role"]), break_glass=grant["id"])
