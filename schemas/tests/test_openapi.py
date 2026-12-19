@@ -113,6 +113,13 @@ EXPECTED = {
     ("patch", "/guides/{gid}"): "updateGuide",
     ("put", "/guides/{gid}/file"): "putGuideFile",
     ("get", "/guides/{gid}/versions/{version}/content"): "getGuideContent",
+    ("post", "/mutual-aid/codes"): "createEnrolmentCode",
+    ("get", "/mutual-aid/codes"): "listEnrolmentCodes",
+    ("post", "/mutual-aid/codes/{code_id}/revocation"): "revokeEnrolmentCode",
+    ("post", "/mutual-aid/enrolments"): "enrolGuest",  # unauthenticated: the code is the credential (plan 3.7)
+    ("get", "/mutual-aid/guests"): "listGuests",
+    ("post", "/mutual-aid/guests/{user_id}/end"): "endGuest",
+    ("get", "/briefing"): "getBriefing",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
@@ -231,7 +238,7 @@ def test_every_operation_declares_security_explicitly():
 def test_read_only_operations_document_the_403_for_upload_only_tokens():
     for path, method, op in OPS:
         if op["security"] == []:
-            continue  # unauthenticated (getAttestationChallenge, T5.3): no token, so none is refused
+            continue  # unauthenticated (getAttestationChallenge, T5.3; enrolGuest, plan 3.7): no token, so none is refused
         if "upload" not in scopes(op) and method != "head":
             assert "403" in op["responses"], f"{method} {path}: upload-only token gets 403"
 

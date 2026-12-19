@@ -475,6 +475,9 @@ READ_BODIES["createSignOff"] = lambda: {"template_code": "probe", "flag_id": "fl
 READ_BODIES["createGuide"] = lambda: {"title": "probe"}
 READ_BODIES["updateGuide"] = lambda: {"title": "probe"}
 READ_BODIES["putGuideFile"] = lambda: None
+READ_BODIES["createEnrolmentCode"] = lambda: {"storm_event_id": "stm_" + "0" * 32, "territory_id": "ter_" + "0" * 32}
+READ_BODIES["revokeEnrolmentCode"] = lambda: None
+READ_BODIES["endGuest"] = lambda: None
 READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body": {
     "items": [{"id": "ok", "text": "OK", "kind": "check"}]}}
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
@@ -482,7 +485,8 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "putMaterial", "uploadMaterials", "saveTemplate", "listAccuracyReports", "runAccuracyReport",
               "putBoostTerm", "deleteBoostTerm", "listUsers", "createStormEvent", "closeStormEvent", "createCrew",
               "putCrewMember", "deleteCrewMember", "createWorkOrder", "createGuide", "listGuides",
-              "updateGuide", "putGuideFile"}
+              "updateGuide", "putGuideFile", "createEnrolmentCode", "listEnrolmentCodes", "revokeEnrolmentCode",
+              "listGuests", "endGuest"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -498,7 +502,8 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{storm_id}", "stm_" + "0" * 32).replace("{crew_id}", "crw_" + "0" * 32)
             .replace("{user_id}", "00000000-0000-0000-0000-000000000000").replace("{wo_id}", "wo_" + "0" * 32)
             .replace("{photo_id}", ulid()).replace("{sign_off_id}", "sgn_" + "0" * 32)
-            .replace("{gid}", "gde_" + "0" * 32).replace("{version}", "1"))
+            .replace("{gid}", "gde_" + "0" * 32).replace("{version}", "1")
+            .replace("{code_id}", "enr_" + "0" * 32))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -520,7 +525,9 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getWorkOrder", "updateWorkOrder", "listPhotos", "getPhoto",
                                          "getPhotoContent", "createSignOff", "listSignOffs", "getSignOff",
                                          "createGuide", "listGuides", "getGuideManifest", "updateGuide",
-                                         "putGuideFile", "getGuideContent"}
+                                         "putGuideFile", "getGuideContent", "createEnrolmentCode",
+                                         "listEnrolmentCodes", "revokeEnrolmentCode", "listGuests", "endGuest",
+                                         "getBriefing"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

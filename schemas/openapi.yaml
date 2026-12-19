@@ -48,6 +48,7 @@ tags:
   - name: photos
   - name: closeout
   - name: guides
+  - name: mutual-aid
 
 paths:
   /sessions/{sid}:
@@ -2723,6 +2724,217 @@ paths:
         '500': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /mutual-aid/codes:
+    post:
+      operationId: createEnrolmentCode
+      security:
+        - oidc: [read]
+      tags: [mutual-aid]
+      summary: Make a time-limited enrolment code for one storm event and territory (supervisor, admin)
+      description: |
+        Plan 3.7. `code` is in this response only (the server keeps its hash). `guest_hours` (how long each
+        guest account lasts) is capped by the org's `guest_access_hours`; `valid_hours` is how long the code
+        can be redeemed. 422: `unknown_storm_event` (or closed), `unknown_territory`,
+        `unknown_work_function`, `unknown_crew`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [storm_event_id, territory_id]
+              properties:
+                storm_event_id: { type: string, pattern: '^stm_[0-9a-f]{32}$' }
+                territory_id: { type: string, pattern: '^ter_[0-9a-f]{32}$' }
+                work_functions:
+                  type: array
+                  maxItems: 20
+                  items: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' }
+                crew_id: { type: [string, 'null'], pattern: '^crw_[0-9a-f]{32}$' }
+                guest_hours: { type: [integer, 'null'], minimum: 1, maximum: 720 }
+                valid_hours: { type: integer, minimum: 1, maximum: 168, default: 24 }
+                max_uses: { type: integer, minimum: 1, maximum: 500, default: 20 }
+                note: { type: [string, 'null'], maxLength: 200 }
+      responses:
+        '201':
+          description: 'Made; `code` is shown this once (`Cache-Control: no-store`)'
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/EnrolmentCode' }
+                  - type: object
+                    required: [code]
+                    properties:
+                      code: { type: string, pattern: '^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listEnrolmentCodes
+      security:
+        - oidc: [read]
+      tags: [mutual-aid]
+      summary: Enrolment codes, newest first, with how often each was used (supervisor, admin)
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+      responses:
+        '200':
+          description: Codes (never the code itself)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [codes]
+                properties:
+                  codes: { type: array, items: { $ref: '#/components/schemas/EnrolmentCode' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /mutual-aid/codes/{code_id}/revocation:
+    parameters:
+      - { name: code_id, in: path, required: true, schema: { type: string, pattern: '^enr_[0-9a-f]{32}$' } }
+    post:
+      operationId: revokeEnrolmentCode
+      security:
+        - oidc: [read]
+      tags: [mutual-aid]
+      summary: Withdraw a code (guests already made keep their accounts until they end)
+      responses:
+        '200':
+          description: Withdrawn
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrolmentCode' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /mutual-aid/enrolments:
+    post:
+      operationId: enrolGuest
+      security: []
+      tags: [mutual-aid]
+      summary: Redeem an enrolment code for a storm guest account (no token)
+      description: |
+        Unauthenticated: the visiting worker has no account yet; the code is the credential. Case, spaces
+        and dashes in `code` don't matter, and O, I, L read as 0, 1, 1. The server makes a local Keycloak
+        account with a one-time `password` (shown once; it must be changed at first sign-in), on the code's
+        crew if it names one, seeing only the code's territory, until `expires_at`. 404 `code_unknown`;
+        410 `code_expired`, `code_revoked`, `code_used_up` or `storm_closed`; 503 when Keycloak isn't
+        configured or doesn't answer (the code is not used up).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [code, display_name, company]
+              properties:
+                code: { type: string, minLength: 12, maxLength: 40 }
+                display_name: { type: string, minLength: 1, maxLength: 100 }
+                company: { type: string, minLength: 1, maxLength: 200, description: The utility or contractor they work for }
+                email: { type: [string, 'null'], maxLength: 200 }
+      responses:
+        '201':
+          description: 'The account (`Cache-Control: no-store`)'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username, password, org, user_id, expires_at, storm_event_id, territory_id,
+                           work_functions, crew_id, password_change_required]
+                properties:
+                  username: { type: string }
+                  password: { type: string, description: One-time; shown only here }
+                  org: { type: string, description: The org's alias, for the sign-in screen }
+                  user_id: { type: string, format: uuid }
+                  expires_at: { type: string, format: date-time }
+                  storm_event_id: { type: string }
+                  territory_id: { type: string }
+                  work_functions: { type: array, items: { type: string } }
+                  crew_id: { type: [string, 'null'] }
+                  password_change_required: { const: true }
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '410': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /mutual-aid/guests:
+    get:
+      operationId: listGuests
+      security:
+        - oidc: [read]
+      tags: [mutual-aid]
+      summary: Storm guest accounts, newest first (supervisor, admin)
+      responses:
+        '200':
+          description: Guests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guests]
+                properties:
+                  guests: { type: array, items: { $ref: '#/components/schemas/Guest' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /mutual-aid/guests/{user_id}/end:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      operationId: endGuest
+      security:
+        - oidc: [read]
+      tags: [mutual-aid]
+      summary: End a guest's access now and turn the account off (supervisor, admin)
+      responses:
+        '200':
+          description: Ended
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Guest' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /briefing:
+    get:
+      operationId: getBriefing
+      security:
+        - oidc: [read]
+      tags: [mutual-aid]
+      summary: Open faults, critical loads and crew alerts around the day's work
+      description: |
+        Plan 3.7. Around the caller's crew's open work orders, and `lat`/`lon` if given (422 `no_work_area`
+        with neither), within `radius_m` (default the org's `nearby_radius_mi`): open faults (most severe
+        first), critical loads and active crew alerts, each inside the caller's territories. Restricted
+        critical loads are shown only to supervisors, admins and auditors.
+      parameters:
+        - { name: lat, in: query, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: lon, in: query, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: radius_m, in: query, schema: { type: number, exclusiveMinimum: 0, maximum: 50000 } }
+      responses:
+        '200':
+          description: The briefing
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Briefing' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -3820,3 +4032,112 @@ components:
               content_type: { type: string }
               created_by: { type: [string, 'null'] }
               created_at: { type: string, format: date-time }
+
+    EnrolmentCode:
+      type: object
+      required: [id, storm_event_id, territory_id, work_functions, crew_id, guest_hours, max_uses, uses, expires_at,
+                 revoked_at, status, note, created_by, created_at]
+      properties:
+        id: { type: string, pattern: '^enr_[0-9a-f]{32}$' }
+        storm_event_id: { type: string }
+        territory_id: { type: string }
+        work_functions: { type: array, items: { type: string } }
+        crew_id: { type: [string, 'null'] }
+        guest_hours: { type: integer, minimum: 1 }
+        max_uses: { type: integer, minimum: 1 }
+        uses: { type: integer, minimum: 0 }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        status: { enum: [active, expired, used_up, revoked] }
+        note: { type: [string, 'null'] }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
+
+    Guest:
+      type: object
+      required: [user_id, username, display_name, company, code_id, storm_event_id, territory_id, expires_at, active,
+                 disabled_at, created_at]
+      properties:
+        user_id: { type: string, format: uuid }
+        username: { type: string }
+        display_name: { type: [string, 'null'] }
+        company: { type: string }
+        code_id: { type: string }
+        storm_event_id: { type: string }
+        territory_id: { type: string }
+        expires_at: { type: string, format: date-time }
+        active: { type: boolean }
+        disabled_at: { type: [string, 'null'], format: date-time, description: When Keycloak turned the account off }
+        created_at: { type: string, format: date-time }
+
+    Briefing:
+      type: object
+      required: [generated_at, radius_m, storm_events, territories, access_ends_at, work_orders, hazards,
+                 critical_loads, crew_alerts]
+      properties:
+        generated_at: { type: string, format: date-time }
+        radius_m: { type: number }
+        storm_events:
+          type: array
+          items:
+            type: object
+            required: [id, name, exercise]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              exercise: { type: boolean }
+        territories:
+          type: [array, 'null']
+          description: The caller's territories; null when unrestricted
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string }
+        access_ends_at: { type: [string, 'null'], format: date-time }
+        work_orders:
+          type: array
+          items:
+            type: object
+            required: [id, status, priority, etr, flag_ids]
+            properties:
+              id: { type: string }
+              status: { type: string }
+              priority: { type: integer }
+              etr: { type: [string, 'null'], format: date-time }
+              flag_ids: { type: array, items: { type: string } }
+        hazards:
+          type: array
+          items:
+            type: object
+            required: [id, hazard_type, severity, status, point, distance_m]
+            properties:
+              id: { type: string }
+              hazard_type: { type: string }
+              severity: { type: string }
+              status: { type: string }
+              point: { $ref: './review-bundle.schema.json#/$defs/point' }
+              distance_m: { type: number, minimum: 0 }
+        critical_loads:
+          type: array
+          items:
+            type: object
+            required: [id, category, name, point, distance_m]
+            properties:
+              id: { type: string }
+              category: { type: string }
+              name: { type: string }
+              point: { $ref: './review-bundle.schema.json#/$defs/point' }
+              distance_m: { type: number, minimum: 0 }
+        crew_alerts:
+          type: array
+          items:
+            type: object
+            required: [id, alert_type, expires_at, point, distance_m]
+            properties:
+              id: { type: string }
+              alert_type: { enum: [roadblock, flooding] }
+              expires_at: { type: string, format: date-time }
+              point: { $ref: './review-bundle.schema.json#/$defs/point' }
+              distance_m: { type: number, minimum: 0 }

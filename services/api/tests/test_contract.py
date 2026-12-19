@@ -6,7 +6,7 @@ import yaml
 from fastapi.routing import APIRoute
 
 from fieldvoice_api import (accuracy_api, assets, config, crewalerts, dataimport, devices, events, faults, guides,
-                            operations, photos, reports, sessions, setup, signoffs, support, telemetry)
+                            mutualaid, operations, photos, reports, sessions, setup, signoffs, support, telemetry)
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import API_PREFIX, PUBLIC_ROUTES, create_app
 from fieldvoice_api.settings import Settings
@@ -36,7 +36,7 @@ def all_routes():
     """The app's own routes plus those of the routers it includes under /api/v1."""
     yield from ((r.path, r) for r in app().routes if isinstance(r, APIRoute))
     for module in (sessions, devices, reports, telemetry, support, faults, events, config, dataimport, assets,
-                   setup, accuracy_api, crewalerts, operations, photos, signoffs, guides):
+                   setup, accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid):
         yield from ((API_PREFIX + r.path, r) for r in module.router.routes)
 
 
@@ -62,6 +62,8 @@ def test_only_health_routes_are_public():
     assert paths - {p for _, p, _ in spec_operations().values()} == PUBLIC_ROUTES
 
 
-def test_the_attestation_challenge_is_the_only_unauthenticated_operation():
-    # The phone fetches it before it has a key or a token (T5.3).
-    assert [op for op, (_, _, scopes) in spec_operations().items() if not scopes] == ["getAttestationChallenge"]
+def test_the_attestation_challenge_and_guest_enrolment_are_the_only_unauthenticated_operations():
+    # The phone fetches the challenge before it has a key or a token (T5.3); a visiting worker redeems an
+    # enrolment code before they have an account (plan 3.7).
+    assert sorted(op for op, (_, _, scopes) in spec_operations().items() if not scopes) == [
+        "enrolGuest", "getAttestationChallenge"]
