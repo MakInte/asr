@@ -165,6 +165,12 @@ def seed_core_entities(pg, org, kc_sub):
         q("INSERT INTO app.gis_key (org_id, user_id, name, key_hash, prefix, expires_at) "
           "VALUES (%s, %s, 'ArcGIS Pro', %s, 'fvk_test', now() + interval '1 day') RETURNING 1",
           user, uuid.uuid4().bytes * 2)
+        # Audit anchoring (0034)
+        q("INSERT INTO app.audit_checkpoint (org_id, seq, first_seq, last_seq, head_hash, merkle_root, prev_hash, "
+          "hash, at) VALUES (%s, 1, 1, 1, %s, %s, %s, %s, now()) RETURNING 1", *[bytes(32)] * 4)
+        q("INSERT INTO app.audit_anchor_file (org_id, day, jws, checkpoints) VALUES (%s, current_date, 'a.b.c', 1) "
+          "RETURNING 1")
+        q("INSERT INTO app.siem_cursor (org_id, last_seq) VALUES (%s, 0) RETURNING 1")
 
 
 @pytest.fixture
