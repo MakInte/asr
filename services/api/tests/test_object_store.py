@@ -16,7 +16,7 @@ import pytest
 from botocore.exceptions import ClientError
 
 from fieldvoice_api import admin
-from fieldvoice_api.store import MemoryStore, S3Store, ensure_buckets
+from fieldvoice_api.store import FileStore, MemoryStore, S3Store, ensure_buckets
 
 from .conftest import Caller
 
@@ -30,8 +30,10 @@ def run(coro):
     return asyncio.run(coro)
 
 
-@pytest.fixture(params=["memory", "seaweedfs"])
-def any_store(request):
+@pytest.fixture(params=["memory", "file", "seaweedfs"])
+def any_store(request, tmp_path):
+    if request.param == "file":
+        return FileStore(tmp_path)
     return MemoryStore() if request.param == "memory" else s3_store(request.getfixturevalue("seaweed"))
 
 
@@ -43,7 +45,9 @@ def test_put_get_list_and_delete_behave_alike(any_store):
     run(any_store.put(f"{p}x/other", b"not under the prefix", "text/plain"))
     assert run(any_store.list_prefix(p)) == [f"{p}/a/1", f"{p}/a/2", f"{p}/a/3"]
     assert run(any_store.get(f"{p}/a/2")) == b"chunk 2"
+    assert run(any_store.exists(f"{p}/a/2")) and not run(any_store.exists(f"{p}/a/9"))
     run(any_store.delete(f"{p}/a/2"))
+    assert not run(any_store.exists(f"{p}/a/2"))   # how retention checks a deletion (plan 5.5)
     run(any_store.delete(f"{p}/a/2"))  # a second delete is not an error
     assert run(any_store.list_prefix(p)) == [f"{p}/a/1", f"{p}/a/3"]
     run(any_store.delete_prefix(p))
