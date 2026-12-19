@@ -1,4 +1,4 @@
-# Development server for the phone (plan 13 P9, T2.4): Postgres 18 + PostGIS, SeaweedFS (S3), Keycloak,
+# Development server for the phone (plan 13 P9, T2.4): Postgres 18 + PostGIS behind PgBouncer, SeaweedFS (S3), Keycloak,
 # the api, the OpenTelemetry collector (T5.18) and Caddy. Expose it with deploy/tunnel.sh. Usage: deploy/README.md.
 #
 #   deploy/gen-env.sh            # once: writes deploy/.env with random secrets (gitignored)
@@ -9,7 +9,8 @@ x-api: &api
   build: { context: .., dockerfile: deploy/api.Dockerfile }
   image: fieldvoice/api:${FV_VERSION:-dev}
   environment: &api-env
-    FV_DATABASE_URL: postgresql://fv_app:${FV_DB_APP_PASSWORD:?}@db:5432/fieldvoice
+    # Through PgBouncer in transaction mode (plan 0.3); migrations and admin commands go straight to db.
+    FV_DATABASE_URL: postgresql://fv_app:${FV_DB_APP_PASSWORD:?}@pgbouncer:5432/fieldvoice
     FV_MIGRATE_DATABASE_URL: postgresql://fv_migrate:${FV_DB_MIGRATE_PASSWORD:?}@db:5432/fieldvoice
     FV_OIDC_ISSUER: ${FV_PUBLIC_URL:?}/auth/realms/fieldvoice
     FV_OIDC_JWKS_URL: http://idp:8080/auth/realms/fieldvoice/protocol/openid-connect/certs
@@ -105,10 +106,25 @@ services:
     depends_on: { db: { condition: service_healthy } }
     restart: unless-stopped
 
+  # PgBouncer (plan 0.3), transaction mode, for fv_app only. The tenant context is SET LOCAL (db.py), so it
+  # dies with each transaction; LISTEN can't cross it, and nothing here uses LISTEN.
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    environment:
+      DATABASE_URL: postgres://fv_app:${FV_DB_APP_PASSWORD:?}@db:5432/fieldvoice
+      POOL_MODE: transaction
+      AUTH_TYPE: scram-sha-256
+      DEFAULT_POOL_SIZE: ${FV_PGBOUNCER_POOL_SIZE:-20}
+      MAX_CLIENT_CONN: "1000"
+      MAX_PREPARED_STATEMENTS: "200"   # psycopg prepares repeated queries; PgBouncer tracks them per client
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
   api:
     <<: *api
     depends_on:
       db: { condition: service_healthy }
+      pgbouncer: { condition: service_started }
       migrate: { condition: service_completed_successfully }
       s3: { condition: service_started }
       unwrap: { condition: service_started }
@@ -123,7 +139,7 @@ services:
     <<: *api
     command: ["sh", "-c", "exec fieldvoice-worker ${FV_WORKER_CLASSES:-}"]
     depends_on:
-      db: { condition: service_healthy }
+      pgbouncer: { condition: service_started }
       migrate: { condition: service_completed_successfully }
 
   # The KMS stand-in (T5.8): the only holder of upload private keys. Internal; Caddy never routes to it.

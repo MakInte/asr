@@ -59,6 +59,8 @@ Object store (plan phase 0.1): SeaweedFS runs master, volume, filer and S3 API i
 
 Job queue (plan phase 0.2): Procrastinate's tables live in schema `jobs`, with its NOTIFY triggers dropped (migration 0017); the `worker` service runs one polling worker per queue class (`safety`, `notify`, `ingest`, `geo`, `stt`, `extract`, `export`, `import`, `maint`). A database bootstrapped before this change lacks the schema, and `migrate` stops with the fix; as the superuser: `docker compose exec db psql -U postgres -d fieldvoice -c "CREATE SCHEMA jobs AUTHORIZATION fv_owner; ALTER ROLE fv_app SET search_path = app, public, jobs;"`.
 
+Connection pooling (plan phase 0.3): the api and the workers reach Postgres through `pgbouncer` in transaction mode; `migrate` and `fieldvoice-admin` connect to `db` directly. Every tenant table forces row-level security for `fv_app`, and the tenant context is set with `SET LOCAL`, so it ends with each transaction and never follows a pooled server connection to another client (`tests/test_pgbouncer.py`).
+
 ## Environment (`deploy/.env`)
 
 | Variable | Used by | Meaning |
@@ -75,6 +77,7 @@ Job queue (plan phase 0.2): Procrastinate's tables live in schema `jobs`, with i
 | `FV_DEV_PASSWORD` | idp | Password of the dev realm users (substituted into the realm import) |
 | `FV_DEV_ORG_ALIAS` | migrate | Keycloak organization alias seeded as the api's org (default `dev-org`) |
 | `FV_S3_ACCESS_KEY_ID`, `FV_S3_SECRET_ACCESS_KEY` | s3, api | The api's SeaweedFS S3 key (hex), written into SeaweedFS's S3 config each time `s3` starts |
+| `FV_PGBOUNCER_POOL_SIZE` | pgbouncer | Server connections PgBouncer keeps to Postgres for `fv_app` (default 20); the api and workers may open many more client connections |
 | `FV_S3_MEMORY_LIMIT` | s3 | SeaweedFS's Go heap limit (`GOMEMLIMIT`, default `512MiB`) |
 | `CLOUDFLARE_TUNNEL_TOKEN` | tunnel | Named Cloudflare Tunnel token; its public hostname routes to `http://caddy:80` |
 
