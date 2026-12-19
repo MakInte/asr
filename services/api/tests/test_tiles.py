@@ -1,0 +1,189 @@
+"""Vector tiles under RLS and the offline basemap (plan 4.1). Synthetic data in org W; each run tags its rows."""
+
+from __future__ import annotations
+
+import math
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+
+from fieldvoice_api.auth import StaticKeySource
+from fieldvoice_api.main import create_app
+
+from .conftest import Caller, jwks, make_settings
+from .test_operations import org_w  # noqa: F401  (fixture)
+
+
+# ---- a minimal Mapbox Vector Tile reader (protobuf wire format), enough for layer names and attributes ----
+
+def _varint(b: bytes, i: int) -> tuple[int, int]:
+    n = shift = 0
+    while True:
+        c = b[i]
+        i += 1
+        n |= (c & 0x7F) << shift
+        shift += 7
+        if not c & 0x80:
+            return n, i
+
+
+def _fields(b: bytes):
+    i = 0
+    while i < len(b):
+        key, i = _varint(b, i)
+        no, wt = key >> 3, key & 7
+        if wt == 0:
+            v, i = _varint(b, i)
+        elif wt == 2:
+            n, i = _varint(b, i)
+            v, i = b[i:i + n], i + n
+        elif wt == 1:
+            v, i = b[i:i + 8], i + 8
+        elif wt == 5:
+            v, i = b[i:i + 4], i + 4
+        else:
+            raise ValueError(wt)
+        yield no, wt, v
+
+
+def _value(b: bytes):
+    import struct
+    for no, _, v in _fields(b):
+        if no == 1:
+            return v.decode()
+        if no == 2:
+            return struct.unpack("<f", v)[0]
+        if no == 3:
+            return struct.unpack("<d", v)[0]
+        if no in (4, 5):
+            return v
+        if no == 6:
+            return (v >> 1) ^ -(v & 1)
+        if no == 7:
+            return bool(v)
+    return None
+
+
+def decode(tile: bytes) -> dict[str, list[dict]]:
+    """{layer name: [feature attributes]}"""
+    out: dict[str, list[dict]] = {}
+    for no, _, layer in _fields(tile):
+        if no != 3:
+            continue
+        name, keys, values, feats = None, [], [], []
+        for lno, _, v in _fields(layer):
+            if lno == 1:
+                name = v.decode()
+            elif lno == 3:
+                keys.append(v.decode())
+            elif lno == 4:
+                values.append(_value(v))
+            elif lno == 2:
+                feats.append(v)
+        rows = []
+        for f in feats:
+            tags = []
+            for fno, wt, v in _fields(f):
+                if fno == 2:
+                    j = 0
+                    while j < len(v):
+                        t, j = _varint(v, j)
+                        tags.append(t)
+            rows.append({keys[tags[k]]: values[tags[k + 1]] for k in range(0, len(tags), 2)})
+        out[name] = rows
+    return out
+
+
+def tile_of(lon: float, lat: float, z: int) -> tuple[int, int]:
+    n = 2 ** z
+    x = int((lon + 180) / 360 * n)
+    y = int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n)
+    return x, y
+
+
+LON, LAT = -96.80, 32.78
+
+
+@pytest.fixture
+def tag():
+    return uuid.uuid4().hex[:8]
+
+
+def get(client, c, layer, z, lon=LON, lat=LAT, headers=None):
+    x, y = tile_of(lon, lat, z)
+    return client.get(f"/api/v1/tiles/{layer}/{z}/{x}/{y}.mvt", headers=headers or c.read)
+
+
+def test_tiles_carry_what_the_caller_may_see(client, org_w, superuser, tag):
+    org = str(org_w)
+    asset = superuser.execute(
+        "INSERT INTO app.asset (org_id, source, external_id, asset_type, name, geom) VALUES (%s, 'gis', %s, 'pole', "
+        "%s, ST_GeomFromText(%s, 4326)::geography) RETURNING id",
+        (org, f"P-{tag}", f"Pole {tag}", f"POINT({LON} {LAT})")).fetchone()[0]
+    superuser.execute("INSERT INTO app.critical_load (org_id, category, name, geom, source, source_date, external_id, "
+                      "restricted) VALUES (%s, 'critical_care', %s, %s, 'cis', '2026-12-01', %s, true)",
+                      (org, f"Home {tag}", f"SRID=4326;POINT({LON + 0.0005} {LAT})", f"CC-{tag}"))
+    sup, worker = Caller(client, "W", ("supervisor",)), Caller(client, "W")
+
+    r = get(client, worker, "assets", 15)
+    assert r.status_code == 200 and r.headers["content-type"] == "application/vnd.mapbox-vector-tile"
+    assert r.headers["cache-control"].startswith("private")
+    assert asset in [f["id"] for f in decode(r.content)["assets"]]
+    feature = next(f for f in decode(r.content)["assets"] if f["id"] == asset)
+    assert (feature["asset_type"], feature["name"], feature["source"]) == ("pole", f"Pole {tag}", "gis")
+    assert get(client, worker, "assets", 15, headers={**worker.read, "If-None-Match": r.headers["etag"]}).status_code == 304
+    assert asset not in [f["id"] for f in decode(get(client, worker, "assets", 15, lon=LON + 2).content).get("assets", [])]
+    assert get(client, worker, "assets", 9).content == b""          # below the layer's minzoom
+
+    def names(c):
+        return [f["name"] for f in decode(get(client, c, "critical_loads", 14).content).get("critical_loads", [])]
+    assert f"Home {tag}" in names(sup) and f"Home {tag}" not in names(worker)   # restricted: RLS
+
+    assert get(client, worker, "customer_counts", 12).status_code == 403
+    assert client.get("/api/v1/tiles/nothing/1/0/0.mvt", headers=worker.read).status_code == 404
+    assert client.get("/api/v1/tiles/assets/3/8/0.mvt", headers=worker.read).status_code == 400
+    assert client.get("/api/v1/tiles/assets/23/0/0.mvt", headers=worker.read).status_code == 400
+
+    listing = client.get("/api/v1/tiles", headers=worker.read).json()
+    ids = [x["id"] for x in listing["layers"]]
+    assert "assets" in ids and "customer_counts" not in ids and listing["basemap"] is None
+    assert "customer_counts" in [x["id"] for x in client.get("/api/v1/tiles", headers=sup.read).json()["layers"]]
+
+
+def test_faults_alerts_and_weather_tiles(client, org_w, superuser, tag):
+    sup = Caller(client, "W", ("supervisor",))
+    alert = client.post("/api/v1/crew-alerts", headers=sup.read,
+                        json={"alert_type": "flooding", "point": {"type": "Point", "coordinates": [LON, LAT]}})
+    assert alert.status_code == 201, alert.text
+    assert alert.json()["id"] in [f["id"] for f in decode(get(client, sup, "crew_alerts", 13).content)["crew_alerts"]]
+
+    wx = client.post("/api/v1/weather-layers", headers=sup.read, json={
+        "name": "Rain", "kind": "rain", "source": f"manual-{tag}", "issued_at": "2026-12-18T00:00:00Z",
+        "features": {"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"inches": 2.5},
+                     "geometry": {"type": "Polygon", "coordinates": [[[LON - 1, LAT - 1], [LON + 1, LAT - 1],
+                                                                      [LON + 1, LAT + 1], [LON - 1, LAT + 1],
+                                                                      [LON - 1, LAT - 1]]]}}]}}).json()
+    for z in (0, 2, 4, 8):   # no box below zoom 3, a densified one from 3
+        rows = decode(get(client, sup, "weather", z).content)["weather"]
+        mine = [f for f in rows if f["layer_id"] == wx["id"]]
+        assert mine and mine[0]["kind"] == "rain" and mine[0]["inches"] == 2.5, z
+    client.delete(f"/api/v1/weather-layers/{wx['id']}", headers=sup.read)
+    assert wx["id"] not in [f["layer_id"] for f in decode(get(client, sup, "weather", 4).content).get("weather", [])]
+
+    # Tiles on the edges of the world (the margin crosses ±180° and the poles' cut-off) still render.
+    for z, x, y in ((5, 0, 0), (5, 31, 31), (3, 0, 7)):
+        assert client.get(f"/api/v1/tiles/faults/{z}/{x}/{y}.mvt", headers=sup.read).status_code == 200
+
+
+def test_basemap_is_a_local_file_read_in_ranges(pg, store, pushes, org_w, tmp_path):
+    path = tmp_path / "basemap.pmtiles"
+    path.write_bytes(b"PMTiles" + bytes(range(256)) * 4)
+    app = create_app(make_settings(pg, basemap_path=str(path)), store=store, keys=StaticKeySource(jwks()),
+                     push=pushes)
+    with TestClient(app) as c:
+        worker = Caller(c, "W")
+        assert c.get("/api/v1/tiles", headers=worker.read).json()["basemap"]["bytes"] == path.stat().st_size
+        r = c.get("/api/v1/basemap.pmtiles", headers={**worker.read, "Range": "bytes=0-6"})
+        assert (r.status_code, r.content) == (206, b"PMTiles")
+        assert c.get("/api/v1/basemap.pmtiles").status_code == 401
