@@ -488,6 +488,8 @@ READ_BODIES["importWeatherLayer"] = lambda: {"name": "probe", "kind": "wind", "s
     "type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
                                                "geometry": {"type": "Point", "coordinates": [-100.0, 35.0]}}]}}
 READ_BODIES["retireWeatherLayer"] = lambda: None
+READ_BODIES["createGisKey"] = lambda: {"name": "probe"}
+READ_BODIES["revokeGisKey"] = lambda: None
 READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body": {
     "items": [{"id": "ok", "text": "OK", "kind": "check"}]}}
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
@@ -499,7 +501,8 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "listGuests", "endGuest", "getQueue", "getHazardFlagPriority", "createPatrolZone",
               "updatePatrolZone", "getSessionAudio", "getStormKpis", "getMaterialRollup", "getFleetHealth",
               "importWeatherLayer", "retireWeatherLayer", "listCustomerCounts", "getFaultSummaryByArea",
-              "getFaultSummaryForPolygon", "getFaultSummaryByUser", "getStormSummaryPdf"}
+              "getFaultSummaryForPolygon", "getFaultSummaryByUser", "getStormSummaryPdf", "createGisKey",
+              "listGisKeys", "revokeGisKey"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -517,7 +520,7 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{photo_id}", ulid()).replace("{sign_off_id}", "sgn_" + "0" * 32)
             .replace("{gid}", "gde_" + "0" * 32).replace("{version}", "1")
             .replace("{code_id}", "enr_" + "0" * 32).replace("{zone_id}", "pz_" + "0" * 32)
-            .replace("{wx_id}", "wx_" + "0" * 32)
+            .replace("{wx_id}", "wx_" + "0" * 32).replace("{key_id}", "gk_" + "0" * 32)
             .replace("{layer}", "faults").replace("{z}", "1").replace("{x}", "0").replace("{y}", "0"))
 
 
@@ -550,7 +553,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "listWeatherLayers", "getWeatherLayer", "retireWeatherLayer",
                                          "listCustomerCounts", "listTileLayers", "getTile", "getBasemap",
                                          "getFaultSummaryByArea", "getFaultSummaryForPolygon",
-                                         "getFaultSummaryByUser", "exportLayer", "getStormSummaryPdf"}
+                                         "getFaultSummaryByUser", "exportLayer", "getStormSummaryPdf",
+                                         "createGisKey", "listGisKeys", "revokeGisKey"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

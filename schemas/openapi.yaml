@@ -54,6 +54,7 @@ tags:
   - name: layers
   - name: summaries
   - name: exports
+  - name: gis
 
 paths:
   /sessions/{sid}:
@@ -3793,6 +3794,89 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /gis-keys:
+    post:
+      operationId: createGisKey
+      security:
+        - oidc: [read]
+      tags: [gis]
+      summary: Make a read-only key for desktop GIS (supervisor, admin, auditor)
+      description: |
+        Plan 5.2. ArcGIS Pro and Enterprise can't sign DPoP proofs, so the OGC API Features operations
+        also take a key. The key is in this response only; the server keeps its SHA-256. It reads what
+        its owner may read, on the OGC operations only, until it expires (`expires_in_days`, at most 365)
+        or is revoked. At most 10 live keys per user (409 `too_many_keys`). Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 100 }
+                expires_in_days: { type: integer, minimum: 1, maximum: 365, default: 90 }
+      responses:
+        '201':
+          description: The key, shown once
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/GisKey'
+                  - type: object
+                    required: [key]
+                    properties:
+                      key: { type: string, pattern: '^fvk_[0-9a-f]{32}_[A-Za-z0-9_-]+$' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listGisKeys
+      security:
+        - oidc: [read]
+      tags: [gis]
+      summary: The caller's GIS keys; an admin sees everyone's
+      description: Newest first, revoked and expired ones too. Never the key itself.
+      responses:
+        '200':
+          description: The keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys: { type: array, items: { $ref: '#/components/schemas/GisKey' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /gis-keys/{key_id}:
+    parameters:
+      - { name: key_id, in: path, required: true, schema: { type: string, pattern: '^gk_[0-9a-f]{32}$' } }
+    delete:
+      operationId: revokeGisKey
+      security:
+        - oidc: [read]
+      tags: [gis]
+      summary: Revoke a GIS key (its owner, or an admin)
+      description: It stops working at once. Revoking a revoked key changes nothing. Audited.
+      responses:
+        '204':
+          description: Revoked
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -3952,6 +4036,20 @@ components:
           schema: { $ref: '#/components/schemas/Problem' }
 
   schemas:
+    GisKey:
+      type: object
+      additionalProperties: false
+      required: [id, user_id, name, prefix, created_at, expires_at, revoked_at, revoked_by, last_used_at]
+      properties:
+        id: { type: string, pattern: '^gk_[0-9a-f]{32}$' }
+        user_id: { type: string, format: uuid }
+        name: { type: string }
+        prefix: { type: string, description: 'The start of the key, to tell keys apart; not enough to use' }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        revoked_by: { type: [string, 'null'], format: uuid }
+        last_used_at: { type: [string, 'null'], format: date-time, description: 'To within 5 minutes' }
     Ulid:
       type: string
       pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
