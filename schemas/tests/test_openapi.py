@@ -80,6 +80,11 @@ EXPECTED = {
     ("get", "/setup/boost-terms"): "listBoostTerms",
     ("put", "/setup/boost-terms/{term}"): "putBoostTerm",
     ("delete", "/setup/boost-terms/{term}"): "deleteBoostTerm",
+    ("post", "/crew-alerts"): "createCrewAlert",
+    ("get", "/crew-alerts"): "listCrewAlerts",
+    ("get", "/crew-alerts/credits"): "getCrewAlertCredits",
+    ("get", "/crew-alerts/{aid}"): "getCrewAlert",
+    ("post", "/crew-alerts/{aid}/clearance"): "clearCrewAlert",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

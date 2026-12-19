@@ -43,6 +43,7 @@ tags:
   - name: assets
   - name: setup
   - name: accuracy
+  - name: field
 
 paths:
   /sessions/{sid}:
@@ -1721,6 +1722,171 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /crew-alerts:
+    post:
+      operationId: createCrewAlert
+      security:
+        - oidc: [read]
+      tags: [field]
+      summary: Report a roadblock or flooding for the crews nearby
+      description: |
+        Plan 3.1 (APP-ALR-1). Devices whose last fix (at most 2 hours old) is within the org's
+        `alert_radius_mi` get a `crew_alert` event (high); dashboards get one too. It expires after the
+        org's `roadblock_expiry_h` or `flooding_expiry_h` (12 and 24 by default). With `Idempotency-Key`,
+        a repeat returns the first alert (200, `Idempotent-Replayed: true`).
+      parameters:
+        - { name: Idempotency-Key, in: header, schema: { type: string, minLength: 1, maxLength: 64 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [alert_type, point]
+              properties:
+                alert_type: { enum: [roadblock, flooding] }
+                point: { $ref: './review-bundle.schema.json#/$defs/point' }
+                note: { type: string, maxLength: 500 }
+                storm_event_id: { type: string, pattern: '^stm_[0-9a-f]{32}$' }
+      responses:
+        '201':
+          description: Created; `notified` is how many devices were told
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/CrewAlert' }
+                  - { type: object, required: [notified], properties: { notified: { type: integer, minimum: 0 } } }
+        '200':
+          description: A replay of the same Idempotency-Key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CrewAlert' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listCrewAlerts
+      security:
+        - oidc: [read]
+      tags: [field]
+      summary: Active crew alerts, nearest first around a point, or newest first
+      parameters:
+        - { name: lat, in: query, schema: { type: number, minimum: -90, maximum: 90 } }
+        - { name: lon, in: query, schema: { type: number, minimum: -180, maximum: 180 } }
+        - { name: radius_m, in: query, schema: { type: number, exclusiveMinimum: 0, maximum: 200000 } }
+        - { name: include_inactive, in: query, schema: { type: boolean, default: false } }
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+      responses:
+        '200':
+          description: Alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [alerts]
+                properties:
+                  alerts: { type: array, items: { $ref: '#/components/schemas/CrewAlert' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /crew-alerts/credits:
+    get:
+      operationId: getCrewAlertCredits
+      security:
+        - oidc: [read]
+      tags: [field]
+      summary: Alerts reported and cleared per person (APP-ALR-3)
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+      responses:
+        '200':
+          description: Most clearances first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [credits]
+                properties:
+                  credits:
+                    type: array
+                    items:
+                      type: object
+                      required: [user_id, reported, cleared, me]
+                      properties:
+                        user_id: { type: string }
+                        reported: { type: integer, minimum: 0 }
+                        cleared: { type: integer, minimum: 0 }
+                        me: { type: boolean }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /crew-alerts/{aid}:
+    parameters:
+      - $ref: '#/components/parameters/Aid'
+    get:
+      operationId: getCrewAlert
+      security:
+        - oidc: [read]
+      tags: [field]
+      summary: One crew alert
+      responses:
+        '200':
+          description: The alert
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CrewAlert' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /crew-alerts/{aid}/clearance:
+    parameters:
+      - $ref: '#/components/parameters/Aid'
+    post:
+      operationId: clearCrewAlert
+      security:
+        - oidc: [read]
+      tags: [field]
+      summary: Clear an alert (any crew); the clearer is credited
+      description: 409 `already_cleared` (with the alert) or `expired`; 412 when `If-Match` is stale.
+      parameters:
+        - { name: If-Match, in: header, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200':
+          description: Cleared
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CrewAlert' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '412': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -1765,6 +1931,11 @@ components:
       in: path
       required: true
       schema: { type: string }
+    Aid:
+      name: aid
+      in: path
+      required: true
+      schema: { type: string, pattern: '^alr_[0-9a-f]{32}$' }
     ImportId:
       name: import_id
       in: path
@@ -2210,7 +2381,7 @@ components:
       additionalProperties: false
       properties:
         t: { enum: [sync, ready, reset, end] }
-        type: { enum: [session_result, report, hazard_flag] }
+        type: { enum: [session_result, report, hazard_flag, crew_alert] }
         high: { const: true }
         reason: { enum: [token_expired, device_revoked] }
 
@@ -2504,6 +2675,25 @@ components:
               row: { type: integer, minimum: 2 }
               code: { type: [string, 'null'] }
               reason: { type: string }
+
+    CrewAlert:
+      type: object
+      required: [id, version, alert_type, status, point, note, storm_event_id, created_by, created_at, expires_at,
+                 cleared_by, cleared_at]
+      properties:
+        id: { type: string, pattern: '^alr_[0-9a-f]{32}$' }
+        version: { type: integer, minimum: 1 }
+        alert_type: { enum: [roadblock, flooding] }
+        status: { enum: [active, expired, cleared] }
+        point: { $ref: './review-bundle.schema.json#/$defs/point' }
+        note: { type: [string, 'null'] }
+        storm_event_id: { type: [string, 'null'] }
+        created_by: { type: string }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+        cleared_by: { type: [string, 'null'] }
+        cleared_at: { type: [string, 'null'], format: date-time }
+        distance_m: { type: number, minimum: 0, description: From the query point, when one was given }
 
     TranscriptCorrection:
       type: object

@@ -46,7 +46,7 @@ router = APIRouter(tags=["events"])
 
 Audience = Literal["device", "dashboard"]
 #: The kinds a stream may name. Adding one is deliberate: the contract's StreamEvent enum lists them too.
-TYPES = frozenset({"session_result", "report", "hazard_flag"})
+TYPES = frozenset({"session_result", "report", "hazard_flag", "crew_alert"})
 PAGE = 500
 KEEP_DAYS = 7  # how long events stay replayable
 

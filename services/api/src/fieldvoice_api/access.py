@@ -62,6 +62,9 @@ PERMISSIONS: dict[str, Rule] = {
     "transcript.correct_others": Rule(MANAGERS),
     "accuracy.read": Rule(OVERSIGHT),
     "accuracy.manage": Rule(frozenset({"admin"})),
+    "crew_alert.create": Rule(OPERATORS),                # plan 3.1
+    "crew_alert.read": Rule(ALL_ROLES),
+    "crew_alert.clear": Rule(OPERATORS),
 }
 
 
