@@ -156,6 +156,11 @@ def seed_core_entities(pg, org, kc_sub):
           "ON CONFLICT DO NOTHING RETURNING 1")
         q("INSERT INTO app.accuracy_report (org_id, period_start, period_end, engine, sessions, ref_words, errors, wer) "
           "VALUES (%s, now() - interval '7 days', now(), %s, 1, 2, 1, 0.5) RETURNING 1", f"test-{uuid.uuid4()}")
+        # Weather overlays (0031): one imported layer and its feature
+        wx = q("INSERT INTO app.weather_layer (org_id, name, kind, source, issued_at, feature_count, created_by) "
+               "VALUES (%s, 'Wind', 'wind', 'nws', now(), 1, %s) RETURNING id", user)[0]
+        q("INSERT INTO app.weather_feature (org_id, layer_id, n, geom) VALUES (%s, %s, 0, 'SRID=4326;POINT(-90 40)') "
+          "RETURNING 1", wx)
 
 
 @pytest.fixture
