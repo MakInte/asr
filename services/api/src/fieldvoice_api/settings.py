@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     # shared by every replica and never change, or receipts stop verifying on the phones that pinned the keys.
     receipt_key_secret: str | None = None
 
+    # Content encryption at rest (plan 3.4, sealed.py): each org's photo key is derived from this secret. It
+    # must be shared by every replica and never change, or stored photos stop opening. Unset: photo uploads
+    # are refused (503), so the phone keeps them and retries.
+    content_key_secret: str | None = None
+    max_photo_bytes: int = 15 * 1024 * 1024
+
     # Hardened mode (T5.8): the unwrap service (a KMS stand-in) that opens Session keys wrapped to the orgs'
     # upload keys. Unset: encrypted chunks are refused (503), so the phone keeps them and retries.
     unwrap_url: str | None = None

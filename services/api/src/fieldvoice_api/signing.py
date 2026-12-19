@@ -40,6 +40,7 @@ from .digest import jcs
 from .dpop import b64u, jwk_thumbprint
 
 MANIFEST_TYP = "fv-manifest+jws"
+PHOTO_TYP = "fv-photo+jws"   # a photo's manifest (plan 3.4): a separate typ, so one can't pass for the other
 RECEIPT_TYP = "fv-receipt+jws"
 ENDORSEMENT_TYP = "fv-receipt-key+jws"
 UPLOAD_KEY_TYP = "fv-upload-key+jws"
@@ -123,7 +124,7 @@ def public_key_of(jwk: dict[str, str]) -> ec.EllipticCurvePublicKey:
 # ---- manifest ----------------------------------------------------------------------------------
 
 
-def verify_manifest(spki: bytes | None, manifest_jws: str, manifest: dict[str, Any]) -> None:
+def verify_manifest(spki: bytes | None, manifest_jws: str, manifest: dict[str, Any], typ: str = MANIFEST_TYP) -> None:
     """Raises SignatureError unless [manifest_jws] is the enrolled device key's detached ES256 JWS over
     the manifest's JCS bytes."""
     if not spki:
@@ -134,7 +135,7 @@ def verify_manifest(spki: bytes | None, manifest_jws: str, manifest: dict[str, A
         raise SignatureError("the device's enrolled key is not a public key") from e
     if not isinstance(pub, ec.EllipticCurvePublicKey) or pub.curve.name != "secp256r1":
         raise SignatureError("the device's enrolled key is not P-256")
-    verify_jws(pub, manifest_jws, MANIFEST_TYP, detached_payload=jcs(manifest))
+    verify_jws(pub, manifest_jws, typ, detached_payload=jcs(manifest))
 
 
 # ---- org receipt keys --------------------------------------------------------------------------
