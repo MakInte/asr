@@ -47,6 +47,7 @@ tags:
   - name: operations
   - name: photos
   - name: closeout
+  - name: guides
 
 paths:
   /sessions/{sid}:
@@ -2531,6 +2532,197 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /guides:
+    post:
+      operationId: createGuide
+      security:
+        - oidc: [read]
+      tags: [guides]
+      summary: Make a guide for some work functions, or for everyone (supervisor, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 200 }
+                work_functions:
+                  type: array
+                  maxItems: 50
+                  description: Empty, everyone
+                  items: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' }
+      responses:
+        '201':
+          description: Made (no file yet, so in no manifest)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Guide' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listGuides
+      security:
+        - oidc: [read]
+      tags: [guides]
+      summary: Every guide with every version, retired ones too (supervisor, admin)
+      responses:
+        '200':
+          description: Guides
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guides]
+                properties:
+                  guides: { type: array, items: { $ref: '#/components/schemas/Guide' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /guides/manifest:
+    get:
+      operationId: getGuideManifest
+      security:
+        - oidc: [read]
+      tags: [guides]
+      summary: The caller's guides at their current versions, for the phone to sync
+      description: |
+        Plan 3.6. Guides for every work function and for one of the caller's (supervisors, admins and
+        auditors get all), not retired, with a file. `etag` changes when any of that changes; send it
+        back in `If-None-Match` for a 304.
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: The manifest
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [guides, etag]
+                properties:
+                  etag: { type: string }
+                  guides:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, title, work_functions, version, sha256, size, content_type, href]
+                      properties:
+                        id: { type: string, pattern: '^gde_[0-9a-f]{32}$' }
+                        title: { type: string }
+                        work_functions: { type: array, items: { type: string } }
+                        version: { type: integer, minimum: 1 }
+                        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+                        size: { type: integer, minimum: 1 }
+                        content_type: { type: string }
+                        href: { type: string, description: 'Where to fetch this version (getGuideContent)' }
+        '304':
+          description: Unchanged since `If-None-Match`
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /guides/{gid}:
+    parameters:
+      - $ref: '#/components/parameters/GuideId'
+    patch:
+      operationId: updateGuide
+      security:
+        - oidc: [read]
+      tags: [guides]
+      summary: Rename, change work functions, retire or bring back a guide (supervisor, admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                title: { type: [string, 'null'], minLength: 1, maxLength: 200 }
+                work_functions:
+                  type: [array, 'null']
+                  maxItems: 50
+                  items: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' }
+                retired: { type: [boolean, 'null'] }
+      responses:
+        '200':
+          description: The guide
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Guide' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /guides/{gid}/file:
+    parameters:
+      - $ref: '#/components/parameters/GuideId'
+    put:
+      operationId: putGuideFile
+      security:
+        - oidc: [read]
+      tags: [guides]
+      summary: Upload a new version of the guide's file (supervisor, admin)
+      description: Each upload is the next version; earlier ones stay. 415 for other types. Maximum 100 MiB.
+      requestBody:
+        required: true
+        content:
+          application/pdf:
+            schema: { type: string, contentMediaType: application/pdf }
+          image/png:
+            schema: { type: string, contentMediaType: image/png }
+          image/jpeg:
+            schema: { type: string, contentMediaType: image/jpeg }
+          video/mp4:
+            schema: { type: string, contentMediaType: video/mp4 }
+          text/markdown:
+            schema: { type: string, contentMediaType: text/markdown }
+      responses:
+        '201':
+          description: The guide with its new version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Guide' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '415': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /guides/{gid}/versions/{version}/content:
+    parameters:
+      - $ref: '#/components/parameters/GuideId'
+      - { name: version, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    get:
+      operationId: getGuideContent
+      security:
+        - oidc: [read]
+      tags: [guides]
+      summary: One version's file (immutable, so cacheable)
+      responses:
+        '200':
+          description: The file
+          content:
+            '*/*':
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '500': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -2605,6 +2797,11 @@ components:
       in: path
       required: true
       schema: { type: string, pattern: '^sgn_[0-9a-f]{32}$' }
+    GuideId:
+      name: gid
+      in: path
+      required: true
+      schema: { type: string, pattern: '^gde_[0-9a-f]{32}$' }
     Aid:
       name: aid
       in: path
@@ -3600,3 +3797,26 @@ components:
         supersedes: { type: [string, 'null'] }
         superseded_by: { type: [string, 'null'], description: The correction in force instead, if any }
         signed_at: { type: string, format: date-time, description: The server's clock }
+
+    Guide:
+      type: object
+      required: [id, title, work_functions, current_version, retired, created_at, versions]
+      properties:
+        id: { type: string, pattern: '^gde_[0-9a-f]{32}$' }
+        title: { type: string }
+        work_functions: { type: array, items: { type: string }, description: Empty, everyone }
+        current_version: { type: [integer, 'null'], minimum: 1 }
+        retired: { type: boolean }
+        created_at: { type: string, format: date-time }
+        versions:
+          type: array
+          items:
+            type: object
+            required: [version, sha256, size, content_type, created_by, created_at]
+            properties:
+              version: { type: integer, minimum: 1 }
+              sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+              size: { type: integer, minimum: 1 }
+              content_type: { type: string }
+              created_by: { type: [string, 'null'] }
+              created_at: { type: string, format: date-time }

@@ -107,6 +107,12 @@ EXPECTED = {
     ("post", "/sign-offs"): "createSignOff",
     ("get", "/sign-offs"): "listSignOffs",
     ("get", "/sign-offs/{sign_off_id}"): "getSignOff",
+    ("post", "/guides"): "createGuide",
+    ("get", "/guides"): "listGuides",
+    ("get", "/guides/manifest"): "getGuideManifest",
+    ("patch", "/guides/{gid}"): "updateGuide",
+    ("put", "/guides/{gid}/file"): "putGuideFile",
+    ("get", "/guides/{gid}/versions/{version}/content"): "getGuideContent",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
