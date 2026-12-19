@@ -95,6 +95,13 @@ class Settings(BaseSettings):
     def stub_rotation_names(self) -> list[str]:
         return [n.strip() for n in self.stub_rotation.split(",") if n.strip()]
 
+    # Event streams (plan 0.4, events.py): the poll that wakes streams, the heartbeat comment, how long one
+    # stream may last at most (it also ends when the caller's token expires). Events are kept 7 days for
+    # `Last-Event-ID` replay (events.KEEP_DAYS); a client away longer gets `reset` and does a full fetch.
+    events_poll_s: float = 1.0
+    events_heartbeat_s: float = 30.0
+    events_max_stream_s: int = 3600
+
     # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent
     # (no FCM sender until there is a Firebase project); `none` drops them.
     push_sender: Literal["log", "none"] = "log"

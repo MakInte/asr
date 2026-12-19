@@ -36,6 +36,7 @@ class Token:
     roles: tuple[str, ...]
     jkt: str | None = None       # the DPoP key this request proved it holds; None for a bearer token
     proof: Proof | None = None   # its proof, whose jti deps.resolve records
+    exp: int | None = None       # when it expires (epoch s): an event stream ends then
 
 
 class KeySource(Protocol):
@@ -103,7 +104,7 @@ class Verifier:
         return Token(
             sub=claims["sub"], scopes=frozenset(str(claims.get("scope", "")).split()), org_id_claim=org_id,
             org_alias=alias, name=claims.get("name") or claims.get("preferred_username") or claims["sub"], roles=roles,
-            jkt=proof.jkt if proof else None, proof=proof,
+            jkt=proof.jkt if proof else None, proof=proof, exp=claims.get("exp"),
         )
 
     def claims(self, raw: str) -> dict[str, Any]:

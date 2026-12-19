@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import devices, faults, reports, sessions, support, telemetry
+from . import devices, events, faults, reports, sessions, support, telemetry
 from .attestation import Attestor, Challenges, RevocationList, parse_apps
 from .auth import JwksKeySource, KeySource, Verifier
 from .db import Database
@@ -49,7 +49,9 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
         await app.state.db.open()
         if settings.check_db_role:
             await app.state.db.check_runtime_role()
+        app.state.events.start()
         yield
+        await app.state.events.close()
         await app.state.db.close()
         app.state.metrics.shutdown()
 
@@ -57,6 +59,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
                   redoc_url=None)  # schemas/openapi.yaml is the contract, not the generated one
     app.state.settings = settings
     app.state.db = Database(settings.database_url, settings.db_pool_max)
+    app.state.events = events.EventHub(app.state.db, settings.events_poll_s)
     app.state.store = store or make_store(settings)
     app.state.push = push or make_sender(settings.push_sender)
     app.state.fixtures = FixtureCatalog(find_fixtures_dir(settings.stub_fixtures_dir), settings.stub_rotation_names) if settings.stub_reports else None
@@ -117,7 +120,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
         await app.state.store.ping()
         return JSONResponse({"ok": True})
 
-    for module in (sessions, devices, reports, telemetry, support, faults):
+    for module in (sessions, devices, reports, telemetry, support, faults, events):
         app.include_router(module.router, prefix=API_PREFIX)
     return app
 
