@@ -284,6 +284,11 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
             raise ApiError(403, "forbidden", f"your role can't move a fault to {to}")
         changes: dict[str, Any] = {"status": to}
         if to == "remediated":
+            if (config.merge(await config.layers_for(conn, p.org_id)).settings["after_photo_required"]
+                    and await (await conn.execute(
+                        "SELECT 1 FROM app.photo WHERE flag_id = %s AND kind = 'after' AND layer = 'photo' LIMIT 1",
+                        (fid,))).fetchone() is None):
+                raise ApiError(409, "after_photo_required", "add an after photo of the fix first (APP-PHO-4)")
             changes["resolved_by"] = p.user_id
         if to == "in_progress" and frm == "remediated":
             changes["resolved_by"] = None  # reopened: whoever fixes it next is credited

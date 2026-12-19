@@ -9,7 +9,7 @@ import pytest
 
 from fieldvoice_api.faults import NEXT, may_move
 
-from .conftest import Caller
+from .conftest import Caller, photo_put
 from .test_reports import confirm, stub_report
 
 STATUSES = ["reported", "assigned", "in_progress", "remediated", "verified", "cancelled", "duplicate"]
@@ -32,6 +32,12 @@ def file(c: Caller, lon: float, lat: float, hazard_type: str = "wire_down_unguar
     headers = {**c.read, **({"Idempotency-Key": key} if key else {})}
     body = {"hazard_type": hazard_type, "severity": "high", "point": point(lon, lat), **extra}
     return c.client.post("/api/v1/hazard-flags", headers=headers, json=body)
+
+
+def after_photo(c: Caller, flag: dict) -> None:
+    """The fix's after photo, which `remediated` needs (after_photo_required is on by default, plan 3.4)."""
+    r = photo_put(c, c.enrol(), flag_id=flag["id"], where=tuple(flag["point"]["coordinates"]))
+    assert r.status_code == 201, r.text
 
 
 def move(c: Caller, flag: dict, to: str, version: int | None = None, **extra):
@@ -152,6 +158,7 @@ def test_found_by_one_crew_fixed_by_another_verified_by_a_supervisor(client, sup
     flag = move(boss, flag, "assigned").json()
     flag = move(fixer, flag, "in_progress", point=point(*offset(lon, lat, north_m=5))).json()
     assert move(fixer, flag, "verified").status_code == 409, "not straight from in_progress"
+    after_photo(fixer, flag)
     r = move(fixer, flag, "remediated", note="re-strung")
     assert r.status_code == 200, r.text
     flag = r.json()
@@ -182,6 +189,7 @@ def test_found_by_one_crew_fixed_by_another_verified_by_a_supervisor(client, sup
 def test_the_resolver_cannot_verify_their_own_fix_and_a_reopen_clears_the_credit(client):
     boss, other = Caller(client, roles=("supervisor",)), Caller(client, roles=("supervisor",))
     flag = file(boss, *spot()).json()
+    after_photo(boss, flag)
     flag = move(boss, flag, "remediated").json()
     assert move(boss, flag, "verified").status_code == 409
     flag = move(other, flag, "in_progress").json()
