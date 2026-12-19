@@ -25,6 +25,7 @@ from fieldvoice_core.session import SessionOpen
 from .. import audit, jobqueue
 from ..db import Principal
 from ..events import emit
+from ..fastpath import classify
 from ..report_store import create_result, latest_fix, placeholder_location
 from . import verify
 from .extract import ExtractorUnavailable, Extraction, RuleExtractor, Vocabulary, load_vocabulary, merge
@@ -173,8 +174,11 @@ async def extract(org_id: str, session_id: str) -> None:
         ids = await create_result(conn, session, f"pipeline:{tr['engine']}|{engine}", bundle)
         await conn.execute("UPDATE app.session SET state = 'processed', stage = NULL, outcome = %s WHERE id = %s",
                            (bundle["session"]["outcome"], sid))
-        if ids and ex.safety and fix is not None:
-            await file_safety_fault(conn, session, ex, ids[0], fix)
+        if ids:
+            # The fast path's fault (plan 3.2) gets the hazard type; a safety hazard without one gets filed.
+            if await classify(conn, session, ids[0], ex.fields.get("hazard"), ex.severity) is None \
+                    and ex.safety and fix is not None:
+                await file_safety_fault(conn, session, ex, ids[0], fix)
         await _run(conn, org, sid, "extract", engine, started, tr["audio_ms"])
         await emit(conn, org, "device", "session_result", user_id=session["user_id"], device_id=session["device_id"],
                    high=True)

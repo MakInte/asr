@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.session import DraftTranscript, SessionManifest, SessionOpen, dump, open_conflicts, parse_event
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import audit
+from . import audit, fastpath
 from .auth import READ, UPLOAD
 from .db import Database, Principal
 from .deps import db, require, store
@@ -494,6 +494,7 @@ async def put_session(sid: Sid, request: Request, p: Principal = Depends(require
             if row is not None:
                 if opened.urgent_hint:
                     await create_placeholder(conn, row, opened, throttled=throttled)
+                    await fastpath.enqueue(conn, row, throttled)   # on the map before transcription (plan 3.2)
                 return JSONResponse(session_view(row, {}, set()), status_code=201)
             # Lost an insert race, or the id belongs to someone this caller can't see.
             existing = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
@@ -545,6 +546,7 @@ async def upgrade_to_urgent(conn, row, opened: SessionOpen, device: UUID, settin
            WHERE id = %s AND NOT urgent_hint RETURNING *""", (throttled, row["id"]))).fetchone()
     if row is not None:
         await create_placeholder(conn, row, opened, throttled=throttled)
+        await fastpath.enqueue(conn, row, throttled)
     return row or await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (opened.session_id,))).fetchone()
 
 

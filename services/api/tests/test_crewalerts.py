@@ -3,17 +3,22 @@ module's crews are near anything. Positions are synthetic."""
 
 from __future__ import annotations
 
+import asyncio
 import random
 import time
 import uuid
 
 import pytest
 
-from fieldvoice_api import admin
+from fieldvoice_api import admin, fastpath, jobqueue
 from fieldvoice_api.auth import StaticKeySource
+from fieldvoice_api.db import Database
 from fieldvoice_api.main import create_app
+from fieldvoice_api.pipeline.stt import ScriptedEngine
 
-from .conftest import Caller, digest, jwks, make_settings, ulid
+from .conftest import Caller, digest, events_ndjson, jwks, make_settings, manifest, open_body, ulid
+from .test_api import finalize, put_chunk, put_events
+from .test_pipeline import audio, run_pipeline
 
 # Each run in its own place (a reused database keeps earlier runs' crews): 0.5° of longitude apart is ~26 mi.
 _LON = -110 + random.randrange(80) * 0.5
@@ -132,3 +137,65 @@ def test_alerts_expire(gclient, org_g, superuser):
     r = gclient.post(f"/api/v1/crew-alerts/{a['id']}/clearance", headers=c.read, json={})
     assert (r.status_code, r.json()["code"]) == (409, "expired")
     assert gclient.get(f"/api/v1/crew-alerts/{a['id']}", headers=c.read).json()["status"] == "expired"
+
+
+# ---- hazard fast path (plan 3.2) ----------------------------------------------------------------------------
+
+
+def run_fast_path(pg, store, org, sid, throttled=False):
+    async def go():
+        db = Database(pg["app"])
+        await db.open()
+        jobqueue.bind(jobqueue.Resources(db, store))
+        try:
+            await fastpath.hazard_fast_path(org_id=str(org), session_id=sid, throttled=throttled)
+        finally:
+            jobqueue.bind(None)
+            await db.close()
+
+    asyncio.run(go())
+
+
+def test_an_urgent_report_is_on_the_map_and_alerts_crews_before_transcription(gclient, pg, store, org_g, crews,
+                                                                               superuser):
+    worker = Caller(gclient, org="G")
+    device = worker.enrol()
+    sid = ulid()
+    opened = open_body(sid, device, urgent=True, user_id=worker.sub)
+    # The phone's fix just before the hint: the placeholder takes the last one from the same boot.
+    t = opened["start"]["mono_ns"] - 10**9
+    body = (f'{{"t_mono_ns":{t},"boot":{opened["boot"]},"lat":{HERE[1]},"lon":{HERE[0]},"acc_m":8,'
+            f'"fix_utc_ms":{int(time.time() * 1000)},"provider":"gps","tier":"raw"}}\n').encode()
+    assert gclient.put(f"/api/v1/devices/{device}/trail/{ulid()}", content=body, headers={
+        **worker.upload, "Repr-Digest": digest(body), "Content-Type": "application/x-ndjson"}).status_code == 201
+    r = gclient.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json=opened)
+    assert r.status_code == 201, r.text
+    for i, data in enumerate(audio(), start=1):
+        put_chunk(worker, sid, i, data)
+    put_events(worker, sid, 1, events_ndjson())
+    assert finalize(worker, sid, manifest(opened, audio(), events_ndjson())).status_code == 200
+    jobs = dict(superuser.execute("SELECT task_name, status::text FROM jobs.procrastinate_jobs "
+                                  "WHERE args->>'session_id' = %s", (sid,)).fetchall())
+    assert jobs == {"fv:hazard_fast_path": "todo", "fv:transcribe": "todo"}
+
+    since = head(superuser, org_g)
+    run_fast_path(pg, store, org_g, sid)
+    flag = superuser.execute("SELECT id, hazard_type, severity, status, report_id FROM app.hazard_flag "
+                             "WHERE report_id IN (SELECT id FROM app.report WHERE session_id = %s)", (sid,)).fetchone()
+    assert flag[1:4] == ("unclassified_hazard", "high", "reported")
+    ev = device_events(superuser, org_g, since)
+    assert ("device", "hazard_flag", crews["near"][1], True) in ev and ("device", "hazard_flag", device, True) not in ev
+    still = superuser.execute("SELECT status::text FROM jobs.procrastinate_jobs WHERE task_name = 'fv:transcribe' "
+                              "AND args->>'session_id' = %s", (sid,)).fetchone()[0]
+    assert still == "todo"   # speech recognition hasn't even started
+    run_fast_path(pg, store, org_g, sid)   # redelivered: nothing twice
+    assert superuser.execute("SELECT count(*) FROM app.hazard_flag WHERE id = %s", (flag[0],)).fetchone()[0] == 1
+
+    # Then the pipeline: the same fault gets the hazard type, and a graver severity.
+    run_pipeline(pg, store, org_g, sid, ScriptedEngine("wire down by the road and it's sparking"))
+    after = superuser.execute("SELECT hazard_type, severity, version FROM app.hazard_flag WHERE id = %s",
+                              (flag[0],)).fetchone()
+    assert after == ("wire_down", "critical", 2)
+    n = superuser.execute("SELECT count(*) FROM app.hazard_flag WHERE report_id = %s", (flag[4],)).fetchone()[0]
+    assert n == 1
+    superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE args->>'session_id' = %s", (sid,))
