@@ -72,7 +72,7 @@ def new_id() -> str:
 def refuse_break_glass(p: Principal) -> None:
     """Governance actions need the role itself, not a break-glass grant of it."""
     if p.break_glass is not None:
-        raise ApiError(403, "forbidden", "a break-glass grant can't do this; it needs the role itself")
+        raise ApiError(403, "break_glass_refused", "a break-glass grant can't do this; it needs the role itself")
 
 
 def render(row: dict[str, Any]) -> dict[str, Any]:
