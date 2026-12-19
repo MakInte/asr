@@ -59,6 +59,10 @@ EXPECTED = {
     ("get", "/data-imports"): "listDataImports",
     ("get", "/data-imports/{import_id}"): "getDataImport",
     ("put", "/data-imports/{import_id}/file"): "putDataImportFile",
+    ("get", "/assets"): "listAssets",  # the asset register (plan 1.2-1.4)
+    ("get", "/assets/coverage"): "getAssetCoverage",
+    ("get", "/assets/{asset_id}"): "getAsset",
+    ("get", "/assets/{asset_id}/faults"): "listAssetFaults",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

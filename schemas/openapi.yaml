@@ -40,6 +40,7 @@ tags:
   - name: events
   - name: config
   - name: imports
+  - name: assets
 
 paths:
   /sessions/{sid}:
@@ -1030,7 +1031,8 @@ paths:
       tags: [imports]
       summary: Describe a file import (admin)
       description: |
-        Plan phase 1.3 (SRV-DM-3, T6.26). An admin describes an upload of a utility export: what it is
+        Plan phase 1.3–1.4 (SRV-DM-3/4, T6.26). An admin describes an upload of a utility export, or of an
+        offline OpenStreetMap extract (`.osm.pbf`, source `osm`: its power features seed the register): what it is
         (`kind`), a `source` label (rows upsert on `source` + external id, so re-imports update in place),
         the file name (its extension gives the format unless `format` says), and how its columns map to
         Birdseye fields. Nothing is read until `PUT /data-imports/{import_id}/file`. A mapping that can't
@@ -1126,6 +1128,127 @@ paths:
         '413': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /assets:
+    get:
+      operationId: listAssets
+      security:
+        - oidc: [read]
+      tags: [assets]
+      summary: Assets as GeoJSON, by area, type and source
+      description: |
+        Plan phase 1.2–1.4. The asset register in id order, `limit` at a time; `next` is the `after` of the
+        next page, or null. Each feature says its `source` (the utility's GIS export, `osm`, ...) and, for
+        OpenStreetMap data, the `attribution` the ODbL requires wherever it is shown. Retired assets (gone
+        from the latest full import) only with `include_retired`.
+      parameters:
+        - { name: bbox, in: query, schema: { type: string }, description: 'min_lon,min_lat,max_lon,max_lat' }
+        - { name: type, in: query, schema: { type: string } }
+        - { name: source, in: query, schema: { type: string } }
+        - { name: include_retired, in: query, schema: { type: boolean, default: false } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 5000, default: 1000 } }
+        - { name: after, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: A page of assets
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetPage' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /assets/coverage:
+    get:
+      operationId: getAssetCoverage
+      security:
+        - oidc: [read]
+      tags: [assets]
+      summary: How much of the register each source supplies
+      description: |
+        Per source: live assets, counts by type, share of the register, the area covered and the last
+        change, so a dashboard can show how much of the map is still the OSM seed.
+      responses:
+        '200':
+          description: Coverage by source
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetCoverage' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /assets/{asset_id}:
+    parameters:
+      - $ref: '#/components/parameters/AssetId'
+    get:
+      operationId: getAsset
+      security:
+        - oidc: [read]
+      tags: [assets]
+      summary: One asset, its parent and how many assets are directly under it
+      responses:
+        '200':
+          description: The asset
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/AssetFeature'
+                  - type: object
+                    required: [parent, children]
+                    properties:
+                      parent:
+                        type: [object, 'null']
+                        properties:
+                          id: { type: string }
+                          external_id: { type: string }
+                          asset_type: { type: string }
+                          name: { type: [string, 'null'] }
+                      children: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /assets/{asset_id}/faults:
+    parameters:
+      - $ref: '#/components/parameters/AssetId'
+    get:
+      operationId: listAssetFaults
+      security:
+        - oidc: [read]
+      tags: [assets]
+      summary: Open faults on this asset or anything below it
+      description: |
+        Plan 1.2 (SRV-DM-5). For a circuit: faults on it, its spans, poles and equipment, nearest first
+        (`depth` 0 is the asset itself). Open means not yet verified, cancelled or a duplicate.
+      responses:
+        '200':
+          description: Open faults
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [faults]
+                properties:
+                  faults:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, hazard_type, severity, status, asset_id, depth]
+                      properties:
+                        id: { type: string }
+                        hazard_type: { type: string }
+                        severity: { enum: [info, low, medium, high, critical] }
+                        status: { enum: [reported, assigned, in_progress, remediated] }
+                        asset_id: { type: string }
+                        depth: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -1165,6 +1288,11 @@ components:
       in: path
       required: true
       schema: { type: string, minLength: 1, maxLength: 64 }
+    AssetId:
+      name: asset_id
+      in: path
+      required: true
+      schema: { type: string }
     ImportId:
       name: import_id
       in: path
@@ -1720,13 +1848,15 @@ components:
     DataImportCreate:
       type: object
       additionalProperties: false
-      required: [kind, source, filename, mapping]
+      required: [kind, source, filename]
       properties:
         kind: { enum: [assets, customer_counts, critical_loads] }
         source: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
         filename: { type: string, minLength: 1, maxLength: 255 }
-        format: { enum: [geojson, csv, shapefile, filegdb, gpkg] }
-        mapping: { $ref: '#/components/schemas/DataImportMapping' }
+        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm] }
+        mapping:
+          $ref: '#/components/schemas/DataImportMapping'
+          description: Required, except for an OSM extract (`format` osm, `source` osm), whose mapping is fixed.
         dry_run: { type: boolean, default: false, description: do everything, then roll it back }
         full: { type: boolean, default: false, description: retire this source's assets the file no longer lists }
 
@@ -1738,7 +1868,7 @@ components:
         id: { type: string, pattern: '^imp_[0-9a-f]{32}$' }
         kind: { enum: [assets, customer_counts, critical_loads] }
         source: { type: string }
-        format: { enum: [geojson, csv, shapefile, filegdb, gpkg] }
+        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm] }
         filename: { type: string }
         mapping: { $ref: '#/components/schemas/DataImportMapping' }
         dry_run: { type: boolean }
@@ -1767,3 +1897,62 @@ components:
         created_at: { type: string, format: date-time }
         started_at: { type: [string, 'null'], format: date-time }
         finished_at: { type: [string, 'null'], format: date-time }
+
+    AssetFeature:
+      type: object
+      required: [type, id, geometry, properties]
+      properties:
+        type: { const: Feature }
+        id: { type: string, pattern: '^ast_[0-9a-f]{32}$' }
+        geometry: { type: [object, 'null'], description: GeoJSON geometry in WGS 84, or null }
+        properties:
+          type: object
+          required: [source, external_id, asset_type, name, parent_id, attributes, retired, updated_at, attribution]
+          properties:
+            source: { type: string }
+            external_id: { type: string }
+            asset_type: { type: string }
+            name: { type: [string, 'null'] }
+            parent_id: { type: [string, 'null'] }
+            attributes: { type: object }
+            retired: { type: boolean }
+            updated_at: { type: string, format: date-time }
+            attribution: { type: [string, 'null'], description: credit to show with the asset (OSM's ODbL) }
+
+    AssetPage:
+      type: object
+      required: [type, features, next, attributions]
+      properties:
+        type: { const: FeatureCollection }
+        features:
+          type: array
+          items: { $ref: '#/components/schemas/AssetFeature' }
+        next: { type: [string, 'null'] }
+        attributions:
+          type: array
+          items: { type: string }
+
+    AssetCoverage:
+      type: object
+      required: [assets, sources]
+      properties:
+        assets: { type: integer, minimum: 0 }
+        sources:
+          type: array
+          items:
+            type: object
+            required: [source, assets, by_type, share, bbox, updated_at, attribution]
+            properties:
+              source: { type: string }
+              assets: { type: integer }
+              by_type:
+                type: object
+                additionalProperties: { type: integer }
+              share: { type: number, minimum: 0, maximum: 1 }
+              bbox:
+                type: [array, 'null']
+                items: { type: number }
+                minItems: 4
+                maxItems: 4
+              updated_at: { type: string, format: date-time }
+              attribution: { type: [string, 'null'] }

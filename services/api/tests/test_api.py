@@ -465,7 +465,7 @@ STREAMS = {"streamDeviceEvents", "streamDashboardEvents"}
 def concrete(path: str, sid: str, device: str) -> str:
     return (path.replace("{sid}", sid).replace("{id}", device).replace("{rid}", "rpt_1")
             .replace("{fid}", "flt_" + "0" * 32).replace("{seq}", "1").replace("{part}", "1").replace("{batch_id}", ulid())
-            .replace("{import_id}", "imp_" + "0" * 32))
+            .replace("{import_id}", "imp_" + "0" * 32).replace("{asset_id}", "ast_" + "0" * 32))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -474,7 +474,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "createHazardFlag", "listHazardFlags", "getHazardFlag",
                                          "transitionHazardFlag", "streamDeviceEvents", "streamDashboardEvents",
                                          "getConfig", "createDataImport", "listDataImports", "getDataImport",
-                                         "putDataImportFile"}
+                                         "putDataImportFile", "listAssets", "getAssetCoverage", "getAsset",
+                                         "listAssetFaults"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
