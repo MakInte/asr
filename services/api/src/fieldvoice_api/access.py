@@ -65,6 +65,15 @@ PERMISSIONS: dict[str, Rule] = {
     "crew_alert.create": Rule(OPERATORS),                # plan 3.1
     "crew_alert.read": Rule(ALL_ROLES),
     "crew_alert.clear": Rule(OPERATORS),
+    "user.read": Rule(OVERSIGHT),                        # plan 3.3: who can be put on a crew
+    "storm.read": Rule(ALL_ROLES),
+    "storm.manage": Rule(MANAGERS),
+    "crew.read": Rule(ALL_ROLES),
+    "crew.manage": Rule(MANAGERS),
+    "work_order.read": Rule(ALL_ROLES),                  # field workers: their own crew's only
+    "work_order.read_all": Rule(OVERSIGHT),
+    "work_order.manage": Rule(MANAGERS),                 # create, assign, ETR, priority, cancel
+    "work_order.progress": Rule(OPERATORS),              # in_progress, complete: the assigned crew
 }
 
 
