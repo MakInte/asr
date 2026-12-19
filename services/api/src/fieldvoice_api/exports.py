@@ -152,8 +152,8 @@ async def check_filters(conn, spec: ExportLayer, f: Filters) -> bool | None:
     return row["exercise"]
 
 
-def select_sql(spec: ExportLayer, cols: list[Col], f: Filters) -> tuple[str, dict[str, Any]]:
-    """The rows' SELECT: the visible columns and the geometry as GeoJSON; `%(limit)s`/`%(offset)s` to bind."""
+def conditions(spec: ExportLayer, f: Filters) -> tuple[str, dict[str, Any]]:
+    """The filters as ` AND ...` to append to `spec.source`, and their parameters."""
     where, prm = [], {}
     if spec.storm:
         if f.storm:
@@ -173,9 +173,15 @@ def select_sql(spec: ExportLayer, cols: list[Col], f: Filters) -> tuple[str, dic
     if f.fid:
         where.append("t.id = %(fid)s")
         prm["fid"] = f.fid
+    return "".join(f" AND {w}" for w in where), prm
+
+
+def select_sql(spec: ExportLayer, cols: list[Col], f: Filters) -> tuple[str, dict[str, Any]]:
+    """The rows' SELECT: the visible columns and the geometry as GeoJSON; `%(limit)s`/`%(offset)s` to bind."""
+    where, prm = conditions(spec, f)
     select = ", ".join(f"{c.sql} AS {c.field.name}" for c in cols)
-    sql = (f"SELECT {select}, ST_AsGeoJSON({spec.geom}::geometry, 9)::jsonb AS geometry {spec.source}"
-           + "".join(f" AND {w}" for w in where) + f" ORDER BY {spec.order} LIMIT %(limit)s OFFSET %(offset)s")
+    sql = (f"SELECT {select}, ST_AsGeoJSON({spec.geom}::geometry, 9)::jsonb AS geometry {spec.source}{where}"
+           f" ORDER BY {spec.order} LIMIT %(limit)s OFFSET %(offset)s")
     return sql, prm
 
 
