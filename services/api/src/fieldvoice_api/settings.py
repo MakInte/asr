@@ -101,6 +101,7 @@ class Settings(BaseSettings):
     events_poll_s: float = 1.0
     events_heartbeat_s: float = 30.0
     events_max_stream_s: int = 3600
+    import_max_bytes: int = 200 * 1024 * 1024   # one uploaded utility export (plan 1.3)
 
     # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent
     # (no FCM sender until there is a Firebase project); `none` drops them.

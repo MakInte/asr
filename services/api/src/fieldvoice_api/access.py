@@ -53,6 +53,7 @@ PERMISSIONS: dict[str, Rule] = {
     "report.revise_others": Rule(MANAGERS),             # 09 R5: the author, or a supervisor
     "events.dashboard": Rule(OVERSIGHT),
     "access.manage": Rule(frozenset({"admin"})),
+    "data.import": Rule(frozenset({"admin"})),         # asset registers, customer counts, critical loads
 }
 
 
