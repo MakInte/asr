@@ -21,6 +21,8 @@ x-api: &api
     FV_ATTESTATION_APPS: ${FV_ATTESTATION_APPS:?}
     FV_RECEIPT_KEY_SECRET: ${FV_RECEIPT_KEY_SECRET:?}   # derives each org's receipt-signing key (T5.4); never change it
     FV_CONTENT_KEY_SECRET: ${FV_CONTENT_KEY_SECRET:?}   # derives each org's photo encryption key (plan 3.4); never change it
+    FV_KC_ADMIN_URL: http://idp:8080/auth               # storm guest accounts (plan 3.7), the local Keycloak only
+    FV_KC_GUEST_CLIENT_SECRET: ${FV_KC_GUESTS_SECRET:?}
     FV_ATTESTATION_ALLOW_SOFTWARE: ${FV_ATTESTATION_ALLOW_SOFTWARE:-false}   # gen-env.sh turns it on for the dev stack
     FV_STORE: s3
     FV_S3_ENDPOINT: http://s3:8333
@@ -104,6 +106,7 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
       FV_DEV_PASSWORD: ${FV_DEV_PASSWORD:?}    # used by the realm import for the dev users
+      FV_KC_GUESTS_SECRET: ${FV_KC_GUESTS_SECRET:?}   # the realm import's fieldvoice-guests client (plan 3.7)
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
     depends_on: { db: { condition: service_healthy } }

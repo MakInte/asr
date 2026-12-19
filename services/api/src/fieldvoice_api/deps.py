@@ -79,6 +79,10 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
                 (org_id, tok.sub, tok.name[:200], roles))).fetchone()
         if user["status"] != "active":
             raise ApiError(403, "forbidden", "user disabled")
+        ended = await (await conn.execute(   # a storm guest's access ends for every call, not only permit()'s
+            "SELECT expires_at <= now() AS ended FROM app.user_access WHERE user_id = %s", (user["id"],))).fetchone()
+        if ended is not None and ended["ended"]:
+            raise ApiError(403, "access_expired", "this account's access has ended")
         if tok.jkt is None:
             org = await (await conn.execute("SELECT settings FROM app.org WHERE id = %s", (org_id,))).fetchone()
             if org is not None and org["settings"].get("dpop_required") is not False:

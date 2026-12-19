@@ -136,6 +136,14 @@ def seed_core_entities(pg, org, kc_sub):
           "VALUES (%s, %s, 1200, '2026-12-01', 'cis') RETURNING 1", circuit)
         q("INSERT INTO app.entity_revision (org_id, entity, entity_id, version, actor, changes) "
           "VALUES (%s, 'work_order', %s, 1, %s, '{}') RETURNING 1", wo, user)
+        # Mutual aid (0030): an enrolment code and a guest account
+        territory = su.execute("SELECT id FROM app.territory WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
+        code = q("INSERT INTO app.enrolment_code (org_id, code_sha256, storm_event_id, territory_id, guest_hours, "
+                 "max_uses, expires_at, created_by) VALUES (%s, %s, %s, %s, 72, 5, now() + interval '1 day', %s) "
+                 "RETURNING id", uuid.uuid4().bytes * 2, storm, territory, user)[0]
+        q("INSERT INTO app.guest_account (org_id, user_id, code_id, kc_user_id, username, company, expires_at) "
+          "VALUES (%s, %s, %s, 'kc-guest', %s, 'Co-op', now() + interval '1 day') ON CONFLICT DO NOTHING RETURNING 1",
+          user, code, f"guest-{uuid.uuid4().hex[:8]}")
         # The speech pipeline (0025) and the accuracy loop (0026), on one of the org's sessions
         sid = su.execute("SELECT id FROM app.session WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
         q("INSERT INTO app.session_transcript (org_id, session_id, engine, body, text, audio_ms) VALUES "

@@ -98,6 +98,12 @@ set `FV_PIPELINE=true` and start with `--profile ai`. `stt-worker` runs the `stt
 usage statistics off. Nothing is downloaded at runtime. Without `ai`, extraction uses the rules alone
 (`FV_LLM_URL` unset). Accuracy and sizing: `evals/stt/README.md`; plan 2.5 for the GPU measurements.
 
+## Photos, guides and storm guests (plan 3.4–3.7)
+
+Photos and guide files are encrypted by the api before they reach SeaweedFS, with per-org keys derived from `FV_CONTENT_KEY_SECRET`. Never change it: stored files would no longer open. An `.env` from before plan 3.4 lacks it: add `FV_CONTENT_KEY_SECRET=$(openssl rand -hex 32)`.
+
+Storm guest accounts (mutual aid, plan 3.7) are made in the local Keycloak by the confidential client `fieldvoice-guests`, whose secret is `FV_KC_GUESTS_SECRET` (the realm import reads it, and so does the api). Its service account has the realm-management roles `manage-users`, `view-users`, `query-users`, `view-realm` and `manage-realm`; Keycloak 26 needs `manage-realm` to add a user to an organization. Only the api holds the secret. Check on the first install that a test enrolment adds the guest to the org (Admin console → Organizations → Members). Without the secret, codes can be made but redeeming one answers 503. Accounts end after the code's `guest_hours`, capped by the org's `guest_access_hours`; the hourly `guest_expiry` job turns ended accounts off.
+
 ## Tunnel
 
 Quick tunnels (`trycloudflare.com`) change hostname every run, which breaks the token issuer, so `tunnel.sh` supports only a **named Cloudflare Tunnel** (runs `cloudflared` as the Compose `tunnel` profile) or **Tailscale Funnel** (`https://<machine>.<tailnet>.ts.net`, runs on the Mac). Set `FV_PUBLIC_URL` first, then `up.sh`, then `tunnel.sh`.

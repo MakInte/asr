@@ -57,6 +57,13 @@ class Settings(BaseSettings):
     content_key_secret: str | None = None
     max_photo_bytes: int = 15 * 1024 * 1024
 
+    # Storm guests (plan 3.7): the local Keycloak's base URL (with /auth) and the confidential client whose
+    # service account makes guest accounts. Unset: enrolment codes can be made but not redeemed (503).
+    kc_admin_url: str | None = None
+    kc_realm: str = "fieldvoice"
+    kc_guest_client_id: str = "fieldvoice-guests"
+    kc_guest_client_secret: str | None = None
+
     # Hardened mode (T5.8): the unwrap service (a KMS stand-in) that opens Session keys wrapped to the orgs'
     # upload keys. Unset: encrypted chunks are refused (503), so the phone keeps them and retries.
     unwrap_url: str | None = None

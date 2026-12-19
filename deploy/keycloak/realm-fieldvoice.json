@@ -123,6 +123,18 @@
       "fullScopeAllowed": true,
       "defaultClientScopes": ["basic", "fieldvoice-api-audience"],
       "optionalClientScopes": ["read", "upload", "organization"]
+    },
+    {
+      "clientId": "fieldvoice-guests",
+      "name": "Storm guest provisioning (api only)",
+      "description": "Plan 3.7: the api's service account makes and disables storm guest accounts. Confidential; only the api holds FV_KC_GUESTS_SECRET.",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${FV_KC_GUESTS_SECRET}",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "fullScopeAllowed": false
     }
   ],
   "users": [
@@ -145,6 +157,12 @@
       "enabled": true,
       "credentials": [{ "type": "password", "value": "${FV_DEV_PASSWORD}", "temporary": false }],
       "realmRoles": ["default-roles-fieldvoice", "supervisor"]
+    },
+    {
+      "username": "service-account-fieldvoice-guests",
+      "enabled": true,
+      "serviceAccountClientId": "fieldvoice-guests",
+      "clientRoles": { "realm-management": ["manage-users", "view-users", "query-users", "view-realm", "manage-realm"] }
     }
   ],
   "organizations": [
