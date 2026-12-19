@@ -463,12 +463,20 @@ READ_BODIES["putBoostTerm"] = lambda: {"weight": 1}
 READ_BODIES["deleteBoostTerm"] = lambda: None
 READ_BODIES["createCrewAlert"] = lambda: {"alert_type": "roadblock", "point": {"type": "Point", "coordinates": [-100.0, 35.0]}}
 READ_BODIES["clearCrewAlert"] = lambda: {}
+READ_BODIES["createStormEvent"] = lambda: {"name": "probe"}
+READ_BODIES["closeStormEvent"] = lambda: None
+READ_BODIES["createCrew"] = lambda: {"name": "probe"}
+READ_BODIES["putCrewMember"] = lambda: {}
+READ_BODIES["deleteCrewMember"] = lambda: None
+READ_BODIES["createWorkOrder"] = lambda: {"flag_ids": ["flt_" + "0" * 32]}
+READ_BODIES["updateWorkOrder"] = lambda: {"priority": 1}
 READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body": {
     "items": [{"id": "ok", "text": "OK", "kind": "check"}]}}
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
 ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataImportFile", "putSetupListItem",
               "putMaterial", "uploadMaterials", "saveTemplate", "listAccuracyReports", "runAccuracyReport",
-              "putBoostTerm", "deleteBoostTerm"}
+              "putBoostTerm", "deleteBoostTerm", "listUsers", "createStormEvent", "closeStormEvent", "createCrew",
+              "putCrewMember", "deleteCrewMember", "createWorkOrder"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -480,7 +488,9 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{fid}", "flt_" + "0" * 32).replace("{seq}", "1").replace("{part}", "1").replace("{batch_id}", ulid())
             .replace("{import_id}", "imp_" + "0" * 32).replace("{asset_id}", "ast_" + "0" * 32)
             .replace("{list_name}", "damage_code").replace("{code}", "probe").replace("{term}", "probe")
-            .replace("{aid}", "alr_" + "0" * 32))
+            .replace("{aid}", "alr_" + "0" * 32)
+            .replace("{storm_id}", "stm_" + "0" * 32).replace("{crew_id}", "crw_" + "0" * 32)
+            .replace("{user_id}", "00000000-0000-0000-0000-000000000000").replace("{wo_id}", "wo_" + "0" * 32))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -495,7 +505,11 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getTemplate", "saveTemplate", "getCatalogue", "putTranscriptCorrection",
                                          "getTranscriptCorrection", "listAccuracyReports", "runAccuracyReport",
                                          "listBoostTerms", "putBoostTerm", "deleteBoostTerm", "createCrewAlert",
-                                         "listCrewAlerts", "getCrewAlertCredits", "getCrewAlert", "clearCrewAlert"}
+                                         "listCrewAlerts", "getCrewAlertCredits", "getCrewAlert", "clearCrewAlert",
+                                         "listUsers", "createStormEvent", "listStormEvents", "getStormEvent",
+                                         "closeStormEvent", "createCrew", "listCrews", "getMyCrew", "getCrew",
+                                         "putCrewMember", "deleteCrewMember", "createWorkOrder", "listWorkOrders",
+                                         "getWorkOrder", "updateWorkOrder"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
