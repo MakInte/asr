@@ -57,6 +57,8 @@ Audit and integrity: the api keeps a hash-chained audit log per org (`app.audit_
 
 Object store (plan phase 0.1): SeaweedFS runs master, volume, filer and S3 API in one container on the internal network (volume `seaweed-data`), with its telemetry turned off (`-master.telemetry=false`; it reports to telemetry.seaweedfs.com by default). `migrate` runs `fieldvoice-admin init-store`, which creates `fv-audio` (uploads, unversioned, so a discarded recording is really deleted) and `fv-evidence` (versioning and Object Lock, for audit anchors) if they are missing. A stack created before this change has its objects in Garage's volumes, which nothing reads any more: `docker compose down` then `docker volume rm fieldvoice_garage-meta fieldvoice_garage-data` once nothing there is needed, and remove `GARAGE_*` from `.env`.
 
+Job queue (plan phase 0.2): Procrastinate's tables live in schema `jobs`, with its NOTIFY triggers dropped (migration 0017); the `worker` service runs one polling worker per queue class (`safety`, `notify`, `ingest`, `geo`, `stt`, `extract`, `export`, `import`, `maint`). A database bootstrapped before this change lacks the schema, and `migrate` stops with the fix; as the superuser: `docker compose exec db psql -U postgres -d fieldvoice -c "CREATE SCHEMA jobs AUTHORIZATION fv_owner; ALTER ROLE fv_app SET search_path = app, public, jobs;"`.
+
 ## Environment (`deploy/.env`)
 
 | Variable | Used by | Meaning |

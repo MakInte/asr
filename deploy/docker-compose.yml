@@ -117,6 +117,15 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
       interval: 10s
 
+  # Job workers (plan 0.2): one Procrastinate worker per queue class, polling (nothing NOTIFYs). Split classes
+  # over containers with FV_WORKER_CLASSES, e.g. "safety,notify" here and the rest elsewhere.
+  worker:
+    <<: *api
+    command: ["sh", "-c", "exec fieldvoice-worker ${FV_WORKER_CLASSES:-}"]
+    depends_on:
+      db: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
   # The KMS stand-in (T5.8): the only holder of upload private keys. Internal; Caddy never routes to it.
   unwrap:
     image: fieldvoice/api:${FV_VERSION:-dev}
