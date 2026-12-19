@@ -22,6 +22,7 @@ import logging
 import sys
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 import procrastinate
@@ -84,7 +85,30 @@ async def step(conn, org_id: UUID | str, subject: str, name: str) -> bool:
     return cur.rowcount == 1
 
 
+@dataclass
+class Resources:
+    """What tasks use: the database as fv_app (tasks set their own org context) and the object store."""
+    db: Any
+    store: Any
+
+
+_resources: Resources | None = None
+
+
+def bind(resources: Resources | None) -> None:
+    global _resources
+    _resources = resources
+
+
+def resources() -> Resources:
+    if _resources is None:
+        raise RuntimeError("no worker resources bound: call jobqueue.bind() first")
+    return _resources
+
+
 def make_app(database_url: str, **pool) -> procrastinate.App:
+    from . import dataimport  # noqa: F401  # registers its tasks on `tasks`
+
     app = procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=database_url, **pool))
     app.add_tasks_from(tasks, namespace="fv")
     return app
@@ -125,7 +149,14 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO)
 
     async def go() -> None:
-        app = make_app(Settings().database_url)
+        from .db import Database
+        from .main import make_store
+
+        settings = Settings()
+        app = make_app(settings.database_url)
+        db = Database(settings.database_url)
+        await db.open()
+        bind(Resources(db, make_store(settings)))
         async with app.open_async():
             runner = asyncio.ensure_future(run_workers(app, classes))
             loop = asyncio.get_running_loop()
@@ -135,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
                 await runner
             except asyncio.CancelledError:
                 log.info("workers stopped")
+            finally:
+                await db.close()
 
     asyncio.run(go())
     return 0
