@@ -35,6 +35,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Request
 from fastapi.responses import StreamingResponse
 
+from .access import permit
 from .auth import READ, Token
 from .db import Database, Principal
 from .deps import require, token
@@ -46,7 +47,6 @@ router = APIRouter(tags=["events"])
 Audience = Literal["device", "dashboard"]
 #: The kinds a stream may name. Adding one is deliberate: the contract's StreamEvent enum lists them too.
 TYPES = frozenset({"session_result", "report", "hazard_flag"})
-DASHBOARD_ROLES = frozenset({"supervisor", "admin", "auditor"})
 PAGE = 500
 KEEP_DAYS = 7  # how long events stay replayable
 
@@ -258,8 +258,6 @@ async def device_events(request: Request, p: Principal = Depends(require(READ)),
 
 
 @router.get("/events/dashboard", operation_id="streamDashboardEvents")
-async def dashboard_events(request: Request, p: Principal = Depends(require(READ)), tok: Token = Depends(token),
-                           last_event_id: str | None = Header(None, alias="Last-Event-ID")):
-    if not DASHBOARD_ROLES & set(p.roles):
-        raise ApiError(403, "forbidden", "the dashboard stream is for supervisors, admins and auditors")
+async def dashboard_events(request: Request, p: Principal = Depends(permit("events.dashboard")),
+                           tok: Token = Depends(token), last_event_id: str | None = Header(None, alias="Last-Event-ID")):
     return respond(request, p, tok, "dashboard", last_event_id)

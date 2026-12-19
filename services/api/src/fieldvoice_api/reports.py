@@ -28,6 +28,7 @@ from .deps import db, require
 from .digest import jcs
 from .problems import ApiError, not_found
 from .push import session_device_token
+from .access import allows
 from .events import emit
 from .push import sync as push_sync
 from .report_store import SEVERITY_RANK, etag, render
@@ -228,7 +229,7 @@ async def revise_report(rid: Rid, request: Request, if_match: IfMatch = None, id
     raw = await read_json(request, 256 * 1024)
     body: RevisionBody = parse(RevisionBody, raw)
     digest = request_hash("revision", raw)
-    supervisor = any(r in p.roles for r in SUPERVISORS)
+    supervisor = allows(p.roles, "report.revise_others")
     async with database.as_principal(p, request.state.request_id) as conn:
         row = await load_report(conn, rid)
         if row["user_id"] != p.user_id and not supervisor:

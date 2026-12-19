@@ -5,8 +5,8 @@ and every crew sees it. Its status moves through the state machine below, as far
 allows; each move bumps `version` (ETag / If-Match, as for Reports) and appends a revision with who, when
 and where. A confirmed hazard Report with a pin files its fault itself (`flag_from_report`).
 
-The permission table is provisional: 14 Q1 (which roles exist and what each may do) is still open, so it
-uses the four roles the server knows today. Change `MAY` when the pilot utility confirms its table.
+Who may move a fault where is `access.PERMISSIONS` (provisional until 14 Q1 is answered). A user restricted
+to territories sees only the faults inside them and their own (migration 0018).
 """
 
 from __future__ import annotations
@@ -19,7 +19,8 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.review import GeoPoint
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import audit
+from . import access, audit
+from .access import allows
 from .auth import READ
 from .db import Database, Principal
 from .deps import db, require
@@ -55,29 +56,19 @@ NEXT: dict[str, frozenset[str]] = {
     "duplicate": frozenset(),
 }
 
-#: role → the statuses it may move a fault to. Provisional until 14 Q1 is answered (see the module doc).
-#: A field worker may also cancel a fault they filed themselves while it is still `reported` (`may_move`).
-MAY: dict[str, frozenset[str]] = {
-    "field_worker": frozenset({"in_progress", "remediated", "duplicate"}),
-    "supervisor": frozenset({"assigned", "in_progress", "remediated", "verified", "cancelled", "duplicate"}),
-    "admin": frozenset({"assigned", "in_progress", "remediated", "verified", "cancelled", "duplicate"}),
-    "auditor": frozenset(),
-}
-#: Reopening a fixed fault is a QA/QC call, not a field one.
-REOPEN_ROLES = frozenset({"supervisor", "admin"})
-
-
 def allowed(frm: str, to: str) -> bool:
     return to in NEXT[frm]
 
 
-def may_move(roles: tuple[str, ...], frm: str, to: str, *, own: bool) -> bool:
-    """Whether a caller with [roles] may move a fault from [frm] to [to]; [own]: they filed it."""
+def may_move(roles: tuple[str, ...], frm: str, to: str, *, own: bool,
+             work_functions: frozenset[str] = frozenset()) -> bool:
+    """Whether a caller with [roles] may move a fault from [frm] to [to]; [own]: they filed it. The rules
+    are `access.PERMISSIONS` (`fault.move.<to>`, `fault.reopen`, `fault.cancel_own_reported`)."""
     if frm == "remediated" and to == "in_progress":
-        return bool(REOPEN_ROLES & set(roles))
-    if to == "cancelled" and own and frm == "reported" and "field_worker" in roles:
+        return allows(roles, "fault.reopen", work_functions)
+    if to == "cancelled" and own and frm == "reported" and allows(roles, "fault.cancel_own_reported", work_functions):
         return True
-    return any(to in MAY.get(r, frozenset()) for r in roles)
+    return allows(roles, f"fault.move.{to}", work_functions)
 
 
 # ---- bodies ------------------------------------------------------------------------------------
@@ -286,7 +277,8 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
         frm, to = row["status"], body.to
         if not allowed(frm, to):
             raise ApiError(409, "invalid_transition", f"a {frm} fault can't become {to}")
-        if not may_move(p.roles, frm, to, own=row["identified_by"] == p.user_id):
+        mine = await access.load(conn, p)
+        if not may_move(p.roles, frm, to, own=row["identified_by"] == p.user_id, work_functions=mine.work_functions):
             raise ApiError(403, "forbidden", f"your role can't move a fault to {to}")
         changes: dict[str, Any] = {"status": to}
         if to == "remediated":

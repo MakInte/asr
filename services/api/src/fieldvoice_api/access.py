@@ -1,0 +1,111 @@
+"""Who may do what (plan phase 0.5, SRV-SEC-3, T6.4): permission role × work function × territory.
+
+`PERMISSIONS` is the one table of actions. It is provisional: 14 Q1 / D6 (which roles exist and what each
+may do) is open, so it uses the four roles the server knows today. When the pilot utility confirms its
+table, change it here and nowhere else.
+
+* The role comes from the token (`Principal.roles`).
+* A rule may require one of some work functions (`Rule.work_functions`); a user's work functions come from
+  `app.user_access` (`load`).
+* Territory is not checked here: it is row-level (migration 0018's RESTRICTIVE policies), so a user
+  restricted to some territories never even reads a fault or report outside them. `Access.territory_ids`
+  says which, for responses that need to tell the client.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime
+
+from fastapi import Depends, Request
+
+from .auth import KNOWN_ROLES, READ
+from .db import Principal
+from .deps import require
+from .problems import ApiError
+
+ALL_ROLES = frozenset(KNOWN_ROLES)
+OPERATORS = frozenset({"field_worker", "supervisor", "admin"})
+MANAGERS = frozenset({"supervisor", "admin"})
+OVERSIGHT = frozenset({"supervisor", "admin", "auditor"})
+
+
+@dataclass(frozen=True)
+class Rule:
+    roles: frozenset[str]
+    #: None: any work function, or none. Otherwise the user needs one of these.
+    work_functions: frozenset[str] | None = None
+
+
+#: action → who may. Provisional (module doc). Fault moves are `fault.move.<status>`.
+PERMISSIONS: dict[str, Rule] = {
+    "fault.file": Rule(ALL_ROLES),
+    "fault.read": Rule(ALL_ROLES),
+    "fault.move.assigned": Rule(MANAGERS),
+    "fault.move.in_progress": Rule(OPERATORS),
+    "fault.move.remediated": Rule(OPERATORS),
+    "fault.move.verified": Rule(MANAGERS),
+    "fault.move.cancelled": Rule(MANAGERS),
+    "fault.move.duplicate": Rule(OPERATORS),
+    "fault.reopen": Rule(MANAGERS),                      # remediated → in_progress: a QA/QC call
+    "fault.cancel_own_reported": Rule(frozenset({"field_worker"})),
+    "report.revise_others": Rule(MANAGERS),             # 09 R5: the author, or a supervisor
+    "events.dashboard": Rule(OVERSIGHT),
+    "access.manage": Rule(frozenset({"admin"})),
+}
+
+
+@dataclass(frozen=True)
+class Access:
+    work_functions: frozenset[str] = frozenset()
+    territory_ids: tuple[str, ...] | None = None   # None: unrestricted
+    expires_at: datetime | None = None
+
+
+UNRESTRICTED = Access()
+
+
+def allows(roles: tuple[str, ...] | frozenset[str], action: str, work_functions: frozenset[str] = frozenset()) -> bool:
+    """Whether a caller with `roles` and `work_functions` may do `action`. Unknown actions: no."""
+    rule = PERMISSIONS.get(action)
+    if rule is None or not rule.roles & set(roles):
+        return False
+    return rule.work_functions is None or bool(rule.work_functions & work_functions)
+
+
+def needs_work_function(action: str) -> bool:
+    rule = PERMISSIONS.get(action)
+    return rule is not None and rule.work_functions is not None
+
+
+async def load(conn, p: Principal) -> Access:
+    """The caller's work functions and territories. An expired assignment (a storm guest's) is refused."""
+    row = await (await conn.execute(
+        "SELECT work_functions, territory_ids, expires_at, expires_at <= now() AS expired "
+        "FROM app.user_access WHERE user_id = %s", (p.user_id,))).fetchone()
+    if row is None:
+        return UNRESTRICTED
+    if row["expired"]:
+        raise ApiError(403, "access_expired", "this account's access has ended")
+    return Access(frozenset(row["work_functions"]),
+                  tuple(row["territory_ids"]) if row["territory_ids"] is not None else None, row["expires_at"])
+
+
+def permit(action: str, *scopes: str) -> Callable:
+    """A route dependency: the caller (as `require`) if their role, work function and assignment allow
+    `action`; 403 otherwise. Rows outside their territories stay invisible to them anyway (RLS)."""
+    base = require(*(scopes or (READ,)))
+
+    async def dep(request: Request, p: Principal = Depends(base)) -> Principal:
+        if not PERMISSIONS.get(action, Rule(frozenset())).roles & set(p.roles):
+            raise ApiError(403, "forbidden", f"your role can't do {action}")
+        async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+            access = await load(conn, p)
+        if not allows(p.roles, action, access.work_functions):
+            raise ApiError(403, "forbidden", f"{action} needs another work function")
+        request.state.access = access
+        return p
+
+    dep.accepted_scopes = base.accepted_scopes  # type: ignore[attr-defined]  # test_contract reads it
+    return dep
