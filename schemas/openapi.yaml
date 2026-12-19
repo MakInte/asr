@@ -39,6 +39,7 @@ tags:
   - name: faults
   - name: events
   - name: config
+  - name: imports
 
 paths:
   /sessions/{sid}:
@@ -1021,6 +1022,110 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /data-imports:
+    post:
+      operationId: createDataImport
+      security:
+        - oidc: [read]
+      tags: [imports]
+      summary: Describe a file import (admin)
+      description: |
+        Plan phase 1.3 (SRV-DM-3, T6.26). An admin describes an upload of a utility export: what it is
+        (`kind`), a `source` label (rows upsert on `source` + external id, so re-imports update in place),
+        the file name (its extension gives the format unless `format` says), and how its columns map to
+        Birdseye fields. Nothing is read until `PUT /data-imports/{import_id}/file`. A mapping that can't
+        work for the format is refused here with 422 `invalid_mapping`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DataImportCreate' }
+      responses:
+        '201':
+          description: The import, awaiting its file
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataImport' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listDataImports
+      security:
+        - oidc: [read]
+      tags: [imports]
+      summary: The org's last 100 imports, newest first (admin)
+      responses:
+        '200':
+          description: Imports
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [imports]
+                properties:
+                  imports:
+                    type: array
+                    items: { $ref: '#/components/schemas/DataImport' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /data-imports/{import_id}:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    get:
+      operationId: getDataImport
+      security:
+        - oidc: [read]
+      tags: [imports]
+      summary: An import's status, counts and refused rows (admin)
+      responses:
+        '200':
+          description: The import
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataImport' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /data-imports/{import_id}/file:
+    parameters:
+      - $ref: '#/components/parameters/ImportId'
+    put:
+      operationId: putDataImportFile
+      security:
+        - oidc: [read]
+      tags: [imports]
+      summary: Upload the file and queue the import (admin)
+      description: |
+        The file is the whole request body (any content type): GeoJSON, CSV, a zipped Shapefile, a zipped
+        File Geodatabase (`.gdb.zip`) or a GeoPackage, up to the server's `import_max_bytes` (default
+        200 MiB). It is kept in the object store and a job on the `import` queue loads it; poll
+        `GET /data-imports/{import_id}` until `status` is `done` or `failed`. One file per import:
+        a second PUT is 409 `file_already_sent`.
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        '202':
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DataImport' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -1060,6 +1165,11 @@ components:
       in: path
       required: true
       schema: { type: string, minLength: 1, maxLength: 64 }
+    ImportId:
+      name: import_id
+      in: path
+      required: true
+      schema: { type: string, pattern: '^imp_[0-9a-f]{32}$' }
     Fid:
       name: fid
       in: path
@@ -1579,3 +1689,81 @@ components:
         rerun:
           type: [string, 'null']
           enum: [extract, validate, null]
+
+    DataImportMapping:
+      type: object
+      additionalProperties: false
+      required: [external_id]
+      description: |
+        Source column names. For assets give exactly one of `asset_type` (a column) and `asset_type_value`
+        (one type for every row). A CSV needs `lat` and `lon`, or `wkt`; other formats carry geometry.
+        Columns not mapped are kept as the asset's `attributes` (or only those listed in `attributes`).
+      properties:
+        external_id: { type: string, description: "column with the utility's id" }
+        asset_type: { type: string }
+        asset_type_value: { type: string }
+        type_map:
+          type: object
+          additionalProperties: { type: string }
+          description: source type value → Birdseye type (lower case, digits and _)
+        name: { type: string }
+        parent: { type: string, description: "column with the parent asset's external id, same source" }
+        attributes:
+          type: array
+          items: { type: string }
+        lat: { type: string }
+        lon: { type: string }
+        wkt: { type: string }
+        srid: { type: integer, minimum: 1024, maximum: 999999, description: EPSG code when the file has none }
+        layer: { type: string, description: the layer to read from a multi-layer file }
+
+    DataImportCreate:
+      type: object
+      additionalProperties: false
+      required: [kind, source, filename, mapping]
+      properties:
+        kind: { enum: [assets, customer_counts, critical_loads] }
+        source: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
+        filename: { type: string, minLength: 1, maxLength: 255 }
+        format: { enum: [geojson, csv, shapefile, filegdb, gpkg] }
+        mapping: { $ref: '#/components/schemas/DataImportMapping' }
+        dry_run: { type: boolean, default: false, description: do everything, then roll it back }
+        full: { type: boolean, default: false, description: retire this source's assets the file no longer lists }
+
+    DataImport:
+      type: object
+      required: [id, kind, source, format, filename, mapping, dry_run, full, status, counts, rejects, error,
+                 created_at]
+      properties:
+        id: { type: string, pattern: '^imp_[0-9a-f]{32}$' }
+        kind: { enum: [assets, customer_counts, critical_loads] }
+        source: { type: string }
+        format: { enum: [geojson, csv, shapefile, filegdb, gpkg] }
+        filename: { type: string }
+        mapping: { $ref: '#/components/schemas/DataImportMapping' }
+        dry_run: { type: boolean }
+        full: { type: boolean }
+        status: { enum: [awaiting_file, queued, running, done, failed] }
+        sha256: { type: [string, 'null'], pattern: '^[0-9a-f]{64}$' }
+        size: { type: [integer, 'null'] }
+        counts:
+          type: [object, 'null']
+          description: |
+            For assets: read, inserted, updated, unchanged, rejected, linked (parent links set),
+            parent_missing (imported without their parent), retired (full loads).
+          additionalProperties: { type: integer }
+        rejects:
+          type: array
+          description: The first 200 rows refused, or imported with a warning (`warning`), and why.
+          items:
+            type: object
+            required: [row, external_id, reason]
+            properties:
+              row: { type: integer, minimum: 1 }
+              external_id: { type: [string, 'null'] }
+              reason: { type: string }
+              warning: { type: boolean }
+        error: { type: [string, 'null'] }
+        created_at: { type: string, format: date-time }
+        started_at: { type: [string, 'null'], format: date-time }
+        finished_at: { type: [string, 'null'], format: date-time }
