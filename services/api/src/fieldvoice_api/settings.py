@@ -106,6 +106,20 @@ class Settings(BaseSettings):
     import_max_bytes: int = 200 * 1024 * 1024   # one uploaded utility export (plan 1.3)
     datapack_keys_file: str | None = None        # JWKS of the vendor keys that sign data packs (plan 1.5)
 
+    # The speech pipeline (plan phase 2, pipeline/). Off until the appliance has its models: a finished
+    # session then waits `queued` (or gets a stub result in development). Weights come from local paths only.
+    pipeline: bool = False
+    stt_model_dir: str | None = None     # a sherpa-onnx transducer: Parakeet TDT 0.6B v2 on the appliance
+    stt_mode: str = "offline"            # "online" for a streaming Zipformer (tests, small boxes)
+    stt_threads: int = 4
+    stt_provider: str = "cpu"            # "cuda" on the GPU appliance
+    stt_hotwords_score: float = 2.0
+    # The extraction model: a vLLM OpenAI-compatible base URL on the appliance's own network
+    # (e.g. http://ai:8000/v1). Unset: the rule extractor alone.
+    llm_url: str | None = None
+    llm_model: str = "Qwen/Qwen3-8B"
+    llm_timeout_s: float = 60.0
+
     # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent
     # (no FCM sender until there is a Firebase project); `none` drops them.
     push_sender: Literal["log", "none"] = "log"

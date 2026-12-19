@@ -62,6 +62,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
     app.state.events = events.EventHub(app.state.db, settings.events_poll_s)
     app.state.store = store or make_store(settings)
     app.state.push = push or make_sender(settings.push_sender)
+    app.state.pipeline = settings.pipeline
     app.state.fixtures = FixtureCatalog(find_fixtures_dir(settings.stub_fixtures_dir), settings.stub_rotation_names) if settings.stub_reports else None
     app.state.dpop = DpopChecker(
         iat_window=settings.dpop_iat_window_s, nonce_ttl=settings.dpop_nonce_ttl_s,

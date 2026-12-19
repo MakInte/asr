@@ -25,6 +25,7 @@ from .problems import ApiError, not_found
 from .push import session_device_token
 from .events import emit
 from .push import sync as push_sync
+from .pipeline.jobs import enqueue_transcribe
 from .report_store import create_placeholder, create_stub_result, session_reports, stub_result
 from .signing import OrgKey, SignatureError, verify_manifest
 from .store import ObjectStore
@@ -184,11 +185,12 @@ async def mark_complete_if_done(conn, request: Request, row, chunks: dict[int, b
                 "SELECT seq, object_key, sha256 FROM app.audio_chunk WHERE session_id = %s", (row["id"],))).fetchall()
             raise NeedsDecrypt(row["manifest"], {r["seq"]: (r["object_key"], bytes(r["sha256"])) for r in rows})
         await replace_context_events(conn, row["org_id"], row["id"], events)
-        # The assemble job is deferred here once the pipeline exists (separate server plan).
         row = await (await conn.execute(
             """UPDATE app.session SET state = 'queued', completed_at = now(),
                    test_decrypted_at = CASE WHEN %s THEN now() END
                WHERE id = %s RETURNING *""", (hardened(row), row["id"]))).fetchone()
+        if request.app.state.pipeline:  # speech to text, in this transaction: it runs if, and only if, we commit
+            await enqueue_transcribe(conn, row["org_id"], row["id"])
     return row
 
 

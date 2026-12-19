@@ -182,6 +182,7 @@ ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-
               "D": {"org-d": {"id": "kc-org-d"}},
               "E": {"org-e": {"id": "kc-org-e"}},  # seeded by test_audit, which tampers with its chain  # seeded by test_dpop with no settings at all
               "F": {"org-f": {"id": "kc-org-f"}},  # seeded by test_config, which changes its settings
+              "P": {"org-p": {"id": "kc-org-p"}},  # seeded by test_pipeline, with its own lists
               "R": {"org-r": {"id": "kc-org-r"}},  # seeded by test_signing, which rotates its receipt key
               "U": {"org-u": {"id": "kc-org-u"}}, "V": {"org-v": {"id": "kc-org-v"}}}  # test_signing's upload keys
 

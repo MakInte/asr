@@ -87,10 +87,14 @@ async def step(conn, org_id: UUID | str, subject: str, name: str) -> bool:
 
 @dataclass
 class Resources:
-    """What tasks use: the database as fv_app (tasks set their own org context) and the object store."""
+    """What tasks use: the database as fv_app (tasks set their own org context) and the object store; for
+    the speech pipeline, the speech engine, the extraction model and the unwrap service (hardened audio)."""
     db: Any
     store: Any
     settings: Any = None
+    stt: Any = None
+    extractor: Any = None
+    unwrapper: Any = None
 
 
 _resources: Resources | None = None
@@ -109,6 +113,7 @@ def resources() -> Resources:
 
 def make_app(database_url: str, **pool) -> procrastinate.App:
     from . import dataimport  # noqa: F401  # registers its tasks on `tasks`
+    from .pipeline import jobs  # noqa: F401
 
     app = procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=database_url, **pool))
     app.add_tasks_from(tasks, namespace="fv")
@@ -139,6 +144,27 @@ def parse_classes(arg: str | None) -> dict[str, int]:
     return out
 
 
+def pipeline_resources(settings, classes: dict[str, int]) -> tuple[Any, Any, Any]:
+    """The speech engine (loaded only by a worker that runs `stt`), the extractor and the unwrap service."""
+    stt = extractor = unwrapper = None
+    if settings.pipeline and "stt" in classes:
+        from .pipeline.stt import SherpaEngine
+
+        if not settings.stt_model_dir:
+            raise SystemExit("FV_PIPELINE is on but FV_STT_MODEL_DIR is not set")
+        stt = SherpaEngine(settings.stt_model_dir, mode=settings.stt_mode, threads=settings.stt_threads,
+                           provider=settings.stt_provider, hotwords_score=settings.stt_hotwords_score)
+    if settings.pipeline and settings.llm_url and "extract" in classes:
+        from .pipeline.extract import LlmExtractor
+
+        extractor = LlmExtractor(settings.llm_url, settings.llm_model, settings.llm_timeout_s)
+    if settings.unwrap_url:
+        from .unwrap import HttpUnwrapper
+
+        unwrapper = HttpUnwrapper(settings.unwrap_url, settings.unwrap_token or "")
+    return stt, extractor, unwrapper
+
+
 def main(argv: list[str] | None = None) -> int:
     """`fieldvoice-worker [CLASS[=N],...]`: run workers until SIGTERM. Settings from FV_* (as the api)."""
     import signal
@@ -157,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         app = make_app(settings.database_url)
         db = Database(settings.database_url)
         await db.open()
-        bind(Resources(db, make_store(settings), settings))
+        bind(Resources(db, make_store(settings), settings, *pipeline_resources(settings, classes)))
         async with app.open_async():
             runner = asyncio.ensure_future(run_workers(app, classes))
             loop = asyncio.get_running_loop()
