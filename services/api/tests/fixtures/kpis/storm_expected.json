@@ -1,0 +1,133 @@
+{
+ "as_of": "2026-01-10T12:00:00Z",
+ "customers_out": {
+  "assets_counted": 1,
+  "assets_nested": 1,
+  "counts_as_of": {
+   "newest": "2025-12-15",
+   "oldest": "2025-12-15"
+  },
+  "kind": "estimate",
+  "label": "Estimate: latest imported customer counts of the assets with an open fault. Not from an outage management system; faults with no asset are not counted.",
+  "missing": [
+   {
+    "count": 1,
+    "detail": "open faults not tied to an asset",
+    "input": "fault_asset"
+   },
+   {
+    "count": 1,
+    "detail": "assets with an open fault and no imported customer count",
+    "input": "customer_count"
+   }
+  ],
+  "value": 900
+ },
+ "exercise": false,
+ "faults": {
+  "by_status": {
+   "assigned": 1,
+   "cancelled": 1,
+   "duplicate": 1,
+   "in_progress": 1,
+   "remediated": 0,
+   "reported": 2,
+   "verified": 1
+  },
+  "open": 4,
+  "open_by_severity": {
+   "critical": 1,
+   "high": 1,
+   "info": 0,
+   "low": 0,
+   "medium": 2
+  },
+  "total": 7
+ },
+ "funnel": [
+  {
+   "reached": 6,
+   "share": 1.0,
+   "stage": "reported"
+  },
+  {
+   "reached": 3,
+   "share": 0.5,
+   "stage": "assigned"
+  },
+  {
+   "reached": 2,
+   "share": 0.3333,
+   "stage": "in_progress"
+  },
+  {
+   "reached": 1,
+   "share": 0.1667,
+   "stage": "remediated"
+  },
+  {
+   "reached": 1,
+   "share": 0.1667,
+   "stage": "verified"
+  }
+ ],
+ "reports": {
+  "by_review_state": {
+   "auto_accepted": 0,
+   "confirmed": 1,
+   "machine_draft": 0,
+   "pending_review": 1,
+   "withdrawn": 0
+  },
+  "total": 2,
+  "urgent": 1
+ },
+ "storm_event": {
+  "ended_at": "2026-01-11T00:00:00Z",
+  "exercise": false,
+  "id": "stm_11111111111111111111111111111111",
+  "name": "Synthetic storm",
+  "started_at": "2026-01-10T00:00:00Z",
+  "status": "closed"
+ },
+ "time_in_status": {
+  "assigned": {
+   "current": 1,
+   "finished": 2,
+   "median_seconds": 1800.0,
+   "oldest_current_seconds": 18000.0,
+   "p90_seconds": 3600.0
+  },
+  "in_progress": {
+   "current": 1,
+   "finished": 1,
+   "median_seconds": 7200.0,
+   "oldest_current_seconds": 28800.0,
+   "p90_seconds": 7200.0
+  },
+  "remediated": {
+   "current": 0,
+   "finished": 1,
+   "median_seconds": 3600.0,
+   "oldest_current_seconds": null,
+   "p90_seconds": 3600.0
+  },
+  "reported": {
+   "current": 2,
+   "finished": 5,
+   "median_seconds": 3600.0,
+   "oldest_current_seconds": 36000.0,
+   "p90_seconds": 7200.0
+  }
+ },
+ "work_orders": {
+  "by_status": {
+   "assigned": 1,
+   "cancelled": 0,
+   "complete": 1,
+   "in_progress": 0,
+   "open": 0
+  },
+  "total": 2
+ }
+}

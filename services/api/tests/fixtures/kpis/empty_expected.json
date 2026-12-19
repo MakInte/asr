@@ -1,0 +1,119 @@
+{
+ "as_of": "2026-01-10T06:00:00Z",
+ "customers_out": {
+  "assets_counted": 0,
+  "assets_nested": 0,
+  "counts_as_of": null,
+  "kind": "estimate",
+  "label": "Estimate: latest imported customer counts of the assets with an open fault. Not from an outage management system; faults with no asset are not counted.",
+  "missing": [],
+  "value": null
+ },
+ "exercise": true,
+ "faults": {
+  "by_status": {
+   "assigned": 0,
+   "cancelled": 0,
+   "duplicate": 0,
+   "in_progress": 0,
+   "remediated": 0,
+   "reported": 0,
+   "verified": 0
+  },
+  "open": 0,
+  "open_by_severity": {
+   "critical": 0,
+   "high": 0,
+   "info": 0,
+   "low": 0,
+   "medium": 0
+  },
+  "total": 0
+ },
+ "funnel": [
+  {
+   "reached": 0,
+   "share": null,
+   "stage": "reported"
+  },
+  {
+   "reached": 0,
+   "share": null,
+   "stage": "assigned"
+  },
+  {
+   "reached": 0,
+   "share": null,
+   "stage": "in_progress"
+  },
+  {
+   "reached": 0,
+   "share": null,
+   "stage": "remediated"
+  },
+  {
+   "reached": 0,
+   "share": null,
+   "stage": "verified"
+  }
+ ],
+ "reports": {
+  "by_review_state": {
+   "auto_accepted": 0,
+   "confirmed": 0,
+   "machine_draft": 0,
+   "pending_review": 0,
+   "withdrawn": 0
+  },
+  "total": 0,
+  "urgent": 0
+ },
+ "storm_event": {
+  "ended_at": null,
+  "exercise": true,
+  "id": "stm_22222222222222222222222222222222",
+  "name": "Quiet drill",
+  "started_at": "2026-01-10T00:00:00Z",
+  "status": "active"
+ },
+ "time_in_status": {
+  "assigned": {
+   "current": 0,
+   "finished": 0,
+   "median_seconds": null,
+   "oldest_current_seconds": null,
+   "p90_seconds": null
+  },
+  "in_progress": {
+   "current": 0,
+   "finished": 0,
+   "median_seconds": null,
+   "oldest_current_seconds": null,
+   "p90_seconds": null
+  },
+  "remediated": {
+   "current": 0,
+   "finished": 0,
+   "median_seconds": null,
+   "oldest_current_seconds": null,
+   "p90_seconds": null
+  },
+  "reported": {
+   "current": 0,
+   "finished": 0,
+   "median_seconds": null,
+   "oldest_current_seconds": null,
+   "p90_seconds": null
+  }
+ },
+ "work_orders": {
+  "by_status": {
+   "assigned": 0,
+   "cancelled": 0,
+   "complete": 0,
+   "in_progress": 0,
+   "open": 0
+  },
+  "total": 0
+ }
+}
