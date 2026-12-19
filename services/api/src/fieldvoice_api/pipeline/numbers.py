@@ -87,16 +87,31 @@ def normalize_id(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "", s).upper()
 
 
+def matches_format(pattern: str, asset_id: str) -> bool:
+    """Whether an id fits the org's pattern, as written or as spoken ("P1001" fits `P-\\d{4}` as "P-1001")."""
+    forms = {asset_id, normalize_id(asset_id)}
+    if m := re.fullmatch(r"([A-Za-z]+)[^A-Za-z0-9]*(\d.*)", asset_id):
+        forms |= {f"{m.group(1)}-{m.group(2)}", f"{m.group(1)} {m.group(2)}"}
+    try:
+        return any(re.fullmatch(pattern, f) for f in forms)
+    except re.error:
+        return True   # a bad pattern can't fail a report; the setup tool refuses them anyway
+
+
 def id_candidates(text: str) -> set[str]:
     """Every normalized id the text could contain."""
     out = {normalize_id(m.group(0)) for m in _WRITTEN_ID.finditer(text)}
     tokens = _TOKEN.findall(text)
     i = 0
     while i < len(tokens):
+        # Up to three spelled letters before the digits: "p one zero", "t x four oh four".
+        j = i
+        while j < len(tokens) and j - i < 3 and len(tokens[j]) == 1 and tokens[j].isalpha() \
+                and tokens[j].lower() not in ("a", "o"):
+            j += 1
         prefix = ""
-        if len(tokens[i]) == 1 and tokens[i].isalpha() and tokens[i].lower() not in ("a", "o") \
-                and i + 1 < len(tokens) and (tokens[i + 1].lower() in _DIGITS or tokens[i + 1].isdigit()):
-            prefix, i = tokens[i].upper(), i + 1
+        if j > i and j < len(tokens) and (tokens[j].lower() in _DIGITS or tokens[j].isdigit()):
+            prefix, i = "".join(tokens[i:j]).upper(), j
         run = ""
         while i < len(tokens) and (tokens[i].lower() in _DIGITS or (tokens[i].isdigit() and len(tokens[i]) <= 6)):
             run += _DIGITS.get(tokens[i].lower(), tokens[i])

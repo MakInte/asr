@@ -13,11 +13,10 @@ ride along in `fields.verification`, and the flagged slots show low confidence.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Any
 
-from .numbers import id_candidates, normalize_id, numbers, same
+from .numbers import id_candidates, matches_format, normalize_id, numbers, same
 
 MAX_ASSET_DISTANCE_M = 800.0   # about half a mile: a worker reports what they can see
 
@@ -74,10 +73,10 @@ def check(fields: dict[str, Any], transcript: str, *, id_formats: dict[str, str]
         norm = normalize_id(str(asset_id))
         if norm not in id_candidates(transcript):
             flags.append(Flag("/asset_id", "not_in_transcript", f"{asset_id} was not said"))
-        pattern = (id_formats or {}).get(fields.get("asset_type") or "")
-        if pattern and not re.fullmatch(pattern, str(asset_id)):
-            flags.append(Flag("/asset_id", "bad_format", f"{asset_id} doesn't match {pattern}"))
         found = (known or {}).get(norm)
+        pattern = (id_formats or {}).get(fields.get("asset_type") or "")
+        if found is None and pattern and not matches_format(pattern, str(asset_id)):
+            flags.append(Flag("/asset_id", "bad_format", f"{asset_id} doesn't match {pattern}"))
         if found is None:
             flags.append(Flag("/asset_id", "unknown_asset", f"no asset {asset_id} in the register"))
         elif found.distance_m is not None and found.distance_m > max_distance_m:

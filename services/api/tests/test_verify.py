@@ -93,8 +93,13 @@ def test_no_fix_means_no_distance_check_and_bad_format_is_its_own_flag():
     nofix = KnownAsset("ast_3", "P-1001", "pole", None)
     assert verify.check({"asset_id": "P-1001"}, "pole P-1001", known={"P1001": nofix}) == []
     flags = verify.check({"asset_type": "pole", "asset_id": "1001"}, "pole one zero zero one",
-                         id_formats={"pole": r"P-\d{4}"}, known={"1001": nofix})
-    assert reasons(flags) == [("/asset_id", "bad_format")]
+                         id_formats={"pole": r"P-\d{4}"}, known={})
+    assert reasons(flags) == [("/asset_id", "bad_format"), ("/asset_id", "unknown_asset")]
+    # The spoken form of a written pattern fits it; the register's own id is never second-guessed.
+    assert verify.check({"asset_type": "pole", "asset_id": "P1001"}, "pole p one zero zero one",
+                        id_formats={"pole": r"P-\d{4}"}, known={"P1001": nofix}) == []
+    assert verify.check({"asset_type": "pole", "asset_id": "Q77"}, "pole q seven seven",
+                        id_formats={"pole": r"P-\d{4}"}, known={"Q77": nofix}) == []
 
 
 def test_register_lookup_measures_from_the_worker(pg, tmp_path):
