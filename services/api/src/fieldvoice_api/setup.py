@@ -98,7 +98,7 @@ class ListItem(BaseModel):
 
 def check_attrs(list_: str, code: str, attrs: dict[str, Any]) -> dict[str, Any]:
     """Per list: what `attrs` may hold. Unknown keys are refused, so a typo doesn't silently do nothing."""
-    allowed = {"hazard_type": {"spoken", "severity", "safety"}, "damage_code": {"description"}, "circuit": {"aliases", "substation"},
+    allowed = {"hazard_type": {"spoken", "severity", "safety", "repair_hours"}, "damage_code": {"description"}, "circuit": {"aliases", "substation"},
                "asset_id_format": {"pattern", "example"}}[list_]
     if extra := set(attrs) - allowed:
         raise ApiError(422, "invalid_attrs", f"{list_} items take only {', '.join(sorted(allowed))}: not "
@@ -114,6 +114,13 @@ def check_attrs(list_: str, code: str, attrs: dict[str, Any]) -> dict[str, Any]:
             raise ApiError(422, "invalid_attrs", "severity is one of info, low, medium, high, critical")
         if attrs.get("safety", "no") not in ("yes", "no"):
             raise ApiError(422, "invalid_attrs", "safety is yes or no (a safety hazard alerts at once)")
+        if "repair_hours" in attrs:   # the typical repair time, for prioritization (plan 4.5)
+            try:
+                hours = float(attrs["repair_hours"])
+            except ValueError:
+                hours = -1
+            if not 0.1 <= hours <= 240:
+                raise ApiError(422, "invalid_attrs", "repair_hours is a number of hours from 0.1 to 240")
     if list_ == "asset_id_format":
         if "pattern" not in attrs or "example" not in attrs:
             raise ApiError(422, "invalid_attrs", "an asset id format needs a pattern and an example")

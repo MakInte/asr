@@ -98,7 +98,9 @@ def test_lists_take_only_their_own_attributes(client, admin_):
                             ("circuit", {"aliases": "eleven"}, "aliases"),
                             ("damage_code", {"colour": "red"}, "take only"),
                             ("hazard_type", {"severity": "dire"}, "severity is one of"),
-                            ("hazard_type", {"safety": "true"}, "safety is yes or no")):
+                            ("hazard_type", {"safety": "true"}, "safety is yes or no"),
+                            ("hazard_type", {"repair_hours": "soon"}, "repair_hours is a number"),
+                            ("hazard_type", {"repair_hours": "0"}, "repair_hours is a number")):
         r = put(lst, f"bad_{RUN}", {"name": "X", "attrs": attrs})
         assert (r.status_code, r.json()["code"]) == (422, "invalid_attrs") and why in r.json()["detail"], (lst, r.text)
     assert client.get("/api/v1/setup/lists/colours", headers=admin_.read).status_code == 404
