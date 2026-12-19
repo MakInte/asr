@@ -457,11 +457,16 @@ READ_BODIES["putDataImportFile"] = lambda: None   # the file is the raw body; an
 READ_BODIES["putSetupListItem"] = lambda: {"name": "Broken crossarm"}
 READ_BODIES["putMaterial"] = lambda: {"name": "40 ft pole", "unit": "each"}
 READ_BODIES["uploadMaterials"] = lambda: None
+READ_BODIES["putTranscriptCorrection"] = lambda: {"text": "pole down"}
+READ_BODIES["runAccuracyReport"] = lambda: {}
+READ_BODIES["putBoostTerm"] = lambda: {"weight": 1}
+READ_BODIES["deleteBoostTerm"] = lambda: None
 READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body": {
     "items": [{"id": "ok", "text": "OK", "kind": "check"}]}}
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
 ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataImportFile", "putSetupListItem",
-              "putMaterial", "uploadMaterials", "saveTemplate"}
+              "putMaterial", "uploadMaterials", "saveTemplate", "listAccuracyReports", "runAccuracyReport",
+              "putBoostTerm", "deleteBoostTerm"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -472,7 +477,7 @@ def concrete(path: str, sid: str, device: str) -> str:
     return (path.replace("{sid}", sid).replace("{id}", device).replace("{rid}", "rpt_1")
             .replace("{fid}", "flt_" + "0" * 32).replace("{seq}", "1").replace("{part}", "1").replace("{batch_id}", ulid())
             .replace("{import_id}", "imp_" + "0" * 32).replace("{asset_id}", "ast_" + "0" * 32)
-            .replace("{list_name}", "damage_code").replace("{code}", "probe"))
+            .replace("{list_name}", "damage_code").replace("{code}", "probe").replace("{term}", "probe"))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -484,7 +489,9 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "putDataImportFile", "listAssets", "getAssetCoverage", "getAsset",
                                          "listAssetFaults", "listCriticalLoads", "getSetupList", "putSetupListItem",
                                          "listMaterials", "putMaterial", "uploadMaterials", "listTemplates",
-                                         "getTemplate", "saveTemplate", "getCatalogue"}
+                                         "getTemplate", "saveTemplate", "getCatalogue", "putTranscriptCorrection",
+                                         "getTranscriptCorrection", "listAccuracyReports", "runAccuracyReport",
+                                         "listBoostTerms", "putBoostTerm", "deleteBoostTerm"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

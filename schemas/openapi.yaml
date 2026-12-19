@@ -42,6 +42,7 @@ tags:
   - name: imports
   - name: assets
   - name: setup
+  - name: accuracy
 
 paths:
   /sessions/{sid}:
@@ -1546,6 +1547,180 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /sessions/{sid}/transcript-correction:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    put:
+      operationId: putTranscriptCorrection
+      security:
+        - oidc: [read]
+      tags: [accuracy]
+      summary: Say what the worker actually said
+      description: |
+        Plan 2.4. The session's own worker, or a supervisor or admin for anyone's (field workers see only
+        their own sessions). The machine transcript and this text are the pair word error rate is measured
+        on, and what the boost list learns from. A later correction replaces the text. 409
+        `not_transcribed` before speech recognition has run.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [text]
+              properties:
+                text: { type: string, maxLength: 100000 }
+      responses:
+        '200':
+          description: The pair and its word error rate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TranscriptCorrection' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: getTranscriptCorrection
+      security:
+        - oidc: [read]
+      tags: [accuracy]
+      summary: The session's correction, if any
+      responses:
+        '200':
+          description: The pair and its word error rate
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TranscriptCorrection' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /accuracy/reports:
+    get:
+      operationId: listAccuracyReports
+      security:
+        - oidc: [read]
+      tags: [accuracy]
+      summary: Weekly speech recognition accuracy per engine (supervisors, admins, auditors)
+      parameters:
+        - { name: engine, in: query, schema: { type: string, maxLength: 200 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 520, default: 52 } }
+      responses:
+        '200':
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reports]
+                properties:
+                  reports: { type: array, items: { $ref: '#/components/schemas/AccuracyReport' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      operationId: runAccuracyReport
+      security:
+        - oidc: [read]
+      tags: [accuracy]
+      summary: Run the report and refresh the boost list now (admin)
+      description: The weekly job (Mondays 04:00 UTC) does the same for the last 7 days.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                days: { type: integer, minimum: 1, maximum: 366, default: 7 }
+      responses:
+        '200':
+          description: The reports made and the boost terms now learned from corrections
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reports, boost_terms]
+                properties:
+                  reports: { type: array, items: { $ref: '#/components/schemas/AccuracyReport' } }
+                  boost_terms: { type: array, items: { type: string } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/boost-terms:
+    get:
+      operationId: listBoostTerms
+      security:
+        - oidc: [read]
+      tags: [setup, accuracy]
+      summary: Words speech recognition favours
+      description: |
+        `manual` terms an admin added, and `correction` terms the weekly accuracy run learned from
+        corrections (rebuilt each run). The org's lists (hazard types, materials, circuits) are boosted too.
+      responses:
+        '200':
+          description: Heaviest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [terms]
+                properties:
+                  terms: { type: array, items: { $ref: '#/components/schemas/BoostTerm' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /setup/boost-terms/{term}:
+    parameters:
+      - { name: term, in: path, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+    put:
+      operationId: putBoostTerm
+      security:
+        - oidc: [read]
+      tags: [setup, accuracy]
+      summary: Add or reweigh a manual term (admin); stored lower case
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                weight: { type: integer, minimum: 1, maximum: 1000, default: 1 }
+      responses:
+        '200':
+          description: The term
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BoostTerm' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteBoostTerm
+      security:
+        - oidc: [read]
+      tags: [setup, accuracy]
+      summary: Remove a term (admin)
+      responses:
+        '204':
+          description: Removed
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -2329,6 +2504,51 @@ components:
               row: { type: integer, minimum: 2 }
               code: { type: [string, 'null'] }
               reason: { type: string }
+
+    TranscriptCorrection:
+      type: object
+      required: [session_id, engine, machine, corrected, errors, ref_words, wer, corrected_by, updated_at]
+      properties:
+        session_id: { type: string }
+        engine: { type: string }
+        machine: { type: string, description: What speech recognition heard }
+        corrected: { type: string }
+        errors: { type: integer, minimum: 0 }
+        ref_words: { type: integer, minimum: 0 }
+        wer: { type: [number, 'null'], minimum: 0 }
+        corrected_by: { type: string }
+        updated_at: { type: string, format: date-time }
+
+    AccuracyReport:
+      type: object
+      required: [id, period_from, period_until, engine, sessions, ref_words, errors, wer, top_misses, created_at]
+      properties:
+        id: { type: string, pattern: '^acc_[0-9a-f]{32}$' }
+        period_from: { type: string, format: date-time }
+        period_until: { type: string, format: date-time }
+        engine: { type: string }
+        sessions: { type: integer, minimum: 0 }
+        ref_words: { type: integer, minimum: 0 }
+        errors: { type: integer, minimum: 0 }
+        wer: { type: [number, 'null'], minimum: 0 }
+        top_misses:
+          type: array
+          items:
+            type: object
+            required: [word, count]
+            properties:
+              word: { type: string }
+              count: { type: integer, minimum: 1 }
+        created_at: { type: string, format: date-time }
+
+    BoostTerm:
+      type: object
+      required: [term, weight, source, updated_at]
+      properties:
+        term: { type: string }
+        weight: { type: integer, minimum: 1 }
+        source: { enum: [correction, manual] }
+        updated_at: { type: string, format: date-time }
 
     Template:
       type: object

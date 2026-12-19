@@ -73,6 +73,13 @@ EXPECTED = {
     ("get", "/setup/templates/{code}"): "getTemplate",
     ("post", "/setup/templates/{code}"): "saveTemplate",
     ("get", "/setup/catalogue"): "getCatalogue",
+    ("put", "/sessions/{sid}/transcript-correction"): "putTranscriptCorrection",
+    ("get", "/sessions/{sid}/transcript-correction"): "getTranscriptCorrection",
+    ("get", "/accuracy/reports"): "listAccuracyReports",
+    ("post", "/accuracy/reports"): "runAccuracyReport",
+    ("get", "/setup/boost-terms"): "listBoostTerms",
+    ("put", "/setup/boost-terms/{term}"): "putBoostTerm",
+    ("delete", "/setup/boost-terms/{term}"): "deleteBoostTerm",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

@@ -5,8 +5,8 @@ from __future__ import annotations
 import yaml
 from fastapi.routing import APIRoute
 
-from fieldvoice_api import (assets, config, dataimport, devices, events, faults, reports, sessions, setup, support,
-                            telemetry)
+from fieldvoice_api import (accuracy_api, assets, config, dataimport, devices, events, faults, reports, sessions, setup,
+                            support, telemetry)
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import API_PREFIX, PUBLIC_ROUTES, create_app
 from fieldvoice_api.settings import Settings
@@ -36,7 +36,7 @@ def all_routes():
     """The app's own routes plus those of the routers it includes under /api/v1."""
     yield from ((r.path, r) for r in app().routes if isinstance(r, APIRoute))
     for module in (sessions, devices, reports, telemetry, support, faults, events, config, dataimport, assets,
-                   setup):
+                   setup, accuracy_api):
         yield from ((API_PREFIX + r.path, r) for r in module.router.routes)
 
 
