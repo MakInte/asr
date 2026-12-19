@@ -82,6 +82,9 @@ PERMISSIONS: dict[str, Rule] = {
     "guide.manage": Rule(MANAGERS),
     "guest.manage": Rule(MANAGERS),                      # plan 3.7: enrolment codes, storm guests
     "briefing.read": Rule(ALL_ROLES),
+    "triage.read": Rule(OVERSIGHT),                      # plan 4.1, 4.5: the queue and priority scores
+    "patrol.read": Rule(ALL_ROLES),                      # plan 4.3, 4.8
+    "patrol.manage": Rule(MANAGERS),
 }
 
 
