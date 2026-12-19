@@ -47,6 +47,26 @@ ESTIMATE_LABEL = ("Estimate: latest imported customer counts of the assets with 
                   "outage management system; faults with no asset are not counted.")
 
 
+# A storm's reports: those made in its time window (reports carry no storm id), less any tied to an
+# exercise storm's fault when the storm itself is real (plan 6.8). Parameters: storm_params().
+STORM_REPORTS = """r.created_at >= %(start)s AND (%(end)s::timestamptz IS NULL OR r.created_at <= %(end)s)
+  AND (%(exercise)s OR NOT EXISTS (SELECT 1 FROM app.hazard_flag f JOIN app.storm_event s ON s.id = f.storm_event_id
+                                   WHERE f.report_id = r.id AND s.exercise))"""
+
+
+def storm_params(storm: dict) -> dict:
+    return {"start": storm["started_at"], "end": storm["ended_at"], "exercise": storm["exercise"]}
+
+
+async def load_storm(conn, storm_id: str) -> dict:
+    storm = await (await conn.execute(
+        "SELECT id, name, status, exercise, started_at, ended_at FROM app.storm_event WHERE id = %s",
+        (storm_id,))).fetchone()
+    if storm is None:
+        raise not_found("no such storm event")
+    return storm
+
+
 def _iso(v: datetime | None) -> str | None:
     return v.astimezone(timezone.utc).isoformat().replace("+00:00", "Z") if v else None
 
@@ -156,11 +176,7 @@ async def storm_kpis(storm_id: Annotated[str, Path(pattern=STM)], request: Reque
                      p: Principal = Depends(permit("kpi.read")),
                      as_of: Annotated[datetime | None, Query()] = None) -> dict[str, Any]:
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
-        storm = await (await conn.execute(
-            "SELECT id, name, status, exercise, started_at, ended_at FROM app.storm_event WHERE id = %s",
-            (storm_id,))).fetchone()
-        if storm is None:
-            raise not_found("no such storm event")
+        storm = await load_storm(conn, storm_id)
         now = (await (await conn.execute("SELECT now() AS t")).fetchone())["t"]   # the clock the rows use
         moment = as_of or min(now, storm["ended_at"] or now)
         if moment.tzinfo is None:
@@ -175,12 +191,8 @@ async def storm_kpis(storm_id: Annotated[str, Path(pattern=STM)], request: Reque
         work_orders = await (await conn.execute(
             "SELECT status, created_at FROM app.work_order WHERE storm_event_id = %s", (storm_id,))).fetchall()
         reports = await (await conn.execute(
-            """SELECT r.review_state, r.urgent, r.created_at FROM app.report r
-               WHERE r.created_at >= %(start)s AND (%(end)s::timestamptz IS NULL OR r.created_at <= %(end)s)
-                 AND (%(exercise)s OR NOT EXISTS (
-                       SELECT 1 FROM app.hazard_flag f JOIN app.storm_event s ON s.id = f.storm_event_id
-                       WHERE f.report_id = r.id AND s.exercise))""",
-            {"start": storm["started_at"], "end": storm["ended_at"], "exercise": storm["exercise"]})).fetchall()
+            f"SELECT r.review_state, r.urgent, r.created_at FROM app.report r WHERE {STORM_REPORTS}",
+            storm_params(storm))).fetchall()
         assets = {r["id"]: {"customers": r["customers"], "as_of": r["as_of"], "ancestors": r["ancestors"]}
                   for r in await (await conn.execute(
                       """WITH RECURSIVE up AS (
