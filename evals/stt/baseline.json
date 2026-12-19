@@ -1,0 +1,78 @@
+{
+  "set": "set.jsonl",
+  "set_sha256": "7a5325002686bbbadf13a122526e6062e1f9288b389d9ee872e654e8f2086f97",
+  "engine": "sherpa-onnx:sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8",
+  "mode": "online",
+  "hotwords": 18,
+  "clips": 10,
+  "ref_words": 133,
+  "errors": 31,
+  "wer": 0.2331,
+  "audio_s": 44.4,
+  "decode_s": 1.62,
+  "real_time_factor": 0.037,
+  "machine": "Darwin arm64, CPU, 2 threads",
+  "measured_at": "2026-12-19",
+  "per_clip": [
+    {
+      "id": "01",
+      "errors": 1,
+      "ref_words": 15,
+      "hypothesis": "pole p one zero zero one is leaning toward the road we need to crossarms"
+    },
+    {
+      "id": "02",
+      "errors": 1,
+      "ref_words": 12,
+      "hypothesis": "wire down on circuit eleven near the substation that is still energized"
+    },
+    {
+      "id": "03",
+      "errors": 2,
+      "ref_words": 15,
+      "hypothesis": "tree on the line of stand four o two crew is cutting it clear now"
+    },
+    {
+      "id": "04",
+      "errors": 1,
+      "ref_words": 14,
+      "hypothesis": "transformer t x four o four as leaking oil about thirty customers are out"
+    },
+    {
+      "id": "05",
+      "errors": 9,
+      "ref_words": 13,
+      "hypothesis": "at least three years later zinca now tan told t one zero zero two"
+    },
+    {
+      "id": "06",
+      "errors": 6,
+      "ref_words": 13,
+      "hypothesis": "pole at the corridor of maine and fifth three traffic has locked"
+    },
+    {
+      "id": "07",
+      "errors": 1,
+      "ref_words": 12,
+      "hypothesis": "the recloser on circuit twelve trip twice we are patrolling the line"
+    },
+    {
+      "id": "08",
+      "errors": 2,
+      "ref_words": 12,
+      "hypothesis": "sparking that the service dropped on elm street keep the public back"
+    },
+    {
+      "id": "09",
+      "errors": 5,
+      "ref_words": 13,
+      "hypothesis": "swishest double in seven is open and attacked the line is energized"
+    },
+    {
+      "id": "10",
+      "errors": 3,
+      "ref_words": 14,
+      "hypothesis": "for the foot class three pole and two guy wires at this location"
+    }
+  ]
+}

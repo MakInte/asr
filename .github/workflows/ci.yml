@@ -21,6 +21,12 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 tools/check-egress.py
 
+  wer-gate:   # plan 2.4: speech accuracy may not regress by more than 1 point (evals/stt/README.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/wer-gate.py
+
   android:
     runs-on: ubuntu-latest
     defaults:
