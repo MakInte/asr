@@ -30,6 +30,7 @@ class Principal:
     scopes: frozenset[str]
     sub: str
     jkt: str | None = None   # the DPoP key the request proved (T5.2); None for a bearer token
+    gis_key_id: str | None = None   # set when the caller used a GIS key (plan 5.2, giskeys.py), not a token
 
 
 class Database:

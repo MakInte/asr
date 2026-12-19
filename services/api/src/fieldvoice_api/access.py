@@ -94,6 +94,8 @@ PERMISSIONS: dict[str, Rule] = {
     "weather.read": Rule(ALL_ROLES),
     "weather.import": Rule(MANAGERS),                    # weather only from a manual upload
     "customer_count.read": Rule(OVERSIGHT),
+    "gis_key.manage": Rule(OVERSIGHT),                   # plan 5.2: own keys for desktop GIS (OGC API)
+    "gis_key.manage_all": Rule(frozenset({"admin"})),    # see and revoke anyone's
 }
 
 
@@ -133,10 +135,11 @@ async def load(conn, p: Principal) -> Access:
                   tuple(row["territory_ids"]) if row["territory_ids"] is not None else None, row["expires_at"])
 
 
-def permit(action: str, *scopes: str) -> Callable:
+def permit(action: str, *scopes: str, base: Callable | None = None) -> Callable:
     """A route dependency: the caller (as `require`) if their role, work function and assignment allow
-    `action`; 403 otherwise. Rows outside their territories stay invisible to them anyway (RLS)."""
-    base = require(*(scopes or (READ,)))
+    `action`; 403 otherwise. Rows outside their territories stay invisible to them anyway (RLS).
+    `base`: another credential dependency in place of `require` (the OGC routes' `giskeys.gis_or_token`)."""
+    base = base or require(*(scopes or (READ,)))
 
     async def dep(request: Request, p: Principal = Depends(base)) -> Principal:
         if not PERMISSIONS.get(action, Rule(frozenset())).roles & set(p.roles):
