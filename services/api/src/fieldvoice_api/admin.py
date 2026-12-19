@@ -21,6 +21,14 @@
                                                  + Object Lock) if missing; idempotent (FV_S3_* settings)
   fieldvoice-admin integrity SLUG                per device, as JSON: seal seqs never received (gaps),
                                                  discarded seqs, broken hash links, clock flags
+  fieldvoice-admin work-function SLUG CODE NAME…  add or rename a work function (plan 0.5)
+  fieldvoice-admin territory SLUG NAME GEOJSON   add or replace a territory from a GeoJSON file (Polygon,
+                                                 MultiPolygon, Feature or FeatureCollection); prints its id
+  fieldvoice-admin access SLUG KC_SUB FUNCTIONS TERRITORIES [EXPIRES]
+                                                 a user's work functions (comma-separated codes, or -) and
+                                                 territories (names or ids, comma-separated, or `all`);
+                                                 EXPIRES an ISO time for a storm guest. The user must have
+                                                 signed in once
   fieldvoice-admin support-list SLUG [STATUS]    the org's support tickets (T6.21) as JSON, newest first,
                                                  with the logs and queue counts the phone sent
   fieldvoice-admin support-reply TICKET_ID open|answered|closed MESSAGE…
@@ -289,6 +297,84 @@ def audit_anchor(slug: str, objects=None, lock_days: int | None = None, url: str
     return anchor
 
 
+def _url(url: str | None) -> str:
+    return url or os.environ["FV_MIGRATE_DATABASE_URL"]
+
+
+def add_work_function(slug: str, code: str, name: str, url: str | None = None) -> None:
+    with psycopg.connect(_url(url)) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = _org(conn, slug)
+        conn.execute("""INSERT INTO app.work_function (org_id, code, name) VALUES (%s, %s, %s)
+                        ON CONFLICT (org_id, code) DO UPDATE SET name = EXCLUDED.name""", (org, code, name))
+        audit.record_sync(conn, org, operator(), "access.work_function_set", code, {"name": name})
+
+
+def _multipolygon(geojson: dict) -> str:
+    """A GeoJSON geometry, Feature or FeatureCollection of polygons → one MultiPolygon geometry as JSON."""
+    import json
+
+    if geojson.get("type") == "FeatureCollection":
+        geoms = [f["geometry"] for f in geojson["features"]]
+    elif geojson.get("type") == "Feature":
+        geoms = [geojson["geometry"]]
+    else:
+        geoms = [geojson]
+    rings = []
+    for g in geoms:
+        if g["type"] == "Polygon":
+            rings.append(g["coordinates"])
+        elif g["type"] == "MultiPolygon":
+            rings.extend(g["coordinates"])
+        else:
+            raise SystemExit(f"a territory is made of polygons, not {g['type']}")
+    return json.dumps({"type": "MultiPolygon", "coordinates": rings})
+
+
+def add_territory(slug: str, name: str, geojson: dict, url: str | None = None) -> str:
+    """Adds the territory, or replaces the area of the one with that name; returns its id."""
+    with psycopg.connect(_url(url)) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = _org(conn, slug)
+        row = conn.execute(
+            """INSERT INTO app.territory (org_id, name, geom)
+               VALUES (%s, %s, ST_Multi(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(%s), 4326)))::geography)
+               ON CONFLICT (org_id, name) DO UPDATE SET geom = EXCLUDED.geom RETURNING id""",
+            (org, name, _multipolygon(geojson))).fetchone()
+        audit.record_sync(conn, org, operator(), "access.territory_set", row[0], {"name": name})
+        return row[0]
+
+
+def set_access(slug: str, kc_sub: str, functions: list[str], territories: list[str] | None,
+               expires_at: str | None = None, url: str | None = None) -> dict:
+    """Sets a user's work functions and territories (None: all). Names or ids for territories."""
+    with psycopg.connect(_url(url)) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = _org(conn, slug)
+        user = conn.execute("SELECT id FROM app.app_user WHERE org_id = %s AND kc_sub = %s", (org, kc_sub)).fetchone()
+        if user is None:
+            raise SystemExit(f"no user {kc_sub!r} in {slug}: they must sign in once first")
+        known = {r[0] for r in conn.execute("SELECT code FROM app.work_function WHERE org_id = %s", (org,))}
+        if unknown := set(functions) - known:
+            raise SystemExit(f"unknown work functions: {', '.join(sorted(unknown))}")
+        ids = None
+        if territories is not None:
+            rows = conn.execute("SELECT id, name FROM app.territory WHERE org_id = %s", (org,)).fetchall()
+            by = {n: i for i, n in rows} | {i: i for i, _ in rows}
+            if unknown := [t for t in territories if t not in by]:
+                raise SystemExit(f"unknown territories: {', '.join(unknown)}")
+            ids = sorted({by[t] for t in territories})
+        conn.execute(
+            """INSERT INTO app.user_access (org_id, user_id, work_functions, territory_ids, expires_at)
+               VALUES (%s, %s, %s, %s, %s)
+               ON CONFLICT (org_id, user_id) DO UPDATE SET work_functions = EXCLUDED.work_functions,
+                 territory_ids = EXCLUDED.territory_ids, expires_at = EXCLUDED.expires_at, updated_at = now()""",
+            (org, user[0], sorted(set(functions)), ids, expires_at))
+        detail = {"work_functions": sorted(set(functions)), "territory_ids": ids, "expires_at": expires_at}
+        audit.record_sync(conn, org, operator(), "access.user_set", str(user[0]), detail)
+        return detail
+
+
 def integrity(slug: str, url: str | None = None) -> dict:
     """The org's seal sequences, per device registration: what the phones sealed and the server never got
     (`gaps`: below the highest seq seen, so a Session dropped after the last upload shows once the next
@@ -397,6 +483,18 @@ def main(argv: list[str] | None = None) -> int:
     elif args[:1] == ["init-store"] and len(args) == 1:
         made = init_store()
         print(f"created {', '.join(made)}" if made else "buckets ready")
+    elif args[:1] == ["work-function"] and len(args) >= 4:
+        add_work_function(args[1], args[2], " ".join(args[3:]))
+    elif args[:1] == ["territory"] and len(args) == 4:
+        import json
+
+        print(add_territory(args[1], args[2], json.loads(Path(args[3]).read_text())))
+    elif args[:1] == ["access"] and len(args) in (5, 6):
+        import json
+
+        functions = [] if args[3] == "-" else [f for f in args[3].split(",") if f]
+        territories = None if args[4] == "all" else [t for t in args[4].split(",") if t]
+        print(json.dumps(set_access(args[1], args[2], functions, territories, args[5] if len(args) == 6 else None)))
     elif args[:1] == ["support-list"] and len(args) in (2, 3):
         import json
 
