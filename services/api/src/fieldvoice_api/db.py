@@ -6,6 +6,7 @@ connection never carries one org's context into another request.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -64,5 +65,12 @@ class Database:
             owned = await (await conn.execute(
                 "SELECT count(*) AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
                 "WHERE n.nspname = 'app' AND pg_has_role(current_user, c.relowner, 'USAGE')")).fetchone()
+            leakproof = await (await conn.execute(
+                "SELECT proleakproof FROM pg_proc WHERE oid = 'geography_overlaps(geography, geography)'::regprocedure"
+            )).fetchone()
         if r is None or r["rolsuper"] or r["rolbypassrls"] or owned["n"]:
             raise RuntimeError("the api must connect as fv_app: not a superuser, not BYPASSRLS, owning no app.* table")
+        if not leakproof["proleakproof"]:
+            logging.getLogger(__name__).warning(
+                "geography && is not LEAKPROOF, so bbox queries can't use their spatial index under RLS: as the "
+                "superuser run ALTER FUNCTION geography_overlaps(geography, geography) LEAKPROOF (sql/bootstrap.sql)")

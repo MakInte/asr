@@ -111,9 +111,10 @@ def bootstrap(super_url: str) -> None:
     sql = (ROOT / "sql" / "bootstrap.sql").read_text()
     sql = sql.replace(":'pw_mig'", f"'{MIG_PW}'").replace(":'pw_app'", f"'{APP_PW}'")
     with psycopg.connect(super_url, autocommit=True) as conn:
-        if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'fv_app'").fetchone():
-            return  # already bootstrapped (reused CI database)
-        conn.execute(sql)
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'fv_app'").fetchone():
+            conn.execute(sql)
+        # A reused database may predate this line of bootstrap.sql.
+        conn.execute("ALTER FUNCTION geography_overlaps(geography, geography) LEAKPROOF")
 
 
 @pytest.fixture(scope="session")

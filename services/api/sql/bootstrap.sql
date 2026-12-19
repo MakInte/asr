@@ -9,6 +9,11 @@ CREATE ROLE fv_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHER
                    PASSWORD :'pw_app';                          -- api; never an owner, always under RLS
 
 CREATE EXTENSION IF NOT EXISTS postgis;
+-- Under RLS, Postgres uses a qual as an index condition only if its function is LEAKPROOF; PostGIS doesn't mark
+-- `&&` so, and every bbox query (map tiles, ?bbox= lists) then reads the org's whole table. The overlap test only
+-- compares two boxes and the API, not the caller, writes the SQL, so it can't be used to probe hidden rows.
+-- Re-run after `ALTER EXTENSION postgis UPDATE`, which can reset it (the api warns at start if it is off).
+ALTER FUNCTION geography_overlaps(geography, geography) LEAKPROOF;
 CREATE SCHEMA app AUTHORIZATION fv_owner;
 CREATE SCHEMA jobs AUTHORIZATION fv_owner;                      -- the job queue (migration 0017)
 GRANT USAGE ON SCHEMA app TO fv_app;

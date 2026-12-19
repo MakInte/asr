@@ -189,3 +189,14 @@ def test_basemap_is_a_local_file_read_in_ranges(pg, store, pushes, org_w, tmp_pa
         r = c.get("/api/v1/basemap.pmtiles", headers={**worker.read, "Range": "bytes=0-6"})
         assert (r.status_code, r.content) == (206, b"PMTiles")
         assert c.get("/api/v1/basemap.pmtiles").status_code == 401
+
+
+def test_bbox_queries_use_the_spatial_index_under_rls(pg, org_w):
+    """`&&` must be LEAKPROOF (sql/bootstrap.sql), or RLS keeps it out of the index and a tile reads the whole org."""
+    import psycopg
+    with psycopg.connect(pg["app"]) as conn:
+        conn.execute("SELECT set_config('app.org_id', %s, true)", (str(org_w),))
+        conn.execute("SET LOCAL enable_seqscan = off")
+        plan = "\n".join(r[0] for r in conn.execute(
+            "EXPLAIN SELECT id FROM app.asset WHERE geom && ST_MakeEnvelope(-97, 32, -96, 33, 4326)::geography"))
+    assert "asset_geom" in plan, plan
