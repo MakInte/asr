@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import time
 import uuid
 from contextlib import contextmanager
 
@@ -73,6 +75,16 @@ def seeded(client, stub_client, pg, tmp_path_factory):
             "hazard_type": "flooding", "severity": "low", "point": {"type": "Point", "coordinates": [-100.5, 35.5]},
             "confirm_new": True})
         assert r.status_code == 201, r.text
+        # work_function, territory, user_access (0.5); config_key, config_layer (0.6) through the admin CLI
+        slug = f"org-{org.lower()}"
+        admin.add_work_function(slug, "line", "Line crew", url=pg["migrate"])
+        admin.add_territory(slug, "Everywhere", {"type": "Polygon", "coordinates": [
+            [[-179, -89], [179, -89], [179, 89], [-179, 89], [-179, -89]]]}, url=pg["migrate"])
+        admin.set_access(slug, c.sub, ["line"], None, url=pg["migrate"])
+        pem = str(keys / f"{org}-config.pem")
+        admin.add_config_key(slug, json.dumps(admin.config_keygen(pem)), url=pg["migrate"])
+        admin.config_import(slug, admin.config_sign(pem, slug, "tenant", "", int(time.time()),
+                                                    {"alert_radius_mi": 2}, url=pg["migrate"]), url=pg["migrate"])
         out[org] = uuid.UUID(pg["orgs"][org])
     return out
 
