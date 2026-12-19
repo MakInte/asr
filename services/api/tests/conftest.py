@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import time
 import uuid
+from collections.abc import Mapping
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -36,12 +37,14 @@ from fieldvoice_api.main import create_app
 from fieldvoice_api.push import RecordingPushSender
 from fieldvoice_api.settings import Settings
 from fieldvoice_api.signing import MANIFEST_TYP, RECEIPT_TYP, public_key_of, sign_jws, verify_jws
-from fieldvoice_api.store import MemoryStore
+from fieldvoice_api.store import MemoryStore, S3Store, ensure_buckets, s3_client
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS = ROOT.parents[1] / "schemas"
 EXAMPLE = next((SCHEMAS / "examples").glob("session-*"))
 PG_IMAGE = "postgis/postgis:18-3.7"  # amd64 only; runs emulated on Apple silicon
+SEAWEED_IMAGE = "chrislusf/seaweedfs:4.56"  # the version deploy/docker-compose.yml runs
+S3_KEY, S3_SECRET = "fvtestkey", "fv-test-secret-key"
 ISSUER = "https://idp.test/auth/realms/fieldvoice"
 AUDIENCE = "fieldvoice-api"
 APP_PW, MIG_PW = "app-test-pw", "mig-test-pw"
@@ -313,7 +316,74 @@ def make_settings(pg, **kw) -> Settings:
 
 
 @pytest.fixture(scope="session")
-def store():
+def seaweed():
+    """A throwaway SeaweedFS (S3 API) started with the Docker CLI: an S3 client with both buckets made by
+    `ensure_buckets`, and their names. Skips without Docker."""
+    why = _docker_ok()
+    if why:
+        pytest.skip(f"no SeaweedFS for S3 tests: start Docker ({why})")
+    name = f"fv-s3-test-{uuid.uuid4().hex[:8]}"
+    config = json.dumps({"identities": [{"name": "fv-api", "credentials": [{"accessKey": S3_KEY, "secretKey": S3_SECRET}],
+                                         "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]})
+    # The config is written inside the container: no bind mount, so it works wherever Docker runs.
+    subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "-e", f"S3_CONFIG={config}", "-e", "GOMEMLIMIT=256MiB",
+                    "-p", "127.0.0.1::8333",
+                    "--entrypoint", "sh", SEAWEED_IMAGE, "-c",
+                    'printf "%s" "$S3_CONFIG" > /tmp/s3.json && exec /entrypoint.sh server -dir=/data -s3 '
+                    "-s3.config=/tmp/s3.json -master.volumeSizeLimitMB=64 -volume.max=20"],
+                   check=True, capture_output=True, timeout=300)
+    try:
+        port = subprocess.run(["docker", "port", name, "8333/tcp"], check=True, capture_output=True, text=True,
+                              timeout=30).stdout.strip().splitlines()[0].rsplit(":", 1)[1]
+        client = s3_client(f"http://127.0.0.1:{port}", "us-east-1", S3_KEY, S3_SECRET)
+        deadline = time.monotonic() + 90
+        while True:
+            try:
+                ensure_buckets(client, "fv-audio", "fv-evidence")
+                break
+            except Exception:  # noqa: BLE001 - not up yet
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+        yield {"client": client, "bucket": "fv-audio", "evidence": "fv-evidence", "container": name}
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=60)
+
+
+class _BucketView(Mapping):
+    """`MemoryStore.objects` for a real bucket, read live: the tests that look at stored objects run unchanged."""
+
+    def __init__(self, client, bucket: str) -> None:
+        self.client, self.bucket = client, bucket
+
+    def __iter__(self):
+        for page in self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket):
+            yield from (o["Key"] for o in page.get("Contents", []))
+
+    def __len__(self) -> int:
+        return sum(1 for _ in self)
+
+    def __getitem__(self, key: str) -> bytes:
+        try:
+            return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+        except self.client.exceptions.NoSuchKey:
+            raise KeyError(key) from None
+
+
+class SeaweedStore(S3Store):
+    @property
+    def objects(self) -> Mapping[str, bytes]:
+        return _BucketView(self.client, self.bucket)
+
+
+@pytest.fixture(scope="session")
+def store(request):
+    """The store every app fixture shares: in memory, or with `FV_TEST_STORE=seaweedfs` the real S3 API of a
+    SeaweedFS container, so the upload tests run against the store Compose ships (plan phase 0.1)."""
+    if os.environ.get("FV_TEST_STORE") == "seaweedfs":
+        s3 = request.getfixturevalue("seaweed")
+        return SeaweedStore(s3["bucket"], endpoint=None, region="us-east-1", access_key_id=None,
+                       secret_access_key=None, client=s3["client"])
     return MemoryStore()
 
 
