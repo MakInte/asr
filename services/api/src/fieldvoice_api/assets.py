@@ -146,7 +146,15 @@ async def get_asset(asset_id: str, request: Request, p: Principal = Depends(perm
         children = await (await conn.execute(
             "SELECT count(*) AS n FROM app.asset WHERE org_id = %s AND parent_id = %s AND retired_at IS NULL",
             (p.org_id, asset_id))).fetchone()
-    return {**feature(row), "parent": parent, "children": children["n"]}
+        customers = await (await conn.execute(
+            "SELECT customers AS count, as_of, source FROM app.customer_count WHERE org_id = %s AND asset_id = %s",
+            (p.org_id, asset_id))).fetchone()
+        below = await (await conn.execute(
+            """SELECT sum(c.customers) AS n FROM app.asset_subtree(%s) s
+               JOIN app.customer_count c ON c.org_id = %s AND c.asset_id = s.id WHERE s.depth > 0""",
+            (asset_id, p.org_id))).fetchone()
+    return {**feature(row), "parent": parent, "children": children["n"], "customers": customers,
+            "customers_below": below["n"]}
 
 
 @router.get("/assets/{asset_id}/faults", operation_id="listAssetFaults")
@@ -156,3 +164,40 @@ async def asset_faults(asset_id: str, request: Request, p: Principal = Depends(p
         await _asset(conn, p, asset_id)
         rows = await open_faults_under(conn, asset_id)
     return {"faults": rows}
+
+
+# ---- critical loads (plan 1.5) ------------------------------------------------------------------------------
+
+@router.get("/critical-loads", operation_id="listCriticalLoads")
+async def list_critical_loads(request: Request, p: Principal = Depends(permit("critical_load.read")),
+                              bbox: str | None = None, category: str | None = None,
+                              limit: int = Query(1000, ge=1, le=5000), after: str | None = None):
+    """Hospitals, water plants, emergency services and the utility's critical customers, as GeoJSON, each
+    with its source and date (and the pack it came in). Residential critical-care rows (`restricted`) are
+    returned only to supervisors, admins and auditors: the database never shows them to anyone else."""
+    box = parse_bbox(bbox)
+    sql = """SELECT c.id, c.category, c.name, c.restricted, c.source, c.source_date, c.asset_id,
+                    ST_AsGeoJSON(c.geom, 7)::jsonb AS geometry, i.pack
+             FROM app.critical_load c
+             LEFT JOIN app.data_import i ON i.org_id = c.org_id AND i.id = c.import_id
+             WHERE c.org_id = %(org)s"""
+    args: dict = {"org": p.org_id, "limit": limit}
+    if box:
+        sql += " AND ST_Intersects(c.geom, ST_MakeEnvelope(%(x1)s, %(y1)s, %(x2)s, %(y2)s, 4326)::geography)"
+        args |= dict(zip(("x1", "y1", "x2", "y2"), box, strict=True))
+    if category:
+        sql += " AND c.category = %(category)s"
+        args["category"] = category
+    if after:
+        sql += " AND c.id > %(after)s"
+        args["after"] = after
+    sql += " ORDER BY c.id LIMIT %(limit)s"
+    async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+        rows = await (await conn.execute(sql, args)).fetchall()
+    features = [{"type": "Feature", "id": r["id"], "geometry": r["geometry"], "properties": {
+        "category": r["category"], "name": r["name"], "restricted": r["restricted"], "source": r["source"],
+        "source_date": r["source_date"], "asset_id": r["asset_id"],
+        "pack": None if r["pack"] is None else {k: r["pack"].get(k) for k in
+                                                 ("pack", "version", "title", "source", "licence")}}}
+        for r in rows]
+    return {"type": "FeatureCollection", "features": features, "next": rows[-1]["id"] if len(rows) == limit else None}

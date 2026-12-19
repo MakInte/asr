@@ -54,7 +54,8 @@ PERMISSIONS: dict[str, Rule] = {
     "events.dashboard": Rule(OVERSIGHT),
     "access.manage": Rule(frozenset({"admin"})),
     "data.import": Rule(frozenset({"admin"})),
-    "asset.read": Rule(ALL_ROLES),         # asset registers, customer counts, critical loads
+    "asset.read": Rule(ALL_ROLES),
+    "critical_load.read": Rule(ALL_ROLES),               # restricted rows: RLS, migration 0020         # asset registers, customer counts, critical loads
 }
 
 
