@@ -371,3 +371,20 @@ def test_when_attestation_isnt_required_a_failure_is_recorded_not_refused(client
     assert r.status_code == 201
     _, status_, att = device_row(superuser, install)
     assert status_ == "failed" and att == {"verdict": {"ok": False, "code": "missing", "detail": "no attestation_chain"}}
+
+
+def test_the_status_list_comes_from_an_imported_file_or_is_off(tmp_path, caplog):
+    """No outbound calls by default (plan §1 C): Google's list is a file an admin copies in, re-read when
+    the cache expires; with no file and no explicit URL, revocation checking is off and says so."""
+    from fieldvoice_api.attestation import StaticRevocationList, revocation_list
+    from fieldvoice_api.settings import Settings
+
+    assert Settings(receipt_key_secret="x").attestation_status_url is None
+    path = tmp_path / "status.json"
+    path.write_text(json.dumps({"entries": {"ABC123": {"status": "REVOKED"}}}))
+    rl = revocation_list(str(path), None)
+    assert rl.entries() == {"abc123": {"status": "REVOKED"}}
+    with caplog.at_level("WARNING"):
+        off = revocation_list(None, None)
+    assert isinstance(off, StaticRevocationList) and off.entries() == {}
+    assert "revocation checking is off" in caplog.text

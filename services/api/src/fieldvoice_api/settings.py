@@ -43,7 +43,9 @@ class Settings(BaseSettings):
     attestation_allow_software: bool = False
     attestation_apps: str = ""
     attestation_challenge_ttl_s: int = 86400
-    attestation_status_url: str = "https://android.googleapis.com/attestation/status"
+    # No outbound calls by default (plan §1 C): an imported copy of Google's status list, or none (off).
+    attestation_status_file: str | None = None
+    attestation_status_url: str | None = None   # opt-in fetch, for a deployment allowed to reach Google
 
     # Signed receipts (T5.4). Each org's receipt keys are derived from this secret (signing.py): it must be
     # shared by every replica and never change, or receipts stop verifying on the phones that pinned the keys.

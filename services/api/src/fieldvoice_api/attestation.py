@@ -50,7 +50,6 @@ KEY_DESCRIPTION_OID = x509.ObjectIdentifier("1.3.6.1.4.1.11129.2.1.17")
 SECURITY_LEVELS = {0: "Software", 1: "TrustedEnvironment", 2: "StrongBox"}
 BOOT_STATES = {0: "Verified", 1: "SelfSigned", 2: "Unverified", 3: "Failed"}
 ORIGIN_GENERATED = 0
-STATUS_URL = "https://android.googleapis.com/attestation/status"
 
 # AuthorizationList tags used here (AOSP attestation schema).
 TAG_ORIGIN, TAG_ROOT_OF_TRUST, TAG_OS_VERSION, TAG_OS_PATCH, TAG_APP_ID = 702, 704, 705, 706, 709
@@ -257,7 +256,7 @@ class RevocationList:
     """Google's attestation status list, fetched and cached. A failed refresh keeps using the last good copy
     for up to `max_stale` seconds; with none, verification can't finish (the caller answers 503)."""
 
-    def __init__(self, url: str = STATUS_URL, ttl: int = 3600, max_stale: int = 86400,
+    def __init__(self, url: str = "", ttl: int = 3600, max_stale: int = 86400,
                  fetch: Callable[[str], bytes] | None = None, clock: Callable[[], float] = time.monotonic) -> None:
         self.url, self.ttl, self.max_stale, self.clock = url, ttl, max_stale, clock
         self.fetch = fetch or self._http_get
@@ -285,6 +284,24 @@ class RevocationList:
                     raise StatusUnavailable(f"attestation status list unavailable: {e}") from e
                 log.warning("attestation status refresh failed, using the copy from %.0f s ago: %s", now - self._at, e)
             return self._entries
+
+
+def file_fetch(path: str) -> bytes:
+    """The status list as an admin copied it onto the appliance (offline import)."""
+    with open(path, "rb") as f:
+        return f.read(32 * 1024 * 1024)
+
+
+def revocation_list(status_file: str | None, status_url: str | None) -> RevocationList:
+    """The appliance makes no outbound calls (plan §1 C): Google's status list comes from a file an admin
+    copies in (`FV_ATTESTATION_STATUS_FILE`, re-read hourly), or is off. Fetching it from Google
+    (`FV_ATTESTATION_STATUS_URL`) is an explicit opt-in for a deployment that is allowed to."""
+    if status_file:
+        return RevocationList(status_file, fetch=file_fetch, max_stale=30 * 86400)
+    if status_url:
+        return RevocationList(status_url)
+    log.warning("attestation revocation checking is off: set FV_ATTESTATION_STATUS_FILE to an imported copy")
+    return StaticRevocationList()
 
 
 class StaticRevocationList(RevocationList):

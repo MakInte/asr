@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import assets, config, dataimport, devices, events, faults, reports, sessions, setup, support, telemetry
-from .attestation import Attestor, Challenges, RevocationList, parse_apps
+from .attestation import Attestor, Challenges, parse_apps, revocation_list
 from .auth import JwksKeySource, KeySource, Verifier
 from .db import Database
 from .dpop import DpopChecker
@@ -70,7 +70,8 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
     app.state.attestor = attestor or Attestor(
         challenges=Challenges(settings.dpop_nonce_secret.encode() if settings.dpop_nonce_secret else None,
                               settings.attestation_challenge_ttl_s),
-        status=RevocationList(settings.attestation_status_url), apps=parse_apps(settings.attestation_apps),
+        status=revocation_list(settings.attestation_status_file, settings.attestation_status_url),
+        apps=parse_apps(settings.attestation_apps),
         allow_software=settings.attestation_allow_software)
     if not settings.receipt_key_secret:
         raise RuntimeError("FV_RECEIPT_KEY_SECRET is required: it derives the orgs' receipt-signing keys (T5.4)")
