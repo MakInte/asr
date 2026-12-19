@@ -133,6 +133,18 @@ def seed_core_entities(pg, org, kc_sub):
           "VALUES (%s, %s, 1200, '2026-12-01', 'cis') RETURNING 1", circuit)
         q("INSERT INTO app.entity_revision (org_id, entity, entity_id, version, actor, changes) "
           "VALUES (%s, 'work_order', %s, 1, %s, '{}') RETURNING 1", wo, user)
+        # The speech pipeline (0025) and the accuracy loop (0026), on one of the org's sessions
+        sid = su.execute("SELECT id FROM app.session WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
+        q("INSERT INTO app.session_transcript (org_id, session_id, engine, body, text, audio_ms) VALUES "
+          "(%s, %s, 'test', '{}', 'pole down', 1000) ON CONFLICT DO NOTHING RETURNING 1", sid)
+        q("INSERT INTO app.pipeline_run (org_id, session_id, stage, engine, elapsed_ms, ok) "
+          "VALUES (%s, %s, 'stt', 'test', 5, true) RETURNING 1", sid)
+        q("INSERT INTO app.transcript_correction (org_id, session_id, engine, machine, corrected, corrected_by) "
+          "VALUES (%s, %s, 'test', 'pole town', 'pole down', %s) ON CONFLICT DO NOTHING RETURNING 1", sid, user)
+        q("INSERT INTO app.boost_term (org_id, term, source) VALUES (%s, 'crossarm', 'manual') "
+          "ON CONFLICT DO NOTHING RETURNING 1")
+        q("INSERT INTO app.accuracy_report (org_id, period_start, period_end, engine, sessions, ref_words, errors, wer) "
+          "VALUES (%s, now() - interval '7 days', now(), %s, 1, 2, 1, 0.5) RETURNING 1", f"test-{uuid.uuid4()}")
 
 
 @pytest.fixture
