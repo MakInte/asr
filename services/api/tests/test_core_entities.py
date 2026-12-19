@@ -103,8 +103,8 @@ def test_restricted_critical_loads_are_hidden_from_field_roles(pg, org, su):
 def test_sign_offs_and_revisions_cannot_be_changed(pg, org, su):
     flag = fault(su, org, None)
     with as_app(pg, org) as conn:
-        sid = conn.execute("INSERT INTO app.sign_off (org_id, kind, flag_id, signer, signer_name, request_sha256) "
-                           "VALUES (%s, 'safe_to_reenergize', %s, %s, 'G One', %s) RETURNING id",
+        sid = conn.execute("INSERT INTO app.sign_off (org_id, kind, flag_id, signer, signer_name, request_sha256, geom) "
+                           "VALUES (%s, 'safe_to_reenergize', %s, %s, 'G One', %s, 'SRID=4326;POINT(-90 40)') RETURNING id",
                            (org["id"], flag, org["user"], SHA)).fetchone()[0]
         conn.execute("INSERT INTO app.entity_revision (org_id, entity, entity_id, version, actor, changes) "
                      "VALUES (%s, 'work_order', 'wo_x', 1, %s, '{}')", (org["id"], org["user"]))
