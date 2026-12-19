@@ -88,6 +88,10 @@ PERMISSIONS: dict[str, Rule] = {
     "report.read": Rule(ALL_ROLES),                      # plan 4.2: field workers see their own (RLS)
     "audio.play": Rule(OVERSIGHT),                       # plan 4.2: every playback is audited
     "kpi.read": Rule(OVERSIGHT),                         # plan 4.7, 4.8: storm KPIs, roll-ups, fleet health
+    "layer.read": Rule(ALL_ROLES),                       # plan 4.6: the map's layer catalogue
+    "weather.read": Rule(ALL_ROLES),
+    "weather.import": Rule(MANAGERS),                    # weather only from a manual upload
+    "customer_count.read": Rule(OVERSIGHT),
 }
 
 

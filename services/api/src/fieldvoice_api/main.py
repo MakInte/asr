@@ -12,8 +12,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (accuracy_api, assets, config, crewalerts, dataimport, devices, events, faults, fleet, guides, kpis,
-               materialuse, mutualaid, operations, patrol, photos, reports, reportview, sessions, setup, signoffs,
-               support, telemetry, triage)
+               layers, materialuse, mutualaid, operations, patrol, photos, reports, reportview, sessions, setup,
+               signoffs, support, telemetry, triage)
 from .guests import GuestAccounts
 from .guests import from_settings as guest_accounts
 from .attestation import Attestor, Challenges, parse_apps, revocation_list
@@ -130,7 +130,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
 
     for module in (sessions, devices, reports, telemetry, support, faults, events, config, dataimport, assets, setup,
                    accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid, triage, patrol,
-                   reportview, kpis, materialuse, fleet):
+                   reportview, kpis, materialuse, fleet, layers):
         app.include_router(module.router, prefix=API_PREFIX)
     return app
 
