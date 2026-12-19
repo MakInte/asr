@@ -466,7 +466,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
     assert set(READ_ONLY_OPERATIONS) == {"getSession", "getSessionResult", "registerDevice", "putPushToken",
                                          "confirmReport", "reviseReport", "postSupportTicket", "listSupportTickets",
                                          "createHazardFlag", "listHazardFlags", "getHazardFlag",
-                                         "transitionHazardFlag", "streamDeviceEvents", "streamDashboardEvents"}
+                                         "transitionHazardFlag", "streamDeviceEvents", "streamDashboardEvents",
+                                         "getConfig"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

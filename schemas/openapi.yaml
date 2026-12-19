@@ -38,6 +38,7 @@ tags:
   - name: support
   - name: faults
   - name: events
+  - name: config
 
 paths:
   /sessions/{sid}:
@@ -996,6 +997,30 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /config:
+    get:
+      operationId: getConfig
+      security:
+        - oidc: [read]
+      tags: [config]
+      summary: The caller's effective settings, signed
+      description: |
+        Plan phase 0.6 (SRV-CFG-1..3). The platform defaults, then the org's tenant layer, the caller's
+        work-function layers, their user layer and their device's layer (the device enrolled with the
+        DPoP key of the call), each newest version, merged so that no lower layer loosens a setting an upper
+        one made stricter. `sources` says which layer set each value. `jws` is `{org_id, user_id,
+        device_id, issued_at, settings}` signed with the org's receipt key (typ `fv-config-effective+jws`):
+        the phone checks it against the key it pinned at enrolment before using the settings.
+      responses:
+        '200':
+          description: The effective settings
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EffectiveConfig' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -1444,6 +1469,24 @@ components:
       properties:
         t: { const: sync }
         v: { const: "1" }
+
+    EffectiveConfig:
+      type: object
+      required: [org_id, user_id, device_id, issued_at, settings, sources, jws]
+      properties:
+        org_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        device_id: { type: [string, 'null'], format: uuid }
+        issued_at: { type: string, format: date-time }
+        settings:
+          type: object
+          description: Setting name to value; the names and ranges are services/api config.SETTINGS.
+          additionalProperties: { type: [number, boolean] }
+        sources:
+          type: object
+          description: "Setting name to the layer that set it: platform, tenant, work_function:CODE, user:ID, device:ID."
+          additionalProperties: { type: string }
+        jws: { type: string }
 
     StreamEvent:
       type: object
