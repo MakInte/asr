@@ -94,6 +94,11 @@ jobs:
         env:
           FV_TEST_PG_URL: postgresql://postgres:postgres@localhost:5432/fieldvoice
         run: uv run --locked pytest -q
+      - name: Upload and store tests against SeaweedFS (plan phase 0.1; the fixture starts it with Docker)
+        env:
+          FV_TEST_PG_URL: postgresql://postgres:postgres@localhost:5432/fieldvoice
+          FV_TEST_STORE: seaweedfs
+        run: uv run --locked pytest -q tests/test_object_store.py tests/test_api.py tests/test_hardened_upload.py tests/test_discard.py tests/test_audit.py
       - name: Compose file is valid
         working-directory: deploy
         run: cp .env.example .env && docker compose config --quiet
