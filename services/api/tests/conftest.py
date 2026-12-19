@@ -36,7 +36,7 @@ from fieldvoice_api.dpop import ath, b64u, jwk_thumbprint
 from fieldvoice_api.main import create_app
 from fieldvoice_api.push import RecordingPushSender
 from fieldvoice_api.settings import Settings
-from fieldvoice_api.signing import MANIFEST_TYP, RECEIPT_TYP, public_key_of, sign_jws, verify_jws
+from fieldvoice_api.signing import MANIFEST_TYP, PHOTO_TYP, RECEIPT_TYP, public_key_of, sign_jws, verify_jws
 from fieldvoice_api.store import MemoryStore, S3Store, ensure_buckets, s3_client
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,8 +183,9 @@ ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-
               "E": {"org-e": {"id": "kc-org-e"}},  # seeded by test_audit, which tampers with its chain  # seeded by test_dpop with no settings at all
               "F": {"org-f": {"id": "kc-org-f"}},  # seeded by test_config, which changes its settings
               "G": {"org-g": {"id": "kc-org-g"}},  # seeded by test_crewalerts: field operations (plan 3)
-              "P": {"org-p": {"id": "kc-org-p"}},
-              "W": {"org-w": {"id": "kc-org-w"}},  # seeded by test_operations: storms, crews, work orders  # seeded by test_pipeline, with its own lists
+              "H": {"org-h": {"id": "kc-org-h"}},  # seeded by test_photos, which turns after_photo_required off
+              "P": {"org-p": {"id": "kc-org-p"}},  # seeded by test_pipeline, with its own lists
+              "W": {"org-w": {"id": "kc-org-w"}},  # seeded by test_operations: storms, crews, work orders
               "R": {"org-r": {"id": "kc-org-r"}},  # seeded by test_signing, which rotates its receipt key
               "U": {"org-u": {"id": "kc-org-u"}}, "V": {"org-v": {"id": "kc-org-v"}}}  # test_signing's upload keys
 
@@ -248,6 +249,10 @@ class DpopKey:
         r, s = decode_dss_signature(self.priv.sign(signing.encode(), ec.ECDSA(hashes.SHA256())))
         return f"{signing}.{b64u(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))}"
 
+    def sign_photo(self, manifest: dict) -> str:
+        """The phone's detached JWS over a photo manifest's JCS bytes (plan 3.4)."""
+        return sign_jws(self.priv, {"typ": PHOTO_TYP}, jcs(manifest), detached=True)
+
     def sign_manifest(self, manifest: dict) -> str:
         """The phone's detached JWS over the manifest's JCS bytes (T5.4)."""
         return sign_jws(self.priv, {"typ": MANIFEST_TYP}, jcs(manifest), detached=True)
@@ -304,6 +309,27 @@ def ulid() -> str:
     return "0" + "".join(secrets.choice(_CROCKFORD) for _ in range(25))
 
 
+def jpeg(extra: bytes = b"") -> bytes:
+    """Bytes that start and end like a JPEG; unique per call. [extra] goes in an APP1 (EXIF) segment."""
+    app1 = b"\xff\xe1" + (len(extra) + 8).to_bytes(2, "big") + b"Exif\x00\x00" + extra if extra else b""
+    return b"\xff\xd8\xff\xe0\x00\x10JFIF\x00" + app1 + os.urandom(64) + b"\xff\xd9"
+
+
+def photo_put(c: Caller, device: str, data: bytes | None = None, *, photo_id: str | None = None,
+              where=(-100.0, 40.0), taken_ms: int | None = None, headers: dict | None = None, **fields):
+    """PUT one photo with a manifest signed by the caller's device key; the response."""
+    data = jpeg() if data is None else data
+    photo_id = photo_id or ulid()
+    manifest = {"v": 1, "photo_id": photo_id, "device_id": device, "sha256": hashlib.sha256(data).hexdigest(),
+                "size": len(data), "content_type": "image/jpeg",
+                "taken_at_utc_ms": taken_ms if taken_ms is not None else int(time.time() * 1000),
+                "lat": where[1], "lon": where[0], "acc_m": 5, "kind": "after", **fields}
+    manifest = {k: v for k, v in manifest.items() if v is not None}
+    return c.client.put(f"/api/v1/photos/{photo_id}", content=data, headers={
+        **(headers or c.read), "Content-Type": manifest["content_type"],
+        "Photo-Manifest": b64u(json.dumps(manifest).encode()), "Photo-Signature": c.key.sign_photo(manifest)})
+
+
 def registration(install_id: str | None = None) -> dict:
     return {"install_id": install_id or f"inst-{uuid.uuid4()}", "platform": "android", "manufacturer": "Google",
             "model": "Pixel 7a", "os_sdk": 36, "app_version": "0.1.0",
@@ -350,7 +376,8 @@ def make_settings(pg, **kw) -> Settings:
     return Settings(database_url=pg["app"], oidc_issuer=ISSUER, oidc_audience=AUDIENCE, store="file",
                     urgent_hints_per_device_per_hour=URGENT_LIMIT,
                     **{"dpop_nonce_secret": NONCE_SECRET, "attestation_required": False,
-                       "receipt_key_secret": RECEIPT_SECRET, **kw})
+                       "receipt_key_secret": RECEIPT_SECRET,
+                       "content_key_secret": "test-content-key", **kw})
 
 
 @pytest.fixture(scope="session")

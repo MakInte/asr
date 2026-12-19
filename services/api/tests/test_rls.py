@@ -16,7 +16,7 @@ from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.db import SET_CTX_SQL
 from fieldvoice_api.main import create_app
 
-from .conftest import Caller, flac, jwks, make_settings, manifest, ulid
+from .conftest import Caller, flac, jwks, make_settings, manifest, photo_put, ulid
 from .test_api import events_ndjson, finalize, open_session, put_chunk, put_events
 
 TENANT_TABLES_SQL = """
@@ -74,6 +74,8 @@ def seeded(client, stub_client, pg, tmp_path_factory):
         r = client.post("/api/v1/hazard-flags", headers=c.read, json={
             "hazard_type": "flooding", "severity": "low", "point": {"type": "Point", "coordinates": [-100.5, 35.5]},
             "confirm_new": True})
+        assert r.status_code == 201, r.text
+        r = photo_put(c, device, flag_id=r.json()["id"], where=(-100.5, 35.5))   # photo (3.4)
         assert r.status_code == 201, r.text
         r = client.post("/api/v1/data-imports", headers=Caller(client, org=org, roles=("admin",)).read, json={
             "kind": "assets", "source": "gis", "filename": "a.csv",   # data_import (1.3)
