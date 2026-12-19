@@ -227,6 +227,12 @@ def from_settings(settings) -> TimeStampAuthority | None:
     return load(key_file, cert_file)
 
 
+def cert_from_settings(settings) -> x509.Certificate | None:
+    """Only the TSA certificate (the API publishes it; it never needs the key)."""
+    cert_file = getattr(settings, "tsa_cert_file", None)
+    return x509.load_pem_x509_certificate(Path(cert_file).read_bytes()) if cert_file else None
+
+
 # ---- verification ------------------------------------------------------------------------------------
 
 

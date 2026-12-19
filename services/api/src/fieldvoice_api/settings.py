@@ -81,6 +81,16 @@ class Settings(BaseSettings):
     # `fieldvoice-admin tsa-init DIR`. Unset: audit checkpoints are made without a time-stamp token.
     tsa_key_file: str | None = None
     tsa_cert_file: str | None = None
+    # Daily anchor files by mail (anchoring.py): the utility's own SMTP relay, never an outside service.
+    # Unset: the files are kept in the evidence bucket and downloaded from GET /audit/anchors/{day}.
+    smtp_host: str | None = None
+    smtp_port: int = 25
+    smtp_from: str = "birdseye@localhost"
+    anchor_mail_to: str | None = None           # the records officer; comma-separated for several
+    # SIEM push: `tcp://host:port` or `udp://host:port` of a syslog collector on the utility's network, sent
+    # RFC 5424 every minute. Unset: SIEMs pull GET /audit/events instead.
+    siem_syslog: str | None = None
+    siem_hostname: str | None = None            # HOSTNAME in the syslog header; default this machine's name
 
     # Object store. `s3` is SeaweedFS in Compose; `file` is a local directory for development. Uploads go to
     # `s3_bucket`; audit anchors and evidence to `s3_evidence_bucket` (versioning + Object Lock, store.py).
