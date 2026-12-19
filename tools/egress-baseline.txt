@@ -15,3 +15,4 @@ apps/android/gradle/libs.versions.toml	google firebase-	the Firebase BOM and mes
 apps/android/gradle/libs.versions.toml	google google-services	the google-services Gradle plugin: phone work
 apps/android/gradle/libs.versions.toml	google play-services	the Play services location library: phone work
 services/api/src/fieldvoice_api/geoformats.py	host www.opengis.net	the KML 2.2 XML namespace name written into exported files; an identifier, nothing fetches it
+services/api/src/fieldvoice_api/ogc.py	host www.opengis.net	OGC conformance-class and CRS URIs: identifiers clients compare as strings, never fetched
