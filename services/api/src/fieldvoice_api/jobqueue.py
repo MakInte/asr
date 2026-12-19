@@ -1,0 +1,144 @@
+"""Per-class job queues on Procrastinate (plan phase 0.2; migration 0017 explains the schema and NOTIFY).
+
+Every queue is a class with its own workers, so a backlog in one never starves another: a storm's worth of
+speech-to-text waits in `stt` while a crew alert still goes out from `safety` within a second.
+
+  * `enqueue(conn, ...)` inserts a job in the caller's transaction: it exists if, and only if, the caller
+    commits. A `key` makes it idempotent while queued (Procrastinate's queueing lock).
+  * `step(conn, org_id, subject, name)` marks a step done in the caller's transaction and says whether it
+    already was: a redelivered job then skips its work, and the step's effects, its mark and the next
+    step's job commit together or not at all.
+  * Workers poll (`listen_notify=False`): nothing NOTIFYs. The `safety` class polls every 0.2 s.
+
+Tasks live on `tasks` (a Blueprint); `make_app` binds them to a connector. `fieldvoice-worker` runs
+workers for some or all classes: `fieldvoice-worker safety,notify` on one container, the rest on another.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+import procrastinate
+from psycopg import errors
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class QueueClass:
+    concurrency: int
+    poll_s: float
+
+
+#: name → default workers and poll interval. The order is the order of urgency.
+CLASSES: dict[str, QueueClass] = {
+    "safety": QueueClass(4, 0.2),    # hazard fast path, crew alerts
+    "notify": QueueClass(4, 0.5),    # events and messages
+    "ingest": QueueClass(4, 1.0),    # upload completion, unpacking
+    "geo": QueueClass(2, 1.0),       # spatial joins, coverage
+    "stt": QueueClass(1, 1.0),       # speech-to-text: one GPU
+    "extract": QueueClass(1, 1.0),   # the LLM: same GPU
+    "export": QueueClass(2, 2.0),    # reports, PDFs, evidence packs
+    "import": QueueClass(1, 2.0),    # asset and data-pack imports
+    "maint": QueueClass(1, 5.0),     # pruning, anchors, retention
+}
+
+tasks = procrastinate.Blueprint()
+
+DEFER_SQL = """
+SELECT unnest(jobs.procrastinate_defer_jobs_v2(ARRAY[
+  ROW(%(queue)s, %(task)s, 0, NULL, %(key)s, %(args)s::jsonb, %(at)s, NULL)::jobs.procrastinate_job_to_defer_v2
+])) AS id"""
+
+
+async def enqueue(conn, task: str, *, queue: str, args: dict, key: str | None = None,
+                  at: datetime | None = None) -> int | None:
+    """Queues `task` on class `queue` in the caller's transaction; its id, or None when `key` is already
+    queued (a duplicate is not an error). `args` must be JSON: ids, never content."""
+    if queue not in CLASSES:
+        raise ValueError(f"unknown queue class {queue!r}")
+    params = {"queue": queue, "task": task, "key": key, "args": json.dumps(args, default=str), "at": at}
+    if key is None:
+        row = await (await conn.execute(DEFER_SQL, params)).fetchone()
+    else:
+        try:
+            async with conn.transaction():  # a savepoint: a duplicate mustn't abort the caller's transaction
+                row = await (await conn.execute(DEFER_SQL, params)).fetchone()
+        except errors.UniqueViolation:
+            return None
+    return row["id"] if isinstance(row, dict) else row[0]
+
+
+async def step(conn, org_id: UUID | str, subject: str, name: str) -> bool:
+    """Marks step `name` of `subject` done in the caller's transaction. False if it was already done: the
+    caller then skips the work (and the next step's job, which was queued with it)."""
+    cur = await conn.execute(
+        "INSERT INTO app.job_step (org_id, subject, step) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+        (org_id, subject, name))
+    return cur.rowcount == 1
+
+
+def make_app(database_url: str, **pool) -> procrastinate.App:
+    app = procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=database_url, **pool))
+    app.add_tasks_from(tasks, namespace="fv")
+    return app
+
+
+async def run_workers(app: procrastinate.App, classes: dict[str, int] | None = None,
+                      poll: dict[str, float] | None = None, wait: bool = True) -> None:
+    """One Procrastinate worker per class, each with its own concurrency, in this event loop."""
+    classes = classes or {name: c.concurrency for name, c in CLASSES.items()}
+    await asyncio.gather(*(
+        app.run_worker_async(queues=[name], concurrency=n, name=f"fv-{name}", listen_notify=False, wait=wait,
+                             fetch_job_polling_interval=(poll or {}).get(name, CLASSES[name].poll_s),
+                             install_signal_handlers=False)
+        for name, n in classes.items()))
+
+
+def parse_classes(arg: str | None) -> dict[str, int]:
+    """`safety,stt=2` → {"safety": 4, "stt": 2}; empty → every class at its default."""
+    if not arg:
+        return {name: c.concurrency for name, c in CLASSES.items()}
+    out = {}
+    for part in arg.split(","):
+        name, _, n = part.strip().partition("=")
+        if name not in CLASSES:
+            raise SystemExit(f"unknown queue class {name!r}; known: {', '.join(CLASSES)}")
+        out[name] = int(n) if n else CLASSES[name].concurrency
+    return out
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`fieldvoice-worker [CLASS[=N],...]`: run workers until SIGTERM. Settings from FV_* (as the api)."""
+    import signal
+
+    from .settings import Settings
+
+    args = sys.argv[1:] if argv is None else argv
+    classes = parse_classes(args[0] if args else None)
+    logging.basicConfig(level=logging.INFO)
+
+    async def go() -> None:
+        app = make_app(Settings().database_url)
+        async with app.open_async():
+            runner = asyncio.ensure_future(run_workers(app, classes))
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                loop.add_signal_handler(sig, runner.cancel)
+            try:
+                await runner
+            except asyncio.CancelledError:
+                log.info("workers stopped")
+
+    asyncio.run(go())
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

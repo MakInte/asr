@@ -14,11 +14,13 @@ dependencies = [
     "pydantic-settings>=2.6",
     "opentelemetry-sdk>=1.30",
     "opentelemetry-exporter-otlp-proto-http>=1.30",
+    "procrastinate>=3.12,<4",
 ]
 
 [project.scripts]
 fieldvoice-admin = "fieldvoice_api.admin:main"
 fieldvoice-unwrap = "fieldvoice_api.unwrap:main"
+fieldvoice-worker = "fieldvoice_api.jobqueue:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "httpx>=0.27", "moto[s3]>=5", "jsonschema>=4.23", "pyyaml>=6"]
