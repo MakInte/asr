@@ -161,6 +161,10 @@ def seed_core_entities(pg, org, kc_sub):
                "VALUES (%s, 'Wind', 'wind', 'nws', now(), 1, %s) RETURNING id", user)[0]
         q("INSERT INTO app.weather_feature (org_id, layer_id, n, geom) VALUES (%s, %s, 0, 'SRID=4326;POINT(-90 40)') "
           "RETURNING 1", wx)
+        # GIS keys (0033)
+        q("INSERT INTO app.gis_key (org_id, user_id, name, key_hash, prefix, expires_at) "
+          "VALUES (%s, %s, 'ArcGIS Pro', %s, 'fvk_test', now() + interval '1 day') RETURNING 1",
+          user, uuid.uuid4().bytes * 2)
 
 
 @pytest.fixture
