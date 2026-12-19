@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 
 import psycopg
 import pytest
@@ -490,6 +491,12 @@ READ_BODIES["importWeatherLayer"] = lambda: {"name": "probe", "kind": "wind", "s
 READ_BODIES["retireWeatherLayer"] = lambda: None
 READ_BODIES["createGisKey"] = lambda: {"name": "probe"}
 READ_BODIES["revokeGisKey"] = lambda: None
+READ_BODIES["requestBreakGlass"] = lambda: {"role": "auditor", "reason": "probe of the read slot"}
+READ_BODIES["decideBreakGlass"] = lambda: {"approve": False}
+READ_BODIES["revokeBreakGlass"] = lambda: None
+READ_BODIES["setRetentionRule"] = lambda: {"days": 90}
+READ_BODIES["createLegalHold"] = lambda: {"scope": "session", "subject": "probe", "reason": "probe"}
+READ_BODIES["releaseLegalHold"] = lambda: {"reason": "probe"}
 READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body": {
     "items": [{"id": "ok", "text": "OK", "kind": "check"}]}}
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
@@ -503,7 +510,8 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "importWeatherLayer", "retireWeatherLayer", "listCustomerCounts", "getFaultSummaryByArea",
               "getFaultSummaryForPolygon", "getFaultSummaryByUser", "getStormSummaryPdf", "createGisKey",
               "listGisKeys", "revokeGisKey", "listAuditCheckpoints", "listAuditAnchors", "getAuditAnchor",
-              "exportAuditEvents", "getEvidencePack"}
+              "exportAuditEvents", "getEvidencePack", "decideBreakGlass", "getRetention", "getRetentionRun",
+              "setRetentionRule", "listLegalHolds", "createLegalHold", "releaseLegalHold"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -524,7 +532,9 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{wx_id}", "wx_" + "0" * 32).replace("{key_id}", "gk_" + "0" * 32)
             .replace("{collection_id}", "faults").replace("{feature_id}", "flt_" + "0" * 32)
             .replace("{layer}", "faults").replace("{z}", "1").replace("{x}", "0").replace("{y}", "0")
-            .replace("{day}", "2026-01-01"))
+            .replace("{day}", "2026-01-01").replace("{grant_id}", "bg_" + "0" * 20)
+            .replace("{run_id}", "rr_" + "0" * 20).replace("{hold_id}", "lh_" + "0" * 20)
+            .replace("{data_type}", "audio"))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -561,7 +571,10 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getOgcConformance", "listOgcCollections", "getOgcCollection",
                                          "getOgcItems", "getOgcItem", "listAuditCheckpoints",
                                          "listAuditAnchors", "getAuditAnchor", "exportAuditEvents",
-                                         "getEvidencePack"}
+                                         "getEvidencePack", "requestBreakGlass", "listBreakGlass",
+                                         "decideBreakGlass", "revokeBreakGlass", "getRetention",
+                                         "getRetentionRun", "setRetentionRule", "listLegalHolds",
+                                         "createLegalHold", "releaseLegalHold"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
@@ -576,7 +589,7 @@ def test_upload_only_token_is_rejected_on_every_read_endpoint(worker, scopes):
         assert (r.status_code, r.json()["code"]) == (403, "forbidden"), (op, scopes)
         # The same call with the read slot gets past authorization: the 403 above is the scope, not the call.
         read = worker.read if op not in ADMIN_ONLY else {
-            "Authorization": f"Bearer {mint(worker.sub, 'A', 'openid read', ('admin',))}"}
+            "Authorization": f"Bearer {mint(worker.sub, 'A', 'openid read', ('admin',), auth_time=int(time.time()))}"}
         if op not in STREAMS:
             assert worker.client.request(method, path, headers=read, json=body).status_code not in (401, 403), op
 

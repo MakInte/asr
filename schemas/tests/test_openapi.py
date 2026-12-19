@@ -161,6 +161,16 @@ EXPECTED = {
     ("get", "/audit/anchors/{day}"): "getAuditAnchor",
     ("get", "/audit/events"): "exportAuditEvents",
     ("get", "/work-orders/{wo_id}/evidence-pack"): "getEvidencePack",
+    ("post", "/break-glass"): "requestBreakGlass",
+    ("get", "/break-glass"): "listBreakGlass",
+    ("post", "/break-glass/{grant_id}/decision"): "decideBreakGlass",
+    ("post", "/break-glass/{grant_id}/revocation"): "revokeBreakGlass",
+    ("get", "/retention"): "getRetention",
+    ("get", "/retention/runs/{run_id}"): "getRetentionRun",
+    ("put", "/retention/{data_type}"): "setRetentionRule",
+    ("get", "/legal-holds"): "listLegalHolds",
+    ("post", "/legal-holds"): "createLegalHold",
+    ("post", "/legal-holds/{hold_id}/release"): "releaseLegalHold",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

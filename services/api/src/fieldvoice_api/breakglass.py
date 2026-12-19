@@ -128,14 +128,14 @@ async def list_grants(request: Request, state: Annotated[State | None, Query()] 
     return {"grants": [render(r) for r in rows]}
 
 
-@router.post("/break-glass/{gid}/decision", operation_id="decideBreakGlass")
-async def decide(gid: Annotated[str, Path(pattern=ID_RE)], request: Request,
+@router.post("/break-glass/{grant_id}/decision", operation_id="decideBreakGlass")
+async def decide(grant_id: Annotated[str, Path(pattern=ID_RE)], request: Request,
                  p: Principal = Depends(permit("break_glass.decide"))):
     refuse_break_glass(p)
     fresh_sign_in(request, p)
     body: DecisionBody = parse(DecisionBody, await read_json(request, 8 * 1024))
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
-        row = await _one(conn, gid, lock=True)
+        row = await _one(conn, grant_id, lock=True)
         if row["requested_by"] == p.user_id:
             raise ApiError(403, "own_request", "a second person must decide your own request")
         if row["state"] != "pending":
@@ -144,33 +144,33 @@ async def decide(gid: Annotated[str, Path(pattern=ID_RE)], request: Request,
             """UPDATE app.break_glass SET decided_by = %s, decided_at = now(), approved = %s, decision_note = %s,
                       expires_at = CASE WHEN %s THEN now() + make_interval(mins => minutes) END,
                       closed_noted = NOT %s
-               WHERE id = %s""", (p.user_id, body.approve, body.note, body.approve, body.approve, gid))
-        row = await _one(conn, gid)
+               WHERE id = %s""", (p.user_id, body.approve, body.note, body.approve, body.approve, grant_id))
+        row = await _one(conn, grant_id)
         action = "break_glass.approved" if body.approve else "break_glass.denied"
-        await audit.record(conn, p.org_id, str(p.user_id), action, gid,
+        await audit.record(conn, p.org_id, str(p.user_id), action, grant_id,
                            {"requested_by": str(row["requested_by"]), "role": row["role"], "minutes": row["minutes"],
                             "expires_at": render(row)["expires_at"], "note": body.note},
                            request.state.request_id)
     return JSONResponse(render(row), headers={"Cache-Control": "no-store"})
 
 
-@router.post("/break-glass/{gid}/revocation", operation_id="revokeBreakGlass")
-async def revoke(gid: Annotated[str, Path(pattern=ID_RE)], request: Request,
+@router.post("/break-glass/{grant_id}/revocation", operation_id="revokeBreakGlass")
+async def revoke(grant_id: Annotated[str, Path(pattern=ID_RE)], request: Request,
                  p: Principal = Depends(permit("break_glass.request"))):
     """The grantee, or an admin (not by a grant), ends a live grant early. A pending request just lapses."""
     admin = p.break_glass is None and allows(p.roles, "break_glass.decide", request.state.access.work_functions)
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
-        row = await _one(conn, gid, lock=True)
+        row = await _one(conn, grant_id, lock=True)
         if row["requested_by"] != p.user_id and not admin:
             raise not_found("no such break-glass request")
         if row["state"] != "active":
             raise ApiError(409, "not_active", f"this grant is {row['state']}")
         await conn.execute("UPDATE app.break_glass SET revoked_by = %s, revoked_at = now(), closed_noted = true "
-                           "WHERE id = %s", (p.user_id, gid))
+                           "WHERE id = %s", (p.user_id, grant_id))
         action = "break_glass.revoked"
-        await audit.record(conn, p.org_id, str(p.user_id), action, gid,
+        await audit.record(conn, p.org_id, str(p.user_id), action, grant_id,
                            {"requested_by": str(row["requested_by"]), "role": row["role"]}, request.state.request_id)
-        row = await _one(conn, gid)
+        row = await _one(conn, grant_id)
     return JSONResponse(render(row), headers={"Cache-Control": "no-store"})
 
 

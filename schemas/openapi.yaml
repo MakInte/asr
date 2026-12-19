@@ -56,6 +56,7 @@ tags:
   - name: exports
   - name: gis
   - name: audit
+  - name: access
 
 paths:
   /sessions/{sid}:
@@ -4207,6 +4208,344 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /break-glass:
+    post:
+      operationId: requestBreakGlass
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Ask for a role for a while, for a second person to approve (any user)
+      description: |
+        Plan 5.5 (SRV-SEC-6). The request names a role the caller lacks, why, and for how many minutes
+        (5–240). Another admin approves or denies it (`decideBreakGlass`); undecided after 60 minutes it
+        lapses. One open request or live grant per user (409 `break_glass_open`); a role the caller has
+        already is 409 `has_role`. Audited as `break_glass.requested`.
+
+        While a grant is live the caller may do what the role may, on the operations whose access follows
+        the permission table, rows included. Each such request is an audit event (`break_glass.used`) with
+        the operation and path, so every use is flagged; its end is an event too (`break_glass.expired` or
+        `break_glass.revoked`). A grant can't decide grants, set legal holds or change retention.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [role, reason]
+              properties:
+                role: { enum: [field_worker, supervisor, admin, auditor] }
+                reason: { type: string, minLength: 10, maxLength: 2000 }
+                minutes: { type: integer, minimum: 5, maximum: 240, default: 60 }
+      responses:
+        '201':
+          description: The request, pending
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BreakGlass' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listBreakGlass
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Break-glass requests and grants; admins and auditors see everyone's, others their own
+      description: Newest first, at most 500. `state` keeps one state only.
+      parameters:
+        - name: state
+          in: query
+          required: false
+          schema: { enum: [pending, active, expired, denied, revoked, lapsed] }
+      responses:
+        '200':
+          description: The requests
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [grants]
+                properties:
+                  grants: { type: array, items: { $ref: '#/components/schemas/BreakGlass' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /break-glass/{grant_id}/decision:
+    parameters:
+      - $ref: '#/components/parameters/BreakGlassId'
+    post:
+      operationId: decideBreakGlass
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Approve or deny a pending break-glass request (an admin other than the requester)
+      description: |
+        The second approver. Needs a sign-in within the step-up window (default 5 minutes): otherwise 401
+        with `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=…` (RFC 9470), and
+        the client signs in again with that `max_age`. The requester's own decision is 403 `own_request`;
+        a request no longer pending is 409 `not_pending`. An approved grant runs `minutes` from now.
+        Audited as `break_glass.approved` or `break_glass.denied`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [approve]
+              properties:
+                approve: { type: boolean }
+                note: { type: [string, 'null'], maxLength: 2000 }
+      responses:
+        '200':
+          description: The request, decided
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BreakGlass' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /break-glass/{grant_id}/revocation:
+    parameters:
+      - $ref: '#/components/parameters/BreakGlassId'
+    post:
+      operationId: revokeBreakGlass
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: End a live break-glass grant early (its holder, or an admin)
+      description: Only a live grant (409 `not_active` otherwise). Audited as `break_glass.revoked`.
+      responses:
+        '200':
+          description: The grant, revoked
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BreakGlass' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /retention:
+    get:
+      operationId: getRetention
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Retention rules, the latest deletion receipts and how many legal holds are active (admin, auditor)
+      description: |
+        Plan 5.5 (SRV-SEC-7). One rule per data type: `audio` (the chunk files; the rows and hashes stay),
+        `photo` (the files; rows, hashes and signed manifests stay), `transcript` (machine transcripts and
+        corrections) and `trail` (device trail points). `days: null` keeps that data; with no rule set the
+        default applies (audio 90 days, the rest kept). A daily job deletes what is older, except what a
+        legal hold covers, checks each deletion took, and writes a receipt (`runs`, newest 100) and a
+        `retention.deleted` audit event with the same counts and digest.
+      responses:
+        '200':
+          description: Rules and receipts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [rules, runs, active_legal_holds]
+                properties:
+                  rules: { type: array, items: { $ref: '#/components/schemas/RetentionRule' } }
+                  runs: { type: array, items: { $ref: '#/components/schemas/RetentionRun' } }
+                  active_legal_holds: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /retention/runs/{run_id}:
+    parameters:
+      - { name: run_id, in: path, required: true, schema: { type: string, pattern: '^rr_[0-9a-f]{20}$' } }
+    get:
+      operationId: getRetentionRun
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: One deletion receipt with its items (admin, auditor)
+      description: |
+        `items_sha256` is the SHA-256 of the sorted lines naming each deleted item and its content hash.
+        For audio and photos `items` lists each deleted object's subject, key and SHA-256; for transcripts
+        and trail points only the digest is kept.
+      responses:
+        '200':
+          description: The receipt
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/RetentionRun'
+                  - type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [subject, object_key, sha256]
+                          properties:
+                            subject: { type: string }
+                            object_key: { type: string }
+                            sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /retention/{data_type}:
+    parameters:
+      - { name: data_type, in: path, required: true, schema: { enum: [audio, transcript, photo, trail] } }
+    put:
+      operationId: setRetentionRule
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Set how many days to keep one data type (admin, with a recent sign-in)
+      description: |
+        `days: null` keeps it. Needs a sign-in within the step-up window (401 `step_up_required`
+        otherwise, as in `decideBreakGlass`), and the admin role itself, not a break-glass grant. Audited as
+        `retention.rule_set` with the old and new values.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [days]
+              properties:
+                days: { type: [integer, 'null'], minimum: 1, maximum: 36500 }
+      responses:
+        '200':
+          description: The rule
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RetentionRule' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /legal-holds:
+    get:
+      operationId: listLegalHolds
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Legal holds, active and released (admin, auditor)
+      parameters:
+        - name: active
+          in: query
+          required: false
+          schema: { type: boolean }
+      responses:
+        '200':
+          description: The holds, newest first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [holds]
+                properties:
+                  holds: { type: array, items: { $ref: '#/components/schemas/LegalHold' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      operationId: createLegalHold
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Put the org, a user, a session or a work order on legal hold (admin, with a recent sign-in)
+      description: |
+        While active, retention deletes nothing under it: a work order holds its faults' reports'
+        sessions and its faults' photos; a user their sessions, photos and devices' trail; a session its
+        audio, transcript, photos and its device's trail from an hour before to an hour after it; the org
+        everything. `subject` is the user's id, the session's id or the work order's id, and is absent for
+        `org`. Step-up and audit as in `setRetentionRule` (`legal_hold.set`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scope, reason]
+              properties:
+                scope: { enum: [org, user, session, work_order] }
+                subject: { type: [string, 'null'], minLength: 1, maxLength: 64 }
+                reason: { type: string, minLength: 3, maxLength: 2000 }
+      responses:
+        '201':
+          description: The hold
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LegalHold' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /legal-holds/{hold_id}/release:
+    parameters:
+      - { name: hold_id, in: path, required: true, schema: { type: string, pattern: '^lh_[0-9a-f]{20}$' } }
+    post:
+      operationId: releaseLegalHold
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Release a legal hold (admin, with a recent sign-in)
+      description: Retention applies again from the next daily run. 409 `released` if already released. Audited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 3, maxLength: 2000 }
+      responses:
+        '200':
+          description: The hold, released
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LegalHold' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     gisKey:
@@ -4234,6 +4573,8 @@ components:
       openIdConnectUrl: https://pilot.example.invalid/auth/realms/fieldvoice/.well-known/openid-configuration
 
   parameters:
+    BreakGlassId:
+      { name: grant_id, in: path, required: true, schema: { type: string, pattern: '^bg_[0-9a-f]{20}$' } }
     OgcCollectionId:
       { name: collection_id, in: path, required: true, schema: { type: string, maxLength: 64 } }
     SummaryStorm:
@@ -4467,6 +4808,67 @@ components:
         revoked_at: { type: [string, 'null'], format: date-time }
         revoked_by: { type: [string, 'null'], format: uuid }
         last_used_at: { type: [string, 'null'], format: date-time, description: 'To within 5 minutes' }
+    BreakGlass:
+      type: object
+      required: [id, state, role, reason, minutes, requested_by, requested_by_name, requested_at, decided_by,
+                 decided_at, decision_note, expires_at, revoked_by, revoked_at]
+      properties:
+        id: { type: string, pattern: '^bg_[0-9a-f]{20}$' }
+        state: { enum: [pending, active, expired, denied, revoked, lapsed] }
+        role: { enum: [field_worker, supervisor, admin, auditor] }
+        reason: { type: string }
+        minutes: { type: integer, minimum: 5, maximum: 240 }
+        requested_by: { type: string, format: uuid }
+        requested_by_name: { type: [string, 'null'] }
+        requested_at: { type: string, format: date-time }
+        decided_by: { type: [string, 'null'], format: uuid }
+        decided_at: { type: [string, 'null'], format: date-time }
+        decision_note: { type: [string, 'null'] }
+        expires_at: { type: [string, 'null'], format: date-time, description: Set when approved }
+        revoked_by: { type: [string, 'null'], format: uuid }
+        revoked_at: { type: [string, 'null'], format: date-time }
+    RetentionRule:
+      type: object
+      required: [data_type, days, source, updated_by, updated_at]
+      properties:
+        data_type: { enum: [audio, transcript, photo, trail] }
+        days: { type: [integer, 'null'], minimum: 1, description: 'null: kept' }
+        source: { enum: [rule, default] }
+        updated_by: { type: [string, 'null'], format: uuid }
+        updated_at: { type: [string, 'null'], format: date-time }
+    RetentionRun:
+      type: object
+      description: A deletion receipt
+      required: [id, data_type, days, cutoff, started_at, finished_at, deleted, held, failed, more, items_sha256,
+                 verified, org_hold]
+      properties:
+        id: { type: string, pattern: '^rr_[0-9a-f]{20}$' }
+        data_type: { enum: [audio, transcript, photo, trail] }
+        days: { type: integer, minimum: 1 }
+        cutoff: { type: string, format: date-time, description: What is older than this goes }
+        started_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
+        deleted: { type: integer, minimum: 0, description: Deleted and checked gone }
+        held: { type: integer, minimum: 0, description: Past the cutoff but under a legal hold }
+        failed: { type: integer, minimum: 0, description: Could not be deleted; tried again next run }
+        more: { type: boolean, description: The batch limit was reached; the rest goes next run }
+        items_sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        verified: { type: boolean, description: Every deletion was checked and none failed }
+        org_hold: { type: boolean, description: An org-wide hold kept everything }
+    LegalHold:
+      type: object
+      required: [id, scope, subject, reason, set_by, set_at, released_by, released_at, release_reason, active]
+      properties:
+        id: { type: string, pattern: '^lh_[0-9a-f]{20}$' }
+        scope: { enum: [org, user, session, work_order] }
+        subject: { type: [string, 'null'] }
+        reason: { type: string }
+        set_by: { type: string, format: uuid }
+        set_at: { type: string, format: date-time }
+        released_by: { type: [string, 'null'], format: uuid }
+        released_at: { type: [string, 'null'], format: date-time }
+        release_reason: { type: [string, 'null'] }
+        active: { type: boolean }
     Ulid:
       type: string
       pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'
@@ -5375,6 +5777,10 @@ components:
           description: Whether the place agrees with the device's own trail at that time
         trail_distance_m: { type: [number, 'null'], minimum: 0 }
         created_at: { type: string, format: date-time }
+        content_deleted_at:
+          type: [string, 'null']
+          format: date-time
+          description: When retention deleted the file (the row, hash and manifest stay); `getPhotoContent` is then 410
 
     SignOff:
       type: object
