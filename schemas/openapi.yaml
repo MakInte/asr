@@ -3511,6 +3511,93 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /tiles:
+    get:
+      operationId: listTileLayers
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: The vector tile layers the caller may use, with zoom limits and fields, and the basemap
+      description: |
+        Plan 4.1. TileJSON-like: each layer's tile URL template, `minzoom` (below it tiles are empty),
+        `maxzoom` and the attributes its features carry. `basemap` is null until an offline PMTiles file
+        is installed (setting `FV_BASEMAP_PATH`).
+      responses:
+        '200':
+          description: The tile layers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TileLayers' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /tiles/{layer}/{z}/{x}/{y}.mvt:
+    parameters:
+      - name: layer
+        in: path
+        required: true
+        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather] }
+      - { name: z, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 22 } }
+      - { name: x, in: path, required: true, schema: { type: integer, minimum: 0 } }
+      - { name: y, in: path, required: true, schema: { type: integer, minimum: 0 } }
+    get:
+      operationId: getTile
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: One Mapbox Vector Tile of a layer, made under the caller's row-level security
+      description: |
+        Plan 4.1. EPSG:3857, extent 4096, 64 px buffer, one MVT layer named like the path's layer. The
+        rows are what the caller's own queries would return (restricted critical loads, own reports,
+        guest territories), so tiles are `Cache-Control: private` and vary by token. An `ETag` allows
+        `If-None-Match` revalidation (304). Empty below the layer's `minzoom`. At most 50 000 features.
+        `customer_counts` is for supervisors, admins and auditors (403 otherwise). 400 `invalid_tile`
+        when x or y is outside 0..2^z - 1.
+      parameters:
+        - { name: If-None-Match, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: The tile (possibly empty)
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/vnd.mapbox-vector-tile:
+              schema: { type: string, contentMediaType: application/vnd.mapbox-vector-tile }
+        '304': { description: Unchanged }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /basemap.pmtiles:
+    get:
+      operationId: getBasemap
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: The offline basemap, a PMTiles archive on the appliance's own disk
+      description: |
+        Plan 4.1. Read it with Range requests (MapLibre's PMTiles protocol, 206). The server never fetches
+        map tiles from outside; the archive is installed with the appliance. 404 `no_basemap` when none is.
+      parameters:
+        - { name: Range, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: The whole archive
+          content:
+            application/vnd.pmtiles:
+              schema: { type: string, contentMediaType: application/vnd.pmtiles }
+        '206':
+          description: The byte range asked for
+          content:
+            application/vnd.pmtiles:
+              schema: { type: string, contentMediaType: application/vnd.pmtiles }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
 components:
   securitySchemes:
     oidc:
@@ -5211,3 +5298,25 @@ components:
               valid_from: { type: [string, 'null'], format: date-time }
               valid_to: { type: [string, 'null'], format: date-time }
               storm_event_id: { type: [string, 'null'] }
+    TileLayers:
+      type: object
+      required: [layers, basemap]
+      properties:
+        layers:
+          type: array
+          items:
+            type: object
+            required: [id, minzoom, maxzoom, tiles, fields]
+            properties:
+              id: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather] }
+              minzoom: { type: integer, minimum: 0 }
+              maxzoom: { type: integer, maximum: 22 }
+              tiles: { type: array, items: { type: string } }
+              fields: { type: object, additionalProperties: { enum: [string, number, boolean] } }
+        basemap:
+          type: [object, 'null']
+          required: [href, attribution, bytes]
+          properties:
+            href: { type: string }
+            attribution: { type: string }
+            bytes: { type: integer, minimum: 0 }

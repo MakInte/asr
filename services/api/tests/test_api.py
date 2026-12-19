@@ -514,7 +514,8 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{photo_id}", ulid()).replace("{sign_off_id}", "sgn_" + "0" * 32)
             .replace("{gid}", "gde_" + "0" * 32).replace("{version}", "1")
             .replace("{code_id}", "enr_" + "0" * 32).replace("{zone_id}", "pz_" + "0" * 32)
-            .replace("{wx_id}", "wx_" + "0" * 32))
+            .replace("{wx_id}", "wx_" + "0" * 32)
+            .replace("{layer}", "faults").replace("{z}", "1").replace("{x}", "0").replace("{y}", "0"))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -544,7 +545,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getSessionAudio", "getStormKpis", "getMaterialRollup",
                                          "getFleetHealth", "listLayers", "importWeatherLayer",
                                          "listWeatherLayers", "getWeatherLayer", "retireWeatherLayer",
-                                         "listCustomerCounts"}
+                                         "listCustomerCounts", "listTileLayers", "getTile", "getBasemap"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

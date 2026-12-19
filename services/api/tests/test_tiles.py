@@ -13,6 +13,7 @@ from fieldvoice_api.main import create_app
 
 from .conftest import Caller, jwks, make_settings
 from .test_operations import org_w  # noqa: F401  (fixture)
+from .test_reports import conforms
 
 
 # ---- a minimal Mapbox Vector Tile reader (protobuf wire format), enough for layer names and attributes ----
@@ -146,6 +147,7 @@ def test_tiles_carry_what_the_caller_may_see(client, org_w, superuser, tag):
     assert client.get("/api/v1/tiles/assets/23/0/0.mvt", headers=worker.read).status_code == 400
 
     listing = client.get("/api/v1/tiles", headers=worker.read).json()
+    conforms(listing, "TileLayers")
     ids = [x["id"] for x in listing["layers"]]
     assert "assets" in ids and "customer_counts" not in ids and listing["basemap"] is None
     assert "customer_counts" in [x["id"] for x in client.get("/api/v1/tiles", headers=sup.read).json()["layers"]]

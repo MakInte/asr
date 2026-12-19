@@ -139,6 +139,9 @@ EXPECTED = {
     ("get", "/weather-layers/{wx_id}"): "getWeatherLayer",
     ("delete", "/weather-layers/{wx_id}"): "retireWeatherLayer",
     ("get", "/customer-counts"): "listCustomerCounts",
+    ("get", "/tiles"): "listTileLayers",
+    ("get", "/tiles/{layer}/{z}/{x}/{y}.mvt"): "getTile",
+    ("get", "/basemap.pmtiles"): "getBasemap",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
