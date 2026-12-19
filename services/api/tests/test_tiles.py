@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import math
+import os
+import random
+import statistics
+import time
 import uuid
 
 import pytest
@@ -200,3 +205,40 @@ def test_bbox_queries_use_the_spatial_index_under_rls(pg, org_w):
         plan = "\n".join(r[0] for r in conn.execute(
             "EXPLAIN SELECT id FROM app.asset WHERE geom && ST_MakeEnvelope(-97, 32, -96, 33, 4326)::geography"))
     assert "asset_geom" in plan, plan
+
+# ---- measurement (plan 4.1): tile latency over 100 000 assets ---------------------------------------------
+
+@pytest.mark.skipif(not os.environ.get("FV_MEASURE"), reason="a measurement: FV_MEASURE=1 to run it")
+def test_measure_tiles_over_100k_assets(client, org_w, superuser, tag):
+    """Synthetic: 100 000 poles on a 1° x 1° grid (about 316 x 316, 350 m apart), away from the other tests'
+    data, removed afterwards. Times getTile end to end (auth, RLS, ST_AsMVT) at zooms 11 to 15."""
+    n, lon0, lat0 = 100_000, -101.0, 40.0
+    side = math.ceil(math.sqrt(n))
+    superuser.execute(
+        "INSERT INTO app.asset (org_id, source, external_id, asset_type, name, geom) "
+        "SELECT %s, 'measure', %s || i, 'pole', 'Pole ' || i, "
+        "ST_SetSRID(ST_MakePoint(%s + (i %% %s)::float8 / %s, %s + (i / %s)::float8 / %s), 4326)::geography "
+        "FROM generate_series(0, %s - 1) i",
+        (str(org_w), f"M-{tag}-", lon0, side, side, lat0, side, side, n))
+    superuser.execute("ANALYZE app.asset")
+    worker, rng, out = Caller(client, "W"), random.Random(7), {}
+    try:
+        for z in (11, 12, 13, 14, 15):
+            times, sizes, counts = [], [], []
+            for _ in range(30):
+                x, y = tile_of(lon0 + rng.uniform(0.05, 0.95), lat0 + rng.uniform(0.05, 0.95), z)
+                t = time.perf_counter()
+                r = client.get(f"/api/v1/tiles/assets/{z}/{x}/{y}.mvt", headers=worker.read)
+                times.append((time.perf_counter() - t) * 1000)
+                assert r.status_code == 200
+                sizes.append(len(r.content))
+                counts.append(len(decode(r.content).get("assets", [])))
+            times.sort()
+            out[z] = {"tiles": len(times), "p50_ms": round(statistics.median(times), 1),
+                      "p95_ms": round(times[int(0.95 * len(times)) - 1], 1), "max_ms": round(times[-1], 1),
+                      "median_features": int(statistics.median(counts)), "median_bytes": int(statistics.median(sizes))}
+    finally:
+        superuser.execute("DELETE FROM app.asset WHERE org_id = %s AND source = 'measure' AND external_id LIKE %s",
+                          (str(org_w), f"M-{tag}-%"))
+    print(json.dumps({"assets": n, "zooms": out}))
+    assert out[15]["median_features"] > 0

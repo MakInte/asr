@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-19",
+  "assets": 100000,
+  "layer": "assets",
+  "tiles_per_zoom": 30,
+  "zooms": {
+    "11": {"p50_ms": 83.3, "p95_ms": 125.1, "max_ms": 385.9, "median_features": 2508, "median_bytes": 191896},
+    "12": {"p50_ms": 28.7, "p95_ms": 45.7, "max_ms": 57.5, "median_features": 638, "median_bytes": 49026},
+    "13": {"p50_ms": 14.5, "p95_ms": 15.4, "max_ms": 17.5, "median_features": 154, "median_bytes": 11808},
+    "14": {"p50_ms": 10.1, "p95_ms": 11.6, "max_ms": 23.4, "median_features": 42, "median_bytes": 3219},
+    "15": {"p50_ms": 10.6, "p95_ms": 16.8, "max_ms": 19.4, "median_features": 10, "median_bytes": 857}
+  },
+  "before_leakproof_fix_p50_ms": {"11": 334.8, "12": 288.3, "13": 275.6, "14": 273.6, "15": 271.3},
+  "data": "synthetic: 100 000 poles on a 1 degree x 1 degree grid, about 350 m apart",
+  "machine": "Apple M5 Pro laptop; Docker VM 2 CPU / 2 GB; postgis/postgis:18-3.7 amd64 under emulation; in-process test client"
+}
