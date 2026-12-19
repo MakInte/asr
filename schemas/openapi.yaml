@@ -4168,6 +4168,45 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /work-orders/{wo_id}/evidence-pack:
+    parameters:
+      - $ref: '#/components/parameters/WoId'
+    get:
+      operationId: getEvidencePack
+      security:
+        - oidc: [read]
+      tags: [operations]
+      summary: A work order's evidence pack, to check away from the appliance (supervisor, admin, auditor)
+      description: |
+        Plan 5.3 (X14). A zip holding the work order and its revisions; each fault on it and its status
+        history; the reports filed from them and their Revisions; each report's session with the device's
+        signed manifest, the device's public key, the audio (decrypted), a session receipt signed now by the
+        org key over the stored fields, and the transcripts and corrections; before and after photos
+        (decrypted) with their device-signed manifests; sign-offs; and every audit event about those objects
+        with its RFC 9162 inclusion proof, the checkpoints that cover them with their RFC 3161 time-stamp
+        tokens, the daily anchor files made so far and the local TSA's certificate.
+
+        `manifest.json` lists every other file with its SHA-256 and is signed by the org's receipt key in
+        `manifest.jws` (an ES256 JWS of typ `fv-evidence-pack+jws` whose payload is `manifest.json`). A
+        checkpoint is made first, so every event so far is covered; the anchor file for today is made
+        tomorrow and is checked with `tools/birdseye-verify.py pack PACK.zip --anchor DAY.jws`. Anything the
+        pack can't hold (audio removed under retention, say) is said in the manifest's `notes`. Each
+        download is written to the audit log as `evidence_pack.made` with the manifest's SHA-256.
+      responses:
+        '200':
+          description: The pack
+          headers:
+            Content-Disposition: { schema: { type: string } }
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     gisKey:
