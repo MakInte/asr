@@ -1423,6 +1423,7 @@ paths:
                 unit: { type: string, minLength: 1, maxLength: 20 }
                 category: { type: [string, 'null'], maxLength: 100 }
                 active: { type: boolean, default: true }
+                unit_cost: { type: [number, 'null'], minimum: 0, description: 'US dollars per unit, to the cent' }
       responses:
         '200':
           description: The material
@@ -1443,7 +1444,7 @@ paths:
       summary: Upload the catalogue as a spreadsheet (admin)
       description: |
         The body is a CSV (UTF-8) or .xlsx (first sheet) whose first row names the columns code, name, unit
-        and optionally category and active. Rows upsert on code; `full` retires codes the sheet doesn't list.
+        and optionally category, active and unit_cost (US dollars; blank when unknown). Rows upsert on code; `full` retires codes the sheet doesn't list.
       parameters:
         - { name: full, in: query, schema: { type: boolean, default: false } }
       requestBody:
@@ -4506,13 +4507,14 @@ components:
 
     Material:
       type: object
-      required: [code, name, unit, category, active]
+      required: [code, name, unit, category, active, unit_cost]
       properties:
         code: { type: string }
         name: { type: string }
         unit: { type: string }
         category: { type: [string, 'null'] }
         active: { type: boolean }
+        unit_cost: { type: [number, 'null'], minimum: 0, description: 'US dollars per unit; null when unknown' }
 
     MaterialUpload:
       type: object

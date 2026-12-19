@@ -19,10 +19,12 @@ import csv
 import hashlib
 import io
 import re
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import (BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator,
+                      model_validator)
 
 from . import audit
 from .access import permit
@@ -179,15 +181,21 @@ class Material(BaseModel):
     unit: str = Field(min_length=1, max_length=20)
     category: str | None = Field(None, max_length=100)
     active: bool = True
+    unit_cost: Decimal | None = Field(None, ge=0, le=Decimal("9999999999.99"), decimal_places=2)  # US dollars
+
+    @field_serializer("unit_cost")
+    def _cost(self, v: Decimal | None) -> float | None:
+        return None if v is None else float(v)
 
 
 MATERIAL_CODE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 UPSERT_MATERIAL_SQL = """
-INSERT INTO app.material_item AS m (org_id, code, name, unit, category, active) VALUES (%s, %s, %s, %s, %s, %s)
+INSERT INTO app.material_item AS m (org_id, code, name, unit, category, active, unit_cost)
+VALUES (%s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (org_id, code) DO UPDATE SET name = EXCLUDED.name, unit = EXCLUDED.unit, category = EXCLUDED.category,
-  active = EXCLUDED.active
-  WHERE (m.name, m.unit, m.category, m.active) IS DISTINCT FROM (EXCLUDED.name, EXCLUDED.unit, EXCLUDED.category,
-                                                                  EXCLUDED.active)
+  active = EXCLUDED.active, unit_cost = EXCLUDED.unit_cost
+  WHERE (m.name, m.unit, m.category, m.active, m.unit_cost) IS DISTINCT FROM
+        (EXCLUDED.name, EXCLUDED.unit, EXCLUDED.category, EXCLUDED.active, EXCLUDED.unit_cost)
 RETURNING (xmax = 0) AS inserted"""
 
 
@@ -195,7 +203,8 @@ RETURNING (xmax = 0) AS inserted"""
 async def list_materials(request: Request, p: Principal = Depends(permit("setup.read"))):
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         rows = await (await conn.execute(
-            "SELECT code, name, unit, category, active FROM app.material_item WHERE org_id = %s ORDER BY code",
+            "SELECT code, name, unit, category, active, unit_cost::float8 AS unit_cost FROM app.material_item "
+            "WHERE org_id = %s ORDER BY code",
             (p.org_id,))).fetchall()
     return {"materials": rows}
 
@@ -205,10 +214,11 @@ async def put_material(code: str, body: Material, request: Request, p: Principal
     if not MATERIAL_CODE.match(code):
         raise ApiError(422, "invalid_code", "a material code is letters, digits, _, . and -, up to 64")
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
-        await conn.execute(UPSERT_MATERIAL_SQL, (p.org_id, code, body.name, body.unit, body.category, body.active))
+        await conn.execute(UPSERT_MATERIAL_SQL, (p.org_id, code, body.name, body.unit, body.category, body.active,
+                                                 body.unit_cost))
         await audit.record(conn, p.org_id, str(p.user_id), "setup.material_set", code,
                            {"active": body.active}, request.state.request_id)
-    return {"code": code, **body.model_dump()}
+    return {"code": code, **body.model_dump(mode="json")}
 
 
 def read_sheet(data: bytes) -> list[dict[str, str]]:
@@ -237,7 +247,7 @@ def read_sheet(data: bytes) -> list[dict[str, str]]:
 @router.post("/setup/materials/upload", operation_id="uploadMaterials")
 async def upload_materials(request: Request, p: Principal = Depends(permit("setup.manage")), full: bool = False):
     """The catalogue as a spreadsheet (the body: CSV or .xlsx) with columns code, name, unit and optionally
-    category and active. Rows upsert on code; `full` retires codes the sheet doesn't list."""
+    category, active and unit_cost (US dollars; blank for unknown). Rows upsert on code; `full` retires codes the sheet doesn't list."""
     data = await request.body()
     if len(data) > 10 * 1024 * 1024:
         raise ApiError(413, "too_large", "a catalogue sheet is limited to 10 MiB")
@@ -251,7 +261,7 @@ async def upload_materials(request: Request, p: Principal = Depends(permit("setu
         active = r.get("active", "").lower() not in ("0", "false", "no", "n")
         try:
             m = Material(name=r.get("name", ""), unit=r.get("unit", ""), category=r.get("category") or None,
-                         active=active)
+                         active=active, unit_cost=r.get("unit_cost", "").lstrip("$").replace(",", "") or None)
         except ValueError as e:
             m, why = None, str(e.errors()[0]["loc"][0]) + ": " + e.errors()[0]["msg"]  # type: ignore[attr-defined]
         if not MATERIAL_CODE.match(code):
@@ -268,7 +278,7 @@ async def upload_materials(request: Request, p: Principal = Depends(permit("setu
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         for code, m in good:
             row = await (await conn.execute(UPSERT_MATERIAL_SQL, (p.org_id, code, m.name, m.unit, m.category,
-                                                                  m.active))).fetchone()
+                                                                  m.active, m.unit_cost))).fetchone()
             if row is None:
                 counts["unchanged"] += 1
             else:

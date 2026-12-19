@@ -144,6 +144,24 @@ def test_the_material_catalogue_uploads_as_a_spreadsheet(client, admin_):
     assert codes[c]["unit"] == "ft" and codes[b]["name"] == "25 kVA pad-mount transformer"
 
 
+def test_a_material_may_carry_a_unit_cost(client, admin_):
+    a, b, c = f"COST-A-{RUN}", f"COST-B-{RUN}", f"COST-C-{RUN}"
+    sheet = (f"code,name,unit,unit_cost\n{a},40 ft pole,each,\"$1,250.50\"\n{b},Crossarm,each,\n"
+             f"{c},Fuse,each,cheap\n")
+    r = client.post("/api/v1/setup/materials/upload", headers=admin_.read, content=sheet.encode())
+    assert r.status_code == 200, r.text
+    assert (r.json()["counts"]["inserted"], [x["code"] for x in r.json()["rejects"]]) == (2, [c])
+    r = client.put(f"/api/v1/setup/materials/{b}", headers=admin_.read,
+                   json={"name": "Crossarm", "unit": "each", "unit_cost": 89.99})
+    assert r.status_code == 200 and r.json()["unit_cost"] == 89.99
+    assert client.put(f"/api/v1/setup/materials/{c}", headers=admin_.read,
+                      json={"name": "Fuse", "unit": "each", "unit_cost": -1}).status_code == 400
+    codes = {m["code"]: m for m in client.get("/api/v1/setup/materials", headers=admin_.read).json()["materials"]}
+    assert (codes[a]["unit_cost"], codes[b]["unit_cost"]) == (1250.5, 89.99)
+    r = client.put(f"/api/v1/setup/materials/{b}", headers=admin_.read, json={"name": "Crossarm", "unit": "each"})
+    assert r.json()["unit_cost"] is None   # PUT replaces: no cost given is an unknown cost
+
+
 # ---- the catalogue ------------------------------------------------------------------------------------------
 
 def test_the_phone_syncs_the_catalogue_and_gets_304_until_it_changes(client, admin_):
