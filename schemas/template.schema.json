@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fieldvoice.example.invalid/schemas/template.schema.json",
+  "title": "Template body",
+  "description": "Plan 1.6 (SRV-CFG-4, T6.32): the body of an org's checklist or briefing template, made in the setup tool. A checklist (for example the \"Safe to Re-Energize\" closeout, plan 3.5) is a list of items the worker answers by voice or touch; `spoken` is what the phone reads aloud when it differs from `text`. Templates are immutable once saved: a change is a new version, and a sign-off records the version it answered. Item ids must be unique within a template (the API checks it; JSON Schema can't).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "intro": { "type": "string", "maxLength": 1000, "description": "Read before the first item" },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 100,
+      "items": { "$ref": "#/$defs/item" }
+    }
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "text", "kind"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "spoken": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "kind": {
+          "enum": ["check", "yes_no", "text", "number", "choice", "photo"],
+          "description": "check: must be ticked; yes_no: an answer either way; text: free text; number: with `unit`, `min`, `max`; choice: one of `choices`; photo: a photo taken there and then"
+        },
+        "required": { "type": "boolean", "default": true },
+        "choices": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+        },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "min": { "type": "number" },
+        "max": { "type": "number" }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "choice" } } },
+          "then": { "required": ["choices"] },
+          "else": { "not": { "required": ["choices"] } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "number" } } },
+          "else": { "not": { "anyOf": [ { "required": ["unit"] }, { "required": ["min"] }, { "required": ["max"] } ] } }
+        }
+      ]
+    }
+  }
+}

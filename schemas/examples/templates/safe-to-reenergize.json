@@ -1,0 +1,12 @@
+{
+  "intro": "Safe to re-energize checklist. Answer each item before you call the line in.",
+  "items": [
+    { "id": "crew_clear", "text": "All crew members are clear of the line", "kind": "check" },
+    { "id": "grounds_removed", "text": "All temporary grounds removed", "spoken": "Are all temporary grounds removed?", "kind": "check" },
+    { "id": "grounds_count", "text": "Number of grounds removed", "kind": "number", "unit": "sets", "min": 0, "max": 20 },
+    { "id": "tags_cleared", "text": "Hold tags cleared with the dispatcher", "kind": "yes_no" },
+    { "id": "device", "text": "Device to close", "kind": "choice", "choices": ["Fuse", "Recloser", "Switch", "Breaker"] },
+    { "id": "after_photo", "text": "Photo of the repaired structure", "kind": "photo", "required": false },
+    { "id": "notes", "text": "Anything the next crew should know", "kind": "text", "required": false }
+  ]
+}

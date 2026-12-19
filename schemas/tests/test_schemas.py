@@ -23,7 +23,7 @@ def validator(name: str) -> Draft202012Validator:
 
 
 SCHEMAS = ["session-event", "session-manifest", "session-open", "trail-point", "review-bundle", "draft-transcript",
-           "phone-metrics", "support-ticket"]
+           "phone-metrics", "support-ticket", "template"]
 
 
 @pytest.mark.parametrize("name", SCHEMAS)
@@ -286,3 +286,24 @@ def test_bad_support_ticket_fails(mutate):
     bad = copy.deepcopy(SUPPORT_TICKET)
     mutate(bad)
     assert list(validator("support-ticket").iter_errors(bad)), "should be invalid"
+
+
+TEMPLATES = sorted((EXAMPLES / "templates").glob("*.json"))
+
+
+@pytest.mark.parametrize("path", TEMPLATES, ids=lambda p: p.name)
+def test_template_examples_validate(path):
+    validator("template").validate(json.loads(path.read_text()))
+
+
+@pytest.mark.parametrize("bad", [
+    {"items": []},
+    {"items": [{"id": "x", "text": "X", "kind": "choice"}]},                               # no choices
+    {"items": [{"id": "x", "text": "X", "kind": "check", "choices": ["a", "b"]}]},          # choices on a check
+    {"items": [{"id": "x", "text": "X", "kind": "text", "unit": "ft"}]},                    # unit on text
+    {"items": [{"id": "X!", "text": "X", "kind": "check"}]},
+    {"items": [{"id": "x", "text": "X", "kind": "signature"}]},
+    {"items": [{"id": "x", "text": "X", "kind": "check"}], "audio": "x"},
+])
+def test_bad_templates_fail(bad):
+    assert list(validator("template").iter_errors(bad))
