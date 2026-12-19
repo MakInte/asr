@@ -142,6 +142,9 @@ EXPECTED = {
     ("get", "/tiles"): "listTileLayers",
     ("get", "/tiles/{layer}/{z}/{x}/{y}.mvt"): "getTile",
     ("get", "/basemap.pmtiles"): "getBasemap",
+    ("get", "/fault-summaries/areas"): "getFaultSummaryByArea",
+    ("post", "/fault-summaries/area"): "getFaultSummaryForPolygon",
+    ("get", "/fault-summaries/users"): "getFaultSummaryByUser",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

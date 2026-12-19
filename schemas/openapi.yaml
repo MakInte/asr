@@ -52,6 +52,7 @@ tags:
   - name: triage
   - name: patrol
   - name: layers
+  - name: summaries
 
 paths:
   /sessions/{sid}:
@@ -3598,6 +3599,104 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
 
+  /fault-summaries/areas:
+    get:
+      operationId: getFaultSummaryByArea
+      security:
+        - oidc: [read]
+      tags: [summaries]
+      summary: Fault counts by status and severity per patrol zone, territory or circuit
+      description: |
+        Plan 5.1. Supervisors, admins and auditors. `by=zone` counts the faults in each patrol zone of one
+        storm event (so it needs `storm_event_id`); `by=territory` uses the org's territories; `by=circuit`
+        uses each fault's asset's nearest `circuit` or `feeder` ancestor. `outside` counts the faults in no
+        area. Areas may overlap, so their totals can add up to more than `total`. Duplicates are left out;
+        without `storm_event_id`, so are faults of exercise storm events. `from`/`to` narrow by when a
+        fault was filed.
+      parameters:
+        - { name: by, in: query, required: true, schema: { enum: [zone, territory, circuit] } }
+        - $ref: '#/components/parameters/SummaryStorm'
+        - $ref: '#/components/parameters/SummaryFrom'
+        - $ref: '#/components/parameters/SummaryTo'
+      responses:
+        '200':
+          description: The counts per area
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultSummaryByArea' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /fault-summaries/area:
+    post:
+      operationId: getFaultSummaryForPolygon
+      security:
+        - oidc: [read]
+      tags: [summaries]
+      summary: Fault counts and the newest faults inside a polygon the caller draws
+      description: |
+        Plan 5.1. POST only because a polygon does not fit in a URL; nothing changes. Same rules as
+        `getFaultSummaryByArea`. `faults` lists up to `limit` of them, newest first; `truncated` says
+        there are more.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [area]
+              properties:
+                area: { type: object, description: 'GeoJSON Polygon or MultiPolygon (WGS 84)' }
+                storm_event_id: { type: string, pattern: '^stm_[0-9a-f]{32}$' }
+                from: { type: string, format: date-time }
+                to: { type: string, format: date-time }
+                limit: { type: integer, minimum: 1, maximum: 1000, default: 200 }
+      responses:
+        '200':
+          description: The counts and faults inside the polygon
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultSummaryForPolygon' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /fault-summaries/users:
+    get:
+      operationId: getFaultSummaryByUser
+      security:
+        - oidc: [read]
+      tags: [summaries]
+      summary: Faults each user identified, resolved and verified
+      description: |
+        Plan 5.1. Identified counts faults a user filed; resolved counts moves to `remediated` and verified
+        moves to `verified` that the user made. `from`/`to` narrow identified by when the fault was filed,
+        and resolved and verified by when the move was made. Duplicates are left out; without
+        `storm_event_id`, so are faults of exercise storm events.
+      parameters:
+        - $ref: '#/components/parameters/SummaryStorm'
+        - $ref: '#/components/parameters/SummaryFrom'
+        - $ref: '#/components/parameters/SummaryTo'
+      responses:
+        '200':
+          description: The counts per user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultSummaryByUser' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     oidc:
@@ -3616,6 +3715,12 @@ components:
       openIdConnectUrl: https://pilot.example.invalid/auth/realms/fieldvoice/.well-known/openid-configuration
 
   parameters:
+    SummaryStorm:
+      { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+    SummaryFrom:
+      { name: from, in: query, schema: { type: string, format: date-time } }
+    SummaryTo:
+      { name: to, in: query, schema: { type: string, format: date-time } }
     LastEventId:
       name: Last-Event-ID
       in: header
@@ -5320,3 +5425,105 @@ components:
             href: { type: string }
             attribution: { type: string }
             bytes: { type: integer, minimum: 0 }
+    FaultCounts:
+      type: object
+      required: [total, by_status, by_severity]
+      properties:
+        total: { type: integer, minimum: 0 }
+        by_status:
+          type: object
+          additionalProperties: false
+          required: [reported, assigned, in_progress, remediated, verified, cancelled]
+          properties:
+            reported: { type: integer, minimum: 0 }
+            assigned: { type: integer, minimum: 0 }
+            in_progress: { type: integer, minimum: 0 }
+            remediated: { type: integer, minimum: 0 }
+            verified: { type: integer, minimum: 0 }
+            cancelled: { type: integer, minimum: 0 }
+        by_severity:
+          type: object
+          additionalProperties: false
+          required: [critical, high, medium, low, info]
+          properties:
+            critical: { type: integer, minimum: 0 }
+            high: { type: integer, minimum: 0 }
+            medium: { type: integer, minimum: 0 }
+            low: { type: integer, minimum: 0 }
+            info: { type: integer, minimum: 0 }
+    SummaryScope:
+      type: object
+      required: [storm_event_id, exercise, from, to]
+      properties:
+        storm_event_id: { type: [string, 'null'], pattern: '^stm_[0-9a-f]{32}$' }
+        exercise: { type: [boolean, 'null'], description: 'whether the storm event is an exercise; null with no storm event' }
+        from: { type: [string, 'null'], format: date-time }
+        to: { type: [string, 'null'], format: date-time }
+    FaultSummaryByArea:
+      allOf:
+        - $ref: '#/components/schemas/SummaryScope'
+        - $ref: '#/components/schemas/FaultCounts'
+        - type: object
+          required: [by, areas, outside]
+          properties:
+            by: { enum: [zone, territory, circuit] }
+            areas:
+              type: array
+              description: Largest total first
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/FaultCounts'
+                  - type: object
+                    required: [id, name]
+                    properties:
+                      id: { type: string }
+                      name: { type: [string, 'null'] }
+            outside: { $ref: '#/components/schemas/FaultCounts' }
+    FaultSummaryForPolygon:
+      allOf:
+        - $ref: '#/components/schemas/SummaryScope'
+        - $ref: '#/components/schemas/FaultCounts'
+        - type: object
+          required: [faults, truncated]
+          properties:
+            faults:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, status, severity, hazard_type, created_at, lon, lat]
+                properties:
+                  id: { type: string }
+                  status: { type: string }
+                  severity: { enum: [critical, high, medium, low, info] }
+                  hazard_type: { type: string }
+                  created_at: { type: string, format: date-time }
+                  lon: { type: number }
+                  lat: { type: number }
+            truncated: { type: boolean }
+    FaultSummaryByUser:
+      allOf:
+        - $ref: '#/components/schemas/SummaryScope'
+        - type: object
+          required: [users, totals]
+          properties:
+            users:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [user_id, display_name, identified, resolved, verified]
+                properties:
+                  user_id: { type: string }
+                  display_name: { type: [string, 'null'] }
+                  identified: { type: integer, minimum: 0 }
+                  resolved: { type: integer, minimum: 0 }
+                  verified: { type: integer, minimum: 0 }
+            totals:
+              type: object
+              additionalProperties: false
+              required: [identified, resolved, verified]
+              properties:
+                identified: { type: integer, minimum: 0 }
+                resolved: { type: integer, minimum: 0 }
+                verified: { type: integer, minimum: 0 }
