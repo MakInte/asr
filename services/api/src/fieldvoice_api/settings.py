@@ -118,6 +118,10 @@ class Settings(BaseSettings):
     events_max_stream_s: int = 3600
     import_max_bytes: int = 200 * 1024 * 1024   # one uploaded utility export (plan 1.3)
     datapack_keys_file: str | None = None        # JWKS of the vendor keys that sign data packs (plan 1.5)
+    # The offline basemap (plan 4.1): a PMTiles file on local disk (e.g. a Protomaps extract of the service
+    # territory, made beforehand), served with Range requests at GET /basemap.pmtiles. Never a URL.
+    basemap_path: str | None = None
+    basemap_attribution: str = "© OpenStreetMap contributors"
 
     # The speech pipeline (plan phase 2, pipeline/). Off until the appliance has its models: a finished
     # session then waits `queued` (or gets a stub result in development). Weights come from local paths only.
