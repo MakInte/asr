@@ -114,7 +114,7 @@ def resources() -> Resources:
 def make_app(database_url: str, **pool) -> procrastinate.App:
     from . import dataimport  # noqa: F401  # registers its tasks on `tasks`
     from .pipeline import jobs  # noqa: F401
-    from . import accuracy_api, fastpath  # noqa: F401
+    from . import accuracy_api, fastpath, mutualaid  # noqa: F401
 
     app = procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=database_url, **pool))
     app.add_tasks_from(tasks, namespace="fv")

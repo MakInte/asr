@@ -11,8 +11,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import (accuracy_api, assets, config, crewalerts, dataimport, devices, events, faults, guides, operations,
-               photos, reports, sessions, setup, signoffs, support, telemetry)
+from . import (accuracy_api, assets, config, crewalerts, dataimport, devices, events, faults, guides, mutualaid,
+               operations, photos, reports, sessions, setup, signoffs, support, telemetry)
+from .guests import GuestAccounts
+from .guests import from_settings as guest_accounts
 from .attestation import Attestor, Challenges, parse_apps, revocation_list
 from .auth import JwksKeySource, KeySource, Verifier
 from .db import Database
@@ -42,7 +44,8 @@ def make_store(s: Settings, *, evidence: bool = False) -> ObjectStore:
 def create_app(settings: Settings | None = None, *, store: ObjectStore | None = None,
                keys: KeySource | None = None, push: PushSender | None = None,
                attestor: Attestor | None = None, unwrapper: Unwrapper | None = None,
-               metric_reader: MetricReader | None = None, relay: OtlpRelay | None = None) -> FastAPI:
+               metric_reader: MetricReader | None = None, relay: OtlpRelay | None = None,
+               guests: GuestAccounts | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
@@ -64,6 +67,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
     app.state.store = store or make_store(settings)
     app.state.push = push or make_sender(settings.push_sender)
     app.state.pipeline = settings.pipeline
+    app.state.guests = guests or guest_accounts(settings)   # plan 3.7; None: guest enrolment answers 503
     app.state.fixtures = FixtureCatalog(find_fixtures_dir(settings.stub_fixtures_dir), settings.stub_rotation_names) if settings.stub_reports else None
     app.state.dpop = DpopChecker(
         iat_window=settings.dpop_iat_window_s, nonce_ttl=settings.dpop_nonce_ttl_s,
@@ -124,7 +128,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
         return JSONResponse({"ok": True})
 
     for module in (sessions, devices, reports, telemetry, support, faults, events, config, dataimport, assets, setup,
-                   accuracy_api, crewalerts, operations, photos, signoffs, guides):
+                   accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid):
         app.include_router(module.router, prefix=API_PREFIX)
     return app
 
