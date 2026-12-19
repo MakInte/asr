@@ -171,8 +171,8 @@ async def evidence_pack(wo_id: Annotated[str, Path(pattern=WO)], request: Reques
         audio_subjects = []
         for sid in sids:
             s = (await rows(conn, "SELECT * FROM app.session WHERE id = %s", sid))[0]
-            chunks = await rows(conn, "SELECT seq, object_key, sha256, bytes, codec, encrypted, offset_ms, dur_ms "
-                                      "FROM app.audio_chunk WHERE session_id = %s ORDER BY seq", sid)
+            chunks = await rows(conn, "SELECT seq, object_key, sha256, bytes, codec, encrypted, offset_ms, dur_ms, "
+                                      "deleted_at FROM app.audio_chunk WHERE session_id = %s ORDER BY seq", sid)
             dev = await (await conn.execute("SELECT public_key FROM app.device WHERE id = %s",
                                             (s["device_id"],))).fetchone()
             spki = bytes(dev["public_key"]) if dev and dev["public_key"] else None
@@ -183,7 +183,13 @@ async def evidence_pack(wo_id: Annotated[str, Path(pattern=WO)], request: Reques
                 "device_public_key": base64.b64encode(spki).decode() if spki else None,
                 "chunks": [{k: c[k] for k in ("seq", "sha256", "bytes", "codec", "encrypted", "offset_ms", "dur_ms")}
                            for c in chunks]}))
-            audio, why = await _audio(request, s, chunks)
+            purged = [c for c in chunks if c["deleted_at"] is not None]
+            if purged:    # retention (plan 5.5): the hashes stay in session.json and the receipt
+                first = min(c["deleted_at"] for c in purged)
+                audio, why = [None] * len(chunks), (f"{len(purged)} of {len(chunks)} chunks deleted under the "
+                                                    f"retention rule (first on {first:%Y-%m-%d})")
+            else:
+                audio, why = await _audio(request, s, chunks)
             if why:
                 notes.append(f"session {sid}: audio not included: {why}")
             for c, data in zip(chunks, audio):
@@ -215,6 +221,10 @@ async def evidence_pack(wo_id: Annotated[str, Path(pattern=WO)], request: Reques
             pack.add(f"photos/{ph['id']}.json", dumps({
                 "photo": {k: v for k, v in ph.items() if k != "object_key"},
                 "device_public_key": base64.b64encode(spki).decode() if spki else None}))
+            if ph["content_deleted_at"] is not None:
+                notes.append(f"photo {ph['id']}: content deleted under the retention rule on "
+                             f"{ph['content_deleted_at']:%Y-%m-%d}")
+                continue
             try:
                 from . import sealed
 

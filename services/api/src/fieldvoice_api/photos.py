@@ -72,7 +72,7 @@ class PhotoManifest(_Closed):
 
 COLS = """id, flag_id, session_id, kind, layer, pair_of, drawing_of, object_key, sha256, size, content_type,
           taken_at, ST_X(geom::geometry) AS lon, ST_Y(geom::geometry) AS lat, acc_m, device_id, uploaded_by,
-          manifest, manifest_jws, trail_check, trail_distance_m, created_at"""
+          manifest, manifest_jws, trail_check, trail_distance_m, created_at, content_deleted_at"""
 
 
 def view(r) -> dict:
@@ -82,7 +82,8 @@ def view(r) -> dict:
             "taken_at": r["taken_at"].isoformat(), "point": {"type": "Point", "coordinates": [r["lon"], r["lat"]]},
             "acc_m": r["acc_m"], "device_id": str(r["device_id"]), "uploaded_by": str(r["uploaded_by"]),
             "trail_check": r["trail_check"], "trail_distance_m": r["trail_distance_m"],
-            "created_at": r["created_at"].isoformat()}
+            "created_at": r["created_at"].isoformat(),
+            "content_deleted_at": r["content_deleted_at"].isoformat() if r["content_deleted_at"] else None}
 
 
 def _header_manifest(request: Request) -> tuple[dict, str]:
@@ -251,6 +252,9 @@ async def get_photo_content(photo_id: PhotoId, request: Request, p: Principal = 
         raise unavailable("photo storage is not configured (FV_CONTENT_KEY_SECRET)")
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         row = await _visible(conn, photo_id)
+    if row["content_deleted_at"] is not None:
+        raise ApiError(410, "gone", f"the photo's file was deleted under the retention rule on "
+                                    f"{row['content_deleted_at']:%Y-%m-%d}")
     try:
         data = sealed.unseal(settings.content_key_secret, str(p.org_id), row["object_key"],
                              await request.app.state.store.get(row["object_key"]))

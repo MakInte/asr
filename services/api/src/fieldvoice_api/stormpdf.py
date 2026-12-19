@@ -245,6 +245,7 @@ async def gather(conn, storm: dict, moment: datetime, tz: str, made_by: str, pho
     material_rows, catalogue = await storm_material_rows(conn, storm)
     photos = [dict(r) for r in await (await conn.execute(
         """SELECT ph.id, ph.flag_id, ph.kind, ph.content_type, ph.object_key, ph.sha256, ph.size, ph.taken_at,
+                  ph.content_deleted_at,
                   ST_X(ph.geom::geometry) AS lon, ST_Y(ph.geom::geometry) AS lat, f.hazard_type, f.severity,
                   count(*) OVER () AS total
            FROM app.photo ph JOIN app.hazard_flag f ON f.id = ph.flag_id
@@ -270,6 +271,9 @@ async def load_images(request: Request, org_id: str, photos: list[dict]) -> dict
     for ph in photos:
         if ph["content_type"] not in ("image/jpeg", "image/png"):
             out[ph["id"]] = f"{ph['content_type']} is not shown in PDFs"
+            continue
+        if ph["content_deleted_at"] is not None:
+            out[ph["id"]] = "deleted under the retention rule"
             continue
         if ph["size"] > MAX_PHOTO_BYTES or ph["size"] > budget:
             out[ph["id"]] = "too large for the PDF"

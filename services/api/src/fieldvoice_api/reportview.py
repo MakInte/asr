@@ -182,10 +182,13 @@ async def get_audio(sid: Annotated[str, Path(pattern=ULID_RE)], seq: Annotated[i
         if s is None:
             raise not_found("no such session")
         c = await (await conn.execute(
-            "SELECT seq, object_key, codec, encrypted FROM app.audio_chunk WHERE session_id = %s AND seq = %s",
-            (sid, seq))).fetchone()
+            "SELECT seq, object_key, codec, encrypted, deleted_at FROM app.audio_chunk "
+            "WHERE session_id = %s AND seq = %s", (sid, seq))).fetchone()
         if c is None:
             raise ApiError(410, "audio_gone", "this chunk was never stored or has been deleted")
+        if c["deleted_at"] is not None:
+            raise ApiError(410, "audio_gone",
+                           f"this chunk was deleted under the retention rule on {c['deleted_at']:%Y-%m-%d}")
         await audit.record(conn, p.org_id, str(p.user_id), "audio.played", f"{sid}/{seq}", None,
                            request.state.request_id)
     res = SimpleNamespace(store=request.app.state.store, unwrapper=request.app.state.unwrapper)
