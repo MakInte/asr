@@ -9,7 +9,8 @@ if [ "$(id -u)" = 0 ]; then
   mkdir -p /backup/wal /backup/base /backup/objects
   chown postgres:postgres /backup/wal /backup/base
   chown 10001 /backup/objects
-  chmod 700 /backup/wal /backup/base /backup/objects
+  chmod 700 /backup/wal /backup/objects
+  chmod 711 /backup/base   # the ops exporter reads base/latest.json by name
   exec gosu postgres "$0" "$@"
 fi
 every=${FV_BASE_BACKUP_EVERY:-86400}

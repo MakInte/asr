@@ -150,6 +150,8 @@ def test_install_writes_secrets_unpacks_loads_and_starts(site):
     assert layout.installed_version() == "1.3.0"
     assert json.loads((layout.keys / "licence.jwks").read_text())["release"] == "1.3.0"
     assert (site["root"] / "mnt/backup/wal").is_dir() and (layout.srv / "pg").is_dir()
+    modes = {d: oct((site["root"] / "mnt/backup" / d).stat().st_mode & 0o777) for d in ("wal", "base", "objects")}
+    assert modes == {"wal": "0o700", "base": "0o711", "objects": "0o700"}
     assert [r for r, _ in d.compose_calls("up")] == ["1.3.0"]
     assert any("LEAKPROOF" in a[-1] for a in d.calls if a[0] == "compose")
     with pytest.raises(OpError, match="installed already"):

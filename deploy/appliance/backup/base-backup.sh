@@ -20,7 +20,10 @@ finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 printf '{"name": "%s", "started_at": "%s", "finished_at": "%s", "start_wal": "%s", "kbytes": %s}\n' \
   "$ts" "$started" "$finished" "$start_wal" "$bytes" > "$work/meta.json"
 mv "$work" "$base/$ts"
-cp "$base/$ts/meta.json" "$base/.latest.json.tmp" && mv "$base/.latest.json.tmp" "$base/latest.json"
+# latest.json is world-readable in a 0711 directory: the ops exporter (plan 6.4) reads it by name for the
+# backup-age alarm and can neither list the directory nor open a backup.
+cp "$base/$ts/meta.json" "$base/.latest.json.tmp" && chmod 644 "$base/.latest.json.tmp" \
+  && mv "$base/.latest.json.tmp" "$base/latest.json"
 
 # Retention: the newest $keep backups; WAL before the oldest kept one's start is no longer needed.
 ls -1 "$base" | grep -E '^[0-9]{8}T[0-9]{6}Z$' | sort -r | tail -n +"$((keep + 1))" | while read -r old; do

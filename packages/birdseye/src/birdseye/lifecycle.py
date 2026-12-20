@@ -122,12 +122,13 @@ def make_dirs(layout: Layout, backup: Path) -> None:
         p.mkdir(parents=True, exist_ok=True)
         if os.geteuid() == 0 and owners.get(d):
             os.chown(p, owners[d], owners[d])
-    for d, uid in (("wal", PG_UID), ("base", PG_UID), ("objects", API_UID)):
+    # base is 0711: the ops exporter (uid 10001) reads base/latest.json by name for the backup-age alarm.
+    for d, uid, mode in (("wal", PG_UID, 0o700), ("base", PG_UID, 0o711), ("objects", API_UID, 0o700)):
         p = backup / d
         p.mkdir(parents=True, exist_ok=True)
         if os.geteuid() == 0:
             os.chown(p, uid, uid)
-        os.chmod(p, 0o700)
+        os.chmod(p, mode)
 
 
 def install(layout: Layout, docker: Docker, bundle: Path, *, site: str, backup_dir: str, apps: str,
