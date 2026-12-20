@@ -1,12 +1,9 @@
 package fieldvoice.ui
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import fieldvoice.ui.components.NavCard
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
@@ -69,9 +66,9 @@ class ShiftHomeScreenshotTest {
                     onHighContrast = { highContrastSet = it },
                     onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = { stopped++ },
                     urgentSessions = setOf(HomeFixtures.SESSIONS.first().id),
-                    // The app's Reports button goes right under the shift buttons.
+                    // The app's way to its reports, under "Navigate".
                     afterActions = {
-                        OutlinedButton({}, Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text("Reports: 2 to review") }
+                        NavCard("Reports", onClick = {}, subtitle = "2 ready to review", icon = Icons.AutoMirrored.Outlined.Assignment, badge = 2)
                     },
                 )
             }
@@ -183,5 +180,13 @@ object HomeFixtures {
         stopShiftBody = "Listening stops until you start a new shift.",
         keepListening = "Keep listening",
         highContrast = "High contrast (for bright sunlight)",
+        appTitle = "Field Crew",
+        detailOff = "Start your shift to report by voice",
+        detailListening = "Ready to record voice notes or hazards",
+        detailRecording = "Recording your report",
+        detailPaused = "Listening is paused",
+        conflictsTitle = "Update conflict", actionNeeded = "Action needed",
+        sessionsNote = "Urgent recordings upload while you're talking. Others wait for Wi-Fi if that setting is on.",
+        navigateTitle = "Navigate", settingsTitle = "Settings",
     )
 }
