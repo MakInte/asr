@@ -144,6 +144,9 @@ class DeviceEnrolment(
 
     companion object {
         const val ATTESTATION_FAILED = "attestation_failed"
+
+        /** Whether [store] holds a registration, without building the enrolment (the server choice is fixed then). */
+        fun registered(store: SecretStore): Boolean = runCatching { store.get(DEVICE_ID) }.getOrNull() != null
         private const val INSTALL_ID = "device.install_id"
         private const val DEVICE_ID = "device.id"
         private const val DEVICE_SUBJECT = "device.subject"
