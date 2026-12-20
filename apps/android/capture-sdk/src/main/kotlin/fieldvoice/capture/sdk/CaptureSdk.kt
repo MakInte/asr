@@ -69,6 +69,8 @@ import fieldvoice.sync.api.UploadClient
 import fieldvoice.sync.metrics.MetricsExportScheduler
 import fieldvoice.sync.metrics.MetricsExporter
 import fieldvoice.sync.metrics.MetricsWorkers
+import fieldvoice.sync.trail.ShiftTrailPolicy
+import fieldvoice.sync.trail.ShiftTrailUploader
 import fieldvoice.sync.trust.ReceiptKeyPins
 import fieldvoice.sync.trust.UploadKeyPins
 import fieldvoice.sync.trust.UploadTrust
@@ -165,6 +167,8 @@ data class CaptureSdkConfig(
      * for this install. Every Session of that shift carries them in `open.json` and the manifest.
      */
     val enrolment: () -> EnrolledIdentity? = { null },
+    /** How often the shift trail goes up when the org turned `shift_trail_upload` on (SEC-29, X5). */
+    val shiftTrailPeriodMs: Long = ShiftTrailUploader.PERIOD_MS,
     /** Recording length cap for this tool (12 R2): 5 min by default; clamped to the compiled 15 min. */
     val maxRecordingMs: Long = CaptureParams.DEFAULT_MAX_DURATION_MS,
     /**
@@ -390,6 +394,17 @@ object CaptureSdk {
                 metrics = metrics,
             )
         }
+        // SEC-29 / X5: the trail during a shift, only when the org's signed config turns it on.
+        private val enrolled = { runCatching { config.enrolment() }.getOrNull() }
+        val shiftTrailPolicy = ShiftTrailPolicy(
+            config.readClient, config.uploadTrust, identity = { enrolled()?.let { it.userId to it.deviceId } },
+            log = { config.telemetry.event("shift_trail", mapOf("detail" to it)) },
+        )
+        val shiftTrail = ShiftTrailUploader(
+            config.uploadClient, { enrolled()?.deviceId }, shiftTrailPolicy, { trail.snapshot() },
+            newBatchId = { UlidGenerator(System::currentTimeMillis).revision().value },
+            log = { config.telemetry.event("shift_trail", mapOf("detail" to it)) },
+        )
         // Metrics (T5.18): stored in Room as they happen, exported by a worker once the phone is online.
         val metricsWork: MetricsExportScheduler by lazy { MetricsExportScheduler.forContext(app) }
         private val metricsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -663,6 +678,9 @@ object CaptureSdk {
      * 04 §1.2 verbose mode: earcons plus short speech (the default). False is quiet mode: earcons, and
      * speech only where a sound alone can't explain (errors, pauses).
      */
+    /** The org turned on `shift_trail_upload` (verified) and this phone sends its trail during the shift: for a notice. */
+    val sharesTrailDuringShift: Boolean get() = runtime?.uploads?.shiftTrailPolicy?.enabled == true
+
     var verboseFeedback: Boolean
         get() = runtime?.app?.let { fieldvoice.capture.sdk.feedback.FeedbackPrefs.verbose(it) } ?: true
         set(v) = fieldvoice.capture.sdk.feedback.FeedbackPrefs.setVerbose(runtime().app, v)

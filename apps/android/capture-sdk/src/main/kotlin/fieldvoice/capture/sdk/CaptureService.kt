@@ -65,6 +65,7 @@ import java.util.concurrent.TimeUnit
 import fieldvoice.capture.sdk.runtime.FaultApproachWatcher
 import fieldvoice.core.faults.WatchedFault
 import fieldvoice.sync.faults.FaultCatalog
+import fieldvoice.sync.trail.ShiftTrailUploader
 
 /**
  * THE capture service (08 §1.8, §8.1): a foreground service of type `microphone|location` that hosts
@@ -91,6 +92,8 @@ class CaptureService : Service(), CaptureHost {
     private lateinit var feedback: AndroidFeedback
     /** The approach alert's thread (T6.14); null before [onCreate] and after [onDestroy]. */
     private var faultIo: java.util.concurrent.ExecutorService? = null
+    /** SEC-29 / X5: the shift trail upload, when the org turned it on; network calls off the capture thread. */
+    private var trailIo: java.util.concurrent.ScheduledExecutorService? = null
     /** Uploads during the shift (F4); created on the capture thread (it opens the encrypted database). */
     private var inService: InServiceUploader? = null
     /** F6: swipes of the ongoing notification in this shift (capture thread). */
@@ -230,6 +233,15 @@ class CaptureService : Service(), CaptureHost {
         environment = EnvironmentReceivers(this, executor, ::post).also { it.start() }
         if (review != null) watchVoiceQueue(rt)
         executor.scheduleWithFixedDelay({ guarded { controller.tick() } }, TICK_MS, TICK_MS, TimeUnit.MILLISECONDS)
+        trailIo = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "fv-shift-trail") }.also {
+            it.scheduleWithFixedDelay({
+                runCatching {
+                    if (controller.model.value.state == CaptureState.Off) return@runCatching
+                    rt.uploads.shiftTrailPolicy.refresh()
+                    rt.uploads.shiftTrail.tick()
+                }.onFailure { t -> rt.config.telemetry.error("shift_trail_failed", t) }
+            }, minOf(SHIFT_TRAIL_FIRST_MS, rt.config.shiftTrailPeriodMs), rt.config.shiftTrailPeriodMs, TimeUnit.MILLISECONDS)
+        }
         CaptureSdk.attach(this)
         bench = rt.config.bench?.let { cfg ->
             BenchRunner.forService(this, cfg, rt.config.telemetry) {
@@ -288,6 +300,8 @@ class CaptureService : Service(), CaptureHost {
         bench = null
         faultIo?.shutdownNow()
         faultIo = null
+        trailIo?.shutdownNow()
+        trailIo = null
         feedback.shutdown(FEEDBACK_DRAIN_MS)
         wakeLock(false, 0)
         // Whatever the shift didn't finish uploading continues as WorkManager work (08 §3.5).
@@ -426,6 +440,8 @@ class CaptureService : Service(), CaptureHost {
 
     private companion object {
         const val TICK_MS = 250L
+        /** The first shift trail pass: a minute in, so the shift has a few points and the config is fetched early. */
+        const val SHIFT_TRAIL_FIRST_MS = 60_000L
         const val REVIEW_IO_DRAIN_S = 5L
         const val RECOVERY_WAIT_MS = 15_000L
         /** An earcon and a short line of speech. */
