@@ -53,6 +53,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.PathEffect
@@ -426,65 +427,95 @@ private fun FieldRow(c: ChipModel, enabled: Boolean, severe: Boolean, onClick: (
  * explanation, each candidate as a large named button, the accuracy, and no pin editor (dragging a pin
  * over nothing places nothing).
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LocationSection(g: GeometryView, canEdit: Boolean, onAdjust: () -> Unit, onPick: (Int) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val basemap = LocalMapStyleUrl.current != null
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.testTag(ReviewTags.LOCATION)) {
-        Text(stringResource(R.string.review_location), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-        if (basemap && g.extent().isNotEmpty()) {
-            GeometryMap(
-                g,
-                Modifier.fillMaxWidth().height(200.dp).border(1.dp, cs.outline, RoundedCornerShape(12.dp)).testTag(ReviewTags.MAP),
-                onPickCandidate = if (canEdit) onPick else null,
-            )
-        }
-        val line = listOfNotNull(
-            if (g.userSet) stringResource(R.string.review_user_set) else g.radiusLabel,
-            g.explanation?.takeUnless { g.userSet },
-        ).joinToString(" · ")
-        if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodyLarge)
-        if (!canEdit) return@Column
-        if (!basemap) {
-            when {
-                g.needsLocation -> Text(stringResource(R.string.review_no_map_unclear), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                g.verdict == GeoVerdict.CANDIDATES -> {
-                    val names = ReviewModel.candidateNames(g.explanation)
-                    g.candidates.forEachIndexed { i, c ->
-                        OutlinedButton(
-                            onClick = { onPick(i) },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.CANDIDATE + c.label),
-                        ) {
-                            Text(
+    Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm), modifier = Modifier.testTag(ReviewTags.LOCATION)) {
+        SectionHeader(stringResource(R.string.review_location), modifier = Modifier.semantics { heading() })
+        FieldCard {
+            // The selected place: its radius (or "set by you") and the server's reasons.
+            val line = listOfNotNull(
+                if (g.userSet) stringResource(R.string.review_user_set) else g.radiusLabel,
+                g.explanation?.takeUnless { g.userSet },
+            ).joinToString(" · ")
+            if (line.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
+                    IconDisc(Icons.Outlined.Place, size = 40.dp)
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.review_selected_place), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                        Text(line, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+                    }
+                }
+            }
+            if (basemap && g.extent().isNotEmpty()) {
+                GeometryMap(
+                    g,
+                    Modifier.fillMaxWidth().height(200.dp).clip(MaterialTheme.shapes.medium).border(1.dp, cs.outlineVariant, MaterialTheme.shapes.medium).testTag(ReviewTags.MAP),
+                    onPickCandidate = if (canEdit) onPick else null,
+                )
+            }
+            if (!canEdit) return@FieldCard
+            if (!basemap) {
+                when {
+                    g.needsLocation -> Text(stringResource(R.string.review_no_map_unclear), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                    g.verdict == GeoVerdict.CANDIDATES -> {
+                        val names = ReviewModel.candidateNames(g.explanation)
+                        NearbyLabel()
+                        g.candidates.forEachIndexed { i, c ->
+                            CandidateButton(
                                 names[c.label]?.let { stringResource(R.string.review_pick_named, c.label, it) } ?: stringResource(R.string.review_pick_candidate, c.label),
-                                style = MaterialTheme.typography.titleMedium,
-                                textAlign = TextAlign.Center,
-                            )
+                                Modifier.testTag(ReviewTags.CANDIDATE + c.label),
+                            ) { onPick(i) }
                         }
                     }
+                    else -> Text(stringResource(R.string.review_no_map_adjust), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
                 }
-                else -> Text(stringResource(R.string.review_no_map_adjust), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+                return@FieldCard
             }
-            return@Column
-        }
-        when {
-            g.needsLocation && g.anchor == null -> Text(stringResource(R.string.review_no_location), style = MaterialTheme.typography.bodyMedium, color = cs.error)
-            g.needsLocation -> Button(onClick = onAdjust, modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {
-                Text(stringResource(R.string.review_set_location))
-            }
-            g.verdict == GeoVerdict.CANDIDATES -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                g.candidates.forEachIndexed { i, c ->
-                    OutlinedButton(onClick = { onPick(i) }, modifier = Modifier.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.CANDIDATE + c.label)) {
-                        Text(stringResource(R.string.review_pick_candidate, c.label))
+            when {
+                g.needsLocation && g.anchor == null -> Text(stringResource(R.string.review_no_location), style = MaterialTheme.typography.bodyMedium, color = cs.error)
+                g.needsLocation -> Button(onClick = onAdjust, modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {
+                    Icon(Icons.Outlined.EditLocationAlt, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(FieldSpacing.sm))
+                    Text(stringResource(R.string.review_set_location))
+                }
+                else -> {
+                    if (g.verdict == GeoVerdict.CANDIDATES) {
+                        NearbyLabel()
+                        g.candidates.forEachIndexed { i, c ->
+                            CandidateButton(stringResource(R.string.review_pick_candidate, c.label), Modifier.testTag(ReviewTags.CANDIDATE + c.label)) { onPick(i) }
+                        }
+                    }
+                    FilledTonalButton(onClick = onAdjust, modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {
+                        Icon(Icons.Outlined.EditLocationAlt, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(FieldSpacing.sm))
+                        Text(stringResource(R.string.review_adjust))
                     }
                 }
-                OutlinedButton(onClick = onAdjust, modifier = Modifier.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) { Text(stringResource(R.string.review_adjust)) }
-            }
-            else -> OutlinedButton(onClick = onAdjust, modifier = Modifier.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {
-                Text(stringResource(R.string.review_adjust))
             }
         }
+    }
+}
+
+@Composable
+private fun NearbyLabel() {
+    Text(stringResource(R.string.review_nearby_places), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** One of the places the report might be: a full-width row with a pin, the whole row the target. */
+@Composable
+private fun CandidateButton(text: String, modifier: Modifier, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        contentPadding = PaddingValues(horizontal = FieldSpacing.lg, vertical = FieldSpacing.sm),
+        modifier = modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET),
+    ) {
+        Icon(Icons.Outlined.Place, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(FieldSpacing.md))
+        Text(text, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
     }
 }
 
