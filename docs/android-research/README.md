@@ -18,6 +18,8 @@ Branch `android-app`, 2026-12-09. Six research agents worked in parallel; this p
 | 11 | [11-server-security.md](11-server-security.md) | Server, dashboard and AI-pipeline threat model mapped to ASVS 5.0, API Top 10 and LLM Top 10 |
 | 12 | [12-reconciliation.md](12-reconciliation.md) | **Where 08–11 disagreed and the decision for each; takes precedence over them** |
 | 13 | [13-implementation-plan.md](13-implementation-plan.md) | **Android implementation plan (US-only, English); takes precedence over 01–12** |
+| 14 | [14-utility-gap-plan.md](14-utility-gap-plan.md) | Utility field-operations gap tickets (M6, draft) |
+| 15 | [15-birdseye-requirements.md](15-birdseye-requirements.md) | Birdseye requirements for the app, server and dashboard, each with a test, source and status; decisions on conflicts; features derived from what is built (draft) |
 | — | [skills-draft/](skills-draft/) | Draft Claude skills: `add-spatial-conditional`, `add-report-type`, `eval-geo-resolver` |
 
 ## The findings that change the plan

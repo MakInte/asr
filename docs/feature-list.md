@@ -12,6 +12,8 @@
 
 The server's AI pipeline (STT, extraction, geo engine) and the manager dashboard have not started. The API still returns canned stub Reports.
 
+The gap against the utility field-operations requirements (storm events, assets, the fault workflow, photos, roles, the dashboard and closeout) is in sections J (phone app) and K (server and dashboard) and ticketed as M6 in [14-utility-gap-plan.md](android-research/14-utility-gap-plan.md).
+
 **Status key**
 
 | Mark | Meaning |
@@ -166,11 +168,76 @@ The middle column explains each feature in everyday terms.
 | Battery mitigations (energy-gated keyword spotting), only if M1 measures over 15 % per shift | Ways to save battery, such as listening less when the phone is face-down. Only built if the battery tests show a problem. | 📋 T5.11 [HW] |
 | Remote wipe and `device_revoked`; reproducible builds and SBOM gates | Erasing a lost phone's data remotely, and checks that the app we ship is exactly the code we wrote. | 🔭 after M5 |
 
+### J. Gap against the utility field-operations requirements: phone app
+
+Checked against the code on 2026-12-14. Every item is ticketed in [14-utility-gap-plan.md](android-research/14-utility-gap-plan.md) (M6). Server and dashboard items are in section K.
+
+2026-12-17: [15-birdseye-requirements.md](android-research/15-birdseye-requirements.md) restates every item as a testable requirement (APP-, SRV-, WEB-, INT- IDs) with its source in the Birdseye planning material, proposes decisions D1–D14 where a requirement conflicts with the current plan (React Native or Flutter, public store listings, noise cancellation, Mapbox, the six roles, Spanish), and adds the rows marked M6e in J and K.
+
+#### Partial
+
+| Feature | Where it stands | Status |
+|---|---|---|
+| Sign in with no network | A worker who is already signed in keeps working, because tokens are stored and uploads queue. A first sign-in needs a connection. Not tested on a device. | 📋 T6.1 [HW] |
+| Review, edit and approve | The phone's review, edit and approve screens are built (T4.3–T4.7), but against canned stub Reports, because the server has no real speech-to-text yet (section K). | 📋 T6.2 [EXT] |
+| Fault pin to the server | A location-stamped hazard Report reaches the server, and the review screen draws one Report's pin (T4.6, no tile style set). There is no red fault pin, no fault map, and no way to load nearby faults. | 📋 T6.12 |
+| Rugged usability | Large screens and 72 dp targets, a home-screen widget, notification actions and hands-free capture. Nothing has been checked for glare, gloves or contrast. | 📋 T6.3 [HW] |
+| App updates | CI is written, but the progress log says it hasn't run on GitHub. There is no distribution path (T5.13 waits on the Play Console). | 📋 T6.7 [EXT], T5.13 [EXT] |
+
+#### Doesn't exist
+
+| Feature | Where it stands | Status |
+|---|---|---|
+| iOS and the app stores | No iOS app and no store listing work. | 📋 T6.29 [EXT] [HW], T6.30 [EXT] |
+| Biometric login | None. The app lock (T5.6) accepts a fingerprint for content screens, but signing in doesn't. | 📋 T6.8 |
+| Noise cancellation | None. Capture uses `VOICE_RECOGNITION` (AEC only during the read-back, T4.4). | 📋 T6.9 |
+| Photos | No camera permission, annotation or before/after capture. | 📋 T6.10, T6.11 |
+| Fault workflow | No status flow (reported → assigned → in progress → remediated → verified), no red and green fault pins, no nearby-fault loading, no audible approach alert. The server enforces the status rules (section K, data model). | 📋 T6.12, T6.13, T6.14 |
+| Alerts from other crews | No roadblock or flooding notifications. | 📋 T6.15 |
+| Forms and guides | No asset-anchored reporting, damage checklists, severity forms, how-to downloads or ETR timers. | 📋 T6.16–T6.19 |
+| Closeout | No sign-off or "safe to re-energize" checklist. | 📋 T6.20 [EXT] |
+| Issue reporting to support | None. | 📋 T6.21 |
+| Mutual-aid onboarding and briefing (M6e) | No short-lived enrolment for visiting crews, no spoken safety briefing, no pre-job briefing. | 📋 T6.35 |
+| Duplicate faults and offline map (M6e) | No "add to existing report?" prompt; the map isn't available offline. | 📋 T6.37, T6.39 |
+
+### K. Gap against the utility field-operations requirements: server and dashboard
+
+Checked and ticketed as in section J. The matching requirements are 15 §4 (server), §5 (dashboard) and §6 (integrations).
+
+#### Partial
+
+| Feature | Where it stands | Status |
+|---|---|---|
+| Speech-to-text | The confirm and revise endpoints exist and keep history, but each transcript comes from canned fixtures, not a real speech-to-text engine. | 📋 T6.2 [EXT] |
+| Roles | The server reads roles from the token and recognises four: `field_worker`, `supervisor`, `admin`, `auditor`. None of the six requested roles are modelled. | 📋 T6.4 [EXT] |
+| Data model | `Session`, `Report`, `Device`, `Org` and `User` exist. `StormEvent`, `Asset`, `HazardFlag`, `Crew` and `WorkOrder` don't. | 📋 T6.5, T6.6 |
+| Customer sign-in, MFA, SCIM, audit export, retention (M6e) | Keycloak and a hash-chained audit log exist. No brokering to the customer's identity provider, MFA policy, SCIM, SIEM export, break-glass or server-side retention. | 📋 T6.42 [EXT], T6.46 |
+
+#### Doesn't exist
+
+| Feature | Where it stands | Status |
+|---|---|---|
+| Feature flags (RC files) and setup tool | Server settings are environment variables only. No way for an administrator to enter circuit names, asset IDs, damage codes or materials. | 📋 T6.25, T6.32 (M6e) |
+| Asset import | No importer for GeoJSON, Shapefile or CSV, and no OSM seed. | 📋 T6.26 [EXT] |
+| Exports and reports | No CSV, GeoJSON, KML or Shapefile export; no faults by area or by user; no storm summary PDF. | 📋 T6.27 |
+| OMS and ERP | No outbound webhooks, no inbound bridge from the OMS (M6e), no ERP work. | 📋 T6.28, T6.33 [EXT] |
+| Web dashboard and map layers | No web dashboard or fault map; no critical-load, customer-count, weather or prison layers; no patrol zones. | 📋 T6.22–T6.24 |
+| Lessons learned (M6e) | No comparison of AI transcripts with workers' corrections, no accuracy report, no 90 % accuracy gate. | 📋 T6.31 |
+| Smart prioritization (M6e) | No ranking of work by customers affected, critical loads, circuit hierarchy and repair time. | 📋 T6.34 |
+| Nearby crews (M6e) | No crew positions on the dashboard. | 📋 T6.36 [LEGAL] |
+| Storm drill and simulated data (M6e) | No simulated storm to demo or rehearse with. | 📋 T6.38 |
+| Logistics and coverage (M6e) | No material totals per storm, no patrol coverage, no restoration KPIs. | 📋 T6.40, T6.41, T6.43 |
+| Drone input and gas restoration (M6e) | No aerial imports; no gas workflow. | 📋 T6.44, T6.45 [EXT] |
+
+Business items (demo method, website, data sheet) are neither app nor server work: 📋 B6.1–B6.3.
+
 ---
 
 ## Part 2 — Ideas for more features
 
 Each idea notes what it builds on and what to watch out for. Ordered roughly from cheapest and safest to biggest and riskiest within each group.
+
+Desk research for ideas 2, 10, 12, 14, 15, 26, 33, 34 and 42 is in [feature-research/](feature-research/README.md), with a verdict for each.
 
 ### Field worker experience
 
@@ -245,6 +312,8 @@ If only a few ideas make it in, these move the pilot most for the least risk:
 ---
 
 ## Open questions that decide scope
+
+The research in [feature-research/](feature-research/README.md) proposes an answer to the first, second and fourth: photo attach in, minimal (02-15); lone-worker safety out of the pilot (10); ideas 12 and 14 stay inside ADR-0001 if built as described, with questions for counsel (12-14).
 
 - Is photo attach in or out of the pilot? M4 shipped without it, so adding it now means a manifest schema change on both phone and server; decide before G5.0 closes.
 - Does the pilot customer want lone-worker safety (idea 10)? It changes the legal and notice work.
