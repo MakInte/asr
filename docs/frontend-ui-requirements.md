@@ -1,0 +1,745 @@
+# Birdseye web console: frontend UI requirements
+
+Status: draft for the frontend build, 2026-12-20. Written from the API as built on `android-app`
+(`schemas/openapi.yaml`, 148 operations). Terms follow [GLOSSARY.md](../GLOSSARY.md).
+
+This document says what the web console must show and do, and which API operation backs each piece. It
+does not repeat request and response shapes: **`schemas/openapi.yaml` is the source of truth**, and every
+operation is named here by its `operationId`. Where the console needs something the API doesn't have yet,
+it is listed in [§9 Backend gaps](#9-backend-gaps-to-close-before-or-during-the-build). Section 8 lists
+ideas from the 2026-12-10 research (`docs/android-research/04-ux-ui.md` §4, §7.6–7.7) that the API
+does **not** support: don't build them.
+
+Who uses the console: supervisors (dispatch, storm management), admins (setup, access, data) and auditors
+(read-only oversight, audit). Field workers use the Android app; the console is not for them, though a
+field worker who opens it may see the few things their role allows (§2).
+
+---
+
+## 1. Hard constraints
+
+These come from the appliance's rules and are not negotiable.
+
+1. **No outbound connections.** The console runs on the utility's own appliance with no internet.
+   - Bundle every asset: JavaScript, CSS, fonts, icons, map style, map glyphs (font PBFs) and sprites.
+     Don't use Google Fonts, CDNs, unpkg or jsDelivr, and don't load anything at runtime from a URL
+     outside the site.
+   - No analytics, error reporting (Sentry etc.), feature flags, A/B tools or "check for updates".
+   - **MapLibre: set `glyphs` and `sprite` to files on the site.** The default demo styles fetch from
+     the internet.
+   - No hosted map tiles: the basemap is the appliance's own PMTiles file (`getBasemap`), and the data
+     layers are the API's vector tiles (`getTile`).
+   - The CI egress check (`tools/check-egress.py`) will be pointed at the built bundle and fails on any
+     outside host.
+2. **Content-Security-Policy** served with the console:
+   `default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:;
+   worker-src 'self' blob:; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none';
+   form-action 'self'`. If the map library needs `'unsafe-eval'` or inline styles, say so and we'll decide
+   rather than loosen the policy silently.
+3. **Keep personal data in memory only.**
+   - Don't put API responses, audio, photos, transcripts or locations in `localStorage`, IndexedDB, the
+     Cache API or a service worker cache.
+   - Keep only what can't identify anyone: UI preferences such as column widths and the last selected
+     storm event id.
+   - Sign-out clears all of it.
+4. **Same origin.** The console is served by Caddy on the site address, next to `/api/v1/` and
+   `/auth/`; it never calls another origin (gap B3 says where it is served from).
+5. **Exercise data is always labelled.**
+   - A storm event with `exercise: true` (a drill) and everything filed under it must carry a visible
+     "EXERCISE" marker wherever it appears: lists, detail pages, KPI pages, map popups, exports.
+   - Real KPIs, exports and summaries already leave exercise data out unless you ask for that storm event.
+6. **Synthetic data is labelled.** Demo or seed data shown in screenshots, docs or the pitch must say
+   "synthetic".
+7. **Browsers.** Current Chrome and Edge (managed utility desktops), and Firefox ESR. Desktop first, at
+   1280 px wide and above; tablet (1024 px) must work for the map and the queue. No phone layout.
+8. **Accessibility.** WCAG 2.2 AA:
+   - keyboard reachable;
+   - visible focus;
+   - colour never the only signal (status markers also differ in shape or pattern);
+   - contrast 4.5:1 for text.
+9. **Times.**
+   - The API sends UTC (RFC 3339).
+   - Show times in the browser's time zone with the zone abbreviation, and the absolute time on hover.
+   - Durations (time in status, ETR countdown) are computed in the browser.
+   - Times typed in by the user go out as RFC 3339 with an offset.
+
+---
+
+## 2. Roles and what each sees
+
+The four roles come from the Keycloak token. Permissions are in `services/api/src/fieldvoice_api/access.py`
+(`PERMISSIONS`). The table is **provisional** (the pilot utility hasn't confirmed its roles), so the
+console must not hard-code it: gap B2 adds `GET /me` with the caller's effective permissions, and the
+console shows or hides each action from that list.
+
+| Area | field_worker | supervisor | admin | auditor |
+|---|---|---|---|---|
+| Map, faults, assets, critical loads, crew alerts, weather, patrol zones | read | read + manage | read + manage | read |
+| Fault queue with priority (`getQueue`) | – | yes | yes | yes |
+| Reports list and detail | own only (RLS) | all in territory | all in territory | all in territory |
+| Audio playback (audited) | – | yes | yes | yes |
+| Storm events, crews, work orders | read | manage | manage | read |
+| KPIs, materials, fleet health, summaries | – | yes | yes | yes |
+| Exports | rows by RLS, fewer columns | yes | yes | yes |
+| GIS keys | – | own | everyone's | own |
+| Mutual aid codes and guests, guides, drills | – | manage | manage | – (drills: read) |
+| Setup (lists, materials, templates, boost terms), data imports, accuracy run | – | – | manage | – |
+| Accuracy reports | – | read | read | read |
+| Audit (checkpoints, anchors, SIEM export) | – | – | yes | yes |
+| Break-glass | request | request | request + decide | request + see all |
+| Retention, legal holds | – | – | manage (step-up) | read |
+| Licence | read | read | read | read |
+| Live updates stream | – | yes | yes | yes |
+
+How the console must handle access:
+- **Territories.** Rows outside the user's territories never arrive: the server filters them by
+  row-level security. The console doesn't filter by territory itself, and must never show "0 results"
+  as "nothing exists". Show "in your territories" when `GET /me` says the user is restricted.
+- **Another org's ids** return 404, never 403. Treat 404 as "not found or not yours".
+- **A 403 `forbidden`** on an action the console offered means the permission list was stale. Refetch
+  `GET /me`, hide the action, and show "You no longer have permission to …".
+
+---
+
+## 3. Sign-in, tokens and step-up
+
+### 3.1 Sign-in
+
+- OIDC Authorization Code with PKCE (S256) against Keycloak at `/auth/realms/fieldvoice`. Discovery:
+  `/auth/realms/fieldvoice/.well-known/openid-configuration`. The console's client is gap B1.
+- Use the access token in memory only; refresh with the refresh token before expiry (access tokens last
+  10 minutes; the SSO session idles out after 7 days).
+- Sign-out: end the Keycloak session (`end_session_endpoint`) and drop everything in memory.
+
+### 3.2 DPoP (proof of possession)
+
+Every org requires DPoP-bound tokens unless an operator turned it off (`fieldvoice-admin require-dpop SLUG
+off`). The console must therefore:
+
+- Make a P-256 key pair with WebCrypto, **non-extractable** (`extractable: false`), kept in memory, or in
+  IndexedDB as a `CryptoKey` object (the one exception to §1.3: the key can't be read out of the
+  browser). Register it as the browser's key (gap B1).
+- Ask Keycloak for DPoP-bound tokens: a `DPoP` header on the token request (RFC 9449).
+- Send every API call as `Authorization: DPoP <access token>` plus a `DPoP` header: a JWT with typ
+  `dpop+jwt`, alg ES256, `jwk` (public key), and claims `htm`, `htu` (the URL without query or fragment),
+  `iat`, a unique `jti`, `ath` (base64url SHA-256 of the access token) and `nonce`.
+- **Nonce:** every response carries `DPoP-Nonce`; use the newest. A 401 with `code: use_dpop_nonce`
+  carries a fresh one: retry that request once with it.
+- **Requests the browser makes by itself can't carry these headers.** Everything goes through one
+  `fetch` wrapper that signs each request:
+  - Audio (`getSessionAudio`), photos (`getPhotoContent`), guide files and PDFs: fetch with the wrapper,
+    then use `URL.createObjectURL(blob)`, and revoke the URL when the view closes.
+  - Map tiles and the PMTiles basemap: give MapLibre a custom protocol (`maplibregl.addProtocol`) and
+    PMTiles a custom `Source` whose fetch goes through the wrapper. A synchronous `transformRequest`
+    can't, because signing is asynchronous. PMTiles reads with `Range` requests; keep the header.
+  - The live stream: `fetch` with a streaming body reader, not `EventSource` (§5).
+- `dpop_required`, `invalid_dpop_proof`, `device_key_unknown` and `device_revoked` (401/403) all mean
+  the key or token is unusable: sign in again and register a new key. Show "Your sign-in on this browser
+  was withdrawn" for `device_revoked`.
+
+### 3.3 Step-up (a fresh sign-in for sensitive actions)
+
+Approving break-glass (`decideBreakGlass`), changing retention (`setRetentionRule`), and setting or
+releasing legal holds (`createLegalHold`, `releaseLegalHold`) need a sign-in within the last 5 minutes.
+Otherwise the API answers:
+
+- **401** with `code: step_up_required` and
+  `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=300` (RFC 9470).
+
+The console must:
+1. Keep the user's input (don't lose the form).
+2. Show a dialog: "This action needs you to sign in again."
+3. Run an authorization request with `max_age=<value from the header>` and `prompt=login` (a popup, or a
+   redirect that restores the form state from memory).
+4. Retry the original request once with the new token. If it fails again with `step_up_required`, show
+   the error; don't loop.
+
+Before the user opens a step-up action, the console may compare the token's `auth_time` with the max
+age and warn up front.
+
+---
+
+## 4. Talking to the API
+
+- Base path `/api/v1/`. JSON in and out unless an operation says otherwise. Uploads are
+  `application/octet-stream` or the file's own media type, as the contract says.
+- **Errors** are `application/problem+json` with a stable `code`, `title`, `detail`, `request_id` and,
+  for validation, `errors: [{pointer, message}]`. Map `pointer`s to form fields. **Accept unknown
+  codes**: show `title` and `detail`. Always show `request_id` in error details ("Reference: …") so
+  support can find the log line.
+- **Optimistic concurrency.** Fault transitions, report confirmations and revisions, work-order updates,
+  patrol-zone updates, crew-alert clearance and storm closure take `If-Match: "<version>"`, which is the
+  `ETag` from the last GET.
+  - 428 `precondition_required`: you forgot it.
+  - 412 `version_conflict`: someone else changed it. The body carries the current object. Show what
+    changed, and let the user reapply their change on the new version or drop it. Never retry silently.
+- **Idempotency.** Creates that take `Idempotency-Key` (faults, crew alerts, report confirmations and
+  revisions): send a fresh UUID per user action, and the same one on a retry after a network failure.
+  409 `idempotency_key_reused` means the same key carried a different body.
+- **Retries.**
+  - 503 `dependency_unavailable`: retry after `Retry-After`.
+  - 429 `rate_limited`: back off as `Retry-After` says.
+  - Never retry 4xx otherwise.
+- **Pagination** differs by operation; follow each one's contract:
+  - `listReports`: `cursor` / `next_cursor`;
+  - assets, critical loads, customer counts: `after`;
+  - audit export: `after_seq`;
+  - OGC items: `offset`.
+  Show "load more", or virtualise long lists.
+- **Common codes and what to show:**
+
+| Code | Status | Console behaviour |
+|---|---|---|
+| `invalid_request`, `schema_invalid_fields` | 400/422 | inline field errors from `errors[].pointer` |
+| `unauthenticated`, `invalid_token` | 401 | refresh the token once, else sign in |
+| `use_dpop_nonce` | 401 | retry once with the new nonce |
+| `step_up_required` | 401 | §3.3 |
+| `forbidden` | 403 | §2 |
+| `access_expired` | 403 | "Your access has ended" (storm guests) and sign out |
+| `not_found` | 404 | "Not found, or not visible to you" |
+| `invalid_transition` | 409 | explain the allowed moves (§7.2) |
+| `version_conflict` | 412 | the 412 flow above |
+| `payload_too_large`, `export_too_large` | 413 | say the limit and how to narrow it |
+| `dependency_unavailable` | 503 | banner "The server is busy, retrying…" with a countdown |
+
+---
+
+## 5. Live updates
+
+`streamDashboardEvents` (`GET /api/v1/events/dashboard`) is a Server-Sent Events stream for supervisors,
+admins and auditors.
+
+- **Read it with `fetch`** (DPoP headers) and parse `text/event-stream` frames yourself: `EventSource`
+  can't send `Authorization`.
+- Frames carry **no ids, names, places or text**: `data` is `{"t": "sync", "type": <kind>}`, with
+  `"high": true` when something needs review now. The console then refetches over the API.
+- **Start:** connect first, then do the screen's full fetch (the first frame, `event: ready`, carries the
+  current head id). Remember the last `id:` seen.
+- **Reconnect:** with `Last-Event-ID: <last id>`, exponential backoff from 1 s to 30 s, and fresh DPoP
+  headers each time. A heartbeat comment arrives every 30 s; treat 75 s of silence as a dead connection.
+- **`event: reset`:** the server can't replay. Do a full refetch of the open screen.
+- **`event: end`:** the token expired or the key was revoked. Refresh, then reconnect with
+  `Last-Event-ID`.
+- **What to refetch per `type`** (debounce about 1 s, and refetch only what is on screen):
+
+| `type` | Refetch |
+|---|---|
+| `report` | reports list/detail, queue |
+| `hazard_flag` | queue, fault detail, map fault tiles (bump the tile source), KPIs |
+| `crew_alert` | crew alerts list, map alert layer |
+| `work_order` | work orders list/detail, queue (work order column) |
+| `session_result` | report detail if it is the one open (the transcript or extraction arrived) |
+
+- **`high: true`:** show a non-modal attention indicator ("New urgent report") that opens the queue
+  filtered to urgent. Play no sound by default (a setting may enable one).
+- Show the stream's state in the header: live, reconnecting or offline. When offline, every list shows
+  "may be out of date" and the time of its last fetch.
+
+---
+
+## 6. Global layout
+
+### 6.1 Header (every page)
+
+- Product name (Birdseye), the org name (gap B2), and the **storm event selector**: the active storm
+  events from `listStormEvents?status=active`, plus "No storm (day-to-day)" and "Closed events…".
+  The selected storm scopes the map, queue, KPIs, reports and exports.
+- The live-updates state (§5).
+- User menu: name, roles, "Request temporary access" (break-glass, §7.18), Sign out.
+
+### 6.2 Banners, stacked in this order, above the page content
+
+1. **Exercise banner.** Shown while the selected storm event, or any active storm event the user is
+   cast in, has `exercise: true`: "EXERCISE: <storm name>. Nothing here is real." Striped, high
+   contrast, and it can't be dismissed.
+2. **Break-glass banner.** Shown while the user holds an active grant (`listBreakGlass?state=active` for
+   the caller, or gap B2's `GET /me`): "Temporary <role> access until <time> (<n> min left). Every action
+   is recorded." It has an "End now" button (`revokeBreakGlass`). It counts down, and refetches `/me`
+   when it reaches zero.
+3. **Licence banner.** From `getLicence`, fetched at sign-in and every 15 minutes:
+   - when `banner` is not null, show `banner.message`, styled by `banner.level` (`info` or `warning`);
+   - dismissible for the session only, and back after the next sign-in;
+   - the licence **never locks anything** (`locked` is always false): don't disable features for it.
+4. **Server-busy banner** (503 retries, §4).
+
+### 6.3 Navigation
+
+Left rail, showing only sections the user's permissions allow:
+
+- Operations: Map, Queue, Reports, Work orders, Crews, Patrol, Crew alerts
+- Storm: Storm events, KPIs, Drills, Mutual aid
+- Insights: Summaries, Fleet, Accuracy, Exports & GIS
+- Admin: Setup, Data imports, Weather layers, Guides
+- Governance: Access (break-glass), Retention & legal holds, Audit
+- System: Licence, Operations dashboards. The Grafana link (`/grafana/`) is shown to admins only, with
+  the note "opens only from the operations network" (Caddy allows it only from `FV_OPS_ALLOW`).
+
+---
+
+## 7. Screens
+
+Each screen lists its operations. "(audited)" means the server writes an audit event; where it says so,
+tell the user before they act.
+
+### 7.1 Operations map (home for supervisors)
+
+Operations: `listTileLayers`, `getTile`, `getBasemap`, `listLayers`, `listWeatherLayers`,
+`getWeatherLayer`, `listCriticalLoads`, `listCustomerCounts`, `listPatrolZones`, `listCrewAlerts`,
+`getFaultSummaryForPolygon`, `getHazardFlag`, `getAsset`, `listAssetFaults`.
+
+**Basemap and data layers:**
+- MapLibre GL JS with the appliance's PMTiles basemap. `listTileLayers` returns `basemap` (href,
+  attribution, bytes). When `basemap` is null, show a plain background and "No offline basemap
+  installed (ask the administrator)".
+- Show the basemap's attribution and the ODbL attribution for OpenStreetMap-sourced assets (sources come
+  from `listLayers`).
+- Vector tile layers come from `listTileLayers`: each has a URL template, `minzoom`, `maxzoom` and
+  `fields`. Below `minzoom` its tiles are empty: say "zoom in to see <layer>".
+
+**Layer panel:**
+- Built from `listLayers` (title, group, count, sources with "as of" dates, categories).
+- Each layer is a toggle with its "as of" date.
+- Defaults: faults on, assets on, everything else off.
+- Weather layers show source and issue time ("NWS, issued 14:05"); when `valid_to` has passed, mark
+  them "expired".
+
+**Faults:**
+- Status-coloured markers with a distinct shape per status (reported, assigned, in_progress, remediated,
+  verified; cancelled and duplicate hidden by default).
+- Severity shown as size or ring.
+- Cluster below zoom 13, each cluster labelled with its count and split by status.
+- Click → fault side panel (§7.2).
+
+**Assets:**
+- Click → `getAsset` (parent, child count) and `listAssetFaults` (open faults on it or below it).
+
+**Draw a polygon → area summary:**
+- `getFaultSummaryForPolygon` gives counts by status and severity plus the newest faults inside.
+- Show it in the side panel, with "Export these" (→ `exportLayer` with the polygon's bbox; the
+  bbox is wider than the polygon, so say so).
+
+**Customer counts and critical loads:**
+- Customer counts only for oversight roles.
+- Critical loads show category, source and date.
+- Restricted critical loads never arrive for users who can't see them.
+
+**Uncertain locations:** a report's location may be a point with an accuracy radius. Draw the radius,
+not just a pin. (The research doc's corridor and cloud geometries are not produced by the API today.)
+
+### 7.2 Fault queue and fault detail
+
+**Queue** (`getQueue`): the dispatcher's main list.
+- Filters: storm event, territory, status, severity (info, low, medium, high, critical), hazard type.
+- Sort: priority (default), newest or oldest.
+- Columns: priority score, severity, hazard type, status, age, asset, work order (id, crew, ETR),
+  identified by.
+- Bulk select → "Make work order" (`createWorkOrder` with `flag_ids`).
+
+**Priority:**
+- Each row's `priority.score`, `reasons` (`factor`, `points`, `detail`) and `missing` inputs, shown as a
+  breakdown on hover or expand: "+30 critical load within 200 m; +20 severity high; missing: customer
+  count".
+- Missing inputs are shown, not hidden: they explain a low score.
+- `getHazardFlagPriority` for one fault.
+
+**Fault detail** (side panel or page; `getHazardFlag`, `listPhotos?flag_id=`, `listSignOffs?flag_id=`,
+`listWorkOrders?flag_id=`):
+- Header: hazard type, severity, status, the EXERCISE marker if applicable, and point and asset with a
+  mini-map.
+- **Status history** (`history`): from → to, actor, time, and the point if the phone sent one.
+- **Actions** (`transitionHazardFlag` with `If-Match`):
+  - The state machine is `reported → assigned → in_progress → remediated → verified`.
+  - Forward steps can be skipped up to `remediated`; `remediated → in_progress` reopens.
+  - `cancelled` and `duplicate` (needs `duplicate_of`; choose the fault from a search) are possible
+    from any state before `verified`.
+  - Offer only the moves the user's permissions allow. Grey out the rest, with a tooltip saying why.
+- **Explain the 409s in words:**
+  - `after_photo_required`: "Add an after photo before marking remediated (taken on the phone)."
+  - `checklist_required`: "A re-energize checklist must be signed before verifying."
+  - `verified` by the person who resolved the fault: "Someone other than the resolver must verify."
+- Photos: before/after pairs side by side; drawings shown over their photo, toggleable. Content via
+  `getPhotoContent` (blob). Show `trail_check` (whether the photo's place matches the phone's trail) as
+  a small badge. A photo whose `content_deleted_at` is set shows "deleted by the retention policy on
+  <date>", and `getPhotoContent` returns 410 for it.
+- Sign-offs: template name and version, signer, time, answers (read-only), and the supersedes chain.
+- Work orders it is on, with links.
+
+### 7.3 Reports review
+
+**List** (`listReports`):
+- Filters: storm event, author (`user_id`), review state (machine_draft, pending_review, confirmed,
+  auto_accepted, withdrawn), urgent, since/until.
+- Newest first; cursor paging.
+- An urgent badge, and a "needs review" quick filter (pending_review + urgent).
+
+**Detail** (`getReport`). Layout as in research doc 04 §7.7, minus what §8 removes:
+
+- **Header:** report type, severity, review state, author, time, session duration, EXERCISE marker.
+- **Verification:** `verification.ok` and `flags` (each with its reason), shown before anything else
+  when not ok: "Checks failed: the number heard doesn't match a known asset id…".
+- **Audio** (`getSessionAudio` per chunk, audited):
+  - Before the first play in a session, say "Playing audio is recorded in the audit log."
+  - Chunks play back-to-back as one track; `offset_ms` and `dur_ms` place them.
+  - A deleted chunk (410) shows "deleted by the retention policy".
+  - Fetch audio only when the user presses play: no prefetch.
+- **Transcript:** `transcript.text`, its source and engine. If `body` has word timings, clicking a word
+  seeks the audio.
+- **Correct the transcript** (`putTranscriptCorrection`, `getTranscriptCorrection`): "What did they
+  actually say?" Supervisors and admins can correct anyone's; authors their own. It feeds the accuracy
+  report and doesn't change the report's fields.
+- **Extracted fields:** shown as a form. Editing creates a **revision** (`reviseReport` with `If-Match`)
+  with these ops:
+  - `set_field` (JSON pointer under `/fields` or `/title`)
+  - `fix_words` (transcript segment and word range)
+  - `move_pin`
+  - `change_type`
+  - severity changes (lowering needs a supervisor; raising is open to anyone)
+
+  All ops apply or none; map a 422 `/ops/<i>` pointer to the field. A reason is required in the UI
+  even though the API allows none.
+- **Confirmations** (`confirmReport` with `If-Match`, channel `screen`): confirm, cancel,
+  "location OK" or "location wrong".
+- **Revisions history:** version, kind, actor, before → after diff, time, and whether it re-ran
+  extraction.
+- **Trail:** the device's trail around the session (time-coloured line), the report's point, and its
+  accuracy. `trail_truncated` → say "trail shortened".
+- **Photos:** as in §7.2.
+
+### 7.4 Storm events and KPIs
+
+- **List** (`listStormEvents`, active and closed): name, status, exercise flag, started, ended.
+- **Create** (`createStormEvent`): a name only. The "exercise" checkbox is for drills; normally drills
+  are made from §7.14, which sets it.
+- **Close** (`closeStormEvent` with `If-Match`): confirm in a dialog.
+- **KPIs** (`getStormKpis`):
+  - Fault totals, open count, counts by status and open by severity.
+  - The funnel, time in each status (per status: `median_seconds`, `p90_seconds` of finished stays,
+    `current` faults still in it and `oldest_current_seconds`) and work orders by status.
+  - Reports total, urgent and by review state.
+  - **Customers out:** always labelled with `customers_out.label` and "estimate", with `missing` listed.
+    Never shown as a bare number.
+  - **"As of" slider:** `as_of` replays the numbers at a past moment. Default now, or the end of a
+    closed event.
+  - Charts: a funnel bar, a status stacked bar over time (built by sampling `as_of`; at most 24
+    samples), severity bars.
+- **Materials** (`getMaterialRollup`): totals, per circuit, per patrol zone. A material with no unit
+  cost shows "not priced", never 0.
+- **Summary PDF** (`getStormSummaryPdf`, audited): options are time zone (default the browser's) and
+  number of photos. Download as a blob. Say "This download is recorded."
+
+### 7.5 Crews and people
+
+- `listCrews` (by storm event, include inactive), `getCrew`, `createCrew` (name; optional storm event,
+  work function, territory, mutual-aid flag).
+- Members: `putCrewMember` (add, or set lead) and `deleteCrewMember`. Pick people from `listUsers`, which
+  shows each person's current crew: warn when moving someone off another crew.
+- `getMyCrew` is for field workers and isn't needed in the console.
+
+### 7.6 Work orders
+
+- **List** (`listWorkOrders`): by status (open, assigned, in_progress, complete, cancelled), crew,
+  storm event or fault. Most urgent first.
+- **Create** (`createWorkOrder`): from selected faults (queue or map), with optional crew, priority,
+  ETR and note.
+- **Detail** (`getWorkOrder`): its faults (mini-map), crew, priority, ETR with a countdown, note, and
+  the **ETR history** (`revisions`: version, actor, changes, time).
+- **Update** (`updateWorkOrder` with `If-Match`): assign or move the crew, set or clear the ETR,
+  reprioritise, add faults, change status (with a reason).
+- **Evidence pack** (`getEvidencePack`, oversight roles, audited):
+  - Downloads a zip holding everything about the work order with signatures and inclusion proofs.
+  - Before downloading, say "This includes audio and photos and is recorded in the audit log", and show
+    the file size when it arrives.
+  - It is checked offline with the verifier tool; the console doesn't verify it.
+
+### 7.7 Patrol zones
+
+- `listPatrolZones` (storm event, crew), `getPatrolZone` (with revisions), `createPatrolZone` (draw a
+  polygon on the map, name it, pick a crew), `updatePatrolZone` (`If-Match`; rename, redraw, reassign,
+  `clear_crew`, close).
+- **Coverage** (`getPatrolCoverage`, `buffer_ft` default as in the contract): `share` of the zone's
+  spans the crew passed (`spans_patrolled` of `spans`), the trail points used and a `note`. Show it as a
+  percentage with the counts; `share` is null when the zone has no spans, so show "no spans in this
+  zone". The response has no geometry, so the map can't show which spans were covered.
+
+### 7.8 Crew alerts
+
+- `listCrewAlerts`: active, or include inactive; type (roadblock, flooding); storm event; nearest first
+  around the map centre.
+- `getCrewAlert`, `clearCrewAlert` (`If-Match`; any operator role).
+- Credits (`getCrewAlertCredits`): alerts reported and cleared per person, per storm event.
+- `createCrewAlert` is a phone action. A supervisor may also create one from the map (it is allowed for
+  operator roles).
+
+### 7.9 Fleet health
+
+`getFleetHealth` (`stale_after_min`, default as in the contract):
+- Summary tiles: devices, stale, low battery, sessions receiving, app versions.
+- A table per device:
+  - user, model, app version, OS SDK, enrolled, last upload (relative time);
+  - a stale flag, battery % and charging;
+  - the reported upload queue (sessions, chunks, revisions and metrics pending; oldest pending age).
+- Say that queue figures come from the phone's latest support ticket and may be old ("reported <time>").
+
+### 7.10 Summaries
+
+- By area (`getFaultSummaryByArea`, `by` = zone, territory or circuit; storm event; from/to): a table of
+  counts by status and severity, sortable, with a map choropleth where the area has geometry.
+- By user (`getFaultSummaryByUser`): identified, resolved and verified per person.
+- Polygon summary is on the map (§7.1).
+
+### 7.11 Exports and GIS
+
+- **Exports** (`exportLayer`, audited): layer (faults, assets, critical_loads, patrol_zones), format
+  (csv, geojson, kml, shapefile), storm event, from/to, bbox (draw on a mini-map).
+  - Show `X-Export-Columns` after download ("Columns included: …"), and say that some columns are
+    left out for the user's role.
+  - 413 `export_too_large` (over 200 000 rows): say how to narrow it.
+- **GIS keys** (`createGisKey`, `listGisKeys`, `revokeGisKey`): for ArcGIS or QGIS to read the OGC API.
+  - **The key is shown once**, in a dialog with copy buttons and "You won't see this again".
+  - At most 10 live keys per user; expiry up to 365 days.
+  - The dialog also shows the OGC landing URL (`https://<site>/api/v1/ogc`) and short instructions:
+    in QGIS, Add WFS / OGC API Features layer, with user any and password the key.
+  - Admins see everyone's keys and can revoke them.
+- The console does not render OGC pages itself.
+
+### 7.12 Mutual aid
+
+- **Codes** (`createEnrolmentCode`, `listEnrolmentCodes`, `revokeEnrolmentCode`): storm event,
+  territory, optional work functions, crew, guest hours (capped by the org setting), valid hours, max
+  uses, note.
+  - **The code is shown once.**
+  - Offer it as text and as a QR code generated in the browser (no external QR service).
+  - The list shows uses, validity and revoked status.
+- **Guests** (`listGuests`, `endGuest`): name, company, storm event, expires, and "End access now"
+  (confirm).
+- Redeeming a code (`enrolGuest`) happens on the guest's phone; the console doesn't need it.
+
+### 7.13 Guides
+
+- `listGuides` (all versions, retired too), `createGuide` (title; work functions, or everyone),
+  `updateGuide` (rename, change work functions, retire or restore), `putGuideFile` (PDF, PNG, JPEG,
+  MP4 or Markdown, up to 100 MB; each upload is a new immutable version).
+- Preview a version with `getGuideContent`: PDF and images inline, video in a player, Markdown rendered
+  with raw HTML disabled.
+
+### 7.14 Storm drills
+
+- **Create** (`createDrill`):
+  - Upload or paste a scenario JSON (validated in the browser against `schemas/drill-scenario.schema.json`
+    before sending; the synthetic example is in `schemas/examples/`).
+  - Then **cast** each part to an active user (one user per part).
+  - Errors: 422 `cast_mismatch` (parts and cast differ); 409 `in_real_crew` (that person is on a real
+    storm's crew or a standing crew; name them).
+  - The server makes an exercise storm event named `DRILL: <name>`.
+- **List and detail** (`listDrills`, `getDrill`): scenario digest, cast, number of calls, its storm
+  event and status.
+- **Script** (`getDrillScript`): supervisors see every part. Show it as a timeline per part: seconds
+  from opening, where to stand (map), what to say, or the clip. It is useful for the exercise
+  controller to follow along.
+- **Result** (`getDrillResult`, after or during the drill):
+  - Per call: the part, what the pipeline made of it (`got`: outcome, report, hazard, severity, asset,
+    fault), what was expected, which checks passed, and ok or not.
+  - Totals: calls, played, reports, faults, ok, extra sessions.
+  - Show `result_sha256`, labelled "result fingerprint": two runs that went the same way have the same
+    fingerprint.
+- **End the drill:** close its storm event (§7.4).
+- The exercise banner (§6.2) shows for everyone while a drill they are in, or are viewing, is active.
+
+### 7.15 Setup (admin)
+
+- **Lists** (`getSetupList`, `putSetupListItem`): code, name, attributes, active, sort. Retire with
+  `active: false`; never delete.
+- **Materials** (`listMaterials`, `putMaterial`, `uploadMaterials`): code, name, unit, category, unit
+  cost, active.
+  - The spreadsheet upload (`full` replaces the whole catalogue) is up to 10 MB; show the 422 row
+    errors as a table.
+- **Templates** (`listTemplates`, `getTemplate` with version, `saveTemplate`): checklist and briefing
+  templates.
+  - Edit as structured form or JSON, validated in the browser against `schemas/template.schema.json`.
+  - Each save is a new version; show the version history and allow viewing old ones.
+- **Boost terms** (`listBoostTerms`, `putBoostTerm`, `deleteBoostTerm`): words speech recognition
+  favours, with weights. `source` says whether a term is `manual` or came from transcript `correction`s
+  (the accuracy loop); only manual terms are edited here.
+- **Accuracy** (`listAccuracyReports`: engine, limit; `runAccuracyReport`, admin): weekly WER per
+  engine as a line chart, with the number of corrected sessions behind each point. Say that the figures
+  come only from sessions someone corrected.
+
+### 7.16 Data imports (admin)
+
+- A two-step wizard. Step 1: describe the file (`createDataImport`):
+  - kind;
+  - source label (re-imports update rows with the same source and external id);
+  - file name (sets the format) or an explicit format;
+  - column mapping (a table: file column → Birdseye field);
+  - dry run;
+  - full (rows missing from the file are retired).
+  A 422 `invalid_mapping` points at the bad mapping.
+- Step 2: upload (`putDataImportFile`, up to 200 MB) with a progress bar.
+- Status (`getDataImport`, poll every 3 s while running): counts and refused rows (show the reasons,
+  downloadable as CSV built in the browser).
+- History (`listDataImports`): the last 100.
+- Asset coverage (`getAssetCoverage`): how much of the register each source supplies.
+
+### 7.17 Weather layers (supervisor, admin)
+
+- Upload (`importWeatherLayer`): name, kind, source, issued at, valid from/to, optional storm event,
+  and a GeoJSON file read in the browser.
+- Check it in the browser before sending: 1–5000 features, at most 500 000 positions, scalar properties,
+  16 MiB. Show the server's 422 `invalid_features` (`features[i]`) against that feature.
+- The server never fetches weather: say "Weather comes only from files you upload."
+- Retire (`retireWeatherLayer`): takes it off the map; it stays readable.
+
+### 7.18 Access: break-glass
+
+- **Request** (any user; `requestBreakGlass`):
+  - role (only roles the user lacks), reason (at least 10 characters), minutes (5–240, default 60).
+  - It lapses after 60 minutes if nobody decides; say so.
+  - 409 `break_glass_open`: "You already have a request or grant open." 409 `has_role`.
+- **My requests** (`listBreakGlass`): state (pending, active, expired, denied, revoked, lapsed), times,
+  decider and note.
+- **Approve or deny** (admins, never their own request; `decideBreakGlass`):
+  - A queue of pending requests with requester, role, reason and minutes.
+  - Approve or deny with an optional note. **Needs step-up** (§3.3).
+  - 403 `own_request`; 409 `not_pending` (someone else decided first: refresh).
+  - Show pending requests to admins as a count badge on the nav item; they arrive via polling every
+    60 s on this page (no stream event exists for them).
+- **Active grant:** the banner (§6.2) and "End now" (`revokeBreakGlass`, holder or admin).
+  - While a grant is live, every request is audited as `break_glass.used`.
+  - A grant can't decide grants, set legal holds or change retention: hide those actions while acting
+    under a grant.
+- **All grants** (admins, auditors): a history table filterable by state.
+
+### 7.19 Retention and legal holds (admin manages; auditor reads)
+
+- **Rules** (`getRetention`, `setRetentionRule`): one row per data type (audio, transcript, photo,
+  trail):
+  - days (or "keep forever" = null);
+  - whether it is the default or a set rule;
+  - who changed it and when.
+  - Editing needs **step-up** (§3.3) and the real admin role (not a break-glass grant).
+  - Confirm with the consequence: "Audio older than 30 days will be deleted at the next daily run. This
+    can't be undone."
+- **Deletion receipts** (latest from `getRetention`; `getRetentionRun` for one):
+  - cutoff, started and finished;
+  - deleted, held (skipped because of a hold), failed;
+  - `more` (the run hit its limit and continues tomorrow), `verified`, `org_hold`;
+  - the items list, and `items_sha256` labelled "receipt fingerprint".
+- **Legal holds** (`listLegalHolds` active/all, `createLegalHold`, `releaseLegalHold`):
+  - Scope: org, user, session or work order. Subject: pick a user from `listUsers`, or paste a session
+    or work-order id. Reason.
+  - Explain what a hold keeps, using the contract's text: "A work order holds its faults' reports'
+    sessions and its faults' photos…".
+  - Release needs a reason.
+  - Both create and release need **step-up**.
+  - Show active holds prominently: "Retention is deleting nothing under N holds."
+
+### 7.20 Audit (admins, auditors)
+
+- **Checkpoints** (`listAuditCheckpoints`): the 15-minute checkpoints: `seq`, the event range
+  `first_seq`–`last_seq`, `at`, `merkle_root`, and whether it has a time-stamp token (`tst`). Offer the
+  local TSA certificate (`tsa_certificate`) as a download.
+- **Anchors** (`listAuditAnchors`, `getAuditAnchor`): the signed daily anchor files; download one.
+- **SIEM export** (`exportAuditEvents`): after a sequence number, limit, format (jsonl or syslog);
+  download.
+- The console doesn't verify proofs; it links to the verifier tool's instructions.
+
+### 7.21 Licence and support
+
+- **Licence page** (`getLicence`):
+  - state (valid, expiring, expired, missing, invalid, other_install);
+  - licensee, id, issued, expires, days left, features, user count.
+  - Installing a licence is done on the server (`birdseye licence install FILE`): show that command;
+    the console has no upload.
+- **Support:**
+  - `listSupportTickets` shows only the caller's own tickets and is a phone feature; the console may
+    show them read-only.
+  - The **support bundle** is made on the server (`birdseye support-bundle OUT.zip`). It shows its
+    contents and strips secrets and personal data. The console shows the command and what the bundle
+    contains; there is no API for it.
+
+---
+
+## 8. Not in the API: don't build these
+
+From the research wireframes (04 §4, §7.6–7.7). None of these has a backend today:
+
+- "Ask the worker" (a question pushed to a worker's earbud or phone).
+- SLA timers and escalation on new → acknowledged.
+- Automatic duplicate suggestions and "merge" (a fault can be marked `duplicate` of another by hand).
+- Live crew positions on the map (plan 3.8, nearby crews, waits on a legal review). Fleet health shows
+  last upload, not position.
+- A timeline histogram that brushes the map. The data could be built from `listReports`, but nothing
+  aggregates it; leave it out of the first version.
+- Daily digest settings (email digests are configured on the server).
+- Corridor or cloud geometry for uncertain locations (the API returns points with accuracy).
+- Kannada, transliteration and translation (the pilot is US English only).
+- User and role administration, device revocation and org settings editing. These are done in Keycloak
+  and with `fieldvoice-admin` on the server today (see gap B5).
+
+---
+
+## 9. Backend gaps to close before or during the build
+
+I (backend) will build these; the console should be written against the shapes below.
+
+**B1. Web sign-in (blocking).** There is no Keycloak client for a browser, and in a DPoP-only org every
+call's key must belong to an enrolled device, and enrolment needs Android key attestation. Plan:
+- A public Keycloak client `fieldvoice-web`: Authorization Code + PKCE S256, DPoP-bound tokens,
+  redirect `https://<site>/console/*`, web origin the site.
+- `POST /web-keys`: registers the browser's WebCrypto public key (from the DPoP proof) for the signed-in
+  user without attestation. It needs a fresh sign-in, is limited per user, is listed and revocable, and
+  each registration is audited. Plus `GET /web-keys` and `DELETE /web-keys/{id}`.
+- Web keys are accepted for oversight roles only (supervisor, admin, auditor).
+
+**B2. `GET /me`:**
+- org (id, name);
+- user (id, display name);
+- roles from the token, plus any live break-glass role with its expiry;
+- the effective `permissions` list;
+- work functions; territories (or null when unrestricted);
+- a guest's access expiry.
+
+The console's menus and buttons come from it.
+
+**B3. Serving the console.** Caddy answers 404 for everything outside `/api`, `/auth` and `/grafana`
+today. Plan:
+- `/console/*` serves static files from the release bundle (`deploy/appliance/console/`), with the CSP
+  in §1.2, `Cache-Control: no-store` on `index.html` and long caching on hashed assets.
+- `/` redirects to `/console/`.
+- The release build (`birdseye-release`) takes the built console as an input, and the egress check
+  scans it.
+
+**B4. Dashboard events for break-glass.** Add a `break_glass` stream type so admins learn of pending
+requests without polling (§7.18).
+
+**B5. To decide (tell me which you want):**
+- user role assignment from the console (needs a Keycloak admin service account);
+- device revocation (`fleet` is read-only today);
+- editing org settings layers;
+- a local inbox for support tickets.
+
+---
+
+## 10. Done when
+
+The frontend is done when:
+
+1. **No outbound requests.** With the console open and used on every screen, the browser's network log
+   shows requests only to the site's origin. A test running the console in a headless browser on a
+   network with no outside route passes, like the appliance's egress lab (plan 6.7).
+2. **CSP.** The page loads and works with §1.2's CSP and no console violations.
+3. **Roles.** For each of the four roles, plus a break-glass grant, an automated test signs in, and
+   checks that the nav and actions match `GET /me` and that no hidden action is reachable.
+4. **Step-up.** Each of the four step-up actions completes after a forced re-login, keeping the form's
+   input.
+5. **Conflicts.** A 412 on a fault transition, a report revision and a work-order update shows the
+   other person's change and lets the user reapply theirs.
+6. **Live updates.** Killing and restoring the stream resumes from `Last-Event-ID` with nothing missed;
+   `reset` triggers a refetch; `end` triggers a token refresh.
+7. **Banners.** Exercise, break-glass and licence banners appear and clear on the right conditions
+   (fixtures for each licence state).
+8. **Audited actions** (audio play, exports, PDFs, evidence packs) say so before the action.
+9. **Accessibility.** axe-core finds no serious or critical violations on each screen; the map's
+   feature list can be used without a mouse.
+10. **Privacy.** After sign-out, browser storage holds no API data (checked by a test that inspects
+    localStorage, IndexedDB and Cache Storage).
