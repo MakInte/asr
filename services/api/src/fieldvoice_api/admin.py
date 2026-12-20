@@ -51,6 +51,10 @@
   fieldvoice-admin datapack-build KEY.pem DATA.geojson META.json OUT.fvpack.zip
                                                  vendor side: sign a pack (META: pack, version, title,
                                                  source, source_date, licence); make KEY with config-keygen
+  fieldvoice-admin backup-objects DEST [--every SECONDS]
+                                                 mirror both buckets into DEST (plan 6.3); with --every,
+                                                 forever (the backup service)
+  fieldvoice-admin restore-objects SRC           make the buckets and put a mirror's objects back
   fieldvoice-admin support-bundle OUT.zip [--logs DIR] [--env FILE]... [--yes] [--print]
                                                  versions, secret-stripped config, counts and scrubbed logs
                                                  (DIR/*.log) for the vendor (plan 6.5); fields tagged pii,
@@ -824,6 +828,23 @@ def main(argv: list[str] | None = None) -> int:
 
         meta = json.loads(Path(args[3]).read_text())
         print(json.dumps(datapack.build(args[1], args[4], data=Path(args[2]).read_bytes(), **meta), indent=2))
+    elif args[:1] == ["backup-objects"] and len(args) in (2, 4) and args[2:3] in ([], ["--every"]):
+        import json
+
+        from . import objbackup
+
+        if len(args) == 4:
+            objbackup.loop(Path(args[1]), int(args[3]))
+        client, buckets = objbackup.from_settings()
+        print(json.dumps(objbackup.mirror(client, buckets, Path(args[1])), indent=2))
+    elif args[:1] == ["restore-objects"] and len(args) == 2:
+        import json
+
+        from . import objbackup
+
+        init_store()
+        client, buckets = objbackup.from_settings()
+        print(json.dumps(objbackup.restore(client, buckets, Path(args[1])), indent=2))
     elif args[:1] == ["support-bundle"] and len(args) >= 2:
         return support_bundle_cli(args[1:])
     elif args[:1] == ["licence-keygen"] and len(args) == 3:
