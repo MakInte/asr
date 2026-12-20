@@ -176,6 +176,23 @@ def test_upgrade_snapshots_migrates_then_swaps(site):
     assert last["event"] == "upgrade" and last["ok"] and last["snapshot"] == "20261219T000000Z"
 
 
+def test_upgrade_adds_a_secret_a_new_release_needs_and_keeps_the_others(site):
+    do_install(site)
+    layout = site["layout"]
+    before = layout.env()
+    text = layout.env_file.read_text()
+    layout.env_file.write_text("".join(ln + "\n" for ln in text.splitlines()
+                                       if not ln.startswith("FV_GRAFANA_ADMIN_PASSWORD=")))
+    assert lifecycle.upgrade(layout, site["docker"], make_bundle(site["dist"], "1.4.0", "1.3.0", site["key"]),
+                             say=lambda *_: None) == "1.4.0"
+    after = layout.env()
+    assert len(after["FV_GRAFANA_ADMIN_PASSWORD"]) >= 24
+    assert {k: v for k, v in after.items() if k != "FV_GRAFANA_ADMIN_PASSWORD"} == \
+        {k: v for k, v in before.items() if k != "FV_GRAFANA_ADMIN_PASSWORD"}
+    assert oct(layout.env_file.stat().st_mode & 0o777) == "0o600"
+    assert lifecycle.add_new_secrets(layout, say=lambda *_: None) == []
+
+
 def test_a_failed_migration_leaves_the_old_release_running(site):
     do_install(site)
     layout, d = site["layout"], site["docker"]

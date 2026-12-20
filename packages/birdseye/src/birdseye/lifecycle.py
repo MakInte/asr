@@ -89,20 +89,39 @@ def leakproof(compose: Compose, fix: bool) -> bool:
 
 # ---- install ----
 
-def new_env(site: str, backup_dir: str, apps: str, install_id: str | None = None) -> dict[str, str]:
+def generated_secrets() -> dict[str, str]:
+    """Every secret the appliance makes for itself. A release that adds one gets it at upgrade."""
     pw = lambda: secrets.token_urlsafe(24)       # noqa: E731
     hexs = lambda: secrets.token_hex(32)         # noqa: E731
     return {
-        "FV_SITE_ADDRESS": site,
-        "BIRDSEYE_BACKUP_DIR": backup_dir,
-        "BIRDSEYE_INSTALL_ID": install_id or f"ins_{secrets.token_hex(10)}",
-        "FV_ATTESTATION_APPS": apps,
         "FV_DB_SUPERUSER_PASSWORD": pw(), "FV_DB_MIGRATE_PASSWORD": pw(), "FV_DB_APP_PASSWORD": pw(),
         "FV_DB_BACKUP_PASSWORD": pw(), "KC_DB_PASSWORD": pw(), "KC_ADMIN_PASSWORD": pw(),
         "FV_DPOP_NONCE_SECRET": hexs(), "FV_RECEIPT_KEY_SECRET": hexs(), "FV_CONTENT_KEY_SECRET": hexs(),
         "FV_KC_GUESTS_SECRET": hexs(), "FV_UNWRAP_TOKEN": hexs(),
         "FV_S3_ACCESS_KEY_ID": f"fv{secrets.token_hex(12)}", "FV_S3_SECRET_ACCESS_KEY": hexs(),
+        "FV_GRAFANA_ADMIN_PASSWORD": pw(),      # plan 6.4: Grafana's `admin`, at https://SITE/grafana/
     }
+
+
+def new_env(site: str, backup_dir: str, apps: str, install_id: str | None = None) -> dict[str, str]:
+    return {
+        "FV_SITE_ADDRESS": site,
+        "BIRDSEYE_BACKUP_DIR": backup_dir,
+        "BIRDSEYE_INSTALL_ID": install_id or f"ins_{secrets.token_hex(10)}",
+        "FV_ATTESTATION_APPS": apps,
+        **generated_secrets(),
+    }
+
+
+def add_new_secrets(layout: Layout, say=print) -> list[str]:
+    """Appends the secrets this version makes that birdseye.env doesn't have yet; never changes one."""
+    env = layout.env()
+    new = {k: v for k, v in generated_secrets().items() if k not in env}
+    if new:
+        with layout.env_file.open("a") as f:
+            f.write("".join(f"{k}={v}\n" for k, v in new.items()))
+        say(f"added to {layout.env_file}: {', '.join(new)}")
+    return list(new)
 
 
 def write_env(path: Path, env: dict[str, str]) -> None:
@@ -185,6 +204,7 @@ def upgrade(layout: Layout, docker: Docker, bundle: Path, *, health_timeout: flo
     except manifest.BundleError as e:
         raise OpError(str(e)) from e
     load_images(docker, v, say)
+    add_new_secrets(layout, say)
     old_c, new_c = Compose(docker, layout, old), Compose(docker, layout, v.root)
     snap = snapshot(old_c, say)
     say(f"migrating the schema to {v.manifest['schema_head']} with {to}'s image; {installed} keeps serving")
