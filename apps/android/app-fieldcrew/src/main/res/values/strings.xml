@@ -131,7 +131,6 @@
     <string name="support_status_open">Waiting for support</string>
     <string name="support_status_answered">Support replied</string>
     <string name="support_status_closed">Closed</string>
-    <string name="support_reply">Support: %1$s</string>
     <!-- Faults near me (T6.12, T6.13, T6.37) -->
     <string name="faults_open">Faults near me</string>
     <string name="faults_title">Faults near you</string>

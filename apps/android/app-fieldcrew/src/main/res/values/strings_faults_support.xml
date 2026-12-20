@@ -22,4 +22,14 @@
     <string name="faults_compass_south">S</string>
     <string name="faults_compass_east">E</string>
     <string name="faults_compass_west">W</string>
+
+    <!-- Report a problem -->
+    <string name="support_placeholder">For example: the headset dropped in the middle of a recording.</string>
+    <!-- "#3f2a9c1e · Dec 16, 11:05" -->
+    <string name="support_ticket_line">#%1$s · %2$s</string>
+    <string name="support_reply_from">Support reply</string>
+    <plurals name="support_ticket_count">
+        <item quantity="one">%d report</item>
+        <item quantity="other">%d reports</item>
+    </plurals>
 </resources>
