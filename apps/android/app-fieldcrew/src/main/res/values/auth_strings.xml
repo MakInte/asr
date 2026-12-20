@@ -33,6 +33,22 @@
     <string name="connect_managed">Set by your company</string>
     <string name="connect_first">Connect to server</string>
 
+    <!-- The Field Crew design's setup steps: connect (1), then sign in (2). -->
+    <string name="connect_step_1">Server setup · Step 1 of 2</string>
+    <string name="connect_step_2">Server setup · Step 2 of 2</string>
+    <string name="connect_company_cert">Company certificate</string>
+    <string name="connect_server_label">Server</string>
+    <string name="connect_verified">Verified</string>
+    <string name="connect_checking">Checking the server…</string>
+    <string name="auth_expired_title">Sign-in expired</string>
+    <string name="auth_skip_hint">You can skip sign-in for now and keep recording on this phone.</string>
+    <string name="auth_working">Waiting for the browser…</string>
+    <!-- Home's sign-in banner. -->
+    <string name="auth_prompt_title">Not signed in</string>
+    <string name="auth_prompt_body">Recordings wait on this phone until you sign in.</string>
+    <string name="connect_prompt_title">No server yet</string>
+    <string name="connect_prompt_body">Connect to your company\'s server to send recordings. Recording works without it.</string>
+
     <!-- Managed configuration (res/xml/app_restrictions.xml), shown in the device manager's console. -->
     <string name="restriction_server_url_title">Server address</string>
     <string name="restriction_server_url_description">The Birdseye appliance\'s HTTPS address, e.g. https://birdseye.example.lan</string>
