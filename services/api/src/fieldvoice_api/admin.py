@@ -51,6 +51,12 @@
   fieldvoice-admin datapack-build KEY.pem DATA.geojson META.json OUT.fvpack.zip
                                                  vendor side: sign a pack (META: pack, version, title,
                                                  source, source_date, licence); make KEY with config-keygen
+  fieldvoice-admin licence-keygen KEY.pem JWKS.json
+                                                 vendor side: an Ed25519 licence key and its public JWKS
+  fieldvoice-admin licence-sign KEY.pem LICENCE.json OUT.json
+                                                 vendor side: sign a licence body (plan 6.6)
+  fieldvoice-admin licence-check [FILE]          the licence state the dashboard shows, for FILE or the
+                                                 installed FV_LICENCE_FILE (keys: FV_LICENCE_KEYS_FILE)
   fieldvoice-admin import-osm SLUG FILE [--dry-run] [--full]
                                                  seed the register with the power features of an offline
                                                  OSM extract (.osm.pbf), source `osm` (plan 1.4)
@@ -776,6 +782,47 @@ def main(argv: list[str] | None = None) -> int:
 
         meta = json.loads(Path(args[3]).read_text())
         print(json.dumps(datapack.build(args[1], args[4], data=Path(args[2]).read_bytes(), **meta), indent=2))
+    elif args[:1] == ["licence-keygen"] and len(args) == 3:
+        import json
+
+        from cryptography.hazmat.primitives import serialization
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        from . import licence
+
+        key = Ed25519PrivateKey.generate()
+        pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                serialization.NoEncryption())
+        out = Path(args[1])
+        out.touch(mode=0o600, exist_ok=False)
+        out.write_bytes(pem)
+        jwk = licence.jwk_of(key.public_key())
+        Path(args[2]).write_text(json.dumps({"keys": [{**jwk, "kid": licence.thumbprint(jwk)}]}, indent=2))
+        print(licence.thumbprint(jwk))
+    elif args[:1] == ["licence-sign"] and len(args) == 4:
+        import json
+
+        from . import licence
+
+        try:
+            doc = licence.sign(args[1], json.loads(Path(args[2]).read_text()))
+        except licence.LicenceError as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
+        Path(args[3]).write_text(json.dumps(doc, indent=2))
+        print(doc["licence"]["id"])
+    elif args[:1] == ["licence-check"] and len(args) <= 2:
+        import json
+
+        from . import licence
+        from .settings import Settings
+
+        s = Settings()
+        if args[1:]:
+            s = s.model_copy(update={"licence_file": args[1]})
+        st = licence.current(s)
+        print(json.dumps({**st.render(), "reason": st.reason}, indent=2))
+        return 0 if st.state in ("valid", "expiring") else 1
     elif args[:1] == ["import-osm"] and len(args) >= 3:
         import json
 
