@@ -163,7 +163,6 @@ data class UploadKey(val kid: String, val jwk: EcJwk, val alg: String, val jws: 
 /** `GET /devices/attestation-challenge` (T5.3): [challenge] is base64url without padding. */
 @Serializable data class AttestationChallenge(val challenge: String, val expiresIn: Int)
 
-@Serializable data class PushTokenRequest(val fcmToken: String)
 
 @Serializable
 enum class ConfirmationAction {

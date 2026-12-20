@@ -46,8 +46,6 @@ dependencies {
     // Sign-in, device registration and the API clients (T2.5); the secret store comes from security-impl.
     implementation(project(":sync"))
     implementation(project(":security-impl"))
-    // FCM (T4.2): wakes the result fetch. Off until the Firebase resources exist (push/README.md).
-    implementation(libs.firebase.messaging)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -149,16 +147,12 @@ abstract class CheckMergedManifest : DefaultTask() {
         elements("activity").firstOrNull { attr(it, "name") == "fieldvoice.app.fieldcrew.auth.SignInActivity" }?.let { a ->
             if (attr(a, "exported") != "false" || hasIntentFilter(a)) errors += "SignInActivity must be exported=false with no intent-filter"
         }
-        // FCM (T4.2, 10 §7.4/§8.1): every messaging service is not exported; Firebase's receiver is exported only
-        // behind the c2dm SEND permission, which only Google Play services holds.
-        val messaging = elements("service").filter { s ->
-            s.getElementsByTagName("action").let { l -> (0 until l.length).any { attr(l.item(it) as org.w3c.dom.Element, "name") == "com.google.firebase.MESSAGING_EVENT" } }
-        }
-        if (messaging.none { attr(it, "name") == "fieldvoice.app.fieldcrew.push.FieldVoiceMessagingService" }) errors += "FieldVoiceMessagingService is not declared for MESSAGING_EVENT"
-        messaging.filter { attr(it, "exported") != "false" }.forEach { errors += "FCM service ${attr(it, "name")} must be exported=false" }
-        elements("receiver").filter { attr(it, "name") == "com.google.firebase.iid.FirebaseInstanceIdReceiver" }.forEach { r ->
-            if (attr(r, "permission") != "com.google.android.c2dm.permission.SEND") errors += "FirebaseInstanceIdReceiver must require com.google.android.c2dm.permission.SEND"
-        }
+        // On-prem (plan 0.4): no Firebase component, so nothing outside the appliance wakes the app. (Play services
+        // location still declares GoogleApiActivity; tools/egress-baseline.txt tracks it until LocationManager replaces it.)
+        listOf("activity", "service", "receiver", "provider").flatMap { elements(it) }
+            .map { attr(it, "name").orEmpty() }
+            .filter { it.startsWith("com.google.firebase.") }
+            .forEach { errors += "merged manifest declares $it (no Firebase: plan 0.4)" }
         elements("service").filter { "dataSync" in attr(it, "foregroundServiceType").orEmpty() }
             .forEach { errors += "service ${attr(it, "name")} declares a dataSync FGS type" }
 

@@ -96,13 +96,6 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         { ApiResult.Ok(core.decode(it, Device.serializer()), it.code) },
     )
 
-    @ApiOperation("putPushToken")
-    fun putPushToken(deviceId: String, fcmToken: String): ApiResult<Unit> = core.exchange(
-        { url(core.url("devices", deviceId, "push-token")).put(core.json(PushTokenRequest(fcmToken), PushTokenRequest.serializer())) },
-        { it },
-        { ApiResult.Ok(Unit, it.code) },
-    )
-
     /** [ifMatch] is the report's ETag (`"<version>"`). A stale one returns 412 `version_conflict`. */
     @ApiOperation("confirmReport")
     fun confirmReport(rid: String, ifMatch: String, request: ConfirmationRequest, idempotencyKey: String? = null): ApiResult<Report> =

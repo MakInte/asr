@@ -7,7 +7,6 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import fieldvoice.core.model.session.SessionStatus
-import fieldvoice.sync.upload.DEVICE
 import fieldvoice.sync.upload.FakeApi
 import fieldvoice.sync.upload.Phone
 import fieldvoice.sync.upload.SyncOutcome
@@ -25,7 +24,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
-/** `FetchResultWorker`, the push handler and `PushTokenWorker` under WorkManager's test driver + MockWebServer (T4.2). */
+/** `FetchResultWorker` and the event stream's sink under WorkManager's test driver + MockWebServer (T4.2). */
 @RunWith(RobolectricTestRunner::class)
 @LooperMode(LooperMode.Mode.PAUSED)
 class FetchResultWorkerTest {
@@ -36,8 +35,8 @@ class FetchResultWorkerTest {
     private val notified = CopyOnWriteArrayList<Int>()
     private lateinit var wm: WorkManager
     private lateinit var scheduler: ResultFetchScheduler
-    private lateinit var tokens: PushTokenRegistrar
-    private lateinit var push: PushHandler
+    private lateinit var events: ResultEventSink
+    private val changes = CopyOnWriteArrayList<String>()
 
     @Before fun setUp() {
         val config = Configuration.Builder().setExecutor(executor).build()
@@ -45,9 +44,8 @@ class FetchResultWorkerTest {
         wm = WorkManager.getInstance(context)
         scheduler = ResultFetchScheduler({ wm }, phone.repo)
         val fetcher = ResultFetcher(phone.repo, { api.readClient() }, nowUtcMs = phone.clock)
-        tokens = PushTokenRegistrar(phone.repo, { wm }, { api.readClient() }, { DEVICE })
-        push = PushHandler({ scheduler }, { tokens })
-        ResultWorkers.graph = { ResultWorkers.Graph(fetcher, scheduler, { notified += it }, tokens) }
+        events = ResultEventSink({ scheduler }, { changes += it })
+        ResultWorkers.graph = { ResultWorkers.Graph(fetcher, scheduler, { notified += it }) }
     }
 
     @After fun tearDown() {
@@ -100,11 +98,11 @@ class FetchResultWorkerTest {
         assertEquals(SessionStatus.RESULT_READY, phone.row(sid).status)
         assertEquals(listOf(1), notified)
 
-        // A push for the same result refetches, finds nothing newer and stays quiet.
-        assertTrue(push.onMessage(mapOf("t" to "sync", "v" to "1"), highPriority = true))
-        awaitTrue("the push's fetch") { infos(sid).any { !it.state.isFinished } }
+        // An event for the same result refetches, finds nothing newer and stays quiet.
+        events.changed("session_result", high = true)
+        awaitTrue("the event's fetch") { infos(sid).any { !it.state.isFinished } }
         driver.setAllConstraintsMet(infos(sid).single { !it.state.isFinished }.id)
-        awaitTrue("push refetch") { api.log.count { it == "GET /sessions/$sid/result" } == 2 && infos(sid).all { it.state.isFinished } }
+        awaitTrue("event refetch") { api.log.count { it == "GET /sessions/$sid/result" } == 2 && infos(sid).all { it.state.isFinished } }
         assertEquals(listOf(1), notified)
     }
 
@@ -168,7 +166,7 @@ class FetchResultWorkerTest {
         assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
     }
 
-    @Test fun `a sync push fetches every Session a result can change, and anything else is ignored`() {
+    @Test fun `a result event fetches every Session a result can change, and other kinds only notify screens`() {
         val waiting = phone.uploaded()
         val reviewing = phone.uploaded()
         api.results[reviewing] = Fixtures.bundle("cloud", reviewing)
@@ -176,27 +174,15 @@ class FetchResultWorkerTest {
         val sealed = phone.record(chunks = 1).also { phone.seal(it) }
         api.log.clear()
 
-        assertFalse(push.onMessage(mapOf("t" to "report", "id" to reviewing), highPriority = true))
-        assertFalse(push.onMessage(emptyMap(), highPriority = false))
+        events.changed("hazard_flag", high = false)
+        events.changed("work_order", high = true)
         Thread.sleep(200)
         assertTrue(infos(waiting).isEmpty() && infos(reviewing).isEmpty())
+        assertEquals(listOf("hazard_flag", "work_order"), changes)
 
-        assertTrue(push.onMessage(mapOf("t" to "sync", "v" to "1"), highPriority = true))
+        events.changed("report", high = true)
         awaitTrue("one fetch per fetchable Session") { infos(waiting).isNotEmpty() && infos(reviewing).isNotEmpty() }
         assertTrue(infos(sealed).isEmpty(), "a Session not uploaded yet has nothing to fetch")
-    }
-
-    @Test fun `a new FCM token is registered once with the read credential`() {
-        push.onNewToken("fcm-token-1")
-        awaitTrue("token work") { wm.getWorkInfosForUniqueWork(PushTokenRegistrar.UNIQUE).get().isNotEmpty() }
-        driver.setAllConstraintsMet(wm.getWorkInfosForUniqueWork(PushTokenRegistrar.UNIQUE).get().single().id)
-        awaitTrue("token registered") { api.pushTokens[DEVICE] == "fcm-token-1" && runBlocking { phone.repo.pushToken()!!.serverAck } }
-        val puts = api.requests.filter { it.method == "PUT" && "push-token" in it.url.encodedPath }
-        assertEquals("Bearer read-token", puts.single().headers["Authorization"])
-
-        push.onNewToken("fcm-token-1")
-        Thread.sleep(300)
-        assertEquals(1, api.requests.count { "push-token" in it.url.encodedPath }, "the same token is not sent again")
     }
 
     @Test fun `requests are expedited only without a delay, and polls back off to 15 minutes`() {

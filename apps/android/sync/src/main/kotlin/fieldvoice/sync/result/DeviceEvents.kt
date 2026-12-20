@@ -19,6 +19,30 @@ interface DeviceEventSink {
 }
 
 /**
+ * What the phone does with the stream: results are fetched (expedited when the server says a review waits)
+ * for a fresh stream, a reset, and `session_result` or `report`; every kind goes to [changes] for screens
+ * that list faults, alerts or orders ([RESYNC] for "anything"). Nothing here can start capture (10 §0 item 2).
+ */
+class ResultEventSink(
+    private val results: () -> ResultFetchScheduler?,
+    private val changes: (String) -> Unit = {},
+) : DeviceEventSink {
+    override fun resync() {
+        results()?.syncAll(expedited = false, includeReviewing = true)
+        changes(RESYNC)
+    }
+
+    override fun changed(type: String, high: Boolean) {
+        if (type == "session_result" || type == "report") results()?.syncAll(expedited = high, includeReviewing = true)
+        changes(type)
+    }
+
+    companion object {
+        const val RESYNC = "resync"
+    }
+}
+
+/**
  * Keeps the read slot's `GET /events/device` stream open (plan 0.4) while [start]ed: the appliance's way to tell
  * the phone to fetch, in place of FCM, with no outside service. A stream resumes from the last event id it
  * saw (kept in memory: a new process does a full fetch anyway). Network failures and server restarts back off

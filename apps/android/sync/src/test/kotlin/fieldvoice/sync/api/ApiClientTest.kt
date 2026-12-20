@@ -358,7 +358,7 @@ class ApiClientTest {
         assertEquals("critical", sent[2].jsonObject["severity"]!!.jsonPrimitive.content)
     }
 
-    @Test fun `registerDevice and putPushToken`() {
+    @Test fun `registerDevice`() {
         respond(201, """{"device_id":"dev_7Q2","enrolled_at":"2026-12-10T12:00:00Z"}""")
         val reg = DeviceRegistration("inst-1", "android", "Google", "Pixel 7a", 36, "0.1.0", "MFkw")
         val result = read.registerDevice(reg, "idem-2")
@@ -367,13 +367,6 @@ class ApiClientTest {
         val sent = Json.parseToJsonElement(taken().body!!.utf8()).jsonObject
         assertEquals("android", sent["platform"]!!.jsonPrimitive.content)
         assertEquals(36, sent["os_sdk"]!!.jsonPrimitive.content.toInt())
-
-        respond(204)
-        assertIs<ApiResult.Ok<Unit>>(read.putPushToken("dev_7Q2", "fcm-abc"))
-        taken().let {
-            assertEquals("/api/v1/devices/dev_7Q2/push-token", it.url.encodedPath)
-            assertEquals("""{"fcm_token":"fcm-abc"}""", it.body!!.utf8())
-        }
     }
 
     @Test fun `support tickets go up and come back with the read token`() {

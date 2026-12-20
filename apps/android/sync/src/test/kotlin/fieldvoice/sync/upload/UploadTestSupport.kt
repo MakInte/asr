@@ -213,8 +213,6 @@ class FakeApi : Dispatcher() {
     val results = ConcurrentHashMap<String, String>()
     /** `poll_after_s` of a not-ready bundle. */
     @Volatile var pollAfterS: Int = 10
-    /** Device id → the FCM token it registered (T4.2). */
-    val pushTokens = ConcurrentHashMap<String, String>()
     /** Session → the draft.json bytes it stored (T5.17). */
     val drafts = ConcurrentHashMap<String, ByteArray>()
     /** Session → the manifest its first finalize carried. */
@@ -420,11 +418,6 @@ class FakeApi : Dispatcher() {
             }
             seg.size == 3 && seg[0] == "sessions" && seg[2] == "result" && req.method == "GET" ->
                 json(200, results[seg[1]] ?: """{"session":{"id":"${seg[1]}","state":"queued","poll_after_s":$pollAfterS},"reports":[]}""")
-            seg.size == 3 && seg[0] == "devices" && seg[2] == "push-token" && req.method == "PUT" -> {
-                val token = (FieldVoiceJson.parseToJsonElement(String(body)) as kotlinx.serialization.json.JsonObject)["fcm_token"]
-                pushTokens[seg[1]] = (token as kotlinx.serialization.json.JsonPrimitive).content
-                MockResponse.Builder().code(204).build()
-            }
             seg.size == 2 && seg[0] == "telemetry" && seg[1] == "metrics" && req.method == "POST" -> {
                 check(req.headers["Content-Type"]?.startsWith("application/json") == true)
                 metricBatches += String(body)

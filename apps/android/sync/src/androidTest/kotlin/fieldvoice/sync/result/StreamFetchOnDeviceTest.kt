@@ -20,8 +20,10 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
@@ -31,23 +33,24 @@ import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
- * T4.2 on a device: what `FieldVoiceMessagingService` does with the sync push, on the real JobScheduler.
- * A high-priority `{"t":"sync"}` → an expedited `FetchResultWorker` → `GET /result` against MockWebServer
- * (a contract fixture) → Room, and the content-free notifier. A real FCM delivery needs a Firebase project
- * (not configured yet); the service only forwards `RemoteMessage.data` and priority to [PushHandler].
+ * Plan 0.4 on a device: the appliance's event stream in place of FCM, on the real JobScheduler. A
+ * `{"t":"sync","type":"session_result","high":true}` event on `GET /events/device` → an expedited
+ * `FetchResultWorker` → `GET /result` against MockWebServer (a contract fixture) → Room, and the
+ * content-free notifier.
  */
 @RunWith(AndroidJUnit4::class)
-class PushFetchOnDeviceTest {
+class StreamFetchOnDeviceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-    private val dbFile = File(context.cacheDir, "push-fetch-test.db")
+    private val dbFile = File(context.cacheDir, "stream-fetch-test.db")
     private lateinit var db: FieldVoiceDatabase
     private lateinit var repo: SessionRepository
     private lateinit var server: MockWebServer
     private val notified = CopyOnWriteArrayList<Int>()
     private val sid = "01JF3Z8Q4K7M2N5P8R1S3T6V9W"
+    private lateinit var client: ReadClient
+    private var listener: DeviceEventListener? = null
 
     @Before fun setUp() = runBlocking {
         dbFile.delete()
@@ -71,15 +74,15 @@ class PushFetchOnDeviceTest {
         )
         server = MockWebServer().apply { start() }
         val http = OkHttpClient.Builder().readTimeout(10, TimeUnit.SECONDS).build()
-        val client = ReadClient(server.url("/api/v1/"), http, { "read-token" })
+        client = ReadClient(server.url("/api/v1/"), http, { "read-token" })
         val wm = WorkManager.getInstance(context)
         val scheduler = ResultFetchScheduler({ wm }, repo)
         val fetcher = ResultFetcher(repo, { client })
-        val tokens = PushTokenRegistrar(repo, { wm }, { client }, { "d" })
-        ResultWorkers.graph = { ResultWorkers.Graph(fetcher, scheduler, { notified += it }, tokens) }
+        ResultWorkers.graph = { ResultWorkers.Graph(fetcher, scheduler, { notified += it }) }
     }
 
     @After fun tearDown() {
+        listener?.stop()
         ResultWorkers.graph = null
         WorkManager.getInstance(context).cancelUniqueWork(ResultFetchScheduler.uniqueName(sid)).result.get()
         server.close()
@@ -92,14 +95,27 @@ class PushFetchOnDeviceTest {
             context.assets.open("review-bundle/$name.json").use { it.readBytes().decodeToString() },
         ) as JsonObject
         val session = JsonObject((root["session"] as JsonObject) + ("id" to JsonPrimitive(sid)))
-        val reports = (root["reports"] as JsonArray).map { JsonObject((it as JsonObject) + ("id" to JsonPrimitive("rpt_push_device"))) }
+        val reports = (root["reports"] as JsonArray).map { JsonObject((it as JsonObject) + ("id" to JsonPrimitive("rpt_stream_device"))) }
         return JsonObject(root + ("session" to session) + ("reports" to JsonArray(reports))).toString()
     }
 
-    @Test fun aHighPrioritySyncPushFetchesTheResultIntoRoom() {
-        server.enqueue(MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(fixture("hazard-pin")).build())
-        val handler = PushHandler({ ResultWorkers.graph?.invoke()?.scheduler }, { null })
-        assertTrue(handler.onMessage(mapOf("t" to "sync", "v" to "1"), highPriority = true))
+    @Test fun aHighResultEventFetchesTheResultIntoRoom() {
+        val stream = "event: ready\ndata: {\"t\":\"ready\"}\n\nid: 12\ndata: {\"t\":\"sync\",\"type\":\"session_result\",\"high\":true}\n\n"
+        var streams = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.url.encodedPath) {
+                // One stream with the event; reconnects after it ends are refused, so the listener backs off.
+                "/api/v1/events/device" -> if (streams++ == 0) {
+                    MockResponse.Builder().code(200).addHeader("Content-Type", "text/event-stream").body(stream).build()
+                } else {
+                    MockResponse.Builder().code(503).build()
+                }
+                "/api/v1/sessions/$sid/result" ->
+                    MockResponse.Builder().code(200).addHeader("Content-Type", "application/json").body(fixture("hazard-pin")).build()
+                else -> MockResponse.Builder().code(404).build()
+            }
+        }
+        listener = DeviceEventListener({ client }, ResultEventSink({ ResultWorkers.graph?.invoke()?.scheduler })).also { it.start() }
 
         val wm = WorkManager.getInstance(context)
         val end = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(2)
@@ -107,12 +123,13 @@ class PushFetchOnDeviceTest {
         while (System.currentTimeMillis() < end && infos().none { it.state == WorkInfo.State.SUCCEEDED }) Thread.sleep(250)
         assertEquals(WorkInfo.State.SUCCEEDED, infos().single().state)
 
+        assertEquals("/api/v1/events/device", server.takeRequest(5, TimeUnit.SECONDS)!!.url.encodedPath)
         val request = server.takeRequest(5, TimeUnit.SECONDS)!!
         assertEquals("/api/v1/sessions/$sid/result", request.url.encodedPath)
         assertEquals("Bearer read-token", request.headers["Authorization"])
-        val (row, report) = runBlocking { repo.get(sid)!! to repo.report("rpt_push_device")!! }
+        val (row, report) = runBlocking { repo.get(sid)!! to repo.report("rpt_stream_device")!! }
         assertEquals(SessionStatus.RESULT_READY, row.status)
-        assertEquals("rpt_push_device", row.reportId)
+        assertEquals("rpt_stream_device", row.reportId)
         assertEquals(ReportStatus.NEEDS_REVIEW, report.status)
         assertEquals(listOf(1), notified)
     }

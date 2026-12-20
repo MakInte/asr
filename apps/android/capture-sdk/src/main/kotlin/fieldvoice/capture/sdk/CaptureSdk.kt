@@ -72,8 +72,6 @@ import fieldvoice.sync.trust.ReceiptKeyPins
 import fieldvoice.sync.trust.UploadKeyPins
 import fieldvoice.sync.trust.UploadTrust
 import fieldvoice.sync.result.AndroidReviewNotifier
-import fieldvoice.sync.result.PushHandler
-import fieldvoice.sync.result.PushTokenRegistrar
 import fieldvoice.sync.result.ResultFetchScheduler
 import fieldvoice.sync.result.ResultFetcher
 import fieldvoice.sync.result.ResultWorkers
@@ -102,7 +100,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.channels.BufferOverflow
-import fieldvoice.sync.result.DeviceEventSink
+import fieldvoice.sync.result.ResultEventSink
 import fieldvoice.sync.result.DeviceEventListener
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -190,9 +188,9 @@ data class CaptureSdkConfig(
      */
     val uploadTrust: () -> UploadTrust? = { null },
     /**
-     * The read API client (T2.5 `ApiClients.read`), or null while signed out. Only the result fetch and the
-     * push-token registration use it (T4.2), on their own workers; the capture service and the uploader
-     * never see it (12 R5/R6).
+     * The read API client (T2.5 `ApiClients.read`), or null while signed out. Only the result fetch, the
+     * appliance's event stream and the screens' reads use it (T4.2, plan 0.4); the capture service and the
+     * uploader never see it (12 R5/R6).
      */
     val readClient: () -> ReadClient? = { null },
     /**
@@ -284,7 +282,7 @@ sealed interface StartResult {
 
 /**
  * The capture SDK facade (08 §1.8). [configure] once from `Application.onCreate`; [startShift] only
- * from a visible Activity (F11). Nothing exported, and nothing driven by FCM or the server, can start
+ * from a visible Activity (F11). Nothing exported, and nothing driven by the server's event stream, can start
  * capture (10 §0 item 2): see [CaptureIntents].
  */
 object CaptureSdk {
@@ -411,17 +409,10 @@ object CaptureSdk {
         }
         val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo, wifiOnly = { UploadPrefs.wifiOnly(app) }) }
 
-        // Results and pushes (T4.2): the read client stays on these workers.
+        // Results (T4.2): the read client stays on these workers and the event stream.
         val results: ResultFetchScheduler by lazy { ResultFetchScheduler.forContext(app, repo) }
         val fetcher: ResultFetcher by lazy {
             ResultFetcher(repo, config.readClient, log = { config.telemetry.event("result_fetch", mapOf("detail" to it)) }, metrics = metrics)
-        }
-        val tokens: PushTokenRegistrar by lazy {
-            PushTokenRegistrar(
-                repo, { WorkManager.getInstance(app) }, config.readClient,
-                deviceId = { runCatching { config.enrolment() }.getOrNull()?.deviceId },
-                log = { config.telemetry.event("push_token", mapOf("detail" to it)) },
-            )
         }
         val notifier = AndroidReviewNotifier(app) { _shift.value.phase != UiPhase.OFF }
 
@@ -429,17 +420,7 @@ object CaptureSdk {
         val events: DeviceEventListener by lazy {
             DeviceEventListener(
                 config.readClient,
-                object : DeviceEventSink {
-                    override fun resync() {
-                        results.syncAll(expedited = false, includeReviewing = true)
-                        _serverChanges.tryEmit(RESYNC)
-                    }
-
-                    override fun changed(type: String, high: Boolean) {
-                        if (type == "session_result" || type == "report") results.syncAll(expedited = high, includeReviewing = true)
-                        _serverChanges.tryEmit(type)
-                    }
-                },
+                ResultEventSink({ results }, { _serverChanges.tryEmit(it) }),
                 log = { config.telemetry.event("device_events", mapOf("detail" to it)) },
             )
         }
@@ -470,7 +451,7 @@ object CaptureSdk {
     val shift: StateFlow<ShiftUiState> = _shift.asStateFlow()
 
     /** A [serverChanges] value: the stream (re)started, so anything may have changed. */
-    const val RESYNC = "resync"
+    const val RESYNC = ResultEventSink.RESYNC
     private val _serverChanges = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     /**
@@ -545,7 +526,7 @@ object CaptureSdk {
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work, uploads.canceller, uploads.discarder) }
-        ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.tokens) }
+        ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier) }
         RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
         MetricsWorkers.exporter = { uploads.exporter }
         // The event stream is open while the app is on screen or a shift runs.
@@ -640,7 +621,7 @@ object CaptureSdk {
             }
         }
         runCatching { rt.uploads.work.kickAll() }.onFailure { rt.config.telemetry.error("sweep_kick_failed", it) }
-        // (b) results still missing (T4.2): a fetch that gave up, or FCM unavailable (08 §6.6).
+        // (b) results still missing (T4.2): a fetch that gave up, or an event missed while the stream was closed.
         runCatching { rt.uploads.results.syncAll(expedited = false, includeReviewing = false) }.onFailure { rt.config.telemetry.error("sweep_fetch_failed", it) }
         // (e) unsent revisions (T4.5): a run that is waiting for sign-in or was never started.
         runCatching { rt.uploads.outbox.kickIfPending() }.onFailure { rt.config.telemetry.error("sweep_revisions_failed", it) }
@@ -829,7 +810,6 @@ object CaptureSdk {
         rt.uploads.events.onCredentialsChanged()
         io.execute {
             runCatching {
-                rt.uploads.tokens.kick()
                 rt.uploads.results.syncAll(expedited = false, includeReviewing = false)
                 rt.uploads.outbox.kickIfPending(replace = true)
             }.onFailure { rt.config.telemetry.error("result_kick_failed", it) }
@@ -934,12 +914,6 @@ object CaptureSdk {
 
     /** A player for one review screen's evidence audio; [PlaybackController.release] it when the screen goes. */
     fun playback(): PlaybackController = AndroidPlaybackController { id -> runtime?.uploads?.sessionAudio?.invoke(id) }
-
-    /**
-     * FCM (T4.2): the app's messaging service (`FieldVoiceMessagingService`) hands every data message and new token here. Only
-     * `{"t": "sync"}` does anything (fetch results); nothing a push says can start capture (10 §0 item 2).
-     */
-    val push: PushHandler = PushHandler({ runtime?.uploads?.results }, { runtime?.uploads?.tokens })
 
     /** Shift end or service death: the in-service uploader's work goes to WorkManager (off the main thread). */
     internal fun handOff(uploader: InServiceUploader) {

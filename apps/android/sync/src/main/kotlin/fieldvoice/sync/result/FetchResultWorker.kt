@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
- * What the result and push-token workers need, registered once per process (`CaptureSdk.configure`).
+ * What the result workers need, registered once per process (`CaptureSdk.configure`).
  * WorkManager's default factory creates the workers, so they look it up here.
  */
 object ResultWorkers {
@@ -32,7 +32,6 @@ object ResultWorkers {
         val fetcher: ResultFetcher,
         val scheduler: ResultFetchScheduler,
         val notifier: ReviewNotifier,
-        val tokens: PushTokenRegistrar,
     )
 
     /** Built lazily on the worker's thread (opening the encrypted database unwraps a Keystore key). */
@@ -42,15 +41,15 @@ object ResultWorkers {
 /**
  * Schedules result fetches (08 §3.5 table): one unique work per Session, `fetch-<sid>`, `CONNECTED`,
  * exponential backoff from 20 s, given up after [FetchResultWorker.MAX_ATTEMPTS] (the sweep and the next
- * push start it again).
+ * stream event start it again).
  *
- * - [afterUpload]: the commit succeeded; first fetch after the server's poll delay. `KEEP`, so a push that
+ * - [afterUpload]: the commit succeeded; first fetch after the server's poll delay. `KEEP`, so a stream event that
  *   arrived first isn't pushed back.
- * - [now]: a push (expedited when it came with high priority, 08 F9) or a manual refresh. `REPLACE`: the
+ * - [now]: a stream event (expedited when it says a review waits) or a manual refresh. `REPLACE`: the
  *   newer trigger wins, also over a delayed poll.
  * - [poll]: not ready yet; the worker appends its own next run (`APPEND_OR_REPLACE`, so it never cancels
  *   itself).
- * - [syncAll]: a push carries no ids (10 §0.8), so it fetches every Session a result can still change;
+ * - [syncAll]: a stream event carries no ids (10 §0.8), so it fetches every Session a result can still change;
  *   the sweep only those still waiting, without disturbing scheduled polls.
  */
 class ResultFetchScheduler(
@@ -69,7 +68,7 @@ class ResultFetchScheduler(
         enqueue(sid, ExistingWorkPolicy.APPEND_OR_REPLACE, request(sid, delayMs = delayMs, polls = polls, attempts = attempts))
 
     /**
-     * [includeReviewing]: also Sessions whose report is fetched but not done (a push may mean a supervisor
+     * [includeReviewing]: also Sessions whose report is fetched but not done (an event may mean a supervisor
      * changed it). Without it only Sessions still waiting for a result, and existing work is kept (sweep).
      */
     fun syncAll(expedited: Boolean, includeReviewing: Boolean) {
@@ -123,7 +122,7 @@ class ResultFetchScheduler(
  * Not ready → the next poll is appended with the server's delay, doubling per poll up to 15 min, for at
  * most [MAX_POLLS] polls. Transient errors → backoff (or the `Retry-After`, clamped by
  * [RetryAfter.delayMs] and spending an attempt); no credential → backoff until it gives up after
- * [MAX_ATTEMPTS] (sign-in, the sweep or a push restart it).
+ * [MAX_ATTEMPTS] (sign-in, the sweep or a stream event restart it).
  */
 class FetchResultWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
@@ -160,7 +159,7 @@ class FetchResultWorker(context: Context, params: WorkerParameters) : CoroutineW
         QuietForeground.info(applicationContext, NOTIFICATION_ID, "Fetching field reports", android.R.drawable.stat_sys_download)
 
     companion object {
-        /** 08 §3.5: give up after 8 attempts; the sweep and the next push start it again. */
+        /** 08 §3.5: give up after 8 attempts; the sweep and the next stream event start it again. */
         const val MAX_ATTEMPTS = 8
         const val MAX_POLLS = 20
         const val MIN_POLL_MS = 10_000L
