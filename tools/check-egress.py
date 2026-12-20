@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASELINE = ROOT / "tools" / "egress-baseline.txt"
 
 SERVER_GLOBS = ["deploy/*.yml", "deploy/*.yaml", "deploy/Caddyfile", "deploy/.env.example", "deploy/*.sh",
-                "deploy/keycloak/**/*", "deploy/initdb/**/*", "services/api/src/**/*.py",
+                "deploy/keycloak/**/*", "deploy/initdb/**/*", "deploy/appliance/**/*", "services/api/src/**/*.py",
                 "services/api/src/**/*.ini", "services/api/src/**/*.json", "services/api/sql/*.sql"]
 APP_GLOBS = ["apps/android/**/*.kts", "apps/android/**/*.toml", "apps/android/**/AndroidManifest.xml",
              "apps/android/**/*.kt", "apps/android/**/*.json"]
@@ -45,9 +45,13 @@ def files(globs: list[str]):
 
 
 def compose_services() -> set[str]:
-    text = (ROOT / "deploy" / "docker-compose.yml").read_text()
-    block = text.split("\nservices:\n", 1)[1] if "\nservices:\n" in text else text
-    return set(re.findall(r"^  ([a-z][a-z0-9_-]*):\s*$", block, re.M))
+    out = set()
+    for f in ("deploy/docker-compose.yml", "deploy/appliance/docker-compose.yml"):
+        text = (ROOT / f).read_text()
+        block = text.split("\nservices:\n", 1)[1] if "\nservices:\n" in text else text
+        block = block.split("\nvolumes:\n", 1)[0].split("\nnetworks:\n", 1)[0]
+        out |= set(re.findall(r"^  ([a-z][a-z0-9_-]*):\s*$", block, re.M))
+    return out
 
 
 def findings() -> set[tuple[str, str]]:
