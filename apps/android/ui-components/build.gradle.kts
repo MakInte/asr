@@ -12,6 +12,8 @@ android {
 dependencies {
     api(project(":core-model"))
     api(project(":capture-sdk"))
+    // The Field Crew design's icons (Material Symbols).
+    api(libs.compose.material.icons.extended)
     // Home-screen widget (T2.7, 08 §8.1)
     implementation(libs.glance.appwidget)
     // BackHandler (the review screen's pin editor)
