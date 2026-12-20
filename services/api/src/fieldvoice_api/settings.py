@@ -135,6 +135,12 @@ class Settings(BaseSettings):
     events_max_stream_s: int = 3600
     import_max_bytes: int = 200 * 1024 * 1024   # one uploaded utility export (plan 1.3)
     datapack_keys_file: str | None = None        # JWKS of the vendor keys that sign data packs (plan 1.5)
+    # The offline licence (plan 6.6, licence.py): the installed licence file, the JWKS of the vendor's Ed25519
+    # keys that sign licences (from the release bundle) and this appliance's id (`birdseye install` sets it).
+    # A missing or expired licence shows a banner; it never locks anything.
+    licence_file: str | None = None
+    licence_keys_file: str | None = None
+    install_id: str | None = None
     # The offline basemap (plan 4.1): a PMTiles file on local disk (e.g. a Protomaps extract of the service
     # territory, made beforehand), served with Range requests at GET /basemap.pmtiles. Never a URL.
     basemap_path: str | None = None
