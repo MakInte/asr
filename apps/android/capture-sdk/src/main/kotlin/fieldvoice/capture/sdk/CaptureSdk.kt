@@ -96,6 +96,14 @@ import fieldvoice.core.model.review.PlaybackController
 import fieldvoice.core.model.review.Revision
 import fieldvoice.core.model.session.TrailPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.channels.BufferOverflow
+import fieldvoice.sync.result.DeviceEventSink
+import fieldvoice.sync.result.DeviceEventListener
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -417,6 +425,25 @@ object CaptureSdk {
         }
         val notifier = AndroidReviewNotifier(app) { _shift.value.phase != UiPhase.OFF }
 
+        // The appliance's event stream (plan 0.4; replaces FCM): the read client, in this process only.
+        val events: DeviceEventListener by lazy {
+            DeviceEventListener(
+                config.readClient,
+                object : DeviceEventSink {
+                    override fun resync() {
+                        results.syncAll(expedited = false, includeReviewing = true)
+                        _serverChanges.tryEmit(RESYNC)
+                    }
+
+                    override fun changed(type: String, high: Boolean) {
+                        if (type == "session_result" || type == "report") results.syncAll(expedited = high, includeReviewing = true)
+                        _serverChanges.tryEmit(type)
+                    }
+                },
+                log = { config.telemetry.event("device_events", mapOf("detail" to it)) },
+            )
+        }
+
         // The revision outbox (T4.5): the capture service writes rows; the read client sends them from the worker.
         val outbox: RevisionOutboxScheduler by lazy { RevisionOutboxScheduler.forContext(app) { repo } }
         val revisions: RevisionSender by lazy {
@@ -441,6 +468,18 @@ object CaptureSdk {
 
     private val _shift = MutableStateFlow(ShiftUiState())
     val shift: StateFlow<ShiftUiState> = _shift.asStateFlow()
+
+    /** A [serverChanges] value: the stream (re)started, so anything may have changed. */
+    const val RESYNC = "resync"
+    private val _serverChanges = MutableSharedFlow<String>(extraBufferCapacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * What changed on the appliance while the app is open or a shift runs (`session_result`, `report`,
+     * `hazard_flag`, `crew_alert`, `work_order`, or [RESYNC]). Results are fetched already; a screen showing
+     * faults, alerts or orders refreshes its own list. Carries no ids or text: those come from the API.
+     */
+    val serverChanges: SharedFlow<String> = _serverChanges.asSharedFlow()
+    private val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     private val _sessions = MutableStateFlow<List<SessionSummary>>(emptyList())
     val sessions: StateFlow<List<SessionSummary>> = _sessions.asStateFlow()
@@ -509,6 +548,10 @@ object CaptureSdk {
         ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.tokens) }
         RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
         MetricsWorkers.exporter = { uploads.exporter }
+        // The event stream is open while the app is on screen or a shift runs.
+        val gate = EventStreamGate(open = { uploads.events.start() }, close = { uploads.events.stop() })
+        app.registerActivityLifecycleCallbacks(ForegroundTracker(gate::foreground))
+        streamScope.launch { _shift.map { it.phase != UiPhase.OFF }.distinctUntilChanged().collect(gate::shift) }
         // Revisions a killed process left unsent go now rather than at the next sweep.
         uploads.outbox.kickIfPending()
         // Measurements a killed process left (T5.18) go out once the phone is online.
@@ -783,6 +826,7 @@ object CaptureSdk {
         val rt = runtime ?: return
         val s = service
         if (s != null) s.uploads.onCredentialsChanged() else io.execute { runCatching { rt.uploads.work.onCredentialsChanged() } }
+        rt.uploads.events.onCredentialsChanged()
         io.execute {
             runCatching {
                 rt.uploads.tokens.kick()
