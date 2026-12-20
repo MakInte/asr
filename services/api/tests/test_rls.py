@@ -188,7 +188,8 @@ def seed_core_entities(pg, org, kc_sub):
           "%s, true) RETURNING 1", f"rr_{uuid.uuid4().hex[:20]}", bytes(32))
         # Storm drills (0036)
         q("INSERT INTO app.drill (org_id, id, storm_event_id, scenario, scenario_sha256, cast_users, created_by) "
-          "VALUES (%s, %s, %s, '{}', %s, '{}', %s) RETURNING 1", f"drl_{uuid.uuid4().hex[:20]}", storm, bytes(32), user)
+          "VALUES (%s, %s, %s, '{\"name\": \"Seed drill\", \"calls\": []}', %s, '{}', %s) RETURNING 1",
+          f"drl_{uuid.uuid4().hex[:20]}", storm, bytes(32), user)
 
 
 @pytest.fixture
