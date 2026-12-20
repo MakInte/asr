@@ -107,9 +107,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      # Plan 6.4: promtool (alert rule tests), amtool and alloy check the monitoring config in their images.
+      - name: Monitoring tool images
+        run: for i in prom/prometheus:v3.5.0 prom/alertmanager:v0.28.1 grafana/alloy:v1.10.0; do docker pull -q "$i"; done
       - name: API, upload protocol and RLS tests (Postgres 18 + PostGIS service container)
         env:
           FV_TEST_PG_URL: postgresql://postgres:postgres@localhost:5432/fieldvoice
+          FV_MONITORING_TOOLS_REQUIRED: "1"
         run: uv run --locked pytest -q
       - name: Upload and store tests against SeaweedFS (plan phase 0.1; the fixture starts it with Docker)
         env:
