@@ -95,6 +95,10 @@ fun ContentGate(refreshKey: Any?, onBack: () -> Unit, modifier: Modifier = Modif
                 offlineWhy = (ReadGateConfig().offlineLockMs / ReadGateConfig.DAY_MS).toInt().let { d ->
                     context.resources.getQuantityString(R.plurals.gate_offline_why, d, d)
                 },
+                whyTitle = stringResource(R.string.gate_why_title),
+                // MainActivity applies SecureScreen with the default (secure) policy.
+                captureBlockedTitle = stringResource(R.string.gate_capture_blocked_title),
+                captureBlockedBody = stringResource(R.string.gate_capture_blocked_body),
             ),
             onUnlock = {
                 context.activity()?.let { a ->

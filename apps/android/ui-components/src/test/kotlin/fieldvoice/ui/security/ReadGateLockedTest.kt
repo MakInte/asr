@@ -40,6 +40,9 @@ class ReadGateLockedTest {
         captureContinues = "Recording and sending reports keep working.",
         back = "Back",
         offlineWhy = "For security, reports on this phone lock after 7 days without reaching the office server.",
+        whyTitle = "Why it locked",
+        captureBlockedTitle = "Screen capture blocked",
+        captureBlockedBody = "Screenshots, screen recording and the recent-apps preview don't show reports.",
     )
     private val clicks = mutableListOf<String>()
 
