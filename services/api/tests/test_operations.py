@@ -6,13 +6,14 @@ import pytest
 
 from fieldvoice_api import admin
 
-from .conftest import Caller
+from .conftest import Caller, allow_shift_trail
 
 
 @pytest.fixture(scope="module")
 def org_w(pg):
     org = admin.seed_org("org-w", "Org W", "kc-org-w", url=pg["migrate"])
     admin.require_dpop("org-w", False, url=pg["migrate"])
+    allow_shift_trail("org-w", pg["migrate"])
     return org
 
 

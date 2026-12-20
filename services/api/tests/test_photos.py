@@ -7,12 +7,11 @@ import json
 import random
 import time
 
-import psycopg
 import pytest
 
 from fieldvoice_api import admin
 
-from .conftest import Caller, jpeg, photo_put, ulid
+from .conftest import Caller, allow_shift_trail, jpeg, photo_put, set_tenant, ulid
 from .test_api import open_session
 from .test_crewalerts import at
 
@@ -21,22 +20,16 @@ from .test_crewalerts import at
 def org_h(pg):
     org = admin.seed_org("org-h", "Org H", "kc-org-h", url=pg["migrate"])
     admin.require_dpop("org-h", False, url=pg["migrate"])
+    allow_shift_trail("org-h", pg["migrate"])
     return org
 
 
 @pytest.fixture(scope="module")
-def tenant_config(pg, org_h, tmp_path_factory):
-    """Signs and imports org-h's tenant layer, each time as the newest version (the database may be reused)."""
-    pem = str(tmp_path_factory.mktemp("cfg") / "org-h.pem")
-    made = admin.config_keygen(pem)
-    admin.add_config_key("org-h", json.dumps(made), url=pg["migrate"])
+def tenant_config(pg, org_h):
+    """Imports org-h's tenant layer as the newest version, keeping the settings it doesn't name."""
 
     def set_(settings: dict) -> None:
-        with psycopg.connect(pg["super"]) as su:
-            latest = su.execute("SELECT coalesce(max(version), 0) FROM app.config_layer WHERE org_id = %s "
-                                "AND layer = 'tenant'", (org_h,)).fetchone()[0]
-        admin.config_import("org-h", admin.config_sign(pem, "org-h", "tenant", "", latest + 1, settings,
-                                                       url=pg["migrate"]), url=pg["migrate"])
+        set_tenant("org-h", pg["migrate"], settings)
 
     set_({"after_photo_required": True})
     return set_

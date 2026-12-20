@@ -21,7 +21,7 @@ from fieldvoice_api.pipeline.extract import Extraction
 from fieldvoice_api.pipeline.stt import ScriptedEngine
 from fieldvoice_api.auth import StaticKeySource
 
-from .conftest import Caller, digest, events_ndjson, flac, jwks, make_settings, manifest, ulid
+from .conftest import Caller, allow_shift_trail, digest, events_ndjson, flac, jwks, make_settings, manifest, ulid
 from .test_api import finalize, open_session, put_chunk, put_events
 from .test_dataimport import MAPPING, make
 from .test_reports import BUNDLE
@@ -35,6 +35,7 @@ NEAR_P1001 = (-89.6621, 39.8121)
 def org_p(pg, tmp_path_factory):
     org = admin.seed_org("org-p", "Org P", "kc-org-p", url=pg["migrate"])
     admin.require_dpop("org-p", False, url=pg["migrate"])
+    allow_shift_trail("org-p", pg["migrate"])
     admin.import_data("org-p", "assets", str(make("geojson", tmp_path_factory.mktemp("feeder"))), "gis", MAPPING,
                       url=pg["migrate"])
     with psycopg.connect(pg["super"], autocommit=True) as su:
@@ -55,7 +56,7 @@ def pclient(pg, store, pushes, org_p):
 
 
 def finished_session(c: Caller, chunks: list[bytes], where=NEAR_P1001, urgent=False) -> str:
-    """A session uploaded and finalized, with a position fix from just before it opened."""
+    """A session uploaded and finalized, with a position fix from just before it opened (its trail slice)."""
     device = c.enrol()
     sid, opened, r = open_session(c, device=device, urgent=urgent)
     assert r.status_code == 201, r.text
@@ -63,7 +64,7 @@ def finished_session(c: Caller, chunks: list[bytes], where=NEAR_P1001, urgent=Fa
         t = opened["start"]["mono_ns"] - 10**9
         body = (f'{{"t_mono_ns":{t},"boot":{opened["boot"]},"lat":{where[1]},"lon":{where[0]},'
                 f'"acc_m":8,"provider":"gps","tier":"raw"}}\n').encode()
-        r = c.client.put(f"/api/v1/devices/{device}/trail/{ulid()}", content=body,
+        r = c.client.put(f"/api/v1/devices/{device}/trail/{sid}", content=body,
                          headers={**c.upload, "Repr-Digest": digest(body), "Content-Type": "application/x-ndjson"})
         assert r.status_code == 201, r.text
     for i, data in enumerate(chunks, start=1):

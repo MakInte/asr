@@ -59,6 +59,11 @@ SETTINGS: dict[str, Setting] = {
     "nearby_crews_enabled": Setting("bool", False, tighten="off",
                                     doc="crews see each other's coarse positions (X6; legal review first)"),
     "trail_interval_s": Setting("int", 30, 5, 600, None, "seconds between trail points during a shift"),
+    # SEC-29: by default the trail leaves the phone only with a report. On, phones also send it every few
+    # minutes during a shift (patrol coverage, X5), and the server accepts batches not tied to a report.
+    "shift_trail_upload": Setting("bool", False, tighten="off",
+                                  doc="phones send their trail during a shift, not only with reports "
+                                      "(X5; needs a notice to workers and legal review)"),
     "guest_access_hours": Setting("int", 72, 1, 720, "down", "how long a storm guest account lasts at most"),
     "mfa_required": Setting("bool", True, tighten="on", doc="local accounts need a second factor"),
 }

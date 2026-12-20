@@ -16,7 +16,7 @@ from fieldvoice_api.db import Database
 from fieldvoice_api.main import create_app
 from fieldvoice_api.pipeline.stt import ScriptedEngine
 
-from .conftest import Caller, digest, events_ndjson, jwks, make_settings, manifest, open_body, ulid
+from .conftest import Caller, allow_shift_trail, digest, events_ndjson, jwks, make_settings, manifest, open_body, ulid
 from .test_api import finalize, put_chunk, put_events
 from .test_pipeline import audio, run_pipeline
 
@@ -31,6 +31,7 @@ TWENTY_MILES_N = (_LON, 40.09)
 def org_g(pg):
     org = admin.seed_org("org-g", "Org G", "kc-org-g", url=pg["migrate"])
     admin.require_dpop("org-g", False, url=pg["migrate"])
+    allow_shift_trail("org-g", pg["migrate"])
     return uuid.UUID(org)
 
 

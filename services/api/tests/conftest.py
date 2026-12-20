@@ -117,6 +117,29 @@ def bootstrap(super_url: str) -> None:
         conn.execute("ALTER FUNCTION geography_overlaps(geography, geography) LEAKPROOF")
 
 
+def set_tenant(slug: str, url: str, settings: dict) -> None:
+    """Imports `slug`'s tenant layer as the newest version: the current one with `settings` over it,
+    signed with a config key made for the call (the database may be reused, so versions only go up)."""
+    import tempfile
+
+    pem = str(Path(tempfile.mkdtemp()) / "config.pem")
+    admin.add_config_key(slug, json.dumps(admin.config_keygen(pem)), url=url)
+    with psycopg.connect(url) as conn:
+        conn.execute("SET ROLE fv_owner")
+        row = conn.execute(
+            "SELECT l.version, l.settings FROM app.config_layer l JOIN app.org o ON o.id = l.org_id "
+            "WHERE o.slug = %s AND l.layer = 'tenant' ORDER BY l.version DESC LIMIT 1", (slug,)).fetchone()
+    version, current = (row[0], row[1]) if row else (0, {})
+    admin.config_import(slug, admin.config_sign(pem, slug, "tenant", "", version + 1, {**current, **settings}, url=url),
+                        url=url)
+
+
+def allow_shift_trail(slug: str, url: str) -> None:
+    """SEC-29: trail batches not tied to a session need the org's `shift_trail_upload`. Tests that place
+    a device with a bare batch (crew alerts, coverage, photos) run in orgs that turned it on."""
+    set_tenant(slug, url, {"shift_trail_upload": True})
+
+
 @pytest.fixture(scope="session")
 def pg(pg_superuser_url):
     """Bootstrapped and migrated; returns the three URLs and two seeded orgs."""
@@ -130,6 +153,7 @@ def pg(pg_superuser_url):
     }
     for slug in ("org-a", "org-b"):  # these tests call with plain bearer tokens: an explicit opt-out
         admin.require_dpop(slug, False, url=mig)
+        allow_shift_trail(slug, mig)  # their tests send trail batches without a session
     return {"super": pg_superuser_url, "migrate": mig, "app": _with_user(pg_superuser_url, "fv_app", APP_PW),
             "orgs": orgs}
 
@@ -188,6 +212,7 @@ ORG_CLAIMS = {"A": {"org-a": {"id": "kc-org-a"}}, "B": {"org-b": {"id": "kc-org-
               "P": {"org-p": {"id": "kc-org-p"}},  # seeded by test_pipeline, with its own lists
               "W": {"org-w": {"id": "kc-org-w"}},  # seeded by test_operations: storms, crews, work orders
               "K": {"org-k": {"id": "kc-org-k"}},  # seeded by test_anchoring: checkpoints, anchors, tampering
+              "T": {"org-t": {"id": "kc-org-t"}},  # seeded by test_trailupload, which turns shift_trail_upload off and on
               "R": {"org-r": {"id": "kc-org-r"}},  # seeded by test_signing, which rotates its receipt key
               "U": {"org-u": {"id": "kc-org-u"}}, "V": {"org-v": {"id": "kc-org-v"}}}  # test_signing's upload keys
 

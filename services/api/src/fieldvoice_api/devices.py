@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.session import TrailPoint, dump
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import audit
+from . import audit, config
 from .attestation import StatusUnavailable, Verdict
 from .auth import READ, UPLOAD
 from .db import Database, Principal
@@ -225,6 +225,7 @@ async def put_trail_batch(
     rid = request.state.request_id
     async with database.as_principal(p, rid) as conn:
         did = await own_device_or_404(conn, p, id)
+        await check_batch_allowed(conn, p, did, batch_id)
         dup = await (await conn.execute(
             "SELECT sha256, n_points FROM app.trail_batch WHERE device_id = %s AND batch_id = %s",
             (did, batch_id))).fetchone()
@@ -267,6 +268,41 @@ async def put_trail_batch(
                 (did, batch_id))).fetchone()
             return batch_dup_or_conflict(batch_id, bytes(dup["sha256"]), actual, dup["n_points"])
     return JSONResponse({"status": "stored", "batch_id": batch_id, "points": stored}, status_code=201)
+
+
+# ---- which trail batches the server takes (SEC-29) ----------------------------------------------
+
+CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def lead_batch_id(session_id: str) -> str:
+    """The batch id of an urgent session's lead-in (the minutes before the hint, sent right after the open):
+    the session's ULID time, then 80 bits of SHA-256("fv-trail-lead:" + id). The phone derives the same."""
+    n = int.from_bytes(hashlib.sha256(b"fv-trail-lead:" + session_id.encode()).digest()[:10], "big")
+    return session_id[:10] + "".join(CROCKFORD[(n >> (75 - 5 * i)) & 31] for i in range(16))
+
+
+async def batch_kind(conn, device_id: UUID, batch_id: str) -> str:
+    """`report`: the batch id is a session of this device (its sealed slice). `lead`: the lead-in of an
+    urgent session of this device. `shift`: anything else, a slice sent during a shift."""
+    if await (await conn.execute("SELECT 1 FROM app.session WHERE id = %s AND device_id = %s",
+                                 (batch_id, device_id))).fetchone():
+        return "report"
+    rows = await (await conn.execute(
+        "SELECT id FROM app.session WHERE device_id = %s AND urgent_hint AND left(id, 10) = %s",
+        (device_id, batch_id[:10]))).fetchall()
+    return "lead" if any(lead_batch_id(r["id"]) == batch_id for r in rows) else "shift"
+
+
+async def check_batch_allowed(conn, p: Principal, device_id: UUID, batch_id: str) -> None:
+    """SEC-29: the trail leaves the phone with a report (its slice, or an urgent session's lead-in). A batch
+    sent during a shift is taken only when the org turned `shift_trail_upload` on for this worker."""
+    if await batch_kind(conn, device_id, batch_id) != "shift":
+        return
+    eff = await config.effective_for(conn, p, device_id)
+    if not eff.settings["shift_trail_upload"]:
+        raise ApiError(403, "trail_upload_off",
+                       "this organization takes the trail only with reports (shift_trail_upload is off)")
 
 
 def batch_dup_or_conflict(batch_id: str, stored: bytes, sent: bytes, n_points: int) -> JSONResponse:

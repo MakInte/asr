@@ -605,7 +605,19 @@ paths:
         - oidc: [read]
       tags: [devices]
       summary: Upload a batch of location trail points (NDJSON)
-      description: Points are deduplicated on `(device_id, boot, t_mono_ns)`. Same `batch_id` and digest returns 200.
+      description: |
+        Points are deduplicated on `(device_id, boot, t_mono_ns)`. Same `batch_id` and digest returns 200.
+
+        Which batches are taken (SEC-29): the trail leaves the phone with a report, so `batch_id` is
+        either a session of this device (its sealed trail slice) or the lead-in of an urgent session of
+        this device, sent right after the open: the minutes before the hint, so the hazard fast path can
+        place the fault. A lead-in's id is the session id's first 10 characters (its time), then the first
+        80 bits of SHA-256(`fv-trail-lead:` + session id) in Crockford base32. Any other `batch_id` is a
+        batch sent during a shift, taken only when the caller's effective `shift_trail_upload` setting
+        (`getConfig`) is on; otherwise 403 `trail_upload_off`.
+
+        Points that give an urgent session's unplaced placeholder its fix (same boot, at most 10 minutes
+        before the start) place it, and the fast path runs again for it.
       parameters:
         - $ref: '#/components/parameters/ReprDigest'
       requestBody:
@@ -5163,7 +5175,7 @@ components:
             invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch;
             attestation (T5.3): attestation_failed; signed manifest (T5.4): manifest_signature_invalid;
             hardened mode (T5.8): decrypt_failed, chunk_plaintext_mismatch, hardened_unavailable;
-            seal sequence: seal_conflict.
+            seal sequence: seal_conflict; trail (SEC-29): trail_upload_off.
             Clients must accept unknown codes.
         request_id: { type: string }
         errors:
