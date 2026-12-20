@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -484,7 +485,7 @@ private fun LocationSection(g: GeometryView, canEdit: Boolean, onAdjust: () -> U
                             CandidateButton(stringResource(R.string.review_pick_candidate, c.label), Modifier.testTag(ReviewTags.CANDIDATE + c.label)) { onPick(i) }
                         }
                     }
-                    FilledTonalButton(onClick = onAdjust, modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {
+                    FilledTonalButton(onClick = onAdjust, colors = neutralTonal(), modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ADJUST)) {
                         Icon(Icons.Outlined.EditLocationAlt, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(FieldSpacing.sm))
                         Text(stringResource(R.string.review_adjust))
@@ -630,6 +631,7 @@ private fun AudioBar(p: PlaybackState, onPlayback: (PlaybackCommand) -> Unit) {
                 Slider(
                     value = if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f,
                     onValueChange = { f -> onPlayback(PlaybackCommand.SeekBy((f * p.durationMs).toLong() - p.positionMs)) },
+                    colors = SliderDefaults.colors(inactiveTrackColor = cs.surfaceContainerHighest),
                     modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET),
                 )
                 Row(Modifier.fillMaxWidth()) {
@@ -641,16 +643,16 @@ private fun AudioBar(p: PlaybackState, onPlayback: (PlaybackCommand) -> Unit) {
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
             val pill = Modifier.weight(1f).heightIn(min = SECONDARY_TARGET)
-            FilledTonalButton(onClick = { onPlayback(PlaybackCommand.SeekBy(-10_000)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.BACK10)) {
+            FilledTonalButton(colors = neutralTonal(), onClick = { onPlayback(PlaybackCommand.SeekBy(-10_000)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.BACK10)) {
                 val d = stringResource(R.string.review_back10)
                 Text("−10 s", maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
             }
-            FilledTonalButton(onClick = { onPlayback(PlaybackCommand.SeekBy(10_000)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.FWD10)) {
+            FilledTonalButton(colors = neutralTonal(), onClick = { onPlayback(PlaybackCommand.SeekBy(10_000)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.FWD10)) {
                 val d = stringResource(R.string.review_fwd10)
                 Text("+10 s", maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
             }
             val next = if (p.speed < 1.25f) 1.5f else 1f
-            FilledTonalButton(onClick = { onPlayback(PlaybackCommand.Speed(next)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.SPEED)) {
+            FilledTonalButton(colors = neutralTonal(), onClick = { onPlayback(PlaybackCommand.Speed(next)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.SPEED)) {
                 val shown = if (p.speed < 1.25f) "1×" else "1.5×"
                 val d = stringResource(R.string.review_speed, shown)
                 Text(shown, maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
@@ -658,6 +660,13 @@ private fun AudioBar(p: PlaybackState, onPlayback: (PlaybackCommand) -> Unit) {
         }
     }
 }
+
+/** A quiet tonal button (grey, not the accent): the design's secondary pills. */
+@Composable
+private fun neutralTonal() = ButtonDefaults.filledTonalButtonColors(
+    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    contentColor = MaterialTheme.colorScheme.onSurface,
+)
 
 private val TIGHT = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
 
