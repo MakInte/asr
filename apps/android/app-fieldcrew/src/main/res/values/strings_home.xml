@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home, laid out as the Field Crew design (Stitch). -->
+<resources>
+    <string name="home_detail_off">Start your shift to report by voice</string>
+    <string name="home_detail_listening">Ready to record voice notes or hazards</string>
+    <string name="home_detail_recording">Recording your report</string>
+    <string name="home_detail_paused">Listening is paused</string>
+    <string name="home_conflicts_title">Update conflict</string>
+    <string name="home_action_needed">Action needed</string>
+    <string name="home_sessions_note">Urgent recordings upload while you\'re talking. Others wait for Wi-Fi if that setting is on.</string>
+    <string name="home_navigate">Navigate</string>
+    <string name="home_settings">Settings</string>
+    <string name="home_reports_none">Reports made from your recordings</string>
+    <plurals name="home_reports_to_review">
+        <item quantity="one">%d ready to review</item>
+        <item quantity="other">%d ready to review</item>
+    </plurals>
+    <string name="home_faults_sub">Active faults on a map, with the closest first</string>
+    <string name="home_support_sub">Send an issue and check back for replies</string>
+</resources>

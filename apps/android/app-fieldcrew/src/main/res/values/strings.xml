@@ -96,7 +96,6 @@
     <string name="conflict_kind_discard">You cancelled it</string>
     <!-- T4.6 -->
     <string name="reports">Reports</string>
-    <string name="reports_to_review">Reports: %1$d to review</string>
     <!-- T5.6: the read gate on content screens (10 §4.4, §6.6) -->
     <string name="gate_title">Reports are locked</string>
     <string name="gate_needs_auth">Unlock with your fingerprint, PIN, pattern or password to see reports.</string>

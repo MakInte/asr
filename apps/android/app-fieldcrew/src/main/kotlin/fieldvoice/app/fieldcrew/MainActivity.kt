@@ -15,13 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.review.QueueSnapshot
 import fieldvoice.capture.sdk.review.QueueStage
 import fieldvoice.ui.map.LocalMapStyleUrl
@@ -37,7 +32,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.SupportAgent
+import androidx.compose.material3.MaterialTheme
+import fieldvoice.ui.components.NavCard
 import dagger.hilt.android.AndroidEntryPoint
 import fieldvoice.app.fieldcrew.auth.SignInPrompt
 import fieldvoice.app.fieldcrew.devtools.DevTools
@@ -213,10 +215,14 @@ class MainActivity : ComponentActivity() {
 
     /** The way into the queue (04 §2.4), with [n] waiting for review. */
     @Composable
-    private fun ReportsButton(n: Int, onClick: () -> Unit) {
-        OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(if (n > 0) stringResource(R.string.reports_to_review, n) else stringResource(R.string.reports))
-        }
+    private fun ReportsCard(n: Int, onClick: () -> Unit) {
+        NavCard(
+            title = stringResource(R.string.reports),
+            subtitle = if (n > 0) pluralStringResource(R.plurals.home_reports_to_review, n, n) else stringResource(R.string.home_reports_none),
+            icon = Icons.AutoMirrored.Outlined.Assignment,
+            badge = n,
+            onClick = onClick,
+        )
     }
 
     @Composable
@@ -309,6 +315,16 @@ class MainActivity : ComponentActivity() {
                 stopShiftBody = stringResource(R.string.stop_shift_body),
                 keepListening = stringResource(R.string.keep_listening),
                 highContrast = stringResource(R.string.high_contrast),
+                appTitle = stringResource(R.string.app_name),
+                detailOff = stringResource(R.string.home_detail_off),
+                detailListening = stringResource(R.string.home_detail_listening),
+                detailRecording = stringResource(R.string.home_detail_recording),
+                detailPaused = stringResource(R.string.home_detail_paused),
+                conflictsTitle = stringResource(R.string.home_conflicts_title),
+                actionNeeded = stringResource(R.string.home_action_needed),
+                sessionsNote = stringResource(R.string.home_sessions_note),
+                navigateTitle = stringResource(R.string.home_navigate),
+                settingsTitle = stringResource(R.string.home_settings),
             ),
             urgentSessions = queue.items.filter { it.urgent }.mapTo(HashSet()) { it.sessionId },
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
@@ -357,14 +373,21 @@ class MainActivity : ComponentActivity() {
             onKeepMine = { CaptureSdk.resolveConflict(it, keepMine = true) },
             onTakeTheirs = { CaptureSdk.resolveConflict(it, keepMine = false) },
             afterActions = {
-                ReportsButton(queue.needsReview.size, onReports)
-                OutlinedButton(onClick = onFaults, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    Text(stringResource(R.string.faults_open))
-                }
+                ReportsCard(queue.needsReview.size, onReports)
+                NavCard(
+                    title = stringResource(R.string.faults_open),
+                    subtitle = stringResource(R.string.home_faults_sub),
+                    icon = Icons.Outlined.Radar,
+                    onClick = onFaults,
+                )
                 SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
-                OutlinedButton(onClick = onSupport, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                    Text(stringResource(R.string.support_open))
-                }
+                NavCard(
+                    title = stringResource(R.string.support_open),
+                    subtitle = stringResource(R.string.home_support_sub),
+                    icon = Icons.Outlined.SupportAgent,
+                    iconTint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    onClick = onSupport,
+                )
             },
             highContrast = highContrast.value,
             onHighContrast = { on ->
