@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import random
 
@@ -9,7 +10,7 @@ import pytest
 
 from fieldvoice_api.faults import NEXT, may_move
 
-from .conftest import Caller, photo_put, sign_reenergize
+from .conftest import Caller, digest, photo_put, sign_reenergize
 from .test_reports import confirm, stub_report
 
 STATUSES = ["reported", "assigned", "in_progress", "remediated", "verified", "cancelled", "duplicate"]
@@ -243,6 +244,63 @@ def test_a_retried_move_is_answered_once(client):
 
 
 # ---- from a confirmed hazard Report ------------------------------------------------------------
+
+
+def fast_path_fault(c: Caller, pg, store, superuser, fix: tuple[float, float]) -> tuple[str, dict]:
+    """An urgent stub report whose fast-path fault was filed at [fix], the phone's position when it opened."""
+    from fieldvoice_api.devices import lead_batch_id
+
+    from .test_api import open_session
+    from .test_crewalerts import run_fast_path
+    from .test_reports import result
+
+    device = c.enrol()
+    sid, body, r = open_session(c, device, urgent=True)
+    assert r.status_code == 201, r.text
+    line = json.dumps({"t_mono_ns": body["start"]["mono_ns"] - 2 * 10**9, "boot": body["boot"], "lon": fix[0],
+                       "lat": fix[1], "acc_m": 6, "provider": "gps", "tier": "raw"}).encode() + b"\n"
+    r = c.client.put(f"/api/v1/devices/{device}/trail/{lead_batch_id(sid)}", content=line,
+                     headers={**c.upload, "Repr-Digest": digest(line), "Content-Type": "application/x-ndjson"})
+    assert r.status_code == 201, r.text
+    org = superuser.execute("SELECT org_id FROM app.session WHERE id = %s", (sid,)).fetchone()[0]
+    run_fast_path(pg, store, org, sid, late=True)
+    superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE args->>'session_id' = %s", (sid,))
+    r = result(c, sid, "hazard-urgent")
+    assert r.status_code == 200, r.text
+    return sid, r.json()["reports"][0]
+
+
+def test_confirming_an_urgent_report_classifies_its_fast_path_fault_and_moves_it_to_the_pin(
+        stub_client, pg, store, superuser):
+    worker = Caller(stub_client)
+    pin = (-83.01734, 39.98861)        # the hazard-urgent fixture's pin
+    spoke = offset(*pin, east_m=-300)  # the truck, 300 m short of it, when the worker started speaking
+    _, report = fast_path_fault(worker, pg, store, superuser, spoke)
+    q = ("SELECT id, hazard_type, severity, status, ST_Distance(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) "
+         "FROM app.hazard_flag WHERE report_id = %s")
+    (fid, kind, sev, status, off), = superuser.execute(q, (*pin, report["id"])).fetchall()
+    assert (kind, sev, status) == ("unclassified_hazard", "high", "reported") and 290 < off < 310
+
+    r = confirm(worker, report["id"], report["version"])
+    assert r.status_code == 200, r.text
+    rows = superuser.execute(q, (*pin, report["id"])).fetchall()
+    assert len(rows) == 1 and rows[0][:4] == (fid, "wire_down", "critical", "reported") and rows[0][4] < 0.5
+    note, = superuser.execute("SELECT note FROM app.hazard_flag_revision WHERE flag_id = %s ORDER BY version DESC "
+                              "LIMIT 1", (fid,)).fetchone()
+    assert "moved 300 m" in note
+    assert fid in [f["id"] for f in near(worker, *pin, radius_m=50)]
+
+
+def test_a_fast_path_fault_dispatch_already_acted_on_is_classified_but_not_moved(stub_client, pg, store, superuser):
+    worker = Caller(stub_client)
+    pin = (-83.01734, 39.98861)
+    _, report = fast_path_fault(worker, pg, store, superuser, offset(*pin, east_m=-300))
+    superuser.execute("UPDATE app.hazard_flag SET status = 'assigned' WHERE report_id = %s", (report["id"],))
+    assert confirm(worker, report["id"], report["version"]).status_code == 200
+    kind, off = superuser.execute(
+        "SELECT hazard_type, ST_Distance(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) FROM app.hazard_flag "
+        "WHERE report_id = %s", (*pin, report["id"])).fetchone()
+    assert kind == "wire_down" and 290 < off < 310
 
 
 def test_a_confirmed_hazard_report_becomes_a_fault_once(stub_client, superuser):
