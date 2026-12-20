@@ -99,7 +99,7 @@ def generated_secrets() -> dict[str, str]:
         "FV_DPOP_NONCE_SECRET": hexs(), "FV_RECEIPT_KEY_SECRET": hexs(), "FV_CONTENT_KEY_SECRET": hexs(),
         "FV_KC_GUESTS_SECRET": hexs(), "FV_UNWRAP_TOKEN": hexs(),
         "FV_S3_ACCESS_KEY_ID": f"fv{secrets.token_hex(12)}", "FV_S3_SECRET_ACCESS_KEY": hexs(),
-        "FV_GRAFANA_ADMIN_PASSWORD": pw(),      # plan 6.4: Grafana's `admin`, at https://SITE/grafana/
+        "FV_GRAFANA_ADMIN_PASSWORD": pw(),      # plan 6.4: Grafana's `admin`, at /grafana/ on the site address
     }
 
 

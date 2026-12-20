@@ -20,5 +20,14 @@
 		X-Frame-Options DENY
 		-Server
 	}
+	# Plan 6.4: Grafana, from the addresses in FV_OPS_ALLOW only (default: private ranges; narrow it to the
+	# operations subnet). Anything else under /grafana gets the routes' 404.
+	@grafana {
+		path /grafana /grafana/*
+		remote_ip {$FV_OPS_ALLOW:private_ranges}
+	}
+	handle @grafana {
+		reverse_proxy grafana:3000
+	}
 	import /etc/caddy/routes.caddy
 }
