@@ -69,6 +69,7 @@ PERMISSIONS: dict[str, Rule] = {
     "user.read": Rule(OVERSIGHT),                        # plan 3.3: who can be put on a crew
     "storm.read": Rule(ALL_ROLES),
     "storm.manage": Rule(MANAGERS),
+    "drill.manage": Rule(MANAGERS),     # plan 6.8: make a storm drill and read its result
     "crew.read": Rule(ALL_ROLES),
     "crew.manage": Rule(MANAGERS),
     "work_order.read": Rule(ALL_ROLES),                  # field workers: their own crew's only
