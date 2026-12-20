@@ -23,7 +23,7 @@ def validator(name: str) -> Draft202012Validator:
 
 
 SCHEMAS = ["session-event", "session-manifest", "session-open", "trail-point", "review-bundle", "draft-transcript",
-           "phone-metrics", "support-ticket", "template"]
+           "phone-metrics", "support-ticket", "template", "drill-scenario"]
 
 
 @pytest.mark.parametrize("name", SCHEMAS)
@@ -294,6 +294,23 @@ TEMPLATES = sorted((EXAMPLES / "templates").glob("*.json"))
 @pytest.mark.parametrize("path", TEMPLATES, ids=lambda p: p.name)
 def test_template_examples_validate(path):
     validator("template").validate(json.loads(path.read_text()))
+
+
+def test_the_drill_scenario_example_validates_and_is_synthetic():
+    sc = json.loads((EXAMPLES / "drill-scenario.json").read_text())
+    validator("drill-scenario").validate(sc)
+    assert sc["synthetic"] is True
+
+
+@pytest.mark.parametrize("bad", [
+    {"version": 1, "name": "x", "calls": []},                                                    # no calls
+    {"version": 1, "name": "x", "synthetic": False, "calls": [
+        {"id": "a", "part": "p", "at_s": 0, "point": [0, 0], "say": "x"}]},                     # not synthetic
+    {"version": 1, "name": "x", "calls": [{"id": "a", "part": "P", "at_s": 0, "point": [0, 0], "say": "x"}]},
+    {"version": 1, "name": "x", "calls": [{"id": "a", "part": "p", "at_s": 0, "point": [0, 91], "say": "x"}]},
+])
+def test_bad_drill_scenarios_are_refused(bad):
+    assert list(validator("drill-scenario").iter_errors(bad))
 
 
 @pytest.mark.parametrize("bad", [
