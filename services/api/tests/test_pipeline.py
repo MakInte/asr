@@ -209,7 +209,8 @@ def test_an_urgent_placeholder_is_upgraded_not_duplicated(pclient, pg, store, or
     assert len(before) == 1 and before[0]["fields"]["source"] == "urgent_hint"
     run_pipeline(pg, store, org_p, sid, ScriptedEngine("pole p one zero zero one is leaning"))
     (rep,) = result(c, sid)["reports"]
-    assert rep["id"] == before[0]["id"] and rep["version"] == 2
+    # version 2 was the fix that came after the open (fastpath.place_late); the pipeline's upgrade is 3
+    assert rep["id"] == before[0]["id"] and (before[0]["version"], rep["version"]) == (2, 3)
     assert (rep["severity"], rep["urgent"]) == ("high", True)   # the placeholder's high stands over leaning's medium
 
 

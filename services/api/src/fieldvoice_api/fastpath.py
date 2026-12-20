@@ -6,6 +6,10 @@ files an unconfirmed fault (`unclassified_hazard`, high) at the placeholder's po
 tells devices near it (high priority). It needs only the hint and the phone's last fix: no audio, no
 speech recognition. A throttled hint (12 R7) still files the fault but alerts no one.
 
+The phone's fix may come after the open: it sends the minutes before the hint as a lead-in trail batch
+right after it (devices.py), and a shift batch or the report's own slice may follow. [place_late] then
+gives the placeholder that fix, and the job runs again (`late`), so the fault is on the map anyway.
+
 When extraction finishes (pipeline/jobs.py), `classify` gives that fault the hazard type the worker
 named and raises its severity if the report is graver; it is never lowered.
 """
@@ -15,18 +19,51 @@ from __future__ import annotations
 import hashlib
 from uuid import UUID
 
+from psycopg.types.json import Jsonb
+
 from . import audit, jobqueue
 from .db import Principal
 from .events import emit_both
+from .report_store import latest_fix, placeholder_location
 
 UNCLASSIFIED = "unclassified_hazard"
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 
 
-async def enqueue(conn, session: dict, throttled: bool) -> None:
-    await jobqueue.enqueue(conn, "fv:hazard_fast_path", queue="safety",
-                           args={"org_id": str(session["org_id"]), "session_id": session["id"], "throttled": throttled},
-                           key=f"fastpath:{session['id']}")
+#: How long after the open a fix that arrives late still places an urgent placeholder.
+LATE_WINDOW = "1 hour"
+
+
+async def enqueue(conn, session: dict, throttled: bool, late: bool = False) -> None:
+    args = {"org_id": str(session["org_id"]), "session_id": session["id"], "throttled": throttled}
+    await jobqueue.enqueue(conn, "fv:hazard_fast_path", queue="safety", args={**args, "late": True} if late else args,
+                           key=f"fastpath{'-late' if late else ''}:{session['id']}")
+
+
+async def place_late(conn, device_id: UUID) -> int:
+    """Urgent placeholders of [device_id] that had no fix when their session opened, placed now that trail
+    points arrived (in the caller's transaction, after it stored them); the fast path runs again for each.
+    Only the fix the placeholder would have used counts: the same boot, at most 10 min before the start."""
+    rows = await (await conn.execute(
+        f"""SELECT s.org_id, s.id, s.open_body, s.urgent_throttled, r.id AS report_id, r.body
+            FROM app.session s JOIN app.report r ON r.org_id = s.org_id AND r.session_id = s.id AND r.placeholder
+            WHERE s.device_id = %s AND s.urgent_hint AND s.created_at > now() - interval '{LATE_WINDOW}'
+              AND r.body #> '{{location,point}}' IS NULL
+            FOR UPDATE OF r""", (device_id,))).fetchall()
+    placed = 0
+    for row in rows:
+        start = row["open_body"].get("start") or {}
+        if "mono_ns" not in start or "boot" not in row["open_body"]:
+            continue
+        fix = await latest_fix(conn, device_id, row["open_body"]["boot"], start["mono_ns"])
+        if fix is None:
+            continue
+        await conn.execute(
+            "UPDATE app.report SET body = %s, version = version + 1, updated_at = now() WHERE id = %s",
+            (Jsonb({**row["body"], "location": placeholder_location(fix)}), row["report_id"]))
+        await enqueue(conn, row, row["urgent_throttled"], late=True)
+        placed += 1
+    return placed
 
 
 def _principal(session: dict) -> Principal:
@@ -34,14 +71,14 @@ def _principal(session: dict) -> Principal:
 
 
 @jobqueue.tasks.task(name="hazard_fast_path", queue="safety")
-async def hazard_fast_path(org_id: str, session_id: str, throttled: bool = False) -> None:
+async def hazard_fast_path(org_id: str, session_id: str, throttled: bool = False, late: bool = False) -> None:
     from .crewalerts import notify_near
     from .faults import file_flag
 
     res = jobqueue.resources()
     org = UUID(org_id)
     async with res.db.tx(org) as conn:
-        if not await jobqueue.step(conn, org, session_id, "fast_path"):
+        if not await jobqueue.step(conn, org, session_id, "fast_path_late" if late else "fast_path"):
             return
         session = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (session_id,))).fetchone()
         ph = await (await conn.execute(
@@ -51,8 +88,10 @@ async def hazard_fast_path(org_id: str, session_id: str, throttled: bool = False
             return
         point = (ph["body"].get("location") or {}).get("point")
         if point is None:
-            # No fix yet: nothing to put on a map. The report is still urgent and visible to supervisors.
-            await audit.record(conn, org, "system:fast_path", "fault.fast_path_unplaced", session_id, None, "")
+            # No fix yet: nothing to put on a map. The report is still urgent and visible to supervisors, and
+            # a fix that arrives later places it (place_late).
+            if not late:
+                await audit.record(conn, org, "system:fast_path", "fault.fast_path_unplaced", session_id, None, "")
             return
         exists = await (await conn.execute("SELECT 1 FROM app.hazard_flag WHERE report_id = %s", (ph["id"],))).fetchone()
         if exists:

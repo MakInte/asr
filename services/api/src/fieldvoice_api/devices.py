@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.session import TrailPoint, dump
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import audit, config
+from . import audit, config, fastpath
 from .attestation import StatusUnavailable, Verdict
 from .auth import READ, UPLOAD
 from .db import Database, Principal
@@ -258,6 +258,8 @@ async def put_trail_batch(
                 (p.org_id, did, pt.boot, pt.t_mono_ns, pt.fix_utc_ms, pt.lon, pt.lat, pt.acc_m, pt.speed_mps,
                  pt.bearing_deg, pt.alt_m, pt.provider, pt.tier, pt.cum_dist_m, psycopg.types.json.Jsonb(dump(pt))))
             stored += cur.rowcount
+        if stored:
+            await fastpath.place_late(conn, did)
         ins = await (await conn.execute(
             """INSERT INTO app.trail_batch (org_id, device_id, batch_id, sha256, n_points)
                VALUES (%s, %s, %s, %s, %s) ON CONFLICT DO NOTHING RETURNING n_points""",
