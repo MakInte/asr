@@ -32,3 +32,36 @@ def test_the_api_and_workers_go_through_pgbouncer_in_transaction_mode():
     bouncer = COMPOSE["services"]["pgbouncer"]
     assert bouncer["image"] == PGBOUNCER_IMAGE and bouncer["environment"]["POOL_MODE"] == "transaction"
     assert "ports" not in bouncer
+
+
+# ---- the appliance (plan 6.2): deploy/appliance runs from a release bundle on the utility's server ----
+
+DEPLOY = Path(__file__).resolve().parents[3] / "deploy"
+APPLIANCE = yaml.safe_load((DEPLOY / "appliance" / "docker-compose.yml").read_text())
+
+
+def test_the_appliance_runs_only_images_from_the_bundle():
+    for name, svc in APPLIANCE["services"].items():
+        assert "build" not in svc, name
+        assert svc.get("pull_policy") == "never", name
+    images = {svc["image"].split(":")[0] for svc in APPLIANCE["services"].values()}
+    assert "cloudflare/cloudflared" not in images and "tunnel" not in APPLIANCE["services"]
+
+
+def test_the_appliance_has_no_development_shortcuts():
+    env = APPLIANCE["services"]["api"]["environment"]
+    assert env["FV_STUB_REPORTS"] == "false" and env["FV_ATTESTATION_ALLOW_SOFTWARE"] == "false"
+    assert APPLIANCE["services"]["idp"]["command"][0] == "start"
+    assert "seed-org" not in " ".join(APPLIANCE["services"]["migrate"]["command"])
+    assert "-master.telemetry=false" in " ".join(APPLIANCE["services"]["s3"]["command"]).split()
+    for name in ("db", "s3", "pgbouncer", "idp", "api", "unwrap"):
+        assert "ports" not in APPLIANCE["services"][name], name
+    assert APPLIANCE["networks"]["ai"] == {"internal": True}
+
+
+def test_the_appliance_never_asks_an_acme_ca_for_a_certificate():
+    caddy = (DEPLOY / "appliance" / "Caddyfile").read_text()
+    assert "auto_https off" in caddy and "tls /tls/cert.pem /tls/key.pem" in caddy
+    # Both Caddyfiles serve the same routes.
+    for f in (DEPLOY / "Caddyfile", DEPLOY / "appliance" / "Caddyfile"):
+        assert "import /etc/caddy/routes.caddy" in f.read_text()
