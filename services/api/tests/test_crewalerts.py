@@ -148,13 +148,13 @@ def test_alerts_expire(gclient, org_g, superuser):
 # ---- hazard fast path (plan 3.2) ----------------------------------------------------------------------------
 
 
-def run_fast_path(pg, store, org, sid, throttled=False):
+def run_fast_path(pg, store, org, sid, throttled=False, late=False):
     async def go():
         db = Database(pg["app"])
         await db.open()
         jobqueue.bind(jobqueue.Resources(db, store))
         try:
-            await fastpath.hazard_fast_path(org_id=str(org), session_id=sid, throttled=throttled)
+            await fastpath.hazard_fast_path(org_id=str(org), session_id=sid, throttled=throttled, late=late)
         finally:
             jobqueue.bind(None)
             await db.close()
