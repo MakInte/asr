@@ -3,7 +3,6 @@ package fieldvoice.app.fieldcrew.auth
 import android.content.Context
 import android.os.Build
 import android.util.Log
-import fieldvoice.app.fieldcrew.R
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.EnrolledIdentity
 import fieldvoice.security.AndroidSecurity
@@ -18,6 +17,8 @@ import fieldvoice.sync.auth.DpopSigner
 import fieldvoice.sync.auth.SenderConstraint
 import fieldvoice.sync.auth.SignInFlow
 import fieldvoice.sync.auth.TokenEndpoint
+import fieldvoice.sync.connect.ServerConnection
+import fieldvoice.sync.connect.ServerTrust
 import fieldvoice.sync.trust.DeviceUploadTrust
 import fieldvoice.sync.trust.ReceiptKeyPins
 import fieldvoice.sync.trust.UploadTrust
@@ -25,20 +26,21 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
- * The app's sign-in wiring (T2.5), one per process. The API origin comes from `R.string.fv_public_url`
- * (debug: `http://localhost:8088` with `adb reverse tcp:8088 tcp:8088`; point it at the dev tunnel's
- * `FV_PUBLIC_URL` otherwise, deploy/README.md).
+ * The app's sign-in wiring (T2.5), one per process and server. The server is the appliance chosen at setup
+ * ([Connections]: managed configuration, the connect screen, or the debug build's dev stack at
+ * `http://localhost:8088` with `adb reverse tcp:8088 tcp:8088`). Every call to it, the token endpoint's
+ * included, trusts the platform's CAs plus the connection's pinned certificate (ServerTrust).
  *
  * Hand [clients]`.upload` alone to the uploader in the capture service (12 R6); [clients]`.read` stays in
  * the UI.
  */
-class AuthGraph private constructor(context: Context) {
+class AuthGraph private constructor(context: Context, val connection: ServerConnection) {
     private val app = context.applicationContext
-    val config: AuthConfig = AuthConfig.forDevStack(app.getString(R.string.fv_public_url))
+    val config: AuthConfig = connection.authConfig
     private val secrets = AndroidSecurity.create(app).secrets
     // The API and token endpoint never redirect; a 3xx would resend the request (and its DPoP proof)
     // elsewhere, so it is an error instead (ApiClients also forces this). The browser sign-in is AppAuth's.
-    private val http = OkHttpClient.Builder()
+    private val http = ServerTrust.apply(OkHttpClient.Builder(), connection)
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -105,7 +107,12 @@ class AuthGraph private constructor(context: Context) {
 
         @Volatile private var instance: AuthGraph? = null
 
-        fun get(context: Context): AuthGraph =
-            instance ?: synchronized(this) { instance ?: AuthGraph(context).also { instance = it } }
+        /** The wiring for the server in force, or null before one is chosen (the connect screen comes first). */
+        fun get(context: Context): AuthGraph? = instance ?: synchronized(this) {
+            instance ?: Connections.current(context)?.let { AuthGraph(context, it.connection) }?.also { instance = it }
+        }
+
+        /** After the server changed (or may have: a new managed configuration): the next [get] builds it again. */
+        fun reset() = synchronized(this) { instance = null }
     }
 }

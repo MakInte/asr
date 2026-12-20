@@ -108,7 +108,7 @@ fun ContentGate(refreshKey: Any?, onBack: () -> Unit, modifier: Modifier = Modif
                 busy = true
                 scope.launch {
                     // Re-registering is the online re-auth (10 §6.6): idempotent, and a 2xx records contact.
-                    withContext(Dispatchers.IO) { AuthGraph.get(context).checkIn() }
+                    withContext(Dispatchers.IO) { AuthGraph.get(context)?.checkIn() }
                     busy = false
                     bump++
                 }

@@ -22,13 +22,13 @@ class FieldCrewApp : Application() {
                 // The notice text and its version live together in strings.xml (T2.8).
                 consentNoticeVersion = getString(R.string.consent_notice_version),
                 // Signed-in user and registered device id, read at each shift start (T2.5).
-                enrolment = { AuthGraph.get(this).enrolledIdentity() },
+                enrolment = { AuthGraph.get(this)?.enrolledIdentity() },
                 // The upload-only slot (12 R5/R6): the only credential the uploader holds (T2.6).
-                uploadClient = { AuthGraph.get(this).clients.upload },
+                uploadClient = { AuthGraph.get(this)?.clients?.upload },
                 // Signs manifests with the device key and checks receipts against the pinned org key (T5.4).
-                uploadTrust = { AuthGraph.get(this).uploadTrust() },
+                uploadTrust = { AuthGraph.get(this)?.uploadTrust() },
                 // The read slot, for the result fetch and push-token workers only (T4.2).
-                readClient = { AuthGraph.get(this).clients.read },
+                readClient = { AuthGraph.get(this)?.clients?.read },
                 // Bench build only (T1.10, 08 §9.4): the 5-min battery sampler. Null in debug and release.
                 bench = DevTools.bench,
                 // T6.21: keeps the newest redacted log lines for "Report a problem"; logcat as before.

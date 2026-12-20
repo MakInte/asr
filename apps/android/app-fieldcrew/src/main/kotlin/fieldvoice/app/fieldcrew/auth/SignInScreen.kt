@@ -31,13 +31,26 @@ sealed interface SignInUi {
     data class Failed(val message: String, val canRetry: Boolean) : SignInUi
 }
 
-/** The sign-in screen: one button; the browser does the rest. */
+/**
+ * The sign-in screen: one button; the browser does the rest. [server] names the appliance; [onChangeServer]
+ * is null when the server can't change here (set by the device manager, or the phone is registered).
+ */
 @Composable
-fun SignInScreen(state: SignInUi, onSignIn: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun SignInScreen(
+    state: SignInUi,
+    server: String,
+    managed: Boolean,
+    onSignIn: () -> Unit,
+    onChangeServer: (() -> Unit)?,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Surface(modifier.fillMaxSize()) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(stringResource(R.string.auth_title), style = MaterialTheme.typography.headlineSmall)
             Text(stringResource(R.string.auth_explainer), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.connect_server, server), style = MaterialTheme.typography.bodyMedium)
+            if (managed) Text(stringResource(R.string.connect_managed), style = MaterialTheme.typography.bodySmall)
             when (state) {
                 SignInUi.Working, SignInUi.Done -> CircularProgressIndicator()
                 is SignInUi.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
@@ -46,6 +59,11 @@ fun SignInScreen(state: SignInUi, onSignIn: () -> Unit, onClose: () -> Unit, mod
             val enabled = state == SignInUi.Idle || (state is SignInUi.Failed && state.canRetry)
             Button(onClick = onSignIn, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.auth_sign_in))
+            }
+            onChangeServer?.let {
+                OutlinedButton(onClick = it, enabled = state !is SignInUi.Working, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.connect_change))
+                }
             }
             OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.auth_not_now)) }
         }
@@ -59,7 +77,14 @@ fun SignInScreen(state: SignInUi, onSignIn: () -> Unit, onClose: () -> Unit, mod
 @Composable
 fun SignInPrompt(refreshKey: Any?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val graph = remember { AuthGraph.get(context) }
+    val graph = remember(refreshKey) { AuthGraph.get(context) }
+    if (graph == null) {
+        Button(
+            onClick = { context.startActivity(Intent(context, SignInActivity::class.java)) },
+            modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
+        ) { Text(stringResource(R.string.connect_first)) }
+        return
+    }
     val state by graph.auth.state.collectAsState()
     val enrolled = remember(state, refreshKey) { graph.enrolment.deviceId() != null }
     val needed = state !is AuthState.SignedIn || !enrolled

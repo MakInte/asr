@@ -31,6 +31,10 @@
         android:usesCleartextTraffic="false"
         android:intentMatchingFlags="enforceIntentFilter"
         tools:targetApi="36">
+        <!-- The server a device manager sets (auth/Connections.kt). -->
+        <meta-data
+            android:name="android.content.APP_RESTRICTIONS"
+            android:resource="@xml/app_restrictions" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Managed configuration (Connections): a device manager sets the appliance for every phone it enrols.
+     Read through RestrictionsManager, a platform API; no Google service is involved. -->
+<restrictions xmlns:android="http://schemas.android.com/apk/res/android">
+    <restriction
+        android:key="server_url"
+        android:restrictionType="string"
+        android:title="@string/restriction_server_url_title"
+        android:description="@string/restriction_server_url_description" />
+    <restriction
+        android:key="server_certificate_sha256"
+        android:restrictionType="string"
+        android:title="@string/restriction_server_cert_title"
+        android:description="@string/restriction_server_cert_description" />
+</restrictions>
