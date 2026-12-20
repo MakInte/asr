@@ -129,6 +129,8 @@ class Drive:
             user_id = rows[0]["id"]
         self.since = datetime.now(timezone.utc).isoformat()
         self.import_spans()
+        shift_trail = self.allow_shift_trail()
+        cleared = self.clear_faults()
         stamp = datetime.now().strftime("%m-%d %H:%M:%S")
         storm = c.call("POST", "/storm-events", {"name": f"Drive test {stamp}", "exercise": True})
         crew = c.call("POST", "/crews", {"name": f"Truck 12 ({stamp})", "storm_event_id": storm["id"]})
@@ -139,9 +141,47 @@ class Drive:
                                                 "crew_id": crew["id"]})
         self.car.place(route.DEPOT)
         self.ids = {"user_id": user_id, "device_id": device_id, "storm_event_id": storm["id"], "crew_id": crew["id"],
-                    "zone_id": zone["id"], "spans": len(route.spans()), "since": self.since}
+                    "zone_id": zone["id"], "spans": len(route.spans()), "since": self.since,
+                    "shift_trail_upload": shift_trail, "import": self.ids.get("import"),
+                    "cleared_faults": cleared}
         return {**self.ids, "legs": {n: {"start": list(v[0]), "end": list(v[1][-1].to)} for n, v in route.LEGS.items()},
                 "site": list(route.SITE), "roadblock": list(route.ROADBLOCK)}
+
+    def clear_faults(self) -> int:
+        """Cancels, as the dispatcher, the open faults an earlier run left in the zone, so this run's filings are
+        new (not `possible_duplicate`) and the phone's approach alerts are this run's."""
+        ring = ", ".join(f"{x} {y}" for x, y in route.zone())
+        rows = self.console.psql(f"""SELECT id, version FROM app.hazard_flag
+            WHERE status IN ('reported', 'assigned', 'in_progress')
+              AND ST_Intersects(geom, ST_GeogFromText('SRID=4326;POLYGON(({ring}))'))""")
+        for r in rows:
+            self.console.call("POST", f"/hazard-flags/{r['id']}/transitions", {"to": "cancelled", "note": "drive test reset"},
+                              headers={"If-Match": f'"{r["version"]}"'})
+        return len(rows)
+
+    def allow_shift_trail(self) -> str:
+        """SEC-29: the phone sends its trail between reports only when the org turns `shift_trail_upload` on.
+        Turned on here as an administrator would: a tenant layer signed with a config key made for it, newest
+        version, keeping the settings the current layer has. Left on (the dev org is for tests)."""
+        c = self.console
+        rows = c.psql("""SELECT l.version, l.settings FROM app.config_layer l JOIN app.org o ON o.id = l.org_id
+                         WHERE o.slug = 'dev-org' AND l.layer = 'tenant' ORDER BY l.version DESC LIMIT 1""")
+        version, settings = (rows[0]["version"], rows[0]["settings"] or {}) if rows else (0, {})
+        if settings.get("shift_trail_upload") is True:
+            return f"already on (tenant v{version})"
+        pem = f"/tmp/drive-config-{uuid.uuid4().hex[:8]}.pem"
+        key = c.admin("config-keygen", pem).strip().splitlines()[-1]
+        c.admin("config-key", "dev-org", key)
+        tmp = Path(os.environ.get("TMPDIR", "/tmp")) / f"drive-config-{uuid.uuid4().hex[:8]}"
+        tmp.mkdir(parents=True)
+        (tmp / "settings.json").write_text(json.dumps({**settings, "shift_trail_upload": True}))
+        c.compose("cp", str(tmp / "settings.json"), "api:/tmp/drive-settings.json")
+        jws = c.admin("config-sign", pem, "dev-org", "tenant", "", str(version + 1), "/tmp/drive-settings.json").strip()
+        (tmp / "layer.jws").write_text(jws.splitlines()[-1] + "\n")
+        c.compose("cp", str(tmp / "layer.jws"), "api:/tmp/drive-layer.jws")
+        c.admin("config-import", "dev-org", "/tmp/drive-layer.jws")
+        c.compose("exec", "-T", "-u", "0", "api", "rm", "-f", pem, "/tmp/drive-settings.json", "/tmp/drive-layer.jws")
+        return f"turned on (tenant v{version + 1})"
 
     def import_spans(self) -> None:
         """The route's spans as a CSV of WKT lines, replacing this source's earlier import (`--full`), so the
@@ -205,7 +245,7 @@ class Drive:
                      AS from_site_m, f.storm_event_id = '{self.ids.get("storm_event_id")}' AS in_storm, f.created_at
             FROM app.hazard_flag f WHERE f.created_at >= '{self.since}' ORDER BY f.created_at""")
         audit = c.psql(f"""SELECT action, subject, actor, at FROM app.audit_event
-                             WHERE (action LIKE 'fault.%' OR action LIKE 'crew_alert.%' OR action LIKE 'work_order.%')
+                             WHERE (action LIKE 'fault.%' OR action LIKE 'crew_alert.%' OR action LIKE 'work_order.%' OR action = 'session.finalized')
                                AND at >= '{self.since}' ORDER BY seq""")
         reports = c.psql(f"""
             SELECT r.id, r.session_id, r.placeholder, r.review_state, r.severity,

@@ -12,6 +12,7 @@ def main(path: str) -> int:
     p = r.get("phone", {})
     line = lambda k, v: print(f"  {k:<34} {v}")  # noqa: E731
     print("drive test")
+    line("org shift_trail_upload", r.get("ids", {}).get("shift_trail_upload", "-"))
     for leg in ("depart", "approach", "away"):
         d = p.get(leg)
         if d:
@@ -24,14 +25,14 @@ def main(path: str) -> int:
         line("voice report", f"{vr.get('report_type')} urgent={vr.get('urgent')} ({vr.get('session_id')})")
     fp = p.get("fast_path", {})
     if fp:
-        line("urgent fast path", f"placed faults {len(fp.get('placed_faults', []))}, unplaced={fp.get('unplaced')}")
+        line("urgent fast path", f"placed faults {len(fp.get('placed_faults', []))}, unplaced at the open={fp.get('unplaced_at_open')}, classified on confirm={fp.get('classified')}")
     t = p.get("trail_after_report") or r.get("trail") or {}
     if t:
         line("server trail after the report", f"{t.get('points')} points, {t.get('moving')} moving, max "
              f"{t.get('max_speed_mps')} m/s, max gap {t.get('max_gap_s')} s / {t.get('max_hop_m')} m, tiers {t.get('tiers')}")
     te = p.get("trail_at_end", {})
     if te:
-        line("server trail at the end", f"{te.get('points')} points")
+        line("server trail at the end", f"{te.get('points')} points, max gap {te.get('max_gap_s')} s, tiers {te.get('tiers')}")
     ca = p.get("crew_alert", {})
     if ca:
         line("roadblock alert", f"notified {ca.get('notified')}, on the stream after {ca.get('stream_latency_ms')} ms")
