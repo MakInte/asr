@@ -36,6 +36,7 @@ import fieldvoice.capture.sdk.trigger.TriggerPolicy
 import fieldvoice.capture.sdk.trigger.TriggerRoute
 import fieldvoice.capture.sdk.work.MaintenanceWork
 import fieldvoice.context.sensors.trail.LocationTrail
+import fieldvoice.core.model.MonoNanos
 import fieldvoice.core.audio.AudioCapture
 import fieldvoice.core.audio.AudioSignal
 import fieldvoice.core.audio.android.AndroidMonoClock
@@ -344,7 +345,7 @@ object CaptureSdk {
      * Room and the uploaders (T2.6). Lazy: the SQLCipher key is unwrapped on first use, on a worker or
      * the io/capture thread, never in `configure`.
      */
-    internal class Uploads(app: Application, store: SessionFileStore, security: AndroidSecurity, config: CaptureSdkConfig) {
+    internal class Uploads(app: Application, store: SessionFileStore, security: AndroidSecurity, config: CaptureSdkConfig, trail: LocationTrail) {
         val repo: SessionRepository by lazy {
             SessionRepository(
                 FieldVoiceDatabase.open(app, security.database.supportFactory()),
@@ -383,6 +384,8 @@ object CaptureSdk {
                 log = { config.telemetry.event("uploader", mapOf("detail" to it)) },
                 // An urgent Session's events while it records (T3.6): only the running service has them.
                 liveEvents = { id -> service?.liveEvents(id) },
+                // An urgent Session's lead-in (SEC-29): the in-memory trail around the hint.
+                leadIn = { boot, from, to -> trail.slice(boot, MonoNanos(from), MonoNanos(to)).points },
                 afterCommit = { id -> results.afterUpload(id) },
                 metrics = metrics,
             )
@@ -501,7 +504,8 @@ object CaptureSdk {
             // Null (no key or no pinned receipt key yet): the uploader signs at finalize instead.
             signManifest = { m -> config.uploadTrust()?.signManifest(m) },
         )
-        val uploads = Uploads(app, store, security, config)
+        val trail = LocationTrail()
+        val uploads = Uploads(app, store, security, config, trail)
         val snapshots = PrefsSnapshotStore(app)
         // The wake word (T3.2) when its models are on the device; checked once per process. With it the
         // VAD drives the silence knock and stop too (CaptureParams.vad); without it, buttons only.
@@ -514,7 +518,7 @@ object CaptureSdk {
             id.copy(engines = engines.copy(draftAsr = DraftStt.engine.takeIf { drafting }))
         }
         val rt = Runtime(
-            app, clock, store, cipher, LocationTrail(), identity, SessionCatalog(store),
+            app, clock, store, cipher, trail, identity, SessionCatalog(store),
             CaptureParams(maxDurationMs = config.maxRecordingMs, vad = listening, urgentByDefault = config.reportType?.urgentByDefault == true),
             config.mediaButtonTrigger, config, OnboardingStore(app), uploads, security, snapshots,
             listenModels = models.takeIf { listening },

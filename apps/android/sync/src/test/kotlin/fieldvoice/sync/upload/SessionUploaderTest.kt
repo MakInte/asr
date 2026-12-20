@@ -4,6 +4,9 @@ import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.SessionStatus
+import fieldvoice.core.model.session.TrailPoint
+import fieldvoice.core.model.session.TrailTier
+import fieldvoice.core.model.session.LocationProvider
 import fieldvoice.storage.Retention
 import fieldvoice.storage.RetentionConfig
 import fieldvoice.storage.SessionFileStore
@@ -103,6 +106,46 @@ class SessionUploaderTest {
         assertEquals(SyncOutcome.MoreLater, sync(u, sid))
         assertEquals(listOf("PUT /sessions/$sid/chunks/2", "PUT /sessions/$sid/partial-events"), api.log)
         assertTrue(api.partials[sid]!!.contentEquals(live))
+    }
+
+    @Test fun `an urgent Session sends its lead-in once, right after the open`() {
+        val sid = phone.record(chunks = 1, urgent = true)
+        val start = phone.store.readOpen(SessionId(sid))!!.start.monoNs
+        var asked: Triple<Int, Long, Long>? = null
+        val fix = TrailPoint(start - 5_000_000_000L, 7, TrailTier.RAW, 39.96, -83.0, LocationProvider.FUSED, accM = 5.0)
+        val u = phone.uploader(api.client(), leadIn = { b, from, to -> asked = Triple(b, from, to); listOf(fix) })
+
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        val lead = LeadIn.batchId(sid)
+        assertEquals(listOf("PUT /sessions/$sid", "PUT /devices/$DEVICE/trail/$lead", "PUT /sessions/$sid/chunks/1"), api.log)
+        assertEquals(Triple(7, start - LeadIn.BEFORE_NS, start + LeadIn.AFTER_NS), asked)
+        api.log.clear()
+        phone.addChunk(sid)
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(listOf("PUT /sessions/$sid/chunks/2"), api.log, "the lead-in went once")
+    }
+
+    @Test fun `a lead-in with no fix yet waits, and a refused one is not sent again`() {
+        val sid = phone.record(chunks = 1, urgent = true)
+        var points: List<TrailPoint>? = null
+        val u = phone.uploader(api.client(), leadIn = { _, _, _ -> points })
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(listOf("PUT /sessions/$sid", "PUT /sessions/$sid/chunks/1"), api.log)
+
+        val start = phone.store.readOpen(SessionId(sid))!!.start.monoNs
+        points = listOf(TrailPoint(start, 7, TrailTier.RAW, 39.96, -83.0, LocationProvider.FUSED, accM = 5.0))
+        api.failNext("/trail/", 403, "trail_upload_off")
+        api.log.clear()
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(listOf("PUT /devices/$DEVICE/trail/${LeadIn.batchId(sid)}"), api.log)
+        api.log.clear()
+        assertEquals(SyncOutcome.MoreLater, sync(u, sid))
+        assertEquals(emptyList(), api.log)
+    }
+
+    @Test fun `the lead-in id is the server's`() {
+        // services/api tests/test_trailupload.py checks the same vector against devices.lead_batch_id
+        assertEquals("01JF8Z3Q4RS58NZBHRFQCPAV20", LeadIn.batchId("01JF8Z3Q4R5S6T7V8W9XAYBZC0"))
     }
 
     @Test fun `a plain Session never sends partial events`() {

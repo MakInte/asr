@@ -182,7 +182,8 @@ class Phone(
         api: UploadClient?, identity: UploadIdentity? = UploadIdentity(USER, DEVICE), partBytes: Int = SessionUploader.DEFAULT_EVENTS_PART_BYTES,
         liveEvents: (String) -> ByteArray? = { null }, afterCommit: (String) -> Unit = {},
         trust: UploadTrust? = TestTrust.phone(), metrics: Metrics = Metrics.NONE,
-    ) = SessionUploader(repo, store, { api }, { identity }, { trust }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents, afterCommit = afterCommit, metrics = metrics)
+        leadIn: (Int, Long, Long) -> List<TrailPoint>? = { _, _, _ -> null },
+    ) = SessionUploader(repo, store, { api }, { identity }, { trust }, eventsPartBytes = partBytes, nowUtcMs = clock, liveEvents = liveEvents, leadIn = leadIn, afterCommit = afterCommit, metrics = metrics)
 
     override fun close() {
         db.close()

@@ -48,7 +48,9 @@ data class UploadIdentity(val userId: String, val deviceId: String)
  *    `open.json` (and the manifest, once sealed) are rewritten to the enrolled user and device.
  * 3. `PUT /sessions/{sid}` with `open.json` unless the row is `serverAcked`. A row that turned urgent after
  *    the start is unacknowledged again (T3.6): the repeat open carries `urgent_hint`, and the server upgrades.
- * 4. While RECORDING: `PUT` every ENCODED chunk in seq order; for an urgent Session also the events so far
+ * 4. An urgent Session's lead-in once ([leadIn], [LeadIn]): the trail around the hint as a trail batch, so
+ *    the server places the fault before the seal (SEC-29: report-attached, whatever the org's setting).
+ *    While RECORDING: `PUT` every ENCODED chunk in seq order; for an urgent Session also the events so far
  *    ([liveEvents], `PUT partial-events`, T3.6 hazard fast path); then [SyncOutcome.MoreLater].
  * 5. Sealed: SEALED → UPLOADING; chunk rows reconciled with the manifest (recovered chunks); chunks;
  *    `events.jsonl` in line-aligned parts of at most [eventsPartBytes]; the trail slice as one trail
@@ -78,6 +80,9 @@ class SessionUploader(
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
     /** The capture service's in-memory copy of an open Session's events (T3.6); null when not recording here. */
     private val liveEvents: (String) -> ByteArray? = { null },
+    /** The phone's trail points of `boot` in `[from, to]` mono ns, for an urgent Session's lead-in; null when
+     *  this process has no trail (not the capturing process, or after a restart). */
+    private val leadIn: (boot: Int, fromNs: Long, toNs: Long) -> List<TrailPoint>? = { _, _, _ -> null },
     /** The Session is UPLOADED (committed): schedule its result fetch (T4.2, 08 §3.5 step 6). */
     private val afterCommit: (String) -> Unit = {},
     /** The phone's metrics (T5.18): the queue lag of each committed Session. */
@@ -121,6 +126,7 @@ class SessionUploader(
                 log("adopted $id for ${who.deviceId}")
             }
             if (!row.serverAcked) openSession()?.let { return it }
+            if (repo.get(id)?.urgentHint == true) uploadLeadIn()?.let { return it }
 
             if (row.status == SessionStatus.RECORDING) {
                 uploadChunks()?.let { return it }
@@ -204,6 +210,30 @@ class SessionUploader(
                 is ApiFailure -> when (RetryTable.decide(UploadStep.EVENTS, r)) {
                     is RetryDecision.Retry, RetryDecision.SignIn -> handle(UploadStep.EVENTS, r) { null }
                     else -> { log("$id: partial events refused (${describe(r)}); the sealed parts carry them"); null }
+                }
+            }
+        }
+
+        /**
+         * An urgent Session's lead-in ([LeadIn]), once. Best effort like the partial events: the sealed trail
+         * slice carries the same points, so a refusal is logged and not tried again; a transient failure (or a
+         * lost credential) waits and retries. No points here (no fix yet, another process): tried next time.
+         */
+        private suspend fun uploadLeadIn(): SyncOutcome? {
+            if (repo.file(id, LEAD_IN_NAME) != null) return null
+            val start = open.start.monoNs
+            val points = leadIn(open.boot, maxOf(0L, start - LeadIn.BEFORE_NS), start + LeadIn.AFTER_NS)
+                ?.filter { it.boot == open.boot }?.takeIf { it.isNotEmpty() } ?: return null
+            stillOurs()?.let { return it }
+            val batch = LeadIn.batchId(id)
+            return when (val r = call { client.putTrailBatch(open.device.deviceId, batch, points) }) {
+                is UploadResult.Stored<*>, is UploadResult.Duplicate<*> -> { repo.markFileUploaded(id, LEAD_IN_NAME, batch, points.size.toLong()); null }
+                is UploadResult.Conflict -> if (abandoned(r.problem)) abandonedOnServer() else {
+                    log("$id: lead-in refused (409 ${r.problem?.code ?: "conflict"})"); repo.markFileUploaded(id, LEAD_IN_NAME, batch, 0); null
+                }
+                is ApiFailure -> when (RetryTable.decide(UploadStep.TRAIL, r)) {
+                    is RetryDecision.Retry, RetryDecision.SignIn -> handle(UploadStep.TRAIL, r) { null }
+                    else -> { log("$id: lead-in refused (${describe(r)}); the sealed slice carries it"); repo.markFileUploaded(id, LEAD_IN_NAME, batch, 0); null }
                 }
             }
         }
@@ -487,6 +517,8 @@ class SessionUploader(
         /** `session_file` names for what the server holds (T2.6). */
         const val EVENTS_PART_NAME = "events.part%04d"
         const val TRAIL_NAME = "trail.batch"
+        /** An urgent Session's lead-in trail batch, sent (or refused) once. */
+        const val LEAD_IN_NAME = "trail.lead_in"
         /** The draft transcript on the server (T5.17). */
         const val DRAFT_NAME = "draft.json"
         /** The last partial copy of an urgent Session's events on the server (T3.6). */
