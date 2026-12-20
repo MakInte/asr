@@ -85,3 +85,11 @@ def test_the_appliance_archives_wal_every_minute_to_a_second_disk():
     scripts = {p.name for p in (DEPLOY / "appliance" / "backup").iterdir()}
     assert {"archive-wal.sh", "restore-wal.sh", "base-backup.sh", "backup-loop.sh", "restore-db.sh"} <= scripts
     assert (DEPLOY / "initdb" / "20-backup.sh").stat().st_mode & 0o111
+
+
+def test_the_database_is_healthy_only_once_it_takes_tcp_connections():
+    """On first start the image's init server listens only on the socket, so a socket pg_isready passes while
+    migrate and Keycloak still get "connection refused" (found by the egress lab, plan 6.7)."""
+    for name, compose in (("dev", COMPOSE), ("appliance", APPLIANCE)):
+        test = compose["services"]["db"]["healthcheck"]["test"]
+        assert test[0] == "CMD-SHELL" and "pg_isready -h 127.0.0.1 " in test[1], name

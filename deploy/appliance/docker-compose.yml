@@ -90,7 +90,7 @@ services:
       - ./bootstrap.sql:/fieldvoice/bootstrap.sql:ro
       - ./backup:/fieldvoice/backup:ro
       - ${BIRDSEYE_BACKUP_DIR:?}:/backup
-    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d fieldvoice"], interval: 5s, retries: 60 }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d fieldvoice"], interval: 5s, retries: 60 }
     restart: unless-stopped
 
   # Plan 6.3 (SRV-OPS-2): backups go to BIRDSEYE_BACKUP_DIR, a second disk or an NFS mount from the utility's
