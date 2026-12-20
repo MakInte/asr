@@ -55,6 +55,8 @@
                                                  mirror both buckets into DEST (plan 6.3); with --every,
                                                  forever (the backup service)
   fieldvoice-admin restore-objects SRC           make the buckets and put a mirror's objects back
+  fieldvoice-admin ops-exporter [--port 9188]    serve the operations metrics for Prometheus (plan 6.4):
+                                                 queues, pipeline latency, backup age, certificate, licence
   fieldvoice-admin support-bundle OUT.zip [--logs DIR] [--env FILE]... [--yes] [--print]
                                                  versions, secret-stripped config, counts and scrubbed logs
                                                  (DIR/*.log) for the vendor (plan 6.5); fields tagged pii,
@@ -837,6 +839,10 @@ def main(argv: list[str] | None = None) -> int:
             objbackup.loop(Path(args[1]), int(args[3]))
         client, buckets = objbackup.from_settings()
         print(json.dumps(objbackup.mirror(client, buckets, Path(args[1])), indent=2))
+    elif args[:1] == ["ops-exporter"] and len(args) in (1, 3) and args[1:2] in ([], ["--port"]):
+        from . import opsmetrics
+
+        opsmetrics.serve(opsmetrics.from_env(), int(args[2]) if len(args) == 3 else 9188)
     elif args[:1] == ["restore-objects"] and len(args) == 2:
         import json
 
