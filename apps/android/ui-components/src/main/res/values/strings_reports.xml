@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Field Crew design's Reports list and Report review (Stitch). -->
+<resources>
+    <plurals name="queue_need_review">
+        <item quantity="one">%1$d needs review</item>
+        <item quantity="other">%1$d need review</item>
+    </plurals>
+    <string name="queue_step_of">Step %1$d of %2$d</string>
+    <string name="queue_stage_severity">%1$s · %2$s</string>
+    <string name="queue_selected_count">%1$d selected</string>
+    <string name="queue_seen">Seen</string>
+    <string name="review_fields">Fields</string>
+    <string name="review_tap_to_edit">Tap to edit</string>
+    <string name="review_selected_place">Selected place</string>
+    <string name="review_nearby_places">Nearby places</string>
+</resources>
