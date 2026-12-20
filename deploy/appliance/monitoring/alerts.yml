@@ -1,0 +1,117 @@
+# Birdseye alerts (plan 6.4). Alertmanager mails them to FV_ALERT_MAIL_TO through the utility's own SMTP
+# relay; Grafana shows them either way. Tests: alerts.test.yml (`promtool test rules`, tests/test_monitoring.py).
+#
+# severity: critical  someone should look now (a safety page may be stuck, data is not being protected)
+#           warning   look today
+groups:
+  - name: birdseye
+    rules:
+      # ---- the work queues (07 §6: safety pages first) ----
+      - alert: SafetyQueueStuck
+        expr: fv_queue_oldest_todo_seconds{queue="safety"} > 120
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: A safety job has waited {{ $value | humanizeDuration }}
+          description: >-
+            Man-down and SOS notifications go through the safety queue. Check that the worker container is
+            running (`docker compose -p birdseye ps worker`) and its logs in Grafana.
+      - alert: QueueBacklog
+        expr: fv_queue_oldest_todo_seconds{queue!="safety"} > 1800
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: The {{ $labels.queue }} queue's oldest job has waited {{ $value | humanizeDuration }}
+      - alert: SpeechSlowerThanRealTime
+        expr: fv_pipeline_real_time_factor{stage="stt"} > 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Speech recognition ({{ $labels.engine }}) takes longer than the audio it transcribes
+          description: The stt queue will grow. Check the GPU panel and the stt-worker's logs.
+
+      # ---- backups (plan 6.3: RPO 15 min, RTO 4 h) ----
+      - alert: DatabaseBackupStale
+        expr: fv_backup_base_age_seconds > 26 * 3600
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: The newest full database backup is {{ $value | humanizeDuration }} old
+          description: Daily backups have stopped. Run `birdseye backup status` and check the backup container's logs.
+      - alert: WalArchiveFailing
+        expr: fv_wal_archive_failing == 1
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Postgres cannot copy its write-ahead log to the backup disk
+          description: >-
+            Recent changes are not protected and the database disk will fill. Check that BIRDSEYE_BACKUP_DIR is
+            mounted and writable (`birdseye preflight`).
+      - alert: ObjectBackupStale
+        expr: fv_backup_objects_age_seconds > 2 * 3600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Audio and evidence were last copied to the backup disk {{ $value | humanizeDuration }} ago
+
+      # ---- certificate, licence, disk, health ----
+      - alert: CertificateExpiring
+        expr: fv_tls_cert_expiry_seconds < 14 * 86400
+        labels: { severity: warning }
+        annotations:
+          summary: The site certificate expires in {{ $value | humanizeDuration }}
+          description: Put the renewed pair in /srv/birdseye/tls and run `birdseye preflight`.
+      - alert: CertificateExpiringSoon
+        expr: fv_tls_cert_expiry_seconds < 3 * 86400
+        labels: { severity: critical }
+        annotations:
+          summary: The site certificate expires in {{ $value | humanizeDuration }}; phones will stop connecting
+      - alert: LicenceExpiring
+        expr: fv_licence_days_left < 30
+        labels: { severity: warning }
+        annotations:
+          summary: The Birdseye licence expires in {{ $value }} days (the app keeps working; a banner shows)
+      - alert: LicenceNotValid
+        expr: fv_licence_state{state=~"expired|invalid|missing|other_install"} == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The Birdseye licence is {{ $labels.state }} (the app keeps working; a banner shows)"
+      - alert: DiskLow
+        expr: fv_disk_free_ratio < 0.10
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.path }} has {{ $value | humanizePercentage }} free"
+      - alert: DiskNearlyFull
+        expr: fv_disk_free_ratio < 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.path }} has {{ $value | humanizePercentage }} free"
+      - alert: ApiUnhealthy
+        expr: fv_api_healthy == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: The api does not answer /healthz; phones cannot upload or sign in
+      - alert: GpuHot
+        expr: DCGM_FI_DEV_GPU_TEMP > 85
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: GPU {{ $labels.gpu }} is at {{ $value }} °C
+
+      # ---- monitoring itself ----
+      - alert: OpsExporterDown
+        expr: up{job="ops"} == 0 or absent(up{job="ops"})
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: The operations metrics are not being collected, so the alerts above cannot fire
+      - alert: OpsCheckFailing
+        expr: fv_ops_scrape_error == 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "The ops exporter cannot read its {{ $labels.part }} check"

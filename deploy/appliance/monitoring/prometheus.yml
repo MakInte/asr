@@ -1,0 +1,24 @@
+# Prometheus for the appliance (plan 6.4). It pulls from services on the appliance's own network and sends
+# alerts to Alertmanager next to it; nothing here reaches outside the box. Grafana reads it at /grafana/.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files: [/etc/prometheus/alerts.yml]
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ["alertmanager:9093"] }]
+
+scrape_configs:
+  # Queues, pipeline latency, backups, certificate, licence, disk: fieldvoice-admin ops-exporter.
+  - job_name: ops
+    static_configs: [{ targets: ["ops-exporter:9188"] }]
+  # The api's own OTLP metrics, through the collector: speech end to report, session end to end.
+  - job_name: api
+    static_configs: [{ targets: ["otel:8889"] }]
+  # GPU (the `ai` profile only; without it the target is simply down and nothing alerts on it).
+  - job_name: gpu
+    static_configs: [{ targets: ["dcgm:9400"] }]
+  - job_name: monitoring
+    static_configs: [{ targets: ["localhost:9090", "alertmanager:9093", "loki:3100"] }]
