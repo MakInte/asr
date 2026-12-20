@@ -95,12 +95,10 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditLocationAlt
-import androidx.compose.material.icons.outlined.Forward10
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.PriorityHigh
-import androidx.compose.material.icons.outlined.Replay10
 import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -495,7 +493,7 @@ private fun LocationSection(g: GeometryView, canEdit: Boolean, onAdjust: () -> U
 private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: Boolean, onPlayback: (PlaybackCommand) -> Unit, onFix: (Segment, Token) -> Unit) {
     val cs = MaterialTheme.colorScheme
     val segments = v.item.transcript?.segments.orEmpty()
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    FieldCard(verticalSpacing = FieldSpacing.sm) {
         Text(stringResource(R.string.review_transcript), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         if (segments.isEmpty()) {
             val draft = v.draft
@@ -504,7 +502,7 @@ private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: B
             } else {
                 DraftTranscript(draft, onPlayback)
             }
-            return@Column
+            return@FieldCard
         }
         Text(stringResource(R.string.review_transcript_hint), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         val unsure = stringResource(R.string.review_unsure)
@@ -515,7 +513,8 @@ private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: B
                     val low = ReviewModel.lowConfidence(t.conf)
                     val current = playback.playing && playback.positionMs in t.startMs until t.endMs
                     val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
-                    val underline = cs.error
+                    // "Check this", not "wrong": the design's amber, with the ⚠ for those who can't tell colours.
+                    val underline = FieldVoice.colors.warning
                     Text(
                         (if (low) "⚠" else "") + t.text,
                         style = MaterialTheme.typography.bodyLarge,
@@ -525,8 +524,8 @@ private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: B
                             .background(
                                 when {
                                     current -> cs.primaryContainer
-                                    low -> cs.errorContainer.copy(alpha = 0.6f)
-                                    else -> androidx.compose.ui.graphics.Color.Transparent
+                                    low -> FieldVoice.colors.warning.copy(alpha = 0.14f)
+                                    else -> Color.Transparent
                                 },
                                 RoundedCornerShape(4.dp),
                             )
@@ -582,50 +581,57 @@ private fun DraftTranscript(d: DraftPreview, onPlayback: (PlaybackCommand) -> Un
     }
 }
 
+/** The recording: a big play button beside the scrubber, then −10 s, +10 s and the speed. */
 @Composable
 private fun AudioBar(p: PlaybackState, onPlayback: (PlaybackCommand) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        HorizontalDivider()
+    val cs = MaterialTheme.colorScheme
+    FieldCard(verticalSpacing = FieldSpacing.sm) {
         if (!p.loaded) {
-            Text(stringResource(R.string.review_no_audio), style = MaterialTheme.typography.bodyMedium)
-            return@Column
+            Text(stringResource(R.string.review_no_audio), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+            return@FieldCard
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(onClick = { onPlayback(PlaybackCommand.SeekBy(-10_000)) }, contentPadding = TIGHT, modifier = Modifier.sizeIn(minWidth = SECONDARY_TARGET, minHeight = SECONDARY_TARGET).testTag(ReviewTags.BACK10)) {
-                val d = stringResource(R.string.review_back10)
-                Text("−10 s", maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
-            }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
             val playLabel = stringResource(if (p.playing) R.string.review_pause else R.string.review_play)
             Button(
                 onClick = { onPlayback(if (p.playing) PlaybackCommand.Pause else PlaybackCommand.PlayFrom(if (p.positionMs >= p.durationMs) 0 else p.positionMs)) },
+                shape = CircleShape,
                 modifier = Modifier.size(PRIMARY_TARGET).testTag(ReviewTags.PLAY),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
-            ) { Text(if (p.playing) "❚❚" else "▶", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { contentDescription = playLabel }) }
-            OutlinedButton(onClick = { onPlayback(PlaybackCommand.SeekBy(10_000)) }, contentPadding = TIGHT, modifier = Modifier.sizeIn(minWidth = SECONDARY_TARGET, minHeight = SECONDARY_TARGET).testTag(ReviewTags.FWD10)) {
+                contentPadding = PaddingValues(0.dp),
+            ) { Icon(if (p.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, playLabel, Modifier.size(36.dp)) }
+            Column(Modifier.weight(1f)) {
+                Slider(
+                    value = if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f,
+                    onValueChange = { f -> onPlayback(PlaybackCommand.SeekBy((f * p.durationMs).toLong() - p.positionMs)) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET),
+                )
+                Row(Modifier.fillMaxWidth()) {
+                    Text(clock(p.positionMs), style = MonoSmall, color = cs.onSurfaceVariant)
+                    Spacer(Modifier.weight(1f))
+                    Text(clock(p.durationMs), style = MonoSmall, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            val pill = Modifier.weight(1f).heightIn(min = SECONDARY_TARGET)
+            FilledTonalButton(onClick = { onPlayback(PlaybackCommand.SeekBy(-10_000)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.BACK10)) {
+                val d = stringResource(R.string.review_back10)
+                Text("−10 s", maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
+            }
+            FilledTonalButton(onClick = { onPlayback(PlaybackCommand.SeekBy(10_000)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.FWD10)) {
                 val d = stringResource(R.string.review_fwd10)
                 Text("+10 s", maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
             }
             val next = if (p.speed < 1.25f) 1.5f else 1f
-            OutlinedButton(onClick = { onPlayback(PlaybackCommand.Speed(next)) }, contentPadding = TIGHT, modifier = Modifier.sizeIn(minWidth = SECONDARY_TARGET, minHeight = SECONDARY_TARGET).testTag(ReviewTags.SPEED)) {
+            FilledTonalButton(onClick = { onPlayback(PlaybackCommand.Speed(next)) }, contentPadding = TIGHT, modifier = pill.testTag(ReviewTags.SPEED)) {
                 val shown = if (p.speed < 1.25f) "1×" else "1.5×"
                 val d = stringResource(R.string.review_speed, shown)
                 Text(shown, maxLines = 1, softWrap = false, modifier = Modifier.semantics { contentDescription = d })
             }
         }
-        Slider(
-            value = if (p.durationMs > 0) p.positionMs.toFloat() / p.durationMs else 0f,
-            onValueChange = { f -> onPlayback(PlaybackCommand.SeekBy((f * p.durationMs).toLong() - p.positionMs)) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET),
-        )
-        Row(Modifier.fillMaxWidth()) {
-            Text(clock(p.positionMs), style = MaterialTheme.typography.labelMedium)
-            Spacer(Modifier.weight(1f))
-            Text(clock(p.durationMs), style = MaterialTheme.typography.labelMedium)
-        }
     }
 }
 
-private val TIGHT = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+private val TIGHT = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
 
 private fun clock(ms: Long): String = "%d:%02d".format(Locale.US, ms / 60_000, (ms / 1000) % 60)
 
