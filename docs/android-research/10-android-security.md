@@ -730,7 +730,7 @@ MASVS control statements are from `OWASP_MASVS.yaml` [V: [OWASP MASVS](https://g
 | SEC-26 | MUST | P0 | Gradle dependency verification (reviewed), wrapper checksum, no dynamic versions, SBOM + CVE gate | CODE-3 |
 | SEC-27 | MUST | P0 | Play App Signing; upload key in a secret manager; hardware-key 2FA on the Play Console; server pins the Play signing digest | RESILIENCE-2 |
 | SEC-28 | MUST | P0 | Release gates: not debuggable, no WebView debugging, R8 on, PIC/canaries/stripped native libs | RESILIENCE-3, RESILIENCE-4, CODE-4 |
-| SEC-29 | MUST | P0 | Location only inside the shift FGS; no background-location permission; Pause stops location; trail uploaded only as report-attached slices | PRIVACY-1, PRIVACY-4 |
+| SEC-29 | MUST | P0 | Location only inside the shift FGS; no background-location permission; Pause stops location; trail uploaded only as report-attached slices (a Session's sealed slice, or an urgent Session's lead-in batch sent right after the open), unless the org turns `shift_trail_upload` on (off by default; needs a notice to workers and legal review), when the shift's trail also goes up every few minutes. The server enforces it: any other batch is 403 `trail_upload_off` | PRIVACY-1, PRIVACY-4 |
 | SEC-30 | MUST | P0 | Managed and remote config: key allowlist, range caps, tighten-only, changes logged | CODE-4, PRIVACY-4 |
 | SEC-31 | MUST | P0 | minSdk ≥ 29, targetSdk ≥ 36 | CODE-1 |
 | SEC-32 | MUST | P0 | Play Integrity standard requests at enrolment and commit (requestHash = hash only); tiered enforcement; never blocks hazard reports | RESILIENCE-1, RESILIENCE-2 |
