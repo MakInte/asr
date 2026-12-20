@@ -80,9 +80,13 @@ def test_a_release_verifies_and_carries_what_the_appliance_needs(release, keys, 
     assert set(man["images"]) == {TINY} and man["images"][TINY]["id"].startswith("sha256:")
     for f in ("compose/docker-compose.yml", "compose/Caddyfile", "compose/caddy-routes.caddy", "compose/bootstrap.sql",
               "compose/otel-collector.yaml", "compose/initdb/10-fieldvoice.sh", "compose/release.env",
-              "keys/licence.jwks", "sbom.cdx.json", man["images"][TINY]["file"]):
+              "keys/licence.jwks", "sbom.cdx.json", man["images"][TINY]["file"],
+              "compose/monitoring/prometheus.yml", "compose/monitoring/alerts.yml", "compose/monitoring/loki.yaml",
+              "compose/monitoring/alloy.alloy", "compose/monitoring/grafana/dashboards/birdseye-ops.json",
+              "compose/monitoring/grafana/provisioning/datasources/birdseye.yaml"):
         assert (root / f).is_file(), f
-    for f in ("compose/initdb/20-backup.sh", "compose/backup/archive-wal.sh", "compose/backup/restore-db.sh"):
+    for f in ("compose/initdb/20-backup.sh", "compose/backup/archive-wal.sh", "compose/backup/restore-db.sh",
+              "compose/monitoring/alertmanager.sh"):
         assert (root / f).stat().st_mode & 0o100, f   # still executable once unpacked
     realm = json.loads((root / "compose/keycloak/realm-fieldvoice.json").read_text())
     assert {u["username"] for u in realm["users"]} == {"service-account-fieldvoice-guests"}
@@ -165,6 +169,8 @@ def test_models_are_a_separate_signed_artefact(keys, tmp_path):
 def test_the_appliance_compose_names_every_image_it_runs():
     refs = build.compose_images(REPO / "deploy" / "appliance" / "docker-compose.yml", "1.4.0")
     assert "fieldvoice/api:1.4.0" in refs and "vllm/vllm-openai:v0.11.0" in refs
+    assert {"prom/prometheus:v3.5.0", "prom/alertmanager:v0.28.1", "grafana/loki:3.5.3", "grafana/alloy:v1.10.0",
+            "grafana/grafana:12.1.0"} <= set(refs)
     assert not any("cloudflared" in r for r in refs)
 
 

@@ -75,6 +75,9 @@ def stage_compose(repo: Path, out: Path) -> None:
         _copy(f, out / "initdb" / f.name)
     for f in sorted((d / "appliance" / "backup").iterdir()):
         _copy(f, out / "backup" / f.name)
+    mon = d / "appliance" / "monitoring"                       # plan 6.4
+    for f in sorted(p for p in mon.rglob("*") if p.is_file()):
+        _copy(f, out / "monitoring" / f.relative_to(mon))
     _copy(repo / "services" / "api" / "sql" / "bootstrap.sql", out / "bootstrap.sql")
     realm = json.loads((d / "keycloak" / "realm-fieldvoice.json").read_text())
     (out / "keycloak").mkdir(parents=True, exist_ok=True)
