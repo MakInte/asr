@@ -497,6 +497,7 @@ READ_BODIES["revokeBreakGlass"] = lambda: None
 READ_BODIES["setRetentionRule"] = lambda: {"days": 90}
 READ_BODIES["createLegalHold"] = lambda: {"scope": "session", "subject": "probe", "reason": "probe"}
 READ_BODIES["releaseLegalHold"] = lambda: {"reason": "probe"}
+READ_BODIES["createDrill"] = lambda: {"scenario": {}, "cast": {}}
 READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body": {
     "items": [{"id": "ok", "text": "OK", "kind": "check"}]}}
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
@@ -511,7 +512,8 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "getFaultSummaryForPolygon", "getFaultSummaryByUser", "getStormSummaryPdf", "createGisKey",
               "listGisKeys", "revokeGisKey", "listAuditCheckpoints", "listAuditAnchors", "getAuditAnchor",
               "exportAuditEvents", "getEvidencePack", "decideBreakGlass", "getRetention", "getRetentionRun",
-              "setRetentionRule", "listLegalHolds", "createLegalHold", "releaseLegalHold"}
+              "setRetentionRule", "listLegalHolds", "createLegalHold", "releaseLegalHold",
+              "createDrill", "getDrillResult"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -534,7 +536,7 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{layer}", "faults").replace("{z}", "1").replace("{x}", "0").replace("{y}", "0")
             .replace("{day}", "2026-01-01").replace("{grant_id}", "bg_" + "0" * 20)
             .replace("{run_id}", "rr_" + "0" * 20).replace("{hold_id}", "lh_" + "0" * 20)
-            .replace("{data_type}", "audio"))
+            .replace("{data_type}", "audio").replace("{drill_id}", "drl_" + "0" * 20))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -574,7 +576,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getEvidencePack", "requestBreakGlass", "listBreakGlass",
                                          "decideBreakGlass", "revokeBreakGlass", "getRetention",
                                          "getRetentionRun", "setRetentionRule", "listLegalHolds",
-                                         "createLegalHold", "releaseLegalHold"}
+                                         "createLegalHold", "releaseLegalHold", "createDrill", "listDrills",
+                                         "getDrill", "getDrillScript", "getDrillResult"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

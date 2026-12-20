@@ -171,6 +171,11 @@ EXPECTED = {
     ("get", "/legal-holds"): "listLegalHolds",
     ("post", "/legal-holds"): "createLegalHold",
     ("post", "/legal-holds/{hold_id}/release"): "releaseLegalHold",
+    ("post", "/drills"): "createDrill",
+    ("get", "/drills"): "listDrills",
+    ("get", "/drills/{drill_id}"): "getDrill",
+    ("get", "/drills/{drill_id}/script"): "getDrillScript",
+    ("get", "/drills/{drill_id}/result"): "getDrillResult",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

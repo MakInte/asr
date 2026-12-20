@@ -6,7 +6,7 @@ import yaml
 from fastapi.routing import APIRoute
 
 from fieldvoice_api import (accuracy_api, assets, audit_api, breakglass, config, crewalerts, dataimport, devices,
-                            events, evidence, exports, faults, fleet, giskeys, guides, kpis, layers, materialuse,
+                            drill, events, evidence, exports, faults, fleet, giskeys, guides, kpis, layers, materialuse,
                             mutualaid, ogc, operations, patrol, photos, reports, reportview, retention, sessions, setup,
                             signoffs, stormpdf, summaries, support, telemetry, tiles, triage)
 from fieldvoice_api.auth import StaticKeySource
@@ -40,7 +40,7 @@ def all_routes():
     for module in (sessions, devices, reports, telemetry, support, faults, events, config, dataimport, assets,
                    setup, accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid,
                    triage, patrol, reportview, kpis, materialuse, fleet, layers, tiles, summaries,
-                   exports, stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention):
+                   exports, stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention, drill):
         yield from ((API_PREFIX + r.path, r) for r in module.router.routes)
 
 

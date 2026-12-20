@@ -4546,6 +4546,201 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /drills:
+    post:
+      operationId: createDrill
+      security:
+        - oidc: [read]
+      tags: [operations]
+      summary: Set up a storm drill from a scenario and a cast (supervisor, admin)
+      description: |
+        Plan 6.8. The scenario (`schemas/drill-scenario.schema.json`) names crews, patrol zones and timed calls
+        per part; `cast` maps every part to an active user, one user per part (422 `cast_mismatch`). The api
+        makes an exercise storm event named `DRILL: <name>`, the crews with their members and the zones.
+        Everything filed under that storm is exercise data: real KPIs, exports, OGC and summaries leave it out.
+        Nobody on a crew of a real storm, or a standing crew, can be cast (409 `in_real_crew`). Close the drill
+        with `closeStormEvent`. Audited as `drill.created`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [scenario, cast]
+              properties:
+                scenario: { type: object, description: A drill scenario }
+                cast:
+                  type: object
+                  additionalProperties: { type: string, format: uuid }
+      responses:
+        '201':
+          description: The drill
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Drill' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listDrills
+      security:
+        - oidc: [read]
+      tags: [operations]
+      summary: Storm drills, newest first (any role)
+      responses:
+        '200':
+          description: The drills
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [drills]
+                properties:
+                  drills: { type: array, items: { $ref: '#/components/schemas/Drill' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /drills/{drill_id}:
+    parameters:
+      - $ref: '#/components/parameters/DrillId'
+    get:
+      operationId: getDrill
+      security:
+        - oidc: [read]
+      tags: [operations]
+      summary: One storm drill (any role)
+      responses:
+        '200':
+          description: The drill
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Drill' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /drills/{drill_id}/script:
+    parameters:
+      - $ref: '#/components/parameters/DrillId'
+    get:
+      operationId: getDrillScript
+      security:
+        - oidc: [read]
+      tags: [operations]
+      summary: The caller's part of a drill, in the order to play it (supervisors and admins get every part)
+      description: |
+        Each step says when (seconds from the drill's opening), where to stand and what to say, or a clip
+        the phone may play instead. The phone shows an exercise banner for as long as the storm is active.
+      responses:
+        '200':
+          description: The script
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [drill_id, storm_event_id, exercise, storm_status, parts, crew, steps]
+                properties:
+                  drill_id: { type: string, pattern: '^drl_[0-9a-f]{20}$' }
+                  storm_event_id: { type: string }
+                  exercise: { const: true }
+                  storm_status: { enum: [active, closed] }
+                  parts: { type: array, items: { type: string } }
+                  crew: { type: [string, 'null'] }
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      required: [call_id, part, at_s, point, say, clip]
+                      properties:
+                        call_id: { type: string }
+                        part: { type: string }
+                        at_s: { type: integer, minimum: 0 }
+                        point: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }
+                        say: { type: string }
+                        clip: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /drills/{drill_id}/result:
+    parameters:
+      - $ref: '#/components/parameters/DrillId'
+    get:
+      operationId: getDrillResult
+      security:
+        - oidc: [read]
+      tags: [operations]
+      summary: What the pipeline made of each scripted call, against the scenario (supervisor, admin)
+      description: |
+        Each part's sessions since the drill opened (until its storm closed), oldest first, are matched to
+        that part's calls in order. Per call: what was made of it (`got`), what the scenario expected and
+        which checks passed. The body holds no ids or times; `result_sha256` is the SHA-256 of its RFC 8785
+        bytes without `drill_id` and `storm_status`, so two runs of one scenario give the same digest when
+        they went the same way.
+      responses:
+        '200':
+          description: The result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [drill_id, storm_status, scenario_sha256, calls, totals, result_sha256]
+                properties:
+                  drill_id: { type: string }
+                  storm_status: { enum: [active, closed] }
+                  scenario_sha256: { $ref: '#/components/schemas/Sha256Hex' }
+                  result_sha256: { $ref: '#/components/schemas/Sha256Hex' }
+                  calls:
+                    type: array
+                    items:
+                      type: object
+                      required: [call_id, part, got, expect, checks, ok]
+                      properties:
+                        call_id: { type: string }
+                        part: { type: string }
+                        got:
+                          type: object
+                          required: [session]
+                          description: '`session` is the session state or `missing`; report, hazard, severity, asset_id, fault and the fault''s hazard, severity and whether it is in the drill''s storm follow when there is a report'
+                          properties:
+                            session: { type: string }
+                            outcome: { type: [string, 'null'] }
+                            report: { type: boolean }
+                            hazard: { type: [string, 'null'] }
+                            severity: { type: [string, 'null'] }
+                            asset_id: { type: [string, 'null'] }
+                            fault: { type: boolean }
+                            fault_hazard: { type: string }
+                            fault_severity: { type: string }
+                            fault_in_drill: { type: boolean }
+                        expect: { type: object }
+                        checks: { type: object, additionalProperties: { type: boolean } }
+                        ok: { type: boolean }
+                  totals:
+                    type: object
+                    required: [calls, played, reports, faults, ok, extra_sessions]
+                    properties:
+                      calls: { type: integer }
+                      played: { type: integer }
+                      reports: { type: integer }
+                      faults: { type: integer }
+                      ok: { type: integer }
+                      extra_sessions: { type: integer }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     gisKey:
@@ -4573,6 +4768,8 @@ components:
       openIdConnectUrl: https://pilot.example.invalid/auth/realms/fieldvoice/.well-known/openid-configuration
 
   parameters:
+    DrillId:
+      { name: drill_id, in: path, required: true, schema: { type: string, pattern: '^drl_[0-9a-f]{20}$' } }
     BreakGlassId:
       { name: grant_id, in: path, required: true, schema: { type: string, pattern: '^bg_[0-9a-f]{20}$' } }
     OgcCollectionId:
@@ -4808,6 +5005,19 @@ components:
         revoked_at: { type: [string, 'null'], format: date-time }
         revoked_by: { type: [string, 'null'], format: uuid }
         last_used_at: { type: [string, 'null'], format: date-time, description: 'To within 5 minutes' }
+    Drill:
+      type: object
+      required: [id, name, storm_event_id, storm_status, scenario_sha256, cast, calls, created_by, created_at]
+      properties:
+        id: { type: string, pattern: '^drl_[0-9a-f]{20}$' }
+        name: { type: string }
+        storm_event_id: { type: string, description: The drill's exercise storm event }
+        storm_status: { enum: [active, closed] }
+        scenario_sha256: { $ref: '#/components/schemas/Sha256Hex' }
+        cast: { type: object, additionalProperties: { type: string, format: uuid } }
+        calls: { type: integer, minimum: 1 }
+        created_by: { type: string, format: uuid }
+        created_at: { type: string, format: date-time }
     BreakGlass:
       type: object
       required: [id, state, role, reason, minutes, requested_by, requested_by_name, requested_at, decided_by,
