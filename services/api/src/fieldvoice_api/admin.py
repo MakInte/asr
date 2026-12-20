@@ -51,6 +51,11 @@
   fieldvoice-admin datapack-build KEY.pem DATA.geojson META.json OUT.fvpack.zip
                                                  vendor side: sign a pack (META: pack, version, title,
                                                  source, source_date, licence); make KEY with config-keygen
+  fieldvoice-admin support-bundle OUT.zip [--logs DIR] [--env FILE]... [--yes] [--print]
+                                                 versions, secret-stripped config, counts and scrubbed logs
+                                                 (DIR/*.log) for the vendor (plan 6.5); fields tagged pii,
+                                                 location or audio_ref are dropped. Shows the contents and
+                                                 asks before writing; --print shows every log line
   fieldvoice-admin licence-keygen KEY.pem JWKS.json
                                                  vendor side: an Ed25519 licence key and its public JWKS
   fieldvoice-admin licence-sign KEY.pem LICENCE.json OUT.json
@@ -654,6 +659,43 @@ def datapack_import(slug: str, path: str, keys_file: str | None = None, dry_run:
     return import_data(slug, pack.manifest["kind"], path, pack.manifest["pack"], None, dry_run, True, url, keys)
 
 
+def support_bundle_cli(args: list[str], ask=input) -> int:
+    from . import supportbundle
+    from .settings import Settings
+
+    out, rest = Path(args[0]), args[1:]
+    logs: dict[str, Path] = {}
+    envs: dict[str, Path] = {}
+    yes = show_all = False
+    while rest:
+        flag = rest.pop(0)
+        if flag in ("--logs", "--env") and rest:
+            path = Path(rest.pop(0))
+            if flag == "--logs":
+                logs.update({f.stem: f for f in sorted(path.glob("*.log"))})
+            else:
+                envs[path.name] = path
+        elif flag == "--yes":
+            yes = True
+        elif flag == "--print":
+            show_all = True
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    if out.exists():
+        print(f"refused: {out} exists", file=sys.stderr)
+        return 1
+    b = supportbundle.collect(Settings(), db_url=os.environ.get("FV_MIGRATE_DATABASE_URL"), logs=logs,
+                              env_files=envs, release_manifest=os.environ.get("BIRDSEYE_RELEASE_MANIFEST"))
+    print(supportbundle.preview(b, head=10 ** 9 if show_all else 15))
+    if not yes and ask(f"Write {out}? [y/N] ").strip().lower() not in ("y", "yes"):
+        print("nothing written")
+        return 1
+    m = supportbundle.write(b, out)
+    print(f"wrote {out} ({len(m['files'])} files)")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if args[:1] == ["migrate"]:
@@ -782,6 +824,8 @@ def main(argv: list[str] | None = None) -> int:
 
         meta = json.loads(Path(args[3]).read_text())
         print(json.dumps(datapack.build(args[1], args[4], data=Path(args[2]).read_bytes(), **meta), indent=2))
+    elif args[:1] == ["support-bundle"] and len(args) >= 2:
+        return support_bundle_cli(args[1:])
     elif args[:1] == ["licence-keygen"] and len(args) == 3:
         import json
 
