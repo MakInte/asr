@@ -157,7 +157,6 @@
     <string name="faults_showing_existing">Showing the fault already reported.</string>
     <string name="faults_plot_description">Map of faults around you: %1$d open, %2$d fixed.</string>
     <string name="faults_plot_scale">You are in the middle. The outer ring is %1$s away. Red triangles are open faults, green circles are fixed.</string>
-    <string name="faults_card_line">%1$s · %2$s severity · %3$s</string>
     <string name="faults_you_reported">You reported this.</string>
     <string name="faults_you_fixed">You fixed this.</string>
     <string name="fault_status_reported">Reported</string>

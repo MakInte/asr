@@ -1,22 +1,40 @@
 package fieldvoice.app.fieldcrew
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOff
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -27,15 +45,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.core.faults.FaultGeo
@@ -47,19 +70,27 @@ import fieldvoice.sync.faults.FileOutcome
 import fieldvoice.sync.faults.HazardKind
 import fieldvoice.sync.faults.MoveOutcome
 import fieldvoice.sync.faults.NearbyFaults
+import fieldvoice.ui.components.BadgeTone
+import fieldvoice.ui.components.BannerTone
+import fieldvoice.ui.components.FieldBanner
+import fieldvoice.ui.components.FieldCard
+import fieldvoice.ui.components.FieldSpacing
+import fieldvoice.ui.components.ScreenHeader
+import fieldvoice.ui.components.SectionHeader
+import fieldvoice.ui.components.StatusBadge
+import fieldvoice.ui.theme.FieldVoice
+import fieldvoice.ui.theme.MonoSmall
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.max
-
-/** Open faults are red triangles, fixed ones green circles: told apart by shape as well as colour (15 APP-FLT-1). */
-private val OPEN_RED = Color(0xFFC62828)
-private val FIXED_GREEN = Color(0xFF2E7D32)
+import kotlin.math.roundToInt
 
 /**
  * Faults near the worker (plan 14 T6.12, T6.13, T6.37): a plot of the faults around them (no base map: tiles
- * would need a server outside the utility), the list nearest first with each fault's moves, and "Report a
- * fault here". Works offline from the last list the phone saw.
+ * would need a server outside the utility), "Report a fault here" with its type picker and duplicate check,
+ * and the list nearest first with each fault's moves. Works offline from the last list the phone saw.
+ * Open faults are triangles, fixed ones circles: told apart by shape as well as colour (15 APP-FLT-1).
  */
 @Composable
 fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
@@ -102,133 +133,237 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
     }
 
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(FieldSpacing.page),
+        verticalArrangement = Arrangement.spacedBy(FieldSpacing.lg),
     ) {
-        Text(stringResource(R.string.faults_title), style = MaterialTheme.typography.headlineSmall)
+        ScreenHeader(
+            stringResource(R.string.faults_title),
+            onBack = { go(Route.Home) },
+            backLabel = stringResource(R.string.gate_back),
+        ) {
+            OutlinedButton(
+                onClick = { reload++ },
+                modifier = Modifier.heightIn(min = 56.dp),
+                contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+            ) {
+                Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(FieldSpacing.xs))
+                Text(stringResource(R.string.faults_refresh))
+            }
+        }
         val list = nearby
+        val (statusIcon, statusText) = when {
+            loading -> Icons.Outlined.MyLocation to stringResource(R.string.faults_loading)
+            here == null -> Icons.Outlined.LocationOff to stringResource(R.string.faults_no_location)
+            list == null -> Icons.Outlined.CloudOff to stringResource(R.string.faults_unavailable)
+            !list.fresh && list.fetchedUtcMs != null -> Icons.Outlined.CloudOff to
+                stringResource(R.string.faults_offline, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(list.fetchedUtcMs!!)))
+            !list.fresh -> Icons.Outlined.CloudOff to stringResource(R.string.faults_offline_none)
+            else -> Icons.Outlined.MyLocation to stringResource(R.string.faults_count, list.faults.size)
+        }
+        StatusStrip(statusIcon, statusText)
+        message?.let { FieldBanner(stringResource(it), icon = Icons.Outlined.Info, tone = BannerTone.Info) }
+
+        if (list != null && here != null) FaultPlot(here!!, list.faults, selected)
+
+        Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            Button(
+                onClick = { picking = !picking; asking = null },
+                enabled = here != null,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp),
+            ) {
+                Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(FieldSpacing.sm))
+                Text(stringResource(R.string.faults_report_here), style = MaterialTheme.typography.titleMedium)
+            }
+            Text(
+                stringResource(R.string.faults_report_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+            if (picking) TypePicker(onPick = { k -> picking = false; file(k, confirmNew = false) }, onCancel = { picking = false })
+            asking?.let { (kind, existing) ->
+                // T6.37: "Add to the existing report?" Yes opens the one already filed; no files a new fault.
+                DuplicateCheck(
+                    kind, existing,
+                    onSame = { asking = null; selected = existing.firstOrNull()?.id; message = R.string.faults_showing_existing; reload++ },
+                    onNew = { asking = null; file(kind, confirmNew = true) },
+                )
+            }
+        }
+
+        if (list != null && here != null && list.faults.isNotEmpty()) {
+            SectionHeader(stringResource(R.string.faults_nearest_first))
+            list.faults.forEach { f ->
+                FaultCard(here!!, f, f.id == selected, onSelect = { selected = f.id }, onMove = { to -> move(f, to) })
+            }
+        }
+    }
+}
+
+/** Where the list came from: live, the saved copy, or why there is none. */
+@Composable
+private fun StatusStrip(icon: ImageVector, text: String) {
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(
+            Modifier.padding(horizontal = FieldSpacing.md, vertical = FieldSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm),
+        ) {
+            Icon(icon, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** The fault types as large chips, in place of a dialog (one tap, no list to scroll). */
+@Composable
+private fun TypePicker(onPick: (HazardKind) -> Unit, onCancel: () -> Unit) {
+    FieldCard {
         Text(
-            when {
-                loading -> stringResource(R.string.faults_loading)
-                here == null -> stringResource(R.string.faults_no_location)
-                list == null -> stringResource(R.string.faults_unavailable)
-                !list.fresh && list.fetchedUtcMs != null ->
-                    stringResource(R.string.faults_offline, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(list.fetchedUtcMs!!)))
-                !list.fresh -> stringResource(R.string.faults_offline_none)
-                else -> stringResource(R.string.faults_count, list.faults.size)
-            },
-            style = MaterialTheme.typography.bodyMedium,
+            stringResource(R.string.faults_pick_type), style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
         )
-        message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
-        Button(
-            onClick = { picking = true },
-            enabled = here != null,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 64.dp),
-        ) { Text(stringResource(R.string.faults_report_here)) }
-        if (list != null && here != null) {
-            FaultPlot(here!!, list.faults, selected)
-            list.faults.forEach { f -> FaultCard(f, f.id == selected, onSelect = { selected = f.id }, onMove = { to -> move(f, to) }) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm), verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            FaultCatalog.KINDS.forEach { k ->
+                OutlinedButton(onClick = { onPick(k) }, modifier = Modifier.heightIn(min = 56.dp)) { Text(k.label) }
+            }
         }
-        OutlinedButton(onClick = { reload++ }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(stringResource(R.string.faults_refresh))
-        }
-        OutlinedButton(onClick = { go(Route.Home) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-            Text(stringResource(R.string.gate_back))
+        TextButton(onClick = onCancel, modifier = Modifier.heightIn(min = 56.dp).align(Alignment.End)) {
+            Text(stringResource(R.string.faults_cancel))
         }
     }
+}
 
-    if (picking) {
-        AlertDialog(
-            onDismissRequest = { picking = false },
-            title = { Text(stringResource(R.string.faults_pick_type)) },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FaultCatalog.KINDS.forEach { k ->
-                        OutlinedButton(
-                            onClick = { picking = false; file(k, confirmNew = false) },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        ) { Text(k.label) }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.faults_cancel)) } },
+@Composable
+private fun DuplicateCheck(kind: HazardKind, existing: List<HazardFlag>, onSame: () -> Unit, onNew: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    FieldCard(container = cs.errorContainer, border = false) {
+        Text(
+            stringResource(R.string.faults_duplicate_title), style = MaterialTheme.typography.titleMedium, color = cs.onErrorContainer,
+            modifier = Modifier.semantics { heading() },
         )
-    }
-
-    asking?.let { (kind, existing) ->
-        // T6.37: "Add to the existing report?" Yes opens the one already filed; no files a new fault.
-        AlertDialog(
-            onDismissRequest = { asking = null },
-            title = { Text(stringResource(R.string.faults_duplicate_title)) },
-            text = {
-                Text(stringResource(R.string.faults_duplicate_body, kind.label, FaultGeo.spokenDistance(existing.firstOrNull()?.distanceM ?: 0.0)))
-            },
-            confirmButton = {
-                TextButton(onClick = { asking = null; selected = existing.firstOrNull()?.id; message = R.string.faults_showing_existing; reload++ }) {
-                    Text(stringResource(R.string.faults_duplicate_yes))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { asking = null; file(kind, confirmNew = true) }) { Text(stringResource(R.string.faults_duplicate_no)) }
-            },
+        Text(
+            stringResource(R.string.faults_duplicate_body, kind.label, FaultGeo.spokenDistance(existing.firstOrNull()?.distanceM ?: 0.0)),
+            style = MaterialTheme.typography.bodyMedium, color = cs.onErrorContainer,
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            OutlinedButton(
+                onClick = onSame, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                colors = ButtonDefaults.outlinedButtonColors(containerColor = cs.surfaceContainerLowest, contentColor = cs.onSurface),
+            ) { Text(stringResource(R.string.faults_duplicate_yes)) }
+            Button(
+                onClick = onNew, modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = cs.error, contentColor = cs.onError),
+            ) { Text(stringResource(R.string.faults_duplicate_no)) }
+        }
     }
 }
 
 @Composable
 private fun FaultPlot(here: Position, faults: List<HazardFlag>, selected: String?) {
     val reach = max(200.0, faults.maxOfOrNull { it.distanceM ?: 0.0 } ?: 0.0) * 1.1
-    val description = stringResource(R.string.faults_plot_description, faults.count { it.status.open }, faults.count { !it.status.open })
-    val ring = MaterialTheme.colorScheme.outline
+    val open = faults.count { it.status.open }
+    val description = stringResource(R.string.faults_plot_description, open, faults.size - open)
+    val ring = MaterialTheme.colorScheme.outlineVariant
     val me = MaterialTheme.colorScheme.primary
-    Canvas(Modifier.fillMaxWidth().aspectRatio(1f).semantics { contentDescription = description }) {
-        val c = Offset(size.width / 2, size.height / 2)
-        val r = size.minDimension / 2
-        drawCircle(ring, r, c, style = Stroke(2f))
-        drawCircle(ring, r / 2, c, style = Stroke(1f))
-        drawCircle(me, 12f, c)
-        faults.forEach { f ->
-            val (east, north) = FaultGeo.offsetM(here.lat, here.lon, f.lat, f.lon)
-            val at = Offset(c.x + (east / reach * r).toFloat(), c.y - (north / reach * r).toFloat())
-            val s = if (f.id == selected) 26f else 18f
-            if (f.status.open) {
-                val tri = Path().apply {
-                    moveTo(at.x, at.y - s); lineTo(at.x + s, at.y + s); lineTo(at.x - s, at.y + s); close()
-                }
-                drawPath(tri, OPEN_RED)
-            } else {
-                drawCircle(FIXED_GREEN, s, at)
-            }
-        }
-    }
-    Text(stringResource(R.string.faults_plot_scale, FaultGeo.spokenDistance(reach)), style = MaterialTheme.typography.bodySmall)
-}
-
-@Composable
-private fun FaultCard(f: HazardFlag, selected: Boolean, onSelect: () -> Unit, onMove: (FaultStatus) -> Unit) {
-    Card(onClick = onSelect, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (f.status.open) "▲" else "●", color = if (f.status.open) OPEN_RED else FIXED_GREEN, style = MaterialTheme.typography.titleMedium)
-                Text(FaultCatalog.label(f.hazardType), style = MaterialTheme.typography.titleMedium)
-            }
-            Text(
-                stringResource(R.string.faults_card_line, statusLabel(f.status), f.severity.name.lowercase(), FaultGeo.spokenDistance(f.distanceM ?: 0.0)),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (f.identifiedByMe) Text(stringResource(R.string.faults_you_reported), style = MaterialTheme.typography.bodySmall)
-            if (f.resolvedByMe) Text(stringResource(R.string.faults_you_fixed), style = MaterialTheme.typography.bodySmall)
-            f.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (selected || f.status.open) {
-                FaultCatalog.moves(f).forEach { to ->
-                    OutlinedButton(onClick = { onMove(to) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                        Text(moveLabel(to))
+    val openColor = MaterialTheme.colorScheme.error
+    val fixedColor = FieldVoice.colors.success
+    FieldCard {
+        Box(Modifier.fillMaxWidth().padding(horizontal = FieldSpacing.xl), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxWidth().widthIn(max = 280.dp).aspectRatio(1f).padding(FieldSpacing.lg).semantics { contentDescription = description }) {
+                val c = Offset(size.width / 2, size.height / 2)
+                val r = size.minDimension / 2
+                drawCircle(ring, r, c, style = Stroke(2f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f, 12f))))
+                drawCircle(ring, r * 2 / 3, c, style = Stroke(2f))
+                drawCircle(ring, r / 3, c, style = Stroke(2f))
+                drawLine(ring, Offset(c.x, c.y - r), Offset(c.x, c.y + r), 2f)
+                drawLine(ring, Offset(c.x - r, c.y), Offset(c.x + r, c.y), 2f)
+                drawCircle(me, 28f, c, alpha = 0.4f, style = Stroke(4f))
+                drawCircle(me, 14f, c)
+                faults.forEach { f ->
+                    val (east, north) = FaultGeo.offsetM(here.lat, here.lon, f.lat, f.lon)
+                    val at = Offset(c.x + (east / reach * r).toFloat(), c.y - (north / reach * r).toFloat())
+                    val s = if (f.id == selected) 26f else 18f
+                    if (f.status.open) {
+                        val tri = Path().apply {
+                            moveTo(at.x, at.y - s); lineTo(at.x + s, at.y + s); lineTo(at.x - s, at.y + s); close()
+                        }
+                        drawPath(tri, openColor)
+                    } else {
+                        drawCircle(fixedColor, s, at)
                     }
                 }
             }
+            val label = MaterialTheme.typography.labelMedium
+            val tint = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(stringResource(R.string.faults_compass_north), Modifier.align(Alignment.TopCenter), style = label, color = tint)
+            Text(stringResource(R.string.faults_compass_south), Modifier.align(Alignment.BottomCenter), style = label, color = tint)
+            Text(stringResource(R.string.faults_compass_west), Modifier.align(Alignment.CenterStart), style = label, color = tint)
+            Text(stringResource(R.string.faults_compass_east), Modifier.align(Alignment.CenterEnd), style = label, color = tint)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
+            Text(
+                stringResource(R.string.faults_plot_scale, FaultGeo.spokenDistance(reach)),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Text(stringResource(R.string.faults_open_count, open), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
     }
+}
+
+@Composable
+private fun FaultCard(here: Position, f: HazardFlag, selected: Boolean, onSelect: () -> Unit, onMove: (FaultStatus) -> Unit) {
+    val compass = stringArrayResource(R.array.faults_compass)
+    val bearing = FaultGeo.bearingDeg(here.lat, here.lon, f.lat, f.lon)
+    val direction = compass[((bearing / 45.0).roundToInt() % 8 + 8) % 8]
+    val cs = MaterialTheme.colorScheme
+    FieldCard(onClick = onSelect) {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            // The plot's shape, so a card and its mark match without colour.
+            Icon(
+                if (f.status.open) Icons.Outlined.Warning else Icons.Outlined.CheckCircle, null,
+                Modifier.size(20.dp).padding(top = 2.dp), tint = if (f.status.open) cs.error else FieldVoice.colors.success,
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FieldSpacing.xs)) {
+                Text(
+                    stringResource(R.string.faults_distance_direction, FaultGeo.spokenDistance(f.distanceM ?: 0.0), direction),
+                    style = MonoSmall, color = cs.primary,
+                )
+                Text(FaultCatalog.label(f.hazardType), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    stringResource(R.string.faults_severity, f.severity.name.lowercase()),
+                    style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                )
+            }
+            StatusBadge(statusLabel(f.status), statusTone(f.status), dot = false)
+        }
+        if (f.identifiedByMe) Text(stringResource(R.string.faults_you_reported), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        if (f.resolvedByMe) Text(stringResource(R.string.faults_you_fixed), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        f.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        if (selected || f.status.open) {
+            val moves = FaultCatalog.moves(f)
+            // The forward move is the filled button; cancelling and the rest stay outlined.
+            val main = moves.firstOrNull { it != FaultStatus.CANCELLED }
+            main?.let { Button(onClick = { onMove(it) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) { Text(moveLabel(it)) } }
+            moves.filter { it != main }.forEach { to ->
+                OutlinedButton(
+                    onClick = { onMove(to) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                ) { Text(moveLabel(to)) }
+            }
+        }
+    }
+}
+
+private fun statusTone(s: FaultStatus): BadgeTone = when (s) {
+    FaultStatus.ASSIGNED, FaultStatus.IN_PROGRESS -> BadgeTone.Attention
+    FaultStatus.REMEDIATED, FaultStatus.VERIFIED -> BadgeTone.Success
+    FaultStatus.REPORTED, FaultStatus.CANCELLED, FaultStatus.DUPLICATE -> BadgeTone.Neutral
 }
 
 @Composable
