@@ -5,7 +5,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.glance.Button
+import androidx.glance.ButtonDefaults
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
@@ -17,10 +20,16 @@ import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
+import androidx.glance.color.ColorProvider
+import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.width
 import androidx.glance.layout.Spacer
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.height
@@ -28,7 +37,6 @@ import androidx.glance.layout.padding
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
-import androidx.glance.unit.ColorProvider
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.UiPhase
 import fieldvoice.capture.sdk.trigger.EntryPoint
@@ -65,7 +73,10 @@ class ShiftWidget : GlanceAppWidget() {
     @Composable
     private fun Content(phase: UiPhase) {
         val ctx = LocalContext.current
-        Column(modifier = GlanceModifier.fillMaxSize().background(ColorProvider(BACKGROUND)).padding(12.dp)) {
+        Column(
+            modifier = GlanceModifier.fillMaxSize().background(SURFACE).cornerRadius(20.dp).padding(16.dp),
+            verticalAlignment = Alignment.Vertical.CenterVertically,
+        ) {
             Text(
                 text = ctx.getString(
                     when (phase) {
@@ -75,19 +86,40 @@ class ShiftWidget : GlanceAppWidget() {
                         UiPhase.PAUSED -> R.string.fv_widget_paused
                     },
                 ),
-                style = TextStyle(fontWeight = FontWeight.Bold, color = ColorProvider(FOREGROUND)),
+                style = TextStyle(
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    color = if (phase == UiPhase.RECORDING) ERROR else ON_SURFACE,
+                ),
             )
-            Spacer(GlanceModifier.height(8.dp))
-            for ((label, action) in buttons(ctx, phase)) {
-                Button(text = ctx.getString(label), onClick = action)
-                Spacer(GlanceModifier.height(4.dp))
+            Spacer(GlanceModifier.height(12.dp))
+            Row(GlanceModifier.fillMaxWidth()) {
+                buttons(ctx, phase).forEachIndexed { i, (label, action) ->
+                    if (i > 0) Spacer(GlanceModifier.width(8.dp))
+                    // Stop shift is the quiet, red-text button; the phase's main action is filled.
+                    val stopShift = label == R.string.fv_widget_stop_shift
+                    Button(
+                        text = ctx.getString(label),
+                        onClick = action,
+                        modifier = GlanceModifier.defaultWeight().height(48.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            backgroundColor = if (stopShift) SURFACE_LOWEST else PRIMARY,
+                            contentColor = if (stopShift) ERROR else ON_PRIMARY,
+                        ),
+                    )
+                }
             }
         }
     }
 
     companion object {
-        private val BACKGROUND = androidx.compose.ui.graphics.Color(0xFF1B1B1F)
-        private val FOREGROUND = androidx.compose.ui.graphics.Color.White
+        // Field Crew design tokens, light and dark (the widget follows the launcher's night mode).
+        private val SURFACE = ColorProvider(day = Color(0xFFE5E9E7), night = Color(0xFF262B2A))
+        private val SURFACE_LOWEST = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF0B0F0E))
+        private val ON_SURFACE = ColorProvider(day = Color(0xFF181C1C), night = Color(0xFFE0E3E1))
+        private val PRIMARY = ColorProvider(day = Color(0xFF005C55), night = Color(0xFF80D5CB))
+        private val ON_PRIMARY = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF003733))
+        private val ERROR = ColorProvider(day = Color(0xFFBA1A1A), night = Color(0xFFFFB4AB))
 
         /** The buttons for [phase], each routed by [TriggerPolicy] as the widget entry point. */
         internal fun buttons(context: Context, phase: UiPhase): List<Pair<Int, Action>> = buildList {
