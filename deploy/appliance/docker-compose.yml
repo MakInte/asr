@@ -69,12 +69,46 @@ services:
       FV_DB_MIGRATE_PASSWORD: ${FV_DB_MIGRATE_PASSWORD:?}
       FV_DB_APP_PASSWORD: ${FV_DB_APP_PASSWORD:?}
       KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+      FV_DB_BACKUP_PASSWORD: ${FV_DB_BACKUP_PASSWORD:?}
+    # Plan 6.3: every WAL segment goes to the backup disk, at least once a minute while anything is written.
+    command: ["postgres", "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=60",
+              "-c", "archive_command=/fieldvoice/backup/archive-wal.sh %p %f"]
     volumes:
       - /srv/birdseye/pg:/var/lib/postgresql
       - ./initdb:/docker-entrypoint-initdb.d:ro
       - ./bootstrap.sql:/fieldvoice/bootstrap.sql:ro
+      - ./backup:/fieldvoice/backup:ro
+      - ${BIRDSEYE_BACKUP_DIR:?}:/backup
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d fieldvoice"], interval: 5s, retries: 60 }
     restart: unless-stopped
+
+  # Plan 6.3 (SRV-OPS-2): backups go to BIRDSEYE_BACKUP_DIR, a second disk or an NFS mount from the utility's
+  # NAS, never the disk /srv/birdseye is on. `backup` takes a full database backup daily (the WAL archive
+  # fills the gaps); `objects-backup` mirrors the object store hourly. `birdseye restore` puts both back.
+  backup:
+    image: postgis/postgis:18-3.7
+    pull_policy: never
+    entrypoint: ["/fieldvoice/backup/backup-loop.sh"]
+    environment:
+      PGHOST: db
+      PGPASSWORD: ${FV_DB_BACKUP_PASSWORD:?}
+      FV_BASE_BACKUP_EVERY: ${FV_BASE_BACKUP_EVERY:-86400}
+      FV_BASE_BACKUP_KEEP: ${FV_BASE_BACKUP_KEEP:-7}
+    volumes:
+      - ./backup:/fieldvoice/backup:ro
+      - ${BIRDSEYE_BACKUP_DIR:?}:/backup
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  objects-backup:
+    <<: *api
+    command: ["fieldvoice-admin", "backup-objects", "/backup/objects", "--every", "${FV_OBJECT_BACKUP_EVERY:-3600}"]
+    volumes:
+      - ${BIRDSEYE_BACKUP_DIR:?}/objects:/backup/objects
+    depends_on:
+      s3: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      backup: { condition: service_started }
 
   migrate:
     <<: *api

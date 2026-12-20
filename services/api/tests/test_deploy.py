@@ -65,3 +65,23 @@ def test_the_appliance_never_asks_an_acme_ca_for_a_certificate():
     # Both Caddyfiles serve the same routes.
     for f in (DEPLOY / "Caddyfile", DEPLOY / "appliance" / "Caddyfile"):
         assert "import /etc/caddy/routes.caddy" in f.read_text()
+
+
+def test_the_appliance_archives_wal_every_minute_to_a_second_disk():
+    """Plan 6.3 (SRV-OPS-2): WAL archiving every ≤ 60 s, full backups and an hourly object-store copy, all to
+    BIRDSEYE_BACKUP_DIR, which the installer must name (a second disk or the NAS, not /srv/birdseye)."""
+    db = APPLIANCE["services"]["db"]
+    settings = dict(a.split("=", 1) for a in db["command"][2::2])
+    assert db["command"][0] == "postgres" and db["command"][1::2] == ["-c"] * len(settings)
+    assert settings["archive_mode"] == "on" and int(settings["archive_timeout"]) <= 60
+    assert settings["archive_command"].startswith("/fieldvoice/backup/archive-wal.sh ")
+    for name in ("db", "backup"):
+        mounts = APPLIANCE["services"][name]["volumes"]
+        assert "${BIRDSEYE_BACKUP_DIR:?}:/backup" in mounts, name
+    assert APPLIANCE["services"]["objects-backup"]["volumes"] == ["${BIRDSEYE_BACKUP_DIR:?}/objects:/backup/objects"]
+    command = APPLIANCE["services"]["objects-backup"]["command"]
+    assert command[:3] == ["fieldvoice-admin", "backup-objects", "/backup/objects"]
+    assert command[3] == "--every" and command[4] == "${FV_OBJECT_BACKUP_EVERY:-3600}"
+    scripts = {p.name for p in (DEPLOY / "appliance" / "backup").iterdir()}
+    assert {"archive-wal.sh", "restore-wal.sh", "base-backup.sh", "backup-loop.sh", "restore-db.sh"} <= scripts
+    assert (DEPLOY / "initdb" / "20-backup.sh").stat().st_mode & 0o111
