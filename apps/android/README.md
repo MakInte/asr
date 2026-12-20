@@ -24,6 +24,6 @@ export JAVA_HOME="$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home"
 
 Review the diff before committing: new entries are new code entering the build.
 
-## Push (FCM)
+## Server events (no FCM)
 
-FCM is off until the app has a Firebase project. The build doesn't use the google-services plugin. To turn FCM on, add the standard resources (`google_app_id`, `gcm_defaultSenderId`, `google_api_key`, `project_id`) to the app's resources; `FirebaseInitProvider` then initialises and `FieldVoiceMessagingService` receives the server's only push, `{"t":"sync","v":"1"}`. Without it, results arrive by polling after upload, the sweep, and sign-in.
+The app talks only to the utility's own appliance. There is no Firebase or other push service: while the app is on screen or a shift runs, `DeviceEventListener` keeps `GET /api/v1/events/device` open (Server-Sent Events, read token). Events carry only a kind (`{"t":"sync","type":"session_result"}`); the app then fetches over the API. A fresh stream fetches everything, so nothing is lost while it was closed; results also arrive by polling after upload, the sweep, and sign-in. The merged-manifest check fails on any `com.google.firebase` component.
