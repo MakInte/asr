@@ -84,7 +84,40 @@ import fieldvoice.core.model.review.Severity
 import fieldvoice.core.model.review.Token
 import fieldvoice.core.model.review.TranscriptTokens
 import fieldvoice.core.model.session.TrailPoint
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.EditLocationAlt
+import androidx.compose.material.icons.outlined.Forward10
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Place
+import androidx.compose.material.icons.outlined.PriorityHigh
+import androidx.compose.material.icons.outlined.Replay10
+import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.Color
+import fieldvoice.ui.components.BadgeTone
+import fieldvoice.ui.components.FieldCard
+import fieldvoice.ui.components.FieldSpacing
+import fieldvoice.ui.components.GroupDivider
+import fieldvoice.ui.components.IconDisc
 import fieldvoice.ui.components.R
+import fieldvoice.ui.components.SectionHeader
+import fieldvoice.ui.components.StatusBadge
+import fieldvoice.ui.theme.FieldVoice
+import fieldvoice.ui.theme.MonoSmall
 import fieldvoice.ui.map.GeometryMap
 import fieldvoice.ui.map.GeometryView
 import fieldvoice.ui.map.LatLon
@@ -196,21 +229,24 @@ fun ReviewScreen(
     // No tile host: no pin editor either (see LocationSection).
     val basemap = LocalMapStyleUrl.current != null
 
+    // The design's order: what it is, the recording, what was heard, the fields, where.
     Column(modifier.fillMaxSize()) {
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag(ReviewTags.LIST), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { Header(view, onClose) }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth().testTag(ReviewTags.LIST),
+            contentPadding = PaddingValues(FieldSpacing.page),
+            verticalArrangement = Arrangement.spacedBy(FieldSpacing.lg),
+        ) {
+            item { Header(view, ReviewModel.movement(track)?.first, onClose) }
+            item { AudioBar(playback, onPlayback) }
+            item { TranscriptSection(view, playback, canEdit, onPlayback, onFix = { s, t -> fixing = s to t }) }
             item {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    chips.forEach { c ->
-                        FieldChip(c, enabled = canEdit || c.evidenceMs != null) {
-                            when {
-                                !canEdit -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
-                                c.action == ChipAction.Location -> if (basemap) adjusting = true
-                                    else c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
-                                c.action == ChipAction.None -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
-                                else -> editing = c
-                            }
-                        }
+                FieldsSection(chips, canEdit, severeKey = report.severity >= Severity.HIGH) { c ->
+                    when {
+                        !canEdit -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
+                        c.action == ChipAction.Location -> if (basemap) adjusting = true
+                            else c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
+                        c.action == ChipAction.None -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
+                        else -> editing = c
                     }
                 }
             }
@@ -220,9 +256,6 @@ fun ReviewScreen(
                     onRevision(Revision.PinMove(newId(), rid, view.version, c.at.lat, c.at.lon))
                 })
             }
-            item { TranscriptSection(view, playback, canEdit, onPlayback, onFix = { s, t -> fixing = s to t }) }
-            item { AudioBar(playback, onPlayback) }
-            ReviewModel.movement(track)?.let { (meters, _) -> item { ContextStrip(meters) } }
         }
         if (ReviewModel.canDecide(view)) {
             ActionBar(
@@ -289,69 +322,101 @@ internal fun stateLabel(v: ReviewView): String = stringResource(
     },
 )
 
+/**
+ * Back, the title, "9:14 AM · Needs review", and the flags as badges: urgent, a best guess, and how far
+ * the worker moved while recording (never how fast: it isn't a speed check).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Header(v: ReviewView, onClose: () -> Unit) {
+private fun Header(v: ReviewView, movedMeters: Double?, onClose: () -> Unit) {
     val r = v.item.report
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = onClose, modifier = Modifier.heightIn(min = SECONDARY_TARGET)) { Text("‹ " + stringResource(R.string.review_back)) }
-            Spacer(Modifier.weight(1f))
-            v.recordedUtcMs?.let { Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)), style = MaterialTheme.typography.bodyMedium) }
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.xs)) {
+            IconButton(onClick = onClose, modifier = Modifier.size(SECONDARY_TARGET)) {
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.review_back))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    r.title ?: ReviewModel.typeName(r.type),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = cs.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    v.recordedUtcMs?.let {
+                        Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)), style = MonoSmall, color = cs.onSurfaceVariant)
+                        Text(" · ", style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant)
+                    }
+                    Text(stateLabel(v), style = MaterialTheme.typography.labelLarge, color = cs.primary)
+                }
+            }
         }
-        Text(
-            r.title ?: ReviewModel.typeName(r.type),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.semantics { heading() },
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Badge(stateLabel(v), strong = true)
-            if (r.urgent) Badge("⚠ " + stringResource(R.string.review_urgent), strong = true, error = true)
-            // A percentage reads as precision nobody has: below the bar, say it's a guess; above, nothing.
-            if (ReviewModel.bestGuess(r.confidence.overall)) {
-                val said = stringResource(R.string.review_best_guess_a11y, (r.confidence.overall * 100).toInt())
-                Badge(stringResource(R.string.review_best_guess), strong = false, modifier = Modifier.clearAndSetSemantics { contentDescription = said })
+        val moved = movedMeters?.takeIf { it >= MOVED_MIN_METERS }
+        val guess = ReviewModel.bestGuess(r.confidence.overall)
+        if (r.urgent || guess || moved != null) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm), verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+                if (r.urgent) StatusBadge(stringResource(R.string.review_urgent), BadgeTone.Error, icon = Icons.Outlined.PriorityHigh)
+                // A percentage reads as precision nobody has: below the bar, say it's a guess; above, nothing.
+                if (guess) {
+                    val said = stringResource(R.string.review_best_guess_a11y, (r.confidence.overall * 100).toInt())
+                    StatusBadge(
+                        stringResource(R.string.review_best_guess), BadgeTone.Attention, icon = Icons.Outlined.AutoAwesome,
+                        modifier = Modifier.clearAndSetSemantics { contentDescription = said },
+                    )
+                }
+                if (moved != null) {
+                    StatusBadge(stringResource(R.string.review_moved, GeometryView.distance(moved)), BadgeTone.Neutral, icon = Icons.AutoMirrored.Outlined.DirectionsWalk)
+                }
+            }
+        }
+    }
+}
+
+/** Below this, moving while recording isn't worth a word. */
+private const val MOVED_MIN_METERS = 15.0
+
+/**
+ * The report's fields as a list in one card: label over value, "Edited" or "Uncertain" at the right.
+ * A row plays its evidence when it can't be edited.
+ */
+@Composable
+private fun FieldsSection(chips: List<ChipModel>, canEdit: Boolean, severeKey: Boolean, onTap: (ChipModel) -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+        SectionHeader(stringResource(R.string.review_fields), modifier = Modifier.semantics { heading() }) {
+            if (canEdit) Text(stringResource(R.string.review_tap_to_edit), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        }
+        FieldCard(contentPadding = PaddingValues(0.dp), verticalSpacing = 0.dp) {
+            chips.forEachIndexed { i, c ->
+                if (i > 0) GroupDivider()
+                FieldRow(c, enabled = canEdit || c.evidenceMs != null, severe = severeKey && c.action == ChipAction.Severity) { onTap(c) }
             }
         }
     }
 }
 
 @Composable
-private fun Badge(text: String, strong: Boolean, error: Boolean = false, modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    val bg = when {
-        error -> cs.errorContainer
-        strong -> cs.secondaryContainer
-        else -> cs.surfaceVariant
-    }
-    val fg = when {
-        error -> cs.onErrorContainer
-        strong -> cs.onSecondaryContainer
-        else -> cs.onSurfaceVariant
-    }
-    Text(
-        text, color = fg, style = MaterialTheme.typography.labelLarge,
-        modifier = modifier.background(bg, RoundedCornerShape(8.dp)).border(1.dp, cs.outline.copy(alpha = 0.4f), RoundedCornerShape(8.dp)).padding(horizontal = 10.dp, vertical = 6.dp),
-    )
-}
-
-@Composable
-private fun FieldChip(c: ChipModel, enabled: Boolean, onClick: () -> Unit) {
+private fun FieldRow(c: ChipModel, enabled: Boolean, severe: Boolean, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(12.dp),
-        color = if (c.unsure) cs.errorContainer.copy(alpha = 0.55f) else cs.surfaceVariant,
-        border = androidx.compose.foundation.BorderStroke(if (c.edited) 2.dp else 1.dp, if (c.edited) cs.primary else cs.outline),
-        modifier = Modifier.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.CHIP + c.key),
+        color = if (c.unsure && !c.edited) FieldVoice.colors.warning.copy(alpha = 0.08f) else Color.Transparent,
+        modifier = Modifier.fillMaxWidth().heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.CHIP + c.key),
     ) {
-        Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-            Text(c.label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-            Text(c.display, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+        Row(
+            Modifier.padding(horizontal = FieldSpacing.lg, vertical = FieldSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(FieldSpacing.md),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(c.label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                Text(c.display, style = MaterialTheme.typography.titleMedium, color = if (severe) cs.error else cs.onSurface)
+            }
             when {
-                c.edited -> Text("✎ " + stringResource(R.string.review_edited), style = MaterialTheme.typography.labelSmall, color = cs.primary)
-                c.unsure -> Text("⚠ " + stringResource(R.string.review_unsure), style = MaterialTheme.typography.labelSmall, color = cs.error)
+                c.edited -> StatusBadge(stringResource(R.string.review_edited), BadgeTone.Primary, icon = Icons.Outlined.Edit)
+                c.unsure -> StatusBadge(stringResource(R.string.review_unsure), BadgeTone.Attention, icon = Icons.Outlined.WarningAmber)
             }
         }
     }
@@ -491,7 +556,7 @@ private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: B
 private fun DraftTranscript(d: DraftPreview, onPlayback: (PlaybackCommand) -> Unit) {
     val cs = MaterialTheme.colorScheme
     Column(Modifier.testTag(ReviewTags.DRAFT), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Badge(stringResource(R.string.review_draft_badge), strong = false)
+        StatusBadge(stringResource(R.string.review_draft_badge), BadgeTone.Neutral, icon = Icons.Outlined.Edit)
         Text(stringResource(R.string.review_draft_hint), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         if (d.words.isEmpty()) {
             Text(d.text, style = MaterialTheme.typography.bodyLarge, fontStyle = FontStyle.Italic, color = cs.onSurfaceVariant)
@@ -563,17 +628,6 @@ private fun AudioBar(p: PlaybackState, onPlayback: (PlaybackCommand) -> Unit) {
 private val TIGHT = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp)
 
 private fun clock(ms: Long): String = "%d:%02d".format(Locale.US, ms / 60_000, (ms / 1000) % 60)
-
-/** How far the worker moved while recording, to help place the report; never how fast (it isn't a speed check). */
-@Composable
-private fun ContextStrip(meters: Double) {
-    if (meters < 15) return
-    Text(
-        stringResource(R.string.review_moved, GeometryView.distance(meters)),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
 
 @Composable
 private fun ActionBar(
