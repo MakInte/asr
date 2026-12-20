@@ -186,6 +186,9 @@ def seed_core_entities(pg, org, kc_sub):
         q("INSERT INTO app.retention_run (org_id, id, data_type, days, cutoff, started_at, finished_at, deleted, held, "
           "failed, more, items_sha256, verified) VALUES (%s, %s, 'trail', 365, now(), now(), now(), 0, 0, 0, false, "
           "%s, true) RETURNING 1", f"rr_{uuid.uuid4().hex[:20]}", bytes(32))
+        # Storm drills (0036)
+        q("INSERT INTO app.drill (org_id, id, storm_event_id, scenario, scenario_sha256, cast_users, created_by) "
+          "VALUES (%s, %s, %s, '{}', %s, '{}', %s) RETURNING 1", f"drl_{uuid.uuid4().hex[:20]}", storm, bytes(32), user)
 
 
 @pytest.fixture
