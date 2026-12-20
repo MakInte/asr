@@ -45,6 +45,7 @@ SITE = "birdseye.lab.test"
 SUBNET, DNS_IP = "172.30.253.0/24", "172.30.253.53"
 VERSION = "lab"
 # Directories under /srv/birdseye the lab provides as host directories (the rest become named volumes).
+REALM = "http://idp:8080/auth/realms/fieldvoice/.well-known/openid-configuration"
 HOST_DIRS = {"tls", "basemap"}
 
 CANARY = """
@@ -224,6 +225,18 @@ class Lab:
             time.sleep(5)
         raise RuntimeError(f"{service} not healthy after {timeout:.0f} s:\n" + self.compose("ps", check=False))
 
+    def wait_realm(self, timeout: float) -> float:
+        """Keycloak has no healthcheck; it is ready when the realm answers."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            try:
+                if self.py("api", URL, REALM, timeout=30) == "200":
+                    return time.monotonic() - t0
+            except RuntimeError:
+                pass
+            time.sleep(5)
+        raise RuntimeError(f"Keycloak's realm not up after {timeout:.0f} s:\n" + self.compose("ps", check=False))
+
     def ips(self) -> dict[str, str]:
         out = run("docker", "network", "inspect", f"{self.project}_default", check=False)
         if not out.strip().startswith("["):
@@ -255,7 +268,7 @@ class Lab:
             return {"status": line}
 
         def realm():
-            status = self.py("api", URL, "http://idp:8080/auth/realms/fieldvoice/.well-known/openid-configuration")
+            status = self.py("api", URL, REALM)
             assert status == "200", status
             return {"status": status}
 
@@ -322,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="where the lab's files go (Docker Desktop shares the home directory)")
     ap.add_argument("--start-timeout", type=int, default=1200)
     ap.add_argument("--keep", action="store_true", help="leave the containers and files for a look")
-    ap.add_argument("--kc-heap", default="-Xms256m -Xmx768m",
+    ap.add_argument("--kc-heap", default="-Xms128m -Xmx384m",
                     help="Keycloak heap options for a small lab host; '' keeps Keycloak's default (70%% of memory)")
     a = ap.parse_args(argv)
 
@@ -342,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"lab {lab_id}: starting the appliance on an internal network", flush=True)
         lab.compose("up", "-d", timeout=a.start_timeout)
         result["api_healthy_after_s"] = round(lab.wait_healthy("api", a.start_timeout), 1)
+        result["keycloak_ready_after_s"] = round(lab.wait_realm(a.start_timeout), 1)
         time.sleep(60)                                     # first base backup, object mirror, first scrapes
         result["checks"] = lab.exercise(canary)
         print(f"lab {lab_id}: checks {json.dumps({k: v['ok'] for k, v in result['checks'].items()})}; "
