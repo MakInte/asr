@@ -1,0 +1,91 @@
+"""The egress lab's compose changes (plan 6.7). The lab run itself is recorded in evals/egress-lab."""
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from birdseye import build, egresslab, lifecycle
+
+BACKUP = "/mnt/backup"
+
+
+def resolved_example() -> dict:
+    def bind(source, target, ro=False):
+        return {"type": "bind", "source": source, "target": target, **({"read_only": True} if ro else {})}
+    return {
+        "name": "birdseye", "x-api": {}, "networks": {"default": {"name": "birdseye_default", "ipam": {}}},
+        "volumes": {"grafana": {"name": "birdseye_grafana"}},
+        "services": {
+            "api": {"image": "fieldvoice/api:lab", "volumes": [bind("/etc/birdseye", "/etc/birdseye", True)],
+                    "networks": {"default": None}},
+            "db": {"image": "postgis", "volumes": [bind("/srv/birdseye/pg", "/var/lib/postgresql"),
+                                                   bind(BACKUP, "/backup")], "depends_on": ["x"]},
+            "objects-backup": {"image": "fieldvoice/api:lab",
+                               "volumes": [bind(BACKUP + "/objects", "/backup/objects")]},
+            "ops-exporter": {"image": "fieldvoice/api:lab",
+                             "volumes": [bind("/srv/birdseye/tls", "/tls", True), bind(BACKUP, "/backup", True)]},
+            "caddy": {"image": "caddy", "ports": [{"target": 443, "published": "443"}]},
+            "alloy": {"image": "alloy", "volumes": [bind("/var/lib/docker/containers", "/var/lib/docker/containers",
+                                                         True)]},
+        },
+    }
+
+
+def test_the_lab_blocks_the_way_out_and_routes_dns_to_the_logger(tmp_path):
+    c = egresslab.lab_config(resolved_example(), tmp_path, BACKUP, "/lab/docker-logs")
+    assert c["networks"]["default"]["internal"] is True
+    assert c["networks"]["default"]["ipam"]["config"] == [{"subnet": egresslab.SUBNET}]
+    assert "name" not in c and "x-api" not in c
+    log = c["services"]["dnslog"]
+    assert log["networks"] == {"default": {"ipv4_address": egresslab.DNS_IP}}
+    for name, svc in c["services"].items():
+        assert "ports" not in svc, name
+        if name != "dnslog":
+            assert svc["dns"] == [egresslab.DNS_IP], name
+            assert svc["depends_on"]["dnslog"]["condition"] == "service_started", name
+    mounts = {n: {m["target"]: (m["type"], m["source"], m.get("read_only", False)) for m in s.get("volumes", [])}
+              for n, s in c["services"].items()}
+    assert mounts["api"]["/etc/birdseye"] == ("bind", str(tmp_path / "etc"), True)
+    assert mounts["db"]["/var/lib/postgresql"] == ("volume", "srv-pg", False)
+    assert mounts["db"]["/backup"] == ("volume", "backup", False)
+    assert mounts["objects-backup"] == {"/backup": ("volume", "backup", False)}   # same subdirectory, one disk
+    assert mounts["ops-exporter"]["/backup"] == ("volume", "backup", True)
+    assert mounts["ops-exporter"]["/tls"] == ("bind", str(tmp_path / "srv" / "tls"), True)
+    assert mounts["alloy"]["/var/lib/docker/containers"][1] == "/lab/docker-logs"
+    assert {"srv-pg", "backup", "grafana"} <= set(c["volumes"])
+
+
+def test_only_the_canary_and_the_site_are_not_failures():
+    lines = [{"name": "canary-abc.egress-lab.invalid", "client": "172.30.253.5"},
+             {"name": egresslab.SITE, "client": "172.30.253.6"},
+             {"name": "auth." + egresslab.SITE, "client": "172.30.253.6"},
+             {"name": "grafana.com", "client": "172.30.253.7", "type": "A"},
+             {"error": "unparsable query", "client": "172.30.253.8"}]
+    out = egresslab.outside_lookups(lines, "canary-abc.egress-lab.invalid", {"172.30.253.7": "grafana"})
+    assert [(e.get("name"), e["service"]) for e in out] == [("grafana.com", "grafana"), (None, "?")]
+
+
+def test_the_real_appliance_compose_file_gets_no_host_paths_or_ports(tmp_path):
+    """Resolves deploy/appliance as the bundle ships it, the way the lab does."""
+    if not shutil.which("docker"):
+        pytest.skip("no docker")
+    stage = tmp_path / "compose"
+    build.stage_compose(egresslab.REPO, stage)
+    backup = str(tmp_path / "backup-disk")
+    env = {**lifecycle.new_env(egresslab.SITE, backup, "lab:" + "0" * 64), "BIRDSEYE_VERSION": "lab"}
+    (tmp_path / "env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
+    r = subprocess.run(["docker", "compose", "-f", str(stage / "docker-compose.yml"), "--env-file",
+                        str(tmp_path / "env"), "config", "--format", "json"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    c = egresslab.lab_config(json.loads(r.stdout), tmp_path, backup, str(tmp_path / "logs"))
+    wanted = {"api", "worker", "db", "idp", "caddy", "prometheus", "grafana", "loki", "alloy", "dnslog"}
+    assert wanted <= set(c["services"])
+    for name, svc in c["services"].items():
+        assert "ports" not in svc, name
+        for m in svc.get("volumes", []):
+            if m["type"] == "bind":
+                assert not m["source"].startswith(("/etc/birdseye", "/srv/birdseye", "/var/lib/docker")), (name, m)
+                assert not m["source"].startswith(backup), (name, m)
