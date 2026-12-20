@@ -23,14 +23,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -69,7 +67,6 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.review.DraftPreview
@@ -100,7 +97,7 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.PriorityHigh
-import androidx.compose.material.icons.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.FilledTonalButton
@@ -676,13 +673,34 @@ private fun ActionBar(
     onDiscard: () -> Unit,
     onUndo: () -> Unit,
 ) {
-    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val cs = MaterialTheme.colorScheme
+    Surface(color = cs.surfaceContainerLowest, shadowElevation = 8.dp) {
+        Column(Modifier.fillMaxWidth().padding(FieldSpacing.page), verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
             if (discardPending) {
-                Text(stringResource(R.string.review_discarding), style = MaterialTheme.typography.titleMedium)
-                LinearProgressIndicator(progress = discardLeft, modifier = Modifier.fillMaxWidth())
-                Button(onClick = onUndo, modifier = Modifier.fillMaxWidth().height(PRIMARY_TARGET).testTag(ReviewTags.UNDO)) {
-                    Text(stringResource(R.string.review_undo), style = MaterialTheme.typography.titleMedium)
+                // The design's snackbar: dark panel, the undo window draining under the words.
+                Surface(shape = MaterialTheme.shapes.large, color = cs.inverseSurface, contentColor = cs.inverseOnSurface) {
+                    Column(Modifier.fillMaxWidth().padding(FieldSpacing.lg), verticalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+                            Icon(Icons.Outlined.Delete, null, Modifier.size(20.dp))
+                            Text(stringResource(R.string.review_discarding), style = MaterialTheme.typography.titleMedium)
+                        }
+                        LinearProgressIndicator(
+                            progress = discardLeft,
+                            modifier = Modifier.fillMaxWidth(),
+                            color = cs.inversePrimary,
+                            trackColor = cs.inverseOnSurface.copy(alpha = 0.25f),
+                            drawStopIndicator = {},
+                        )
+                        Button(
+                            onClick = onUndo,
+                            colors = ButtonDefaults.buttonColors(containerColor = cs.inversePrimary, contentColor = cs.inverseSurface),
+                            modifier = Modifier.fillMaxWidth().height(PRIMARY_TARGET).testTag(ReviewTags.UNDO),
+                        ) {
+                            Icon(Icons.AutoMirrored.Outlined.Undo, null)
+                            Spacer(Modifier.width(FieldSpacing.sm))
+                            Text(stringResource(R.string.review_undo), style = MaterialTheme.typography.titleMedium)
+                        }
+                    }
                 }
                 return@Column
             }
@@ -693,32 +711,44 @@ private fun ActionBar(
                 Text(
                     stringResource(R.string.review_hold_hint),
                     style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().testTag(ReviewTags.HOLD_HINT),
                     textAlign = TextAlign.Center,
                 )
             } else {
                 Button(onClick = { onConfirm(false) }, modifier = Modifier.fillMaxWidth().height(PRIMARY_TARGET).testTag(ReviewTags.CONFIRM)) {
+                    Icon(Icons.Outlined.CheckCircle, null)
+                    Spacer(Modifier.width(FieldSpacing.sm))
                     Text(confirm, style = MaterialTheme.typography.titleMedium)
                 }
             }
             val discard: @Composable (Modifier) -> Unit = { m ->
-                OutlinedButton(onClick = onDiscard, modifier = m.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.DISCARD)) {
+                FilledTonalButton(
+                    onClick = onDiscard,
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = cs.surfaceContainerHigh, contentColor = cs.error),
+                    modifier = m.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.DISCARD),
+                ) {
+                    Icon(Icons.Outlined.Delete, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(FieldSpacing.sm))
                     Text(stringResource(R.string.review_discard), textAlign = TextAlign.Center)
                 }
             }
             val escalate: @Composable (Modifier) -> Unit = { m ->
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = { onConfirm(true) },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = m.heightIn(min = SECONDARY_TARGET).testTag(ReviewTags.ESCALATE),
-                ) { Text(stringResource(R.string.review_escalate), textAlign = TextAlign.Center) }
+                ) {
+                    Icon(Icons.Outlined.Campaign, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(FieldSpacing.sm))
+                    Text(stringResource(R.string.review_escalate), textAlign = TextAlign.Center)
+                }
             }
             // Side by side at normal size; stacked at large font so "Confirm and alert dispatch" shows whole.
             if (escalation && LocalDensity.current.fontScale >= STACK_FONT_SCALE) {
                 escalate(Modifier.fillMaxWidth())
                 discard(Modifier.fillMaxWidth())
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
                     discard(Modifier.weight(1f))
                     if (escalation) escalate(Modifier.weight(1f))
                 }
@@ -771,7 +801,10 @@ private fun HoldButton(label: String, modifier: Modifier, onDone: () -> Unit) {
             trackColor = cs.primary,
             drawStopIndicator = {},
         )
-        Text(label, color = cs.onPrimary, style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            Icon(Icons.Outlined.CheckCircle, null, tint = cs.onPrimary)
+            Text(label, color = cs.onPrimary, style = MaterialTheme.typography.titleMedium)
+        }
     }
 }
 
