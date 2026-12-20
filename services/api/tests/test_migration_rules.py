@@ -77,3 +77,22 @@ def test_the_rule_catches_contract_steps():
 def test_the_baseline_is_the_newest_migration_of_the_first_release_or_older():
     """Raising BASELINE past a migration would exempt it: only move it when a release is cut."""
     assert BASELINE <= max(p.name[:4] for p in VERSIONS.glob("[0-9][0-9][0-9][0-9]_*.py"))
+
+
+def test_migrate_waits_for_a_migrate_already_running(pg):
+    """Plan 6.1: an upgrade's migrate never runs alongside another; the second waits, then has nothing to do."""
+    import threading
+
+    import psycopg
+
+    from fieldvoice_api import admin
+
+    with psycopg.connect(pg["migrate"]) as holder:
+        holder.execute("SELECT pg_advisory_lock(hashtext('fieldvoice:migrate'))")
+        done = threading.Event()
+        t = threading.Thread(target=lambda: (admin.migrate(pg["migrate"]), done.set()), daemon=True)
+        t.start()
+        assert not done.wait(2), "migrate ran while another held the lock"
+        holder.execute("SELECT pg_advisory_unlock(hashtext('fieldvoice:migrate'))")
+        assert done.wait(60)
+    t.join()
