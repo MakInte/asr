@@ -82,6 +82,8 @@ def test_a_release_verifies_and_carries_what_the_appliance_needs(release, keys, 
               "compose/otel-collector.yaml", "compose/initdb/10-fieldvoice.sh", "compose/release.env",
               "keys/licence.jwks", "sbom.cdx.json", man["images"][TINY]["file"]):
         assert (root / f).is_file(), f
+    for f in ("compose/initdb/20-backup.sh", "compose/backup/archive-wal.sh", "compose/backup/restore-db.sh"):
+        assert (root / f).stat().st_mode & 0o100, f   # still executable once unpacked
     realm = json.loads((root / "compose/keycloak/realm-fieldvoice.json").read_text())
     assert {u["username"] for u in realm["users"]} == {"service-account-fieldvoice-guests"}
     assert "fieldvoice-dev-cli" not in {c["clientId"] for c in realm["clients"]} and realm["organizations"] == []

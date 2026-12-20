@@ -73,6 +73,8 @@ def stage_compose(repo: Path, out: Path) -> None:
     _copy(d / "otel-collector.yaml", out / "otel-collector.yaml")
     for f in sorted((d / "initdb").iterdir()):
         _copy(f, out / "initdb" / f.name)
+    for f in sorted((d / "appliance" / "backup").iterdir()):
+        _copy(f, out / "backup" / f.name)
     _copy(repo / "services" / "api" / "sql" / "bootstrap.sql", out / "bootstrap.sql")
     realm = json.loads((d / "keycloak" / "realm-fieldvoice.json").read_text())
     (out / "keycloak").mkdir(parents=True, exist_ok=True)
