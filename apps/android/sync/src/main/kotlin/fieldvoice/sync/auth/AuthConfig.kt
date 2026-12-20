@@ -39,8 +39,8 @@ data class OidcEndpoints(
 }
 
 /**
- * Where the phone signs in and which API it talks to. For the dev stack (`deploy/`) both come from one
- * public origin: issuer `<origin>/auth/realms/fieldvoice`, API `<origin>/api/v1/`.
+ * Where the phone signs in and which API it talks to. On an appliance and on the dev stack (`deploy/`) both
+ * come from one public origin: issuer `<origin>/auth/realms/fieldvoice`, API `<origin>/api/v1/`.
  */
 data class AuthConfig(
     val issuer: HttpUrl,
@@ -53,9 +53,11 @@ data class AuthConfig(
         /** Registered on the realm's `fieldvoice-android` client and on AppAuth's redirect activity (app manifest). */
         const val REDIRECT_URI = "fieldvoice://oauth2redirect"
 
-        fun forDevStack(publicOrigin: String): AuthConfig {
-            val origin = publicOrigin.trimEnd('/')
-            return AuthConfig(issuer = "$origin/auth/realms/fieldvoice".toHttpUrl(), apiBaseUrl = "$origin/api/v1/".toHttpUrl())
+        fun forDevStack(publicOrigin: String): AuthConfig = forOrigin(publicOrigin.toHttpUrl())
+
+        fun forOrigin(origin: HttpUrl): AuthConfig {
+            val o = origin.toString().trimEnd('/')
+            return AuthConfig(issuer = "$o/auth/realms/fieldvoice".toHttpUrl(), apiBaseUrl = "$o/api/v1/".toHttpUrl())
         }
     }
 }
