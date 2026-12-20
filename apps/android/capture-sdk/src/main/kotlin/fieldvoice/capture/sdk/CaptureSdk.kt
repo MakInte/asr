@@ -397,7 +397,7 @@ object CaptureSdk {
         // SEC-29 / X5: the trail during a shift, only when the org's signed config turns it on.
         private val enrolled = { runCatching { config.enrolment() }.getOrNull() }
         val shiftTrailPolicy = ShiftTrailPolicy(
-            config.readClient, config.uploadTrust, identity = { enrolled()?.let { it.userId to it.deviceId } },
+            config.readClient, config.uploadTrust, deviceId = { enrolled()?.deviceId },
             log = { config.telemetry.event("shift_trail", mapOf("detail" to it)) },
         )
         val shiftTrail = ShiftTrailUploader(

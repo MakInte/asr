@@ -13,15 +13,18 @@ import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The org's verified `shift_trail_upload` (SEC-29, X5): whether the trail goes to the server during a shift,
- * not only with reports. Off until a `getConfig` answer verified by the pinned receipt key, for this user and
- * device, says on; off again when a later one says off or the server refuses a shift batch. Not stored: each
- * process asks again, and until it has an answer nothing leaves the phone.
+ * not only with reports. Off until a `getConfig` answer verified by the pinned receipt key, for this device,
+ * says on; off again when a later one says off or the server refuses a shift batch. Not stored: each process
+ * asks again, and until it has an answer nothing leaves the phone.
+ *
+ * The answer is bound to the device, not the user: the server resolves `device_id` from the DPoP key, while
+ * its `user_id` is the server's own user id, not the sign-in subject the phone knows.
  */
 class ShiftTrailPolicy(
     private val read: () -> ReadClient?,
     private val trust: () -> UploadTrust?,
-    /** The enrolled user and device, or null before enrolment. */
-    private val identity: () -> Pair<String, String>?,
+    /** The enrolled device, or null before enrolment. */
+    private val deviceId: () -> String?,
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val log: (String) -> Unit = {},
 ) {
@@ -36,7 +39,7 @@ class ShiftTrailPolicy(
         if (!force && last != null && nowMs() - last < REFRESH_MS) return
         val client = read() ?: return
         val signer = trust() ?: return
-        val (userId, deviceId) = identity() ?: return
+        val device = deviceId() ?: return
         when (val r = client.getConfig()) {
             is ApiResult.Ok -> {
                 checkedMs = nowMs()
@@ -45,12 +48,9 @@ class ShiftTrailPolicy(
                     is ConfigVerdict.Verified -> {
                         val c = v.config
                         val on = c.settings["shift_trail_upload"]?.jsonPrimitive?.booleanOrNull == true
-                        enabled = when {
-                            c.userId != userId || (c.deviceId != null && c.deviceId != deviceId) -> {
-                                log("config is for ${c.userId}/${c.deviceId}, not this device"); false
-                            }
-                            else -> on
-                        }
+                        enabled = if (c.deviceId != device) {
+                            log("config is for device ${c.deviceId}, not this one"); false
+                        } else on
                     }
                 }
             }

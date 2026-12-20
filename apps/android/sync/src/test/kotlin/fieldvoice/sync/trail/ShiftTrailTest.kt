@@ -51,7 +51,7 @@ class ShiftTrailTest {
 
     private val read = ReadClient(server.url("/api/v1/"), http) { "read-token" }
     private val upload = UploadClient(server.url("/api/v1/"), http) { "upload-token" }
-    private val policy = ShiftTrailPolicy({ read }, { TestTrust.phone() }, { USER to DEVICE }, { now })
+    private val policy = ShiftTrailPolicy({ read }, { TestTrust.phone() }, { DEVICE }, { now })
     private val points = mutableListOf<TrailPoint>()
     private val uploader = ShiftTrailUploader({ upload }, { DEVICE }, policy, { points.toList() }, { "batch-${ids++}" })
 
@@ -66,10 +66,18 @@ class ShiftTrailTest {
         assertEquals(ShiftTrailUploader.Outcome.Sent(1), uploader.tick())
     }
 
-    @Test fun `a config signed by another key, for another device, or saying off leaves it off`() {
+    @Test fun `bound to the device, the server's user id need not be the sign-in subject`() {
+        config = { configResponse(TestTrust.orgKey, on = true, user = "01a29461-0072-7668-80f3-54cfb818d2ba") }
+        policy.refresh()
+        assertTrue(policy.enabled)
+    }
+
+    @Test fun `a config signed by another key, for another or no device, or saying off leaves it off`() {
         config = { configResponse(OrgKeyFixture(), on = true) }
         policy.refresh(); assertFalse(policy.enabled)
         config = { configResponse(TestTrust.orgKey, on = true, device = "dev-other") }
+        policy.refresh(force = true); assertFalse(policy.enabled)
+        config = { configResponse(TestTrust.orgKey, on = true, device = null) }
         policy.refresh(force = true); assertFalse(policy.enabled)
         config = { configResponse(TestTrust.orgKey, on = false) }
         policy.refresh(force = true); assertFalse(policy.enabled)
@@ -117,9 +125,9 @@ class ShiftTrailTest {
     private fun receipt(r: RecordedRequest) =
         """{"status":"stored","batch_id":"${r.url.encodedPath.substringAfterLast('/')}","points":1}"""
 
-    private fun configResponse(key: OrgKeyFixture, on: Boolean, device: String = DEVICE): MockResponse {
+    private fun configResponse(key: OrgKeyFixture, on: Boolean, device: String? = DEVICE, user: String = USER): MockResponse {
         val payload = buildJsonObject {
-            put("org_id", "org-test"); put("user_id", USER); put("device_id", device); put("issued_at", "2026-12-20T00:00:00Z")
+            put("org_id", "org-test"); put("user_id", user); put("device_id", device); put("issued_at", "2026-12-20T00:00:00Z")
             putJsonObject("settings") { put("shift_trail_upload", on); put("trail_interval_s", 30) }
         }
         val body = buildJsonObject {
