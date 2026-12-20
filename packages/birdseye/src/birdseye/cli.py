@@ -1,0 +1,117 @@
+"""birdseye: install and run the Birdseye appliance on the utility's own server (plan 6.1). Nothing it does
+reaches outside the server: releases come as signed files, never from a registry.
+
+  birdseye install BUNDLE.tar --site HOST --backup-dir DIR --apps PKG:SHA256[,…]
+                                    first install: check and unpack the bundle, write birdseye.env with fresh
+                                    secrets, load the images, start, health check
+  birdseye upgrade BUNDLE.tar       check, load, snapshot, migrate, swap, health check, roll back on failure
+  birdseye rollback                 back to the release before the running one
+  birdseye backup now|status        a base backup and object mirror pass now; or how old the backups are
+  birdseye restore [--backup NAME] [--target-time 'YYYY-MM-DD HH:MM:SS+00']
+                                    put the database and objects back from the backup disk
+  birdseye preflight [--fix]        check the host, the install, TLS, backups, LEAKPROOF and the licence
+  birdseye support-bundle OUT.zip [--since 72h] [--yes]
+                                    logs, metrics and versions with secrets and personal data stripped;
+                                    shows the contents before it writes the file
+  birdseye licence [status]         the licence state
+  birdseye licence install FILE     check a licence file and install it
+  birdseye version                  the running release
+
+BIRDSEYE_ROOT (default /) moves every path, for tests.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from . import lifecycle, ops
+from .host import Docker, Layout, OpError
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="birdseye", description=__doc__.split("\n\n")[0],
+                                formatter_class=argparse.RawDescriptionHelpFormatter,
+                                epilog=__doc__.split("\n\n", 1)[1])
+    sub = p.add_subparsers(dest="cmd", required=True)
+    i = sub.add_parser("install")
+    i.add_argument("bundle", type=Path)
+    i.add_argument("--site", required=True, help="the host name (or IP) phones and browsers use")
+    i.add_argument("--backup-dir", required=True, help="a second disk or NAS mount, not the /srv/birdseye disk")
+    i.add_argument("--apps", required=True, help="the phone apps' package:signing-cert-sha256 list")
+    u = sub.add_parser("upgrade")
+    u.add_argument("bundle", type=Path)
+    sub.add_parser("rollback")
+    b = sub.add_parser("backup")
+    b.add_argument("what", choices=["now", "status"])
+    r = sub.add_parser("restore")
+    r.add_argument("--backup", default="latest")
+    r.add_argument("--target-time")
+    f = sub.add_parser("preflight")
+    f.add_argument("--fix", action="store_true", help="re-apply LEAKPROOF on geography_overlaps")
+    s = sub.add_parser("support-bundle")
+    s.add_argument("out", type=Path)
+    s.add_argument("--since", default="72h")
+    s.add_argument("--yes", action="store_true")
+    lc = sub.add_parser("licence")
+    lc.add_argument("action", nargs="?", default="status", choices=["status", "install"])
+    lc.add_argument("file", nargs="?", type=Path)
+    sub.add_parser("version")
+    return p
+
+
+def run(argv: list[str], layout: Layout, docker: Docker, ask=input) -> int:
+    a = parser().parse_args(argv)
+    if a.cmd == "install":
+        lifecycle.install(layout, docker, a.bundle, site=a.site, backup_dir=a.backup_dir, apps=a.apps)
+    elif a.cmd == "upgrade":
+        lifecycle.upgrade(layout, docker, a.bundle)
+    elif a.cmd == "rollback":
+        if not layout.previous.is_symlink():
+            raise OpError("no earlier release to roll back to")
+        lifecycle.rollback(layout, docker, layout.previous.resolve())
+    elif a.cmd == "backup":
+        c = ops.running(layout, docker)
+        if a.what == "now":
+            ops.backup_now(c)
+        else:
+            text, code = ops.report(ops.backup_status(layout, c))
+            print(text.rsplit("\n", 1)[0])
+            return code
+    elif a.cmd == "restore":
+        ops.restore(layout, docker, backup=a.backup, target_time=a.target_time, ask=ask)
+    elif a.cmd == "preflight":
+        text, code = ops.report(ops.preflight(layout, docker, fix=a.fix))
+        print(text)
+        return code
+    elif a.cmd == "support-bundle":
+        ops.support_bundle(layout, docker, a.out, since=a.since, yes=a.yes)
+    elif a.cmd == "licence":
+        if a.action == "install":
+            if not a.file:
+                raise OpError("birdseye licence install FILE")
+            ops.licence_install(layout, docker, a.file)
+        else:
+            chk = ops.licence_check(ops.running(layout, docker))
+            print(chk.detail)
+    elif a.cmd == "version":
+        prev = layout.previous / "manifest.json"
+        previous = json.loads(prev.read_text())["version"] if layout.previous.is_symlink() else None
+        print(json.dumps({"installed": layout.installed_version(), "previous": previous}))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    layout = Layout(Path(os.environ.get("BIRDSEYE_ROOT", "/")))
+    try:
+        return run(sys.argv[1:] if argv is None else argv, layout, Docker())
+    except OpError as e:
+        print(f"birdseye: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

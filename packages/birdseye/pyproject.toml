@@ -7,7 +7,9 @@ requires-python = ">=3.11"
 dependencies = ["cryptography>=44"]
 
 [project.scripts]
+birdseye = "birdseye.cli:main"
 birdseye-release = "birdseye.build:main"
+birdseye-restore-drill = "birdseye.restoredrill:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pyyaml>=6"]
