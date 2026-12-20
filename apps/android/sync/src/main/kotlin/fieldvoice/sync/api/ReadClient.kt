@@ -62,6 +62,14 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         started = started,
     )
 
+    /** The effective settings, signed with the org's receipt key (plan 0.6); verify before use. */
+    @ApiOperation("getConfig")
+    fun getConfig(): ApiResult<EffectiveConfig> = core.exchange(
+        { url(core.url("config")).get() },
+        { it },
+        { ApiResult.Ok(core.decode(it, EffectiveConfig.serializer()), it.code) },
+    )
+
     @ApiOperation("getSession")
     fun getSession(sid: String): ApiResult<ServerSession> = core.exchange(
         { url(core.url("sessions", sid)).get() },

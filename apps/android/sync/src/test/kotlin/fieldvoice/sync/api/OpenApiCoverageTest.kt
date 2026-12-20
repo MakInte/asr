@@ -63,6 +63,8 @@ class OpenApiCoverageTest {
             "putDraft", "discardSession", "finalizeSession", "getSessionResult",
             // Device registration (T2.5, T5.3), the location trail, the FCM token (T4.2).
             "getAttestationChallenge", "registerDevice", "putTrailBatch", "streamDeviceEvents",
+            // The effective settings, signed (plan 0.6): shift_trail_upload (SEC-29).
+            "getConfig",
             // Review (T4.3), phone metrics (T5.18), "Report a problem" (T6.21), the fault map (T6.6).
             "confirmReport", "reviseReport", "postMetrics", "postSupportTicket", "listSupportTickets",
             "createHazardFlag", "listHazardFlags", "getHazardFlag", "transitionHazardFlag",

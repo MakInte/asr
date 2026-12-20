@@ -43,6 +43,10 @@ class OrgKeyFixture {
     fun signReceipt(payload: JsonElement): String =
         Jose.sign(header(DeviceUploadTrust.RECEIPT_TYP), Jcs.canonicalize(payload), false) { es256(pair, it) }
 
+    /** The API's effective config (`config.get_config`): the payload signed as `fv-config-effective+jws`. */
+    fun signConfig(payload: JsonElement): String =
+        Jose.sign(header(DeviceUploadTrust.CONFIG_TYP), Jcs.canonicalize(payload), false) { es256(pair, it) }
+
     /** This key's endorsement of [next] (a rotation to [version]). */
     fun endorse(next: OrgKeyFixture, version: Int): String {
         val body = buildJsonObject {

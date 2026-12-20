@@ -7,6 +7,7 @@ import fieldvoice.core.security.DeviceKey
 import fieldvoice.core.security.SecretStore
 import fieldvoice.sync.api.FinalizeReceipt
 import fieldvoice.sync.api.ReceiptKey
+import fieldvoice.sync.api.SignedConfig
 import fieldvoice.sync.api.SignedReceipt
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.builtins.ListSerializer
@@ -25,12 +26,21 @@ import java.security.MessageDigest
  *   key this install enrolled with, so a manifest is accepted only from the phone that recorded it.
  * - [verifyReceipt]: the finalize receipt must be signed by the org key pinned at enrolment, or by a key
  *   the pinned one endorsed (a rotation); any other signer is rejected. Only the signed payload counts.
+ * - [verifyConfig]: the effective settings (`getConfig`) are signed the same way; only a verified payload
+ *   turns anything on.
  */
 interface UploadTrust {
     /** A detached ES256 JWS (RFC 7515 Appendix F) over [manifest]'s RFC 8785 bytes as the API receives them. */
     fun signManifest(manifest: SessionManifest): String
 
     fun verifyReceipt(receipt: FinalizeReceipt): ReceiptVerdict
+
+    fun verifyConfig(jws: String): ConfigVerdict = ConfigVerdict.Rejected("config verification not supported")
+}
+
+sealed interface ConfigVerdict {
+    data class Verified(val config: SignedConfig) : ConfigVerdict
+    data class Rejected(val reason: String) : ConfigVerdict
 }
 
 sealed interface ReceiptVerdict {
@@ -142,8 +152,22 @@ class DeviceUploadTrust(private val key: DeviceKey, private val pins: ReceiptKey
         }
     }
 
+    /** Signed by a pinned receipt key (a rotation is learned from receipts, which carry the endorsements). */
+    override fun verifyConfig(jws: String): ConfigVerdict = try {
+        val kid = Jose.header(jws)["kid"]?.jsonPrimitive?.contentOrNull ?: throw JoseException("no kid")
+        val payload = Jose.verify(jws, pins.resolve(kid, emptyList()).jwk, CONFIG_TYP)
+        ConfigVerdict.Verified(json.decodeFromString(SignedConfig.serializer(), payload.decodeToString()))
+    } catch (e: JoseException) {
+        ConfigVerdict.Rejected("config signature: ${e.message}")
+    } catch (e: IOException) {
+        ConfigVerdict.Rejected("pinned keys unreadable: ${e.message}")
+    } catch (e: IllegalArgumentException) {
+        ConfigVerdict.Rejected("config payload: ${e.message}")
+    }
+
     companion object {
         const val MANIFEST_TYP = "fv-manifest+jws"
+        const val CONFIG_TYP = "fv-config-effective+jws"
         const val RECEIPT_TYP = "fv-receipt+jws"
         const val ENDORSEMENT_TYP = "fv-receipt-key+jws"
         const val UPLOAD_KEY_TYP = "fv-upload-key+jws"

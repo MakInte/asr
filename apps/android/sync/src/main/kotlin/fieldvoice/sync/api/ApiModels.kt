@@ -92,6 +92,31 @@ data class TrailReceipt(val status: ReceiptStatus, val batchId: String, val poin
 @Serializable data class ChunkDigest(val seq: Int, val sha256: String)
 
 /**
+ * `getConfig` (plan 0.6): the caller's effective settings. Only [jws] counts on the phone: it is checked
+ * against the pinned receipt key ([fieldvoice.sync.trust.UploadTrust.verifyConfig]) and its payload used.
+ */
+@Serializable
+data class EffectiveConfig(
+    val orgId: String,
+    val userId: String,
+    val deviceId: String? = null,
+    val issuedAt: String,
+    val settings: JsonObject,
+    val sources: JsonObject? = null,
+    val jws: String,
+)
+
+/** The signed payload of [EffectiveConfig.jws] (typ `fv-config-effective+jws`). */
+@Serializable
+data class SignedConfig(
+    val orgId: String,
+    val userId: String,
+    val deviceId: String? = null,
+    val issuedAt: String,
+    val settings: JsonObject,
+)
+
+/**
  * The sealed manifest, its signature by the device key (T5.4: a detached ES256 JWS over the manifest's JCS
  * bytes, [fieldvoice.sync.trust.UploadTrust.signManifest]); the expected chunk set is `manifest.audio.chunks`.
  */
