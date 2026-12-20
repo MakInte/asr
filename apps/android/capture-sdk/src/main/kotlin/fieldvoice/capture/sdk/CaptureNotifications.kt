@@ -53,12 +53,16 @@ internal class CaptureNotifications(private val context: Context) {
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setDeleteIntent(action(CaptureIntents.ACTION_NOTIFICATION_DISMISSED))
+            .setColor(context.getColor(R.color.fv_notif_accent))
         openApp()?.let(b::setContentIntent)
         if (compact) {
             val title = when (model.state) {
                 is CaptureState.Recording, is CaptureState.Closing -> R.string.fv_notif_recording
                 is CaptureState.Paused -> R.string.fv_notif_paused
                 else -> R.string.fv_notif_shift_on
+            }
+            if (title == R.string.fv_notif_recording) {
+                b.setSmallIcon(R.drawable.fv_ic_recording).setColor(context.getColor(R.color.fv_notif_recording))
             }
             return b.setContentTitle(context.getString(title)).setShowWhen(false)
                 .addAction(0, context.getString(R.string.fv_action_stop_shift), action(CaptureIntents.ACTION_STOP_SHIFT))
@@ -72,6 +76,8 @@ internal class CaptureNotifications(private val context: Context) {
         when {
             recording != null -> {
                 b.setContentTitle(context.getString(R.string.fv_notif_recording))
+                    .setSmallIcon(R.drawable.fv_ic_recording)
+                    .setColor(context.getColor(R.color.fv_notif_recording))
                     // F10: an activity "actively in progress, with a distinct start and end". Ongoing, titled,
                     // not colorized, no RemoteViews, channel LOW (not MIN): promotable. The system ignores
                     // the request without POST_PROMOTED_NOTIFICATIONS or when the user turned it off.
