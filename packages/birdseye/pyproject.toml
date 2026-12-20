@@ -10,6 +10,7 @@ dependencies = ["cryptography>=44"]
 birdseye = "birdseye.cli:main"
 birdseye-release = "birdseye.build:main"
 birdseye-restore-drill = "birdseye.restoredrill:main"
+birdseye-egress-lab = "birdseye.egresslab:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "pyyaml>=6"]
