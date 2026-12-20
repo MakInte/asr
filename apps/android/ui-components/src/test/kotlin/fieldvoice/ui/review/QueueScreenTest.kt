@@ -75,10 +75,14 @@ class QueueScreenTest {
         compose.onAllNodes(hasTestTag(QueueTags.DRAFT + "s2"), useUnmergedTree = true).assertCountEquals(0)
     }
 
+    // Tall enough that the lazy list composes every row: the design's cards are taller than the old rows.
+    @Config(qualifiers = "w400dp-h2400dp-mdpi")
     @Test fun `each row says its step in words and names untitled reports by time`() {
         show()
-        compose.onNodeWithTag(QueueTags.STAGE + "s1", useUnmergedTree = true).assertTextEquals("Step 1 of 5 · Uploading")
+        compose.onNodeWithTag(QueueTags.STAGE + "s1", useUnmergedTree = true).assertTextEquals("Uploading")
+        compose.onNodeWithTag(QueueTags.STEP + "s1", useUnmergedTree = true).assertTextEquals("Step 1 of 5")
         compose.onNodeWithTag(QueueTags.STAGE + "s7", useUnmergedTree = true).assertTextEquals("Nothing to report found")
+        compose.onAllNodes(hasTestTag(QueueTags.STEP + "s7"), useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText("Report from", substring = true).assertCountEquals(2)
         compose.onAllNodesWithText("●", substring = true).assertCountEquals(0)
     }
