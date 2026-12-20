@@ -2,27 +2,42 @@ package fieldvoice.app.fieldcrew.auth
 
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fieldvoice.app.fieldcrew.R
 import fieldvoice.sync.auth.AuthState
+import fieldvoice.ui.components.BadgeTone
+import fieldvoice.ui.components.BannerTone
+import fieldvoice.ui.components.FieldBanner
+import fieldvoice.ui.components.FieldCard
+import fieldvoice.ui.components.FieldSpacing
+import fieldvoice.ui.components.StatusBadge
 
 sealed interface SignInUi {
     data object Idle : SignInUi
@@ -34,6 +49,7 @@ sealed interface SignInUi {
 /**
  * The sign-in screen: one button; the browser does the rest. [server] names the appliance; [onChangeServer]
  * is null when the server can't change here (set by the device manager, or the phone is registered).
+ * [expired] says the last sign-in ran out (a banner explains recordings are kept). Step 2 of the setup.
  */
 @Composable
 fun SignInScreen(
@@ -44,54 +60,95 @@ fun SignInScreen(
     onChangeServer: (() -> Unit)?,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    expired: Boolean = false,
 ) {
-    Surface(modifier.fillMaxSize()) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Text(stringResource(R.string.auth_title), style = MaterialTheme.typography.headlineSmall)
-            Text(stringResource(R.string.auth_explainer), style = MaterialTheme.typography.bodyMedium)
-            Text(stringResource(R.string.connect_server, server), style = MaterialTheme.typography.bodyMedium)
-            if (managed) Text(stringResource(R.string.connect_managed), style = MaterialTheme.typography.bodySmall)
-            when (state) {
-                SignInUi.Working, SignInUi.Done -> CircularProgressIndicator()
-                is SignInUi.Failed -> Text(state.message, color = MaterialTheme.colorScheme.error)
-                SignInUi.Idle -> Unit
-            }
-            val enabled = state == SignInUi.Idle || (state is SignInUi.Failed && state.canRetry)
-            Button(onClick = onSignIn, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+    val enabled = state == SignInUi.Idle || (state is SignInUi.Failed && state.canRetry)
+    val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    SetupPage(
+        step = stringResource(R.string.connect_step_2),
+        title = stringResource(R.string.auth_title),
+        explainer = stringResource(R.string.auth_explainer),
+        modifier = modifier,
+        actions = {
+            Button(onClick = onSignIn, enabled = enabled, modifier = button) {
+                Icon(Icons.Outlined.OpenInBrowser, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(FieldSpacing.sm))
                 Text(stringResource(R.string.auth_sign_in))
             }
             onChangeServer?.let {
-                OutlinedButton(onClick = it, enabled = state !is SignInUi.Working, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(onClick = it, enabled = state !is SignInUi.Working, modifier = button) {
                     Text(stringResource(R.string.connect_change))
                 }
             }
-            OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.auth_not_now)) }
+            OutlinedButton(onClick = onClose, modifier = button) { Text(stringResource(R.string.auth_not_now)) }
+        },
+    ) {
+        if (expired) {
+            FieldBanner(
+                title = stringResource(R.string.auth_expired_title),
+                body = stringResource(R.string.auth_sign_in_again_text),
+                icon = Icons.Outlined.Schedule,
+            )
+        }
+        FieldCard {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                ServerLine(server, Modifier.weight(1f))
+                // The server was checked (and its certificate pinned if need be) before it was saved.
+                StatusBadge(stringResource(R.string.connect_verified), BadgeTone.Success, icon = Icons.Outlined.Verified)
+            }
+            if (managed) {
+                Text(stringResource(R.string.connect_managed), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            }
+            Text(stringResource(R.string.auth_skip_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        when (state) {
+            SignInUi.Working, SignInUi.Done -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.auth_working), style = MaterialTheme.typography.bodyMedium)
+            }
+            is SignInUi.Failed -> FieldBanner(title = state.message, icon = Icons.Outlined.ErrorOutline)
+            SignInUi.Idle -> Unit
         }
     }
 }
 
 /**
- * A "Sign in" prompt for the app's own screen, shown while the phone holds no usable credentials or isn't
+ * A sign-in banner for the app's own screen, shown while the phone holds no usable credentials or isn't
  * registered yet. Recording never waits for it. [refreshKey] re-reads the registration (e.g. on resume).
  */
 @Composable
 fun SignInPrompt(refreshKey: Any?, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val open = { context.startActivity(Intent(context, SignInActivity::class.java)) }
     val graph = remember(refreshKey) { AuthGraph.get(context) }
     if (graph == null) {
-        Button(
-            onClick = { context.startActivity(Intent(context, SignInActivity::class.java)) },
-            modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
-        ) { Text(stringResource(R.string.connect_first)) }
+        FieldBanner(
+            title = stringResource(R.string.connect_prompt_title),
+            body = stringResource(R.string.connect_prompt_body),
+            icon = Icons.Outlined.CloudOff,
+            tone = BannerTone.Attention,
+            modifier = modifier,
+            action = { PromptButton(stringResource(R.string.connect_first), open) },
+        )
         return
     }
     val state by graph.auth.state.collectAsState()
     val enrolled = remember(state, refreshKey) { graph.enrolment.deviceId() != null }
     val needed = state !is AuthState.SignedIn || !enrolled
     if (!needed) return
-    val text = if (state is AuthState.SignInRequired) R.string.auth_sign_in_again else R.string.auth_sign_in
-    Button(
-        onClick = { context.startActivity(Intent(context, SignInActivity::class.java)) },
-        modifier = modifier.fillMaxWidth().heightIn(min = 56.dp),
-    ) { Text(stringResource(text)) }
+    val again = state is AuthState.SignInRequired
+    FieldBanner(
+        title = stringResource(if (again) R.string.auth_expired_title else R.string.auth_prompt_title),
+        body = stringResource(if (again) R.string.auth_sign_in_again_text else R.string.auth_prompt_body),
+        icon = if (again) Icons.Outlined.Schedule else Icons.AutoMirrored.Outlined.Login,
+        tone = if (again) BannerTone.Error else BannerTone.Attention,
+        modifier = modifier,
+        action = { PromptButton(stringResource(if (again) R.string.auth_sign_in_again else R.string.auth_sign_in), open) },
+    )
+}
+
+/** The banner's button: 56 dp tall so a glove hits it. */
+@Composable
+private fun PromptButton(label: String, onClick: () -> Unit) {
+    Button(onClick = onClick, modifier = Modifier.heightIn(min = 56.dp)) { Text(label) }
 }
