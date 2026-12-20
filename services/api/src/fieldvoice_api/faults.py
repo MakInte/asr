@@ -158,7 +158,8 @@ async def file_flag(conn, p: Principal, *, hazard_type: str, severity: str, lon:
                     note: str | None, report_id: str | None, key: str | None, request_sha256: bytes,
                     request_id: str) -> dict[str, Any]:
     """Insert a `reported` fault and its first revision; audited. It joins a storm event (plan 4.7): the one
-    the filer's current crew works, or else the org's only active one; with none or several, none."""
+    the filer's current crew works, or else the org's only active real one (a drill's storm takes only its own
+    crews' faults, plan 6.8); with none or several, none."""
     row = await (await conn.execute(
         f"""INSERT INTO app.hazard_flag (org_id, hazard_type, severity, geom, note, report_id, identified_by,
                                           create_key, create_sha256, storm_event_id)
@@ -166,7 +167,7 @@ async def file_flag(conn, p: Principal, *, hazard_type: str, severity: str, lon:
               (SELECT c.storm_event_id FROM app.crew_member m JOIN app.crew c ON c.id = m.crew_id
                JOIN app.storm_event s ON s.id = c.storm_event_id
                WHERE m.user_id = %s AND m.left_at IS NULL AND s.status = 'active'),
-              (SELECT min(id) FROM app.storm_event WHERE status = 'active'
+              (SELECT min(id) FROM app.storm_event WHERE status = 'active' AND NOT exercise
                HAVING count(*) = 1))) RETURNING id""",
         (p.org_id, hazard_type, severity, lon, lat, note, report_id, p.user_id, key, request_sha256,
          p.user_id))).fetchone()
