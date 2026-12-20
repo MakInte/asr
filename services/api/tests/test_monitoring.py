@@ -66,9 +66,13 @@ def test_grafana_is_reachable_only_from_the_operations_addresses():
 
 def test_prometheus_scrapes_the_exporters_and_loads_the_alerts():
     prom = yaml.safe_load((MON / "prometheus.yml").read_text())
-    targets = {j["job_name"]: j["static_configs"][0]["targets"] for j in prom["scrape_configs"]}
+    jobs = {j["job_name"]: j for j in prom["scrape_configs"]}
+    targets = {n: j["static_configs"][0]["targets"] for n, j in jobs.items() if "static_configs" in j}
     assert targets["ops"] == ["ops-exporter:9188"] and targets["api"] == ["otel:8889"]
-    assert targets["gpu"] == ["dcgm:9400"]
+    assert jobs["gpu"]["file_sd_configs"] == [{"files": ["/prometheus/targets/gpu.json"]}]
+    assert SERVICES["prometheus"]["entrypoint"] == ["/fieldvoice/prometheus.sh"]
+    assert SERVICES["prometheus"]["environment"]["FV_GPU_METRICS"] == "${FV_GPU_METRICS:-${FV_PIPELINE:-false}}"
+    assert (MON / "prometheus.sh").stat().st_mode & 0o111
     assert SERVICES["ops-exporter"]["command"][-2:] == ["--port", "9188"]
     assert prom["rule_files"] == ["/etc/prometheus/alerts.yml"]
     mounts = SERVICES["prometheus"]["volumes"]
@@ -206,6 +210,25 @@ def test_alertmanager_refuses_settings_that_would_break_its_config():
     for env in ({"FV_ALERT_MAIL_TO": "a@b.example'"}, {"FV_SMTP_FROM": "x}"}, {"FV_SMTP_REQUIRE_TLS": "yes"}):
         r = _run(image, "/m/alertmanager.sh", entrypoint="sh", mounts={MON: "/m:ro"}, env=env)
         assert r.returncode == 1, (env, r.stdout, r.stderr)
+
+
+@pytest.mark.parametrize("gpu,code,listed", [("true", 0, [{"targets": ["dcgm:9400"]}]), ("false", 0, []),
+                                             ("", 0, []), ("yes", 1, None)])
+def test_prometheus_scrapes_the_gpu_only_when_the_ai_profile_runs(shared_tmp, gpu, code, listed):
+    """Without dcgm, a static target makes Docker ask the site's DNS for "dcgm" every scrape (plan 6.7)."""
+    tmp_path = shared_tmp
+    image = _image("prom/prometheus")
+    script = (MON / "prometheus.sh").read_text()
+    (tmp_path / "render.sh").write_text(script[:script.index("exec /bin/prometheus")] +
+                                        "cat /prometheus/targets/gpu.json\n")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data").chmod(0o777)
+    env = {"FV_GPU_METRICS": gpu} if gpu else {}
+    r = _run(image, "/w/render.sh", entrypoint="sh", mounts={tmp_path: "/w", tmp_path / "data": "/prometheus"},
+             env=env)
+    assert r.returncode == code, r.stdout + r.stderr
+    if listed is not None:
+        assert json.loads(r.stdout) == listed
 
 
 def test_alloy_accepts_its_config():

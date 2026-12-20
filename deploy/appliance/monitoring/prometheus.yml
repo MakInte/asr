@@ -17,8 +17,8 @@ scrape_configs:
   # The api's own OTLP metrics, through the collector: speech end to report, session end to end.
   - job_name: api
     static_configs: [{ targets: ["otel:8889"] }]
-  # GPU (the `ai` profile only; without it the target is simply down and nothing alerts on it).
+  # GPU, with the `ai` profile only: prometheus.sh lists dcgm when FV_GPU_METRICS is true, nothing otherwise.
   - job_name: gpu
-    static_configs: [{ targets: ["dcgm:9400"] }]
+    file_sd_configs: [{ files: ["/prometheus/targets/gpu.json"] }]   # written by prometheus.sh
   - job_name: monitoring
     static_configs: [{ targets: ["localhost:9090", "alertmanager:9093", "loki:3100"] }]

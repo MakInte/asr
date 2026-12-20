@@ -5,7 +5,7 @@ Prometheus, Loki and Grafana run on the appliance itself. Alerts go out by mail 
 | Service | What it does |
 |---|---|
 | `ops-exporter` | `fieldvoice-admin ops-exporter`: queue depth and oldest waiting job per class, STT/LLM latency (p50/p95, last hour) and real-time factor, WAL archiving, backup age, certificate expiry, licence, free disk, api health (`fieldvoice_api/opsmetrics.py`) |
-| `prometheus` | scrapes `ops-exporter`, the api's metrics through `otel`, and `dcgm` (GPU, `ai` profile); evaluates `alerts.yml`; keeps 30 days (`FV_METRICS_RETENTION`) |
+| `prometheus` | scrapes `ops-exporter`, the api's metrics through `otel`, and `dcgm` (GPU, only when `FV_GPU_METRICS` is true: `prometheus.sh` writes the target); evaluates `alerts.yml`; keeps 30 days (`FV_METRICS_RETENTION`) |
 | `alertmanager` | mails alerts (`alertmanager.sh` writes its config from the settings below) |
 | `loki` + `alloy` | the birdseye containers' logs, read from Docker's json-file logs on disk (no Docker socket), kept 30 days |
 | `grafana` | the **Birdseye operations** dashboard and log search, at `/grafana/` on the site address |
@@ -21,6 +21,7 @@ Prometheus, Loki and Grafana run on the appliance itself. Alerts go out by mail 
 | `FV_OPS_ALLOW` | `private_ranges` | addresses allowed to open `/grafana/`, space-separated CIDRs. Narrow it to the operations subnet |
 | `FV_GRAFANA_ADMIN_PASSWORD` | generated | Grafana user `admin`. `birdseye install` writes it; `birdseye upgrade` adds it to an older install |
 | `FV_METRICS_RETENTION` | `30d` | how long Prometheus keeps metrics |
+| `FV_GPU_METRICS` | `FV_PIPELINE` | `true` when the appliance runs with `--profile ai`. Prometheus scrapes `dcgm` only then; otherwise each scrape would send the name `dcgm` to the site's DNS server |
 
 ## Alerts
 

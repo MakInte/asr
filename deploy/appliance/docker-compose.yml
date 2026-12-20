@@ -317,9 +317,13 @@ services:
     image: prom/prometheus:v3.5.0
     pull_policy: never
     logging: *logging
+    entrypoint: ["/fieldvoice/prometheus.sh"]
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
               "--storage.tsdb.retention.time=${FV_METRICS_RETENTION:-30d}"]
+    environment:
+      FV_GPU_METRICS: ${FV_GPU_METRICS:-${FV_PIPELINE:-false}}
     volumes:
+      - ./monitoring/prometheus.sh:/fieldvoice/prometheus.sh:ro
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus:/prometheus
