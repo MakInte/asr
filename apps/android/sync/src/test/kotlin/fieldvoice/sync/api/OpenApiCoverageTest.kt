@@ -62,7 +62,7 @@ class OpenApiCoverageTest {
             "putSession", "cancelSession", "getSession", "putChunk", "headChunk", "putEvents", "putPartialEvents",
             "putDraft", "discardSession", "finalizeSession", "getSessionResult",
             // Device registration (T2.5, T5.3), the location trail, the FCM token (T4.2).
-            "getAttestationChallenge", "registerDevice", "putTrailBatch", "putPushToken",
+            "getAttestationChallenge", "registerDevice", "putTrailBatch", "putPushToken", "streamDeviceEvents",
             // Review (T4.3), phone metrics (T5.18), "Report a problem" (T6.21), the fault map (T6.6).
             "confirmReport", "reviseReport", "postMetrics", "postSupportTicket", "listSupportTickets",
             "createHazardFlag", "listHazardFlags", "getHazardFlag", "transitionHazardFlag",

@@ -2,6 +2,7 @@ package fieldvoice.sync.api
 
 import fieldvoice.core.model.session.FieldVoiceJson
 import kotlinx.serialization.KSerializer
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -57,13 +58,14 @@ internal class HttpCore(private val base: HttpUrl, private val http: OkHttpClien
     /**
      * Sends the request with the slot's token ([authenticated] = false: none, for the one operation that
      * needs no credential). [ok] sees only 2xx responses; everything else, including an undecodable 2xx
-     * body, goes to [fail] as an [ApiFailure].
+     * body, goes to [fail] as an [ApiFailure]. [started] gets the call before it runs (a stream cancels it to stop).
      */
     fun <R> exchange(
         build: Request.Builder.() -> Unit,
         fail: (ApiFailure) -> R,
         ok: (Response) -> R,
         authenticated: Boolean = true,
+        started: (Call) -> Unit = {},
     ): R {
         return try {
             val unsigned = Request.Builder().apply(build).build()
@@ -71,7 +73,7 @@ internal class HttpCore(private val base: HttpUrl, private val http: OkHttpClien
                 val token = tokens.bearer() ?: return fail(ApiFailure.NoCredential)
                 tokens.authorize(unsigned, token)
             }
-            http.newCall(request).execute().use { r ->
+            http.newCall(request).also(started).execute().use { r ->
                 if (!r.isSuccessful) return fail(failure(r))
                 try {
                     ok(r)

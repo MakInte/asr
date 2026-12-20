@@ -2,9 +2,11 @@ package fieldvoice.sync.api
 
 import fieldvoice.core.model.review.Report
 import fieldvoice.core.model.review.ReviewBundle
+import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.time.Duration
 
 /**
  * Operations that need the user's **read** token (12 R5). Never hand this client to code in the
@@ -14,6 +16,51 @@ import okhttp3.Request
  */
 class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
     private val core = HttpCore(baseUrl, http, readToken)
+
+    /** The event stream's own client: the server sends a heartbeat every 30 s, so a read may wait that long and more. */
+    private val streamCore = HttpCore(
+        baseUrl,
+        http.newBuilder().readTimeout(STREAM_READ_TIMEOUT).callTimeout(Duration.ZERO).build(),
+        readToken,
+    )
+
+    /**
+     * Opens the device event stream (plan 0.4; replaces FCM) and hands [onEvent] each message until the server
+     * ends the stream, the body ends, or [onEvent] returns false. [lastEventId] resumes after an event this
+     * stream sent. Messages carry no ids, names or text: `{"t":"sync","type":...}`; the client fetches over the
+     * API. [started] gets the call so another thread can cancel it (which ends this with [ApiFailure.Network]).
+     */
+    @ApiOperation("streamDeviceEvents")
+    fun streamDeviceEvents(
+        lastEventId: String?,
+        started: (Call) -> Unit = {},
+        onEvent: (SseEvent) -> Boolean,
+    ): ApiResult<StreamClosed> = streamCore.exchange(
+        {
+            url(streamCore.url("events", "device")).get()
+            header("Accept", "text/event-stream")
+            header("Cache-Control", "no-cache")
+            lastEventId?.takeIf { it.isNotBlank() }?.let { header("Last-Event-ID", it) }
+        },
+        { it },
+        { r ->
+            val type = r.body.contentType()
+            if (type == null || type.type != "text" || type.subtype != "event-stream") {
+                throw IllegalArgumentException("not an event stream: $type")
+            }
+            val reader = SseReader(r.body.source())
+            var stopped = false
+            while (true) {
+                val e = reader.next() ?: break
+                if (!onEvent(e)) {
+                    stopped = true
+                    break
+                }
+            }
+            ApiResult.Ok(StreamClosed(stopped, reader.retryMs), r.code)
+        },
+        started = started,
+    )
 
     @ApiOperation("getSession")
     fun getSession(sid: String): ApiResult<ServerSession> = core.exchange(
@@ -148,6 +195,12 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         idempotencyKey?.let { header("Idempotency-Key", it) }
     }
 }
+
+/** How a device event stream closed: [stopped] when the handler asked; [retryMs] the server's last `retry`. */
+data class StreamClosed(val stopped: Boolean, val retryMs: Long?)
+
+/** Three missed heartbeats (30 s each) before a silent connection counts as dead. */
+val STREAM_READ_TIMEOUT: Duration = Duration.ofSeconds(95)
 
 /** The ETag the server sends for report [version]. */
 fun reportEtag(version: Int): String = "\"$version\""
