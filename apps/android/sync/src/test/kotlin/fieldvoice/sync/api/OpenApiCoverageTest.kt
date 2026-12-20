@@ -6,8 +6,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The hand-written client is held to schemas/openapi.yaml: every operationId has exactly one client
- * method, and the upload-only client implements exactly the operations that accept the upload scope (12 R5).
+ * The hand-written client is held to schemas/openapi.yaml. The server also serves the web console, admin
+ * tools and GIS clients, so the phone implements a named slice of it ([PHONE]): each of those operations
+ * exists in the spec and has exactly one client method, and the upload-only client implements exactly the
+ * upload-scope operations of the slice (12 R5). Every other upload-scope operation is in [UPLOAD_NOT_ON_PHONE],
+ * so a new upload-scope operation can't go unnoticed.
  */
 class OpenApiCoverageTest {
     private val spec = File(System.getProperty("fieldvoice.schemasDir") ?: error("fieldvoice.schemasDir not set"))
@@ -31,21 +34,41 @@ class OpenApiCoverageTest {
     private fun implemented(type: Class<*>): List<String> =
         type.declaredMethods.mapNotNull { it.getAnnotation(ApiOperation::class.java)?.id }
 
-    @Test fun `spec parses to the T0_7 slice`() {
-        // 14 + putDraft (T5.17) + postMetrics (T5.18) + cancelSession + discardSession (red team, round 2)
-        // + postSupportTicket + listSupportTickets (T6.21) + the four fault operations (T6.6)
-        assertEquals(24, operations.size, operations.keys.toString())
-        assertTrue("discardSession" in operations && operations.getValue("discardSession"), "discardSession takes the upload scope")
+    @Test fun `the phone's operations are all in the spec`() {
+        assertEquals(emptySet(), PHONE - operations.keys, "the phone names operations the server doesn't have")
+        assertTrue(operations.getValue("discardSession"), "discardSession takes the upload scope")
     }
 
-    @Test fun `every operation has exactly one client method`() {
+    @Test fun `every phone operation has exactly one client method, and nothing else has one`() {
         val all = implemented(UploadClient::class.java) + implemented(ReadClient::class.java)
         assertEquals(all.size, all.toSet().size, "duplicate @ApiOperation: $all")
-        assertEquals(operations.keys, all.toSet())
+        assertEquals(PHONE, all.toSet())
     }
 
-    @Test fun `upload client implements exactly the upload-scope operations`() {
-        assertEquals(operations.filterValues { it }.keys, implemented(UploadClient::class.java).toSet())
-        assertTrue(operations.filterValues { !it }.keys.none { it in implemented(UploadClient::class.java) })
+    @Test fun `upload client implements exactly the phone's upload-scope operations`() {
+        assertEquals(PHONE.filter { operations.getValue(it) }.toSet(), implemented(UploadClient::class.java).toSet())
+        assertTrue(implemented(ReadClient::class.java).none { operations.getValue(it) }, "an upload-scope operation is on the read client")
+    }
+
+    @Test fun `every upload-scope operation is on the phone or named as not yet`() {
+        val upload = operations.filterValues { it }.keys
+        assertEquals(upload - PHONE, UPLOAD_NOT_ON_PHONE)
+    }
+
+    companion object {
+        /** What the field app calls. Field features with server APIs but no phone screens yet are absent. */
+        val PHONE = setOf(
+            // Capture upload (T0.7, T5.17, red team round 2) and the result fetch (T4.2).
+            "putSession", "cancelSession", "getSession", "putChunk", "headChunk", "putEvents", "putPartialEvents",
+            "putDraft", "discardSession", "finalizeSession", "getSessionResult",
+            // Device registration (T2.5, T5.3), the location trail, the FCM token (T4.2).
+            "getAttestationChallenge", "registerDevice", "putTrailBatch", "putPushToken",
+            // Review (T4.3), phone metrics (T5.18), "Report a problem" (T6.21), the fault map (T6.6).
+            "confirmReport", "reviseReport", "postMetrics", "postSupportTicket", "listSupportTickets",
+            "createHazardFlag", "listHazardFlags", "getHazardFlag", "transitionHazardFlag",
+        )
+
+        /** Upload-scope operations the phone doesn't call yet: photo capture has no phone screen (plan 3.4). */
+        val UPLOAD_NOT_ON_PHONE = setOf("putPhoto")
     }
 }
