@@ -85,6 +85,9 @@ jobs:
       - name: fieldvoice-core conformance tests
         working-directory: packages/fieldvoice-core
         run: uv run --locked pytest -q
+      - name: birdseye host tools (release bundles; plan 6.2)
+        working-directory: packages/birdseye
+        run: uv run --locked pytest -q
 
   server:
     runs-on: ubuntu-latest
