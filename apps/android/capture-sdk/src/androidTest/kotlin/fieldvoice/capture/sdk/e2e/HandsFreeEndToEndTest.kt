@@ -107,7 +107,12 @@ class HandsFreeEndToEndTest {
         val models = File(app.noBackupFilesDir, "models")
         assumeTrue("models not in the test APK: run tools/fetch-models.sh, then rebuild", Listening.available(models))
         // A clean phone: no Sessions or reports from earlier runs (the keys and the install id stay).
+        // The seal chain stays: the install id and key do, so sign-in gets the same device_id back, and the
+        // server refuses a seal seq that device already used (seal_conflict).
+        val sealChain = File(app.noBackupFilesDir, "fieldvoice/seal_chain.json")
+        val chain = sealChain.takeIf { it.exists() }?.readBytes()
         File(app.noBackupFilesDir, "fieldvoice").deleteRecursively()
+        chain?.let { sealChain.parentFile!!.mkdirs(); sealChain.writeBytes(it) }
         listOf("", "-wal", "-shm", "-journal").forEach { File(app.noBackupFilesDir, FieldVoiceDatabase.NAME + it).delete() }
 
         val identity = signIn(password!!)
