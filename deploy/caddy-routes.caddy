@@ -1,0 +1,65 @@
+# The routes, shared by the development Caddyfile and the appliance's (deploy/appliance/Caddyfile), imported
+# inside their site blocks so the two never drift apart.
+
+# Bodies are capped at 9 MB: the phone's largest is a chunk (8 MiB), event and trail batches 5 MiB. The
+# admin uploads that take more are left out here and capped in their own `handle` below, each just over
+# the API's own limit (the API answers 413 itself). Caddy nests body limits, so the smallest would win:
+# the 9 MB cap must not apply to them at all.
+@small_body not path /api/v1/data-imports/* /api/v1/guides/* /api/v1/weather-layers /api/v1/photos/* /api/v1/setup/materials/upload
+request_body @small_body {
+	max_size 9MB
+}
+# Keycloak: only what the phone's sign-in needs, the fieldvoice realm and its login page assets. The
+# admin console (/auth/admin) and the master realm stay inside: reach them with kcadm in the container.
+# Keycloak trusts X-Forwarded-* (KC_PROXY_HEADERS=xforwarded). Behind the tunnel the client spoke
+# HTTPS but Caddy sees plain HTTP, so it states the public scheme itself (FV_PUBLIC_SCHEME, the scheme
+# of FV_PUBLIC_URL): Keycloak then marks its cookies Secure and enforces `sslRequired`.
+handle /auth/realms/fieldvoice/* {
+	reverse_proxy idp:8080 {
+		header_up X-Forwarded-Proto {$FV_PUBLIC_SCHEME:http}
+	}
+}
+handle /auth/resources/* {
+	reverse_proxy idp:8080 {
+		header_up X-Forwarded-Proto {$FV_PUBLIC_SCHEME:http}
+	}
+}
+handle /api/v1/data-imports/* {
+	request_body {
+		max_size 201MiB
+	}
+	reverse_proxy api:8000
+}
+handle /api/v1/guides/* {
+	request_body {
+		max_size 101MiB
+	}
+	reverse_proxy api:8000
+}
+handle /api/v1/weather-layers {
+	request_body {
+		max_size 17MiB
+	}
+	reverse_proxy api:8000
+}
+handle /api/v1/photos/* {
+	request_body {
+		max_size 16MiB
+	}
+	reverse_proxy api:8000
+}
+handle /api/v1/setup/materials/upload {
+	request_body {
+		max_size 11MiB
+	}
+	reverse_proxy api:8000
+}
+handle /api/* {
+	reverse_proxy api:8000
+}
+handle /healthz {
+	reverse_proxy api:8000
+}
+handle {
+	respond 404
+}
