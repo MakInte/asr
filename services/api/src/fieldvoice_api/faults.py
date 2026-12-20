@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.review import GeoPoint
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import access, audit, config
+from . import access, audit, config, fastpath
 from .access import allows
 from .auth import READ
 from .db import Database, Principal
@@ -351,15 +351,20 @@ def hazard_code(report: dict[str, Any]) -> str:
 
 
 async def flag_from_report(conn, p: Principal, row: dict[str, Any], request_id: str) -> str | None:
-    """A confirmed `utility.hazard` Report with a pin files its fault (14 T6.6), once per Report."""
+    """A confirmed `utility.hazard` Report with a pin files its fault (14 T6.6), once per Report. A fault the
+    fast path filed for it first gets the confirmed hazard type, severity and pin (fastpath.classify)."""
     report = row["body"]
     point = ((report.get("location") or {}).get("point") or {}).get("coordinates")
     if not str(row["report_type"]).startswith("utility.hazard") or not point:
         return None
-    if await (await conn.execute("SELECT 1 FROM app.hazard_flag WHERE report_id = %s", (row["id"],))).fetchone():
+    lon, lat = float(point[0]), float(point[1])
+    # The urgent fast path (or the pipeline) may have filed it already: classified and moved to the pin, not twice.
+    existing = await fastpath.classify(conn, {"org_id": p.org_id, "user_id": p.user_id}, row["id"],
+                                       hazard_code(report), row["severity"], point=(lon, lat), actor=str(p.user_id))
+    if existing is not None:
         return None
     flag = await file_flag(conn, p, hazard_type=hazard_code(report), severity=row["severity"],
-                           lon=float(point[0]), lat=float(point[1]), note=report.get("title"),
+                           lon=lon, lat=lat, note=report.get("title"),
                            report_id=row["id"], key=None, request_sha256=digest("report", row["id"]),
                            request_id=request_id)
     return flag["id"]

@@ -11,7 +11,9 @@ right after it (devices.py), and a shift batch or the report's own slice may fol
 gives the placeholder that fix, and the job runs again (`late`), so the fault is on the map anyway.
 
 When extraction finishes (pipeline/jobs.py), `classify` gives that fault the hazard type the worker
-named and raises its severity if the report is graver; it is never lowered.
+named and raises its severity if the report is graver; it is never lowered. When the worker confirms the
+report (faults.flag_from_report), the same again from the confirmed report, and a fault still `reported` moves
+to the confirmed pin.
 """
 
 from __future__ import annotations
@@ -105,28 +107,42 @@ async def hazard_fast_path(org_id: str, session_id: str, throttled: bool = False
             await notify_near(conn, org, lon, lat, "hazard_flag", exclude_device=session["device_id"])
 
 
-async def classify(conn, session: dict, report_id: str, hazard_type: str | None, severity: str) -> dict | None:
-    """The fault already filed for this report, given what extraction found; None if there is none."""
+async def classify(conn, session: dict, report_id: str, hazard_type: str | None, severity: str,
+                   point: tuple[float, float] | None = None, actor: str = "system:pipeline") -> dict | None:
+    """The fault already filed for this report, given what extraction found; None if there is none.
+
+    With [point], the confirmed report's pin (faults.flag_from_report), a fault still `reported` moves there: the
+    fast path placed it at the phone's fix when the worker started speaking, the confirmed pin is where the
+    worker says the hazard is. Once dispatch has acted on it, it stays put."""
+    lon, lat = point if point else (None, None)
     flag = await (await conn.execute(
-        "SELECT id, version, hazard_type, severity, status FROM app.hazard_flag WHERE report_id = %s FOR UPDATE",
-        (report_id,))).fetchone()
+        """SELECT id, version, hazard_type, severity, status,
+                  CASE WHEN %s::float8 IS NULL THEN 0
+                       ELSE ST_Distance(geom, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) END AS off_m
+           FROM app.hazard_flag WHERE report_id = %s FOR UPDATE""",
+        (lon, lon, lat, report_id))).fetchone()
     if flag is None:
         return None
     new_type = hazard_type if hazard_type and flag["hazard_type"] == UNCLASSIFIED else flag["hazard_type"]
-    new_sev = max(flag["severity"], severity, key=SEVERITY_RANK.__getitem__)
-    if (new_type, new_sev) == (flag["hazard_type"], flag["severity"]):
+    new_sev = max(flag["severity"], severity or flag["severity"], key=SEVERITY_RANK.__getitem__)
+    move = point is not None and flag["status"] == "reported" and flag["off_m"] > 1.0
+    if (new_type, new_sev) == (flag["hazard_type"], flag["severity"]) and not move:
         return flag
-    note = f"classified from the voice report: {new_type}, {new_sev}"
+    note = f"classified from the voice report: {new_type}, {new_sev}" + (
+        f"; moved {flag['off_m']:.0f} m to the confirmed pin" if move else "")
     await conn.execute(
-        "UPDATE app.hazard_flag SET hazard_type = %s, severity = %s, version = version + 1, updated_at = now() "
-        "WHERE id = %s", (new_type, new_sev, flag["id"]))
+        """UPDATE app.hazard_flag SET hazard_type = %s, severity = %s,
+                  geom = CASE WHEN %s THEN ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography ELSE geom END,
+                  version = version + 1, updated_at = now()
+           WHERE id = %s""", (new_type, new_sev, move, lon, lat, flag["id"]))
     await conn.execute(
         """INSERT INTO app.hazard_flag_revision (org_id, flag_id, version, from_status, to_status, actor, note,
                                                  request_sha256)
            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
         (session["org_id"], flag["id"], flag["version"] + 1, flag["status"], flag["status"], session["user_id"], note,
-         hashlib.sha256(f"classify:{report_id}".encode()).digest()))
-    await audit.record(conn, session["org_id"], "system:pipeline", "fault.classified", flag["id"],
-                       {"hazard_type": new_type, "severity": new_sev}, "")
+         hashlib.sha256(f"classify:{report_id}:{flag['version']}".encode()).digest()))
+    await audit.record(conn, session["org_id"], actor, "fault.classified", flag["id"],
+                       {"hazard_type": new_type, "severity": new_sev, **({"moved_m": round(flag["off_m"])} if move else {})},
+                       "")
     await emit_both(conn, session["org_id"], "hazard_flag")
     return {**flag, "hazard_type": new_type, "severity": new_sev}
