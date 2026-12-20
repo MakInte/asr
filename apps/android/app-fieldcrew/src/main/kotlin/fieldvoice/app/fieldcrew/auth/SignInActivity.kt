@@ -4,12 +4,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.lifecycle.lifecycleScope
 import fieldvoice.app.fieldcrew.R
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.sync.auth.AppAuthBrowser
+import fieldvoice.sync.auth.AuthState
 import fieldvoice.sync.auth.BrowserResult
 import fieldvoice.sync.auth.SignInFlow
 import fieldvoice.sync.auth.TokenSlot
@@ -18,6 +21,8 @@ import fieldvoice.sync.connect.InvalidServerAddress
 import fieldvoice.sync.connect.ProbeResult
 import fieldvoice.sync.connect.ServerConnection
 import fieldvoice.ui.security.SecureScreen
+import fieldvoice.ui.theme.FieldVoiceContrast
+import fieldvoice.ui.theme.FieldVoiceTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,6 +38,7 @@ class SignInActivity : ComponentActivity() {
     private val connectUi = mutableStateOf<ConnectUi?>(null)
     private val address = mutableStateOf("")
     private val current = mutableStateOf<CurrentConnection?>(null)
+    private val authGraph = mutableStateOf<AuthGraph?>(null)
     private var browser: AppAuthBrowser? = null
     private var flow: SignInFlow? = null
 
@@ -55,7 +61,14 @@ class SignInActivity : ComponentActivity() {
         address.value = savedInstanceState?.getString(KEY_ADDRESS).orEmpty()
         connected()
         setContent {
-            MaterialTheme {
+            // The app's look: the worker's high-contrast setting (kept by MainActivity), else the system's dark mode.
+            val high = remember { getSharedPreferences(UI_PREFS, MODE_PRIVATE).getBoolean(PREF_HIGH_CONTRAST, false) }
+            val contrast = when {
+                high -> FieldVoiceContrast.HIGH
+                isSystemInDarkTheme() -> FieldVoiceContrast.DARK
+                else -> FieldVoiceContrast.LIGHT
+            }
+            FieldVoiceTheme(contrast) {
                 val connecting = connectUi.value
                 val c = current.value
                 if (connecting != null || c == null) {
@@ -76,6 +89,7 @@ class SignInActivity : ComponentActivity() {
                         onSignIn = { flow?.let { f -> run { f.start() } } },
                         onChangeServer = if (c.changeable) ({ connectUi.value = ConnectUi.Editing() }) else null,
                         onClose = ::finish,
+                        expired = authGraph.value?.auth?.state?.collectAsState()?.value is AuthState.SignInRequired,
                     )
                 }
             }
@@ -87,6 +101,7 @@ class SignInActivity : ComponentActivity() {
         browser?.close()
         val c = Connections.current(this)
         val graph = c?.let { AuthGraph.get(this) }
+        authGraph.value = graph
         current.value = c
         browser = graph?.let { AppAuthBrowser(this, it.config) }
         flow = graph?.signInFlow()
@@ -169,5 +184,9 @@ class SignInActivity : ComponentActivity() {
         const val KEY_SLOT = "fv.signin.slot"
         const val KEY_SILENT = "fv.signin.silent"
         const val KEY_ADDRESS = "fv.connect.address"
+
+        /** MainActivity's UI preferences: read here only for the high-contrast setting. */
+        const val UI_PREFS = "field_crew_ui"
+        const val PREF_HIGH_CONTRAST = "high_contrast"
     }
 }
