@@ -176,6 +176,7 @@ EXPECTED = {
     ("get", "/drills/{drill_id}"): "getDrill",
     ("get", "/drills/{drill_id}/script"): "getDrillScript",
     ("get", "/drills/{drill_id}/result"): "getDrillResult",
+    ("get", "/licence"): "getLicence",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

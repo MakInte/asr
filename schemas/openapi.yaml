@@ -4741,6 +4741,29 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /licence:
+    get:
+      operationId: getLicence
+      security:
+        - oidc: [read]
+      tags: [operations]
+      summary: The appliance's licence and the banner to show for it (any role)
+      description: |
+        Plan 6.6. The vendor signs the licence offline (Ed25519 over the RFC 8785 bytes of its body); the
+        appliance checks it against the vendor keys from its release bundle, with no outside call. The licence
+        never locks anything (`locked` is always false): a missing, untrusted or expired licence, or one issued
+        for another appliance, only sets `banner`, which the dashboard shows on every page. A newly installed
+        licence file is read on the next call.
+      responses:
+        '200':
+          description: The licence state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Licence' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
 components:
   securitySchemes:
     gisKey:
@@ -5005,6 +5028,29 @@ components:
         revoked_at: { type: [string, 'null'], format: date-time }
         revoked_by: { type: [string, 'null'], format: uuid }
         last_used_at: { type: [string, 'null'], format: date-time, description: 'To within 5 minutes' }
+    Licence:
+      type: object
+      required: [state, locked, id, licensee, issued_at, expires_at, days_left, features, users, banner]
+      properties:
+        state:
+          enum: [valid, expiring, expired, missing, invalid, other_install]
+          description: '`expiring` from 30 days before `expires_at`; good through the whole of that day (UTC)'
+        locked: { const: false }
+        id: { type: [string, 'null'] }
+        licensee: { type: [string, 'null'] }
+        issued_at: { type: [string, 'null'], format: date }
+        expires_at: { type: [string, 'null'], format: date }
+        days_left: { type: [integer, 'null'], description: Negative once expired }
+        features: { type: array, items: { type: string } }
+        users: { type: [integer, 'null'], description: Licensed users; informational, never enforced }
+        banner:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [level, message]
+              properties:
+                level: { enum: [info, warning] }
+                message: { type: string }
     Drill:
       type: object
       required: [id, name, storm_event_id, storm_status, scenario_sha256, cast, calls, created_by, created_at]
