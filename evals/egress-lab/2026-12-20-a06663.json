@@ -1,0 +1,184 @@
+{
+  "lab": "a06663",
+  "started_at": "2026-12-20T02:02:27+00:00",
+  "commit": "8824d8d",
+  "host": "Darwin arm64",
+  "api_image": "sha256:2f71d730587c568967191d99e5aa3f9e85e6ccfd8f3276e0c8075cc0b607e10c",
+  "soak_s": 60,
+  "site": "birdseye.lab.test",
+  "keycloak_heap": "-Xms256m -Xmx768m",
+  "api_healthy_after_s": 15.9,
+  "checks": {
+    "https_via_caddy": {
+      "ok": true,
+      "status": "HTTP/1.1 200 OK"
+    },
+    "keycloak_realm": {
+      "ok": false,
+      "error": ".handle_open, protocol, protocol +\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/urllib/request.py\", line 492, in _call_chain\n    result = func(*args)\n             ^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/urllib/request.py\", line 1373, in http_open\n    return self.do_open(http.client.HTTPConnection, req)\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/urllib/request.py\", line 1347, in do_open\n    raise URLError(err)\nurllib.error.URLError: <urlopen error [Errno -2] Name or service not known>"
+    },
+    "ops_exporter": {
+      "ok": true,
+      "base_backup_age_s": 71,
+      "objects_mirror_age_s": 76,
+      "cert_expiry_days": 30.0
+    },
+    "prometheus_targets": {
+      "ok": true,
+      "targets": {
+        "api/otel:8889": "up",
+        "gpu/dcgm:9400": "down",
+        "monitoring/localhost:9090": "up",
+        "monitoring/alertmanager:9093": "up",
+        "monitoring/loki:3100": "up",
+        "ops/ops-exporter:9188": "up"
+      }
+    },
+    "grafana": {
+      "ok": true,
+      "version": "12.1.0"
+    },
+    "canary_lookup": {
+      "ok": true,
+      "answer": "not resolved"
+    },
+    "direct_ip_blocked": {
+      "ok": true,
+      "attempts": [
+        "blocked 1.1.1.1 OSError",
+        "blocked 8.8.8.8 OSError",
+        "blocked 140.82.112.3 OSError"
+      ]
+    }
+  },
+  "services": {
+    "alertmanager": "Up 2 minutes",
+    "alloy": "Up 2 minutes",
+    "api": "Up 2 minutes (healthy)",
+    "backup": "Up 2 minutes",
+    "caddy": "Up 2 minutes",
+    "db": "Up 2 minutes (healthy)",
+    "dnslog": "Up 2 minutes",
+    "grafana": "Up 2 minutes",
+    "idp": "Up 1 second",
+    "loki": "Up 2 minutes",
+    "migrate": "Exited (0) 2 minutes ago",
+    "objects-backup": "Up 2 minutes",
+    "ops-exporter": "Up 2 minutes",
+    "otel": "Up 2 minutes",
+    "pgbouncer": "Up 2 minutes",
+    "prometheus": "Up 2 minutes",
+    "s3": "Up 2 minutes (healthy)",
+    "unwrap": "Up 2 minutes (healthy)",
+    "worker": "Up 2 minutes"
+  },
+  "dns_queries": 14,
+  "canary_logged": true,
+  "site_lookups": 0,
+  "outside_lookups": [
+    {
+      "at": "2026-12-20T02:02:51.259+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "A",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:02:51.259+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "AAAA",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:03:21.268+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "AAAA",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:03:21.268+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "A",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:03:51.276+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "A",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:03:51.277+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "AAAA",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:04:08.654+00:00",
+      "client": "172.30.253.17",
+      "proto": "udp",
+      "name": "idp",
+      "type": "A",
+      "service": "api"
+    },
+    {
+      "at": "2026-12-20T02:04:08.654+00:00",
+      "client": "172.30.253.17",
+      "proto": "udp",
+      "name": "idp",
+      "type": "AAAA",
+      "service": "api"
+    },
+    {
+      "at": "2026-12-20T02:04:21.280+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "A",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:04:21.281+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "AAAA",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:04:51.270+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "A",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-20T02:04:51.271+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "dcgm",
+      "type": "AAAA",
+      "service": "prometheus"
+    }
+  ],
+  "pass": false,
+  "finished_at": "2026-12-20T02:05:11+00:00",
+  "limits": [
+    "the ai profile (GPU, vLLM, dcgm) was not run",
+    "timers longer than the 60 s soak did not fire",
+    "connections to literal IP addresses are blocked by the internal network, not logged",
+    "synthetic environment: generated secrets, self-signed certificate, no licence, no users"
+  ]
+}
