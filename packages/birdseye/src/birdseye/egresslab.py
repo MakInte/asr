@@ -112,9 +112,14 @@ def self_signed(tls: Path) -> None:
     (tls / "key.pem").chmod(0o644)       # Caddy reads it as another uid in the lab; a throwaway key
 
 
-def lab_config(resolved: dict[str, Any], lab: Path, backup_dir: str, docker_logs: str) -> dict[str, Any]:
-    """The appliance's resolved compose config, changed for the lab (see the module docstring)."""
+def lab_config(resolved: dict[str, Any], lab: Path, backup_dir: str, docker_logs: str,
+               kc_heap: str | None = None) -> dict[str, Any]:
+    """The appliance's resolved compose config, changed for the lab (see the module docstring). kc_heap caps
+    Keycloak's heap on a small lab host: by default it takes 70% of the host's memory, and a JVM killed during
+    its first schema migration leaves a database it can't start on."""
     c = {k: v for k, v in resolved.items() if not k.startswith("x-") and k != "name"}
+    if kc_heap:
+        c["services"]["idp"].setdefault("environment", {})["JAVA_OPTS_KC_HEAP"] = kc_heap
     volumes = dict(c.get("volumes") or {})
     for name, svc in c["services"].items():
         svc.pop("ports", None)
@@ -181,8 +186,8 @@ def outside_lookups(lines: list[dict[str, Any]], canary: str, ips: dict[str, str
 # ---- the run ----
 
 class Lab:
-    def __init__(self, work: Path, project: str, api_image: str):
-        self.work, self.project, self.api_image = work, project, api_image
+    def __init__(self, work: Path, project: str, api_image: str, kc_heap: str | None = None):
+        self.work, self.project, self.api_image, self.kc_heap = work, project, api_image, kc_heap
         self.file = work / "lab.json"
 
     def compose(self, *args: str, timeout: float = 600, check: bool = True) -> str:
@@ -206,7 +211,7 @@ class Lab:
         resolved = json.loads(run("docker", "compose", "-p", self.project, "-f", str(stage / "docker-compose.yml"),
                                   "--env-file", str(self.work / "birdseye.env"), "config", "--format", "json"))
         logs = "/var/lib/docker/containers" if platform.system() == "Linux" else str(self.work / "docker-logs")
-        self.file.write_text(json.dumps(lab_config(resolved, self.work, backup_dir, logs), indent=1))
+        self.file.write_text(json.dumps(lab_config(resolved, self.work, backup_dir, logs, self.kc_heap), indent=1))
 
     def wait_healthy(self, service: str, timeout: float) -> float:
         t0 = time.monotonic()
@@ -220,7 +225,10 @@ class Lab:
         raise RuntimeError(f"{service} not healthy after {timeout:.0f} s:\n" + self.compose("ps", check=False))
 
     def ips(self) -> dict[str, str]:
-        net = json.loads(run("docker", "network", "inspect", f"{self.project}_default"))[0]
+        out = run("docker", "network", "inspect", f"{self.project}_default", check=False)
+        if not out.strip().startswith("["):
+            return {}
+        net = json.loads(out)[0]
         return {c["IPv4Address"].split("/")[0]: c["Name"].removeprefix(self.project + "-").rsplit("-", 1)[0]
                 for c in net["Containers"].values()}
 
@@ -314,19 +322,21 @@ def main(argv: list[str] | None = None) -> int:
                     help="where the lab's files go (Docker Desktop shares the home directory)")
     ap.add_argument("--start-timeout", type=int, default=1200)
     ap.add_argument("--keep", action="store_true", help="leave the containers and files for a look")
+    ap.add_argument("--kc-heap", default="-Xms256m -Xmx768m",
+                    help="Keycloak heap options for a small lab host; '' keeps Keycloak's default (70%% of memory)")
     a = ap.parse_args(argv)
 
     lab_id = uuid.uuid4().hex[:6]
     work = a.work / lab_id
     work.mkdir(parents=True)
-    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image)
+    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None)
     canary = f"canary-{lab_id}.egress-lab.invalid"
     started = datetime.now(UTC)
     result: dict[str, Any] = {"lab": lab_id, "started_at": started.isoformat(timespec="seconds"),
                               "commit": git_commit(), "host": f"{platform.system()} {platform.machine()}",
                               "api_image": run("docker", "image", "inspect", "--format", "{{.Id}}",
                                                a.api_image).strip(),
-                              "soak_s": a.soak, "site": SITE}
+                              "soak_s": a.soak, "site": SITE, "keycloak_heap": a.kc_heap or "default"}
     try:
         lab.prepare()
         print(f"lab {lab_id}: starting the appliance on an internal network", flush=True)
@@ -337,18 +347,18 @@ def main(argv: list[str] | None = None) -> int:
         print(f"lab {lab_id}: checks {json.dumps({k: v['ok'] for k, v in result['checks'].items()})}; "
               f"soaking {a.soak} s", flush=True)
         time.sleep(a.soak)
-        result["services"] = lab.services()
-        lines = [json.loads(ln) for ln in (work / "out" / "dns.jsonl").read_text().splitlines()] \
-            if (work / "out" / "dns.jsonl").exists() else []
-        ips = lab.ips()
+    except Exception as e:  # noqa: BLE001 - the result records why
+        result["error"] = str(e)[-2000:]
+    finally:
+        # Lookups made before a failure still count.
+        result["services"] = lab.services() if lab.file.exists() else {}
+        log = work / "out" / "dns.jsonl"
+        lines = [json.loads(ln) for ln in log.read_text().splitlines()] if log.exists() else []
+        ips = lab.ips() if lab.file.exists() else {}
         result["dns_queries"] = len(lines)
         result["canary_logged"] = any(e.get("name") == canary for e in lines)
         result["site_lookups"] = sum(1 for e in lines if e.get("name", "").endswith(SITE))
         result["outside_lookups"] = outside_lookups(lines, canary, ips)
-    except Exception as e:  # noqa: BLE001 - the result records why
-        result["error"] = str(e)[-2000:]
-        result["services"] = lab.services() if lab.file.exists() else {}
-    finally:
         if not a.keep:
             lab.down()
             shutil.rmtree(work, ignore_errors=True)
@@ -365,6 +375,8 @@ def main(argv: list[str] | None = None) -> int:
     path.write_text(json.dumps(result, indent=2) + "\n")
     print(f"{'PASS' if result['pass'] else 'FAIL'}: {len(result.get('outside_lookups', []))} outside lookups, "
           f"canary logged {result.get('canary_logged')}; {path}")
+    if "error" in result:
+        print(result["error"][-800:])
     return 0 if result["pass"] else 1
 
 

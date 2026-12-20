@@ -56,6 +56,14 @@ def test_the_lab_blocks_the_way_out_and_routes_dns_to_the_logger(tmp_path):
     assert mounts["ops-exporter"]["/tls"] == ("bind", str(tmp_path / "srv" / "tls"), True)
     assert mounts["alloy"]["/var/lib/docker/containers"][1] == "/lab/docker-logs"
     assert {"srv-pg", "backup", "grafana"} <= set(c["volumes"])
+    assert "JAVA_OPTS_KC_HEAP" not in str(c["services"].get("idp"))
+
+
+def test_the_lab_can_cap_keycloaks_heap(tmp_path):
+    example = resolved_example()
+    example["services"]["idp"] = {"image": "keycloak", "environment": {"KC_DB": "postgres"}}
+    c = egresslab.lab_config(example, tmp_path, BACKUP, "/x", kc_heap="-Xmx768m")
+    assert c["services"]["idp"]["environment"] == {"KC_DB": "postgres", "JAVA_OPTS_KC_HEAP": "-Xmx768m"}
 
 
 def test_only_the_canary_and_the_site_are_not_failures():
