@@ -116,13 +116,15 @@ def from_settings():
 
 def loop(dest: Path, every_s: int) -> None:
     """The backup service's main loop: a pass, then sleep until the next is due. A failed pass is retried
-    at the next tick; last-sync.json keeps the last good one, so its age shows the failure."""
+    in 5 minutes; last-sync.json keeps the last good one, so its age shows the failure."""
     client, buckets = from_settings()
     while True:
         t0 = time.monotonic()
         try:
             r = mirror(client, buckets, dest)
             print(json.dumps(r), flush=True)
+            wait = every_s - (time.monotonic() - t0)
         except Exception as e:  # noqa: BLE001 - keep the loop alive; the age of last-sync.json alarms
             print(f"object backup failed: {type(e).__name__}: {e}", flush=True)
-        time.sleep(max(60.0, every_s - (time.monotonic() - t0)))
+            wait = min(300, every_s)
+        time.sleep(max(60.0, wait))
