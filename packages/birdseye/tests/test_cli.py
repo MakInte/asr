@@ -302,3 +302,49 @@ def test_preflight_checks_tls_backups_bundle_and_leakproof(site):
     assert checks(site)["bundle"].level == "fail"
     text, code = ops.report(ops.preflight(layout, d))
     assert code == 1 and "FAIL  bundle" in text
+
+
+def ca_chain(tmp: Path, site_name: str) -> str:
+    """A synthetic utility CA and a server certificate it signed; cert.pem holds both. Returns the CA's SHA-256."""
+    now = dt.datetime.now(dt.UTC)
+    ca_key, key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
+    ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Synthetic Utility Root CA")])
+    ca = (x509.CertificateBuilder().subject_name(ca_name).issuer_name(ca_name).public_key(ca_key.public_key())
+          .serial_number(1).not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=3650))
+          .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True).sign(ca_key, hashes.SHA256()))
+    leaf = (x509.CertificateBuilder().subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, site_name)]))
+            .issuer_name(ca_name).public_key(key.public_key()).serial_number(2)
+            .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=200))
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName(site_name)]), critical=False)
+            .sign(ca_key, hashes.SHA256()))
+    tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "cert.pem").write_bytes(b"".join(c.public_bytes(serialization.Encoding.PEM) for c in (leaf, ca)))
+    (tmp / "key.pem").write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                                                    serialization.NoEncryption()))
+    return ca.fingerprint(hashes.SHA256()).hex()
+
+
+def test_phone_setup_prints_the_address_and_the_code_of_the_last_certificate_sent(site, capsys):
+    do_install(site)
+    layout, d = site["layout"], site["docker"]
+    with pytest.raises(OpError, match="cert.pem"):
+        cli.run(["phone-setup"], layout, d)
+    sha = ca_chain(layout.srv / "tls", "birdseye.utility.example")
+    assert cli.run(["phone-setup"], layout, d) == 0
+    out = capsys.readouterr().out
+    assert "https://birdseye.utility.example" in out
+    grouped = " ".join(sha.upper()[i:i + 4] for i in range(0, 32, 4))
+    assert grouped in out and "Synthetic Utility Root CA" in out
+    assert f"server_certificate_sha256 = {sha}" in out
+
+    assert cli.run(["phone-setup", "--json"], layout, d) == 0
+    j = json.loads(capsys.readouterr().out)
+    assert j == {"server_url": "https://birdseye.utility.example", "server_certificate_sha256": sha}
+
+
+def test_phone_setup_warns_when_the_pinned_certificate_is_the_servers_own(site, capsys):
+    do_install(site)
+    layout = site["layout"]
+    cert(layout.srv / "tls", ["birdseye.utility.example"], days=200)  # a lone certificate: the phone pins it
+    assert cli.run(["phone-setup"], layout, site["docker"]) == 0
+    assert "changes every time the certificate is renewed" in capsys.readouterr().out

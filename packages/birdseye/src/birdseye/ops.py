@@ -170,6 +170,55 @@ def _tls(layout: Layout, site: str | None, now: datetime) -> Check:
     return Check("tls", level, f"expires {cert.not_valid_after_utc.date()} ({days:.0f} days)")
 
 
+PHONE_APP = "fieldvoice.app.fieldcrew"
+
+
+def phone_setup(layout: Layout) -> dict:
+    """What a phone needs to reach this appliance: its origin and, for the phone's pin, the SHA-256 of the last
+    certificate the server sends (cert.pem's last entry: the utility's CA when the file holds the chain). The
+    phone checks the chain up to that certificate (apps/android sync/connect/ServerTrust.kt)."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+
+    site = layout.env().get("FV_SITE_ADDRESS")
+    if not site:
+        raise OpError("FV_SITE_ADDRESS is not set: run `birdseye install` first")
+    cert_p = layout.srv / "tls" / "cert.pem"
+    try:
+        chain = x509.load_pem_x509_certificates(cert_p.read_bytes())
+    except (OSError, ValueError) as e:
+        raise OpError(f"can't read {cert_p}: {e}") from e
+    top = chain[-1]
+    return {"server_url": f"https://{site}", "server_certificate_sha256": top.fingerprint(hashes.SHA256()).hex(),
+            "subject": top.subject.rfc4514_string(), "not_after": top.not_valid_after_utc.date().isoformat(),
+            "lone": len(chain) == 1}
+
+
+def phone_setup_text(info: dict) -> str:
+    sha = info["server_certificate_sha256"].upper()
+    groups = [" ".join(sha[i:i + 4] for i in range(j, j + 32, 4)) for j in (0, 32)]
+    lines = [
+        f"Server address:    {info['server_url']}",
+        f"Certificate code:  {groups[0]}",
+        f"                   {groups[1]}",
+        f"                   (SHA-256 of {info['subject']}, valid until {info['not_after']})",
+        "",
+        f"Device manager, managed configuration of {PHONE_APP}:",
+        f"  server_url = {info['server_url']}",
+        f"  server_certificate_sha256 = {info['server_certificate_sha256']}",
+        "",
+        "Without a device manager: on the phone, type the server address; if the phone shows a code, it must",
+        "match the code above character for character. Leave server_certificate_sha256 empty if the certificate",
+        "is from a public CA. Sign-in opens the phone's browser, which must trust the certificate's CA too:",
+        "install the CA on the phones with the device manager.",
+    ]
+    if info["lone"]:
+        lines += ["", "Warning: cert.pem holds only the server's own certificate, so phones pin it:",
+                  "the code changes every time the certificate is renewed.",
+                  "Put the CA certificate after it in cert.pem to pin the CA instead."]
+    return "\n".join(lines)
+
+
 def _free_gb(p: Path) -> float:
     return shutil.disk_usage(p).free / 2 ** 30
 

@@ -13,6 +13,7 @@ reaches outside the server: releases come as signed files, never from a registry
   birdseye support-bundle OUT.zip [--since 72h] [--yes]
                                     logs, metrics and versions with secrets and personal data stripped;
                                     shows the contents before it writes the file
+  birdseye phone-setup [--json]     the server address and certificate code for phones and the device manager
   birdseye licence [status]         the licence state
   birdseye licence install FILE     check a licence file and install it
   birdseye version                  the running release
@@ -56,6 +57,8 @@ def parser() -> argparse.ArgumentParser:
     s.add_argument("out", type=Path)
     s.add_argument("--since", default="72h")
     s.add_argument("--yes", action="store_true")
+    ps = sub.add_parser("phone-setup")
+    ps.add_argument("--json", action="store_true", help="only the managed configuration's two values")
     lc = sub.add_parser("licence")
     lc.add_argument("action", nargs="?", default="status", choices=["status", "install"])
     lc.add_argument("file", nargs="?", type=Path)
@@ -89,6 +92,12 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input) -> int:
         return code
     elif a.cmd == "support-bundle":
         ops.support_bundle(layout, docker, a.out, since=a.since, yes=a.yes)
+    elif a.cmd == "phone-setup":
+        info = ops.phone_setup(layout)
+        if a.json:
+            print(json.dumps({k: info[k] for k in ("server_url", "server_certificate_sha256")}))
+        else:
+            print(ops.phone_setup_text(info))
     elif a.cmd == "licence":
         if a.action == "install":
             if not a.file:
