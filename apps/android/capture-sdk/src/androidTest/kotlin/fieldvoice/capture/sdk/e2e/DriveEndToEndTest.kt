@@ -95,8 +95,8 @@ import kotlin.math.max
  *     zone's spans, per street.
  *
  * What it measures and reports instead of hiding (the report goes to the host, build/drive-report.json):
- * where the trail reaches the server (only with a report), whether the urgent fast path could place its
- * fault, how far apart IDLE-mode fixes are at speed and what that does to coverage, and that the emulator's
+ * when the trail reaches the server (the urgent lead-in, the report, and shift batches, which the controller
+ * turns on for the org), whether the urgent fast path placed its fault, how far apart IDLE-mode fixes are at speed and what that does to coverage, and that the emulator's
  * GPS has no heading. Run with tools/e2e-drive.sh, alone in its process (it configures CaptureSdk).
  */
 @RunWith(AndroidJUnit4::class)
@@ -121,6 +121,8 @@ class DriveEndToEndTest {
     private var mic: LiveFixtureMic? = null
     private var scope: CoroutineScope? = null
     private var gps: LocationListener? = null
+    /** While set, the worker answers "yes confirm" each time the phone stops talking to wait for a command. */
+    @Volatile private var answerPrompts = false
     private lateinit var identity: EnrolledIdentity
 
     @Before fun setUp() {
@@ -151,6 +153,8 @@ class DriveEndToEndTest {
                 uploadTrust = { DeviceUploadTrust(deviceKey, pins) },
                 readClient = { clients.read },
                 telemetry = recorder,
+                // The controller turns shift_trail_upload on for the org: the drive is minutes, not hours.
+                shiftTrailPeriodMs = 20_000L,
             ),
         )
         assertTrue("startup recovery", CaptureSdk.awaitRecovery(10_000))
@@ -218,8 +222,11 @@ class DriveEndToEndTest {
         assertTrue("it is where the truck is: ${wire.distanceM}", (wire.distanceM ?: 999.0) < 30.0)
         val faults = ctl.faults()
         report.put("faults_after_report", faults)
-        report.put("fast_path", fastPath(faults, sid))
-        mark("wire_down ${wire.id} at ${wire.distanceM} m; fast path: ${report.getJSONObject("fast_path")}")
+        val fast = fastPath(faults, sid)
+        report.put("fast_path", fast)
+        mark("wire_down ${wire.id} at ${wire.distanceM} m; fast path: $fast")
+        // The urgent lead-in carries the fix from before the report, so the fast path placed its fault.
+        assertTrue("the urgent fast path placed its fault: $fast", fast.getJSONArray("placed_faults").length() >= 1)
 
         // 3. By hand: the same hazard again is a possible duplicate; a tree on the line is new.
         val point = GeoPoint("Point", listOf(here.longitude, here.latitude))
@@ -267,15 +274,17 @@ class DriveEndToEndTest {
         assertTrue("a 200 m radius no longer has it", !stillNear)
         mark("away: tree ${distances.first().toInt()} → ${distances.last().toInt()} m")
 
-        // 6. The server's view at the end of the drive.
-        val after = ctl.trail()
+        // 6. The server's view at the end of the drive. The org shares the shift trail: the away leg reaches the
+        // server in the next shift batch (every 20 s here), with no report.
+        var after = ctl.trail()
+        waitFor(60_000, "the away leg's trail on the server (a shift batch)") {
+            after = ctl.trail(); after.optInt("points") > trail.optInt("points")
+        }
         val coverage = ctl.coverage()
         report.put("trail_at_end", after).put("coverage", coverage)
-        mark("coverage: $coverage")
+        mark("trail at end: $after; coverage: $coverage")
         assertTrue("the zone has the route's spans: $coverage", coverage.optInt("spans") >= 25)
         assertTrue("some spans were patrolled: $coverage", coverage.optInt("spans_patrolled") > 0)
-        assertEquals("the away leg's trail is not on the server until the next upload",
-            trail.optInt("points"), after.optInt("points"))
     }
 
     // ---- the drive ---------------------------------------------------------------------------------
@@ -320,6 +329,7 @@ class DriveEndToEndTest {
         m.say(clips.keyword("end.stop_recording", voice))
         waitFor(90_000, "the end phrase to end the report") { CaptureSdk.shift.value.phase == UiPhase.LISTENING }
         mark("report ended")
+        answerPrompts = true   // the read-back may start while the truck is still rolling to a stop
         waitFor(plan.getInt("seconds") * 1_000L + 30_000, "the truck to park") { !ctl.driving() }
         val during = fixesSince(started)
         report.put("approach", plan.put("phone_fixes", during.size).put("speed_at_wake_mps", speedAtWake.toDouble())
@@ -329,36 +339,50 @@ class DriveEndToEndTest {
         return sid
     }
 
-    /** The read-back, "yes confirm" once the phone stops talking, and the Session DONE. */
+    /**
+     * The read-back, "yes confirm" each time the phone stops talking to wait for a command, and the Session
+     * DONE. Each prompt is answered a second after it ends: an answer that falls in the phone's re-prompt ("Say
+     * yes confirm, or change location") is its own voice by the echo guard, so the worker says it again then.
+     */
     private fun confirmByVoice(sid: String): ReportEntity {
-        val m = checkNotNull(mic)
-        var report: ReportEntity? = null
-        var answered = false
-        waitFor(240_000, "the report to be read back, confirmed and sent (Session DONE)") {
-            report = runBlocking { repo.observeQueueWithReports().first().reports.firstOrNull { it.sessionId == sid } }
-            if (!answered && report?.reviewState == VoiceReviewState.ANNOUNCED) mark("read-back started")
-            if (!answered && events.any { it.first == "review_prompt_done" && it.second["state"] == "AwaitingCommand" }) {
-                answered = true
-                mark("phone stopped talking; worker says \"yes confirm\"")
-                m.say(quiet(300))
-                m.say(clips.keyword("confirm.yes_confirm", voice))
+        var announced = false
+        answerPrompts = true   // the recorder answers each prompt as it ends, whatever this loop is doing (set already)
+        try {
+            waitFor(240_000, "the report to be read back, confirmed and sent (Session DONE)") {
+                val r = runBlocking { repo.observeQueueWithReports().first().reports.firstOrNull { it.sessionId == sid } }
+                if (!announced && r?.reviewState == VoiceReviewState.ANNOUNCED) { announced = true; mark("read-back started") }
+                runBlocking { repo.get(sid) }?.status == SessionStatus.DONE
             }
-            runBlocking { repo.get(sid) }?.status == SessionStatus.DONE
+        } finally {
+            answerPrompts = false
         }
         mark("session DONE")
-        val r = checkNotNull(report)
+        val r = checkNotNull(runBlocking { repo.observeQueueWithReports().first().reports.firstOrNull { it.sessionId == sid } })
         assertEquals(ReportStatus.CONFIRMED, r.status)
         return r
     }
 
-    /** What the urgent fast path did for [sid]: a placed fault, or an `unplaced` audit record. */
+    /**
+     * What the urgent fast path did for [sid]: the report's fault filed before the Session was even finalized
+     * (only the fast path does that; confirming may since have classified it and moved it to the pin), and
+     * whether it was `unplaced` at the open first (no fix yet: the lead-in placed it moments later).
+     */
     private fun fastPath(faults: JSONObject, sid: String): JSONObject {
         val reports = faults.getJSONArray("reports").objects().filter { it.optString("session_id") == sid }
         val ids = reports.map { it.getString("id") }.toSet()
-        val placed = faults.getJSONArray("flags").objects().filter { it.optString("report_id") in ids && it.optString("hazard_type") == "unclassified_hazard" }
-        val unplaced = faults.getJSONArray("audit").objects().any { it.optString("action") == "fault.fast_path_unplaced" && it.optString("subject") == sid }
+        val audit = faults.getJSONArray("audit").objects()
+        val finalized = audit.firstOrNull { it.optString("action") == "session.finalized" && it.optString("subject") == sid }
+            ?.optString("at") ?: "9999"
+        val unplacedAt = audit.firstOrNull { it.optString("action") == "fault.fast_path_unplaced" && it.optString("subject") == sid }
+            ?.optString("at")
+        val placed = faults.getJSONArray("flags").objects().filter { f ->
+            f.optString("report_id") in ids && audit.any {
+                it.optString("action") == "fault.reported" && it.optString("subject") == f.optString("id") && it.optString("at") < finalized
+            }
+        }
         return JSONObject().put("placeholder_reports", reports.count { it.optBoolean("placeholder") })
-            .put("placed_faults", JSONArray(placed)).put("unplaced", unplaced)
+            .put("placed_faults", JSONArray(placed)).put("unplaced_at_open", unplacedAt != null)
+            .put("classified", audit.count { a -> a.optString("action") == "fault.classified" && placed.any { it.optString("id") == a.optString("subject") } })
     }
 
     private fun flagsNear(f: Location, radiusM: Double): List<HazardFlag> =
@@ -446,7 +470,18 @@ class DriveEndToEndTest {
     private val repo get() = CaptureSdk.runtime().uploads.repo
 
     private val recorder = object : Telemetry {
-        override fun event(name: String, attrs: Map<String, Any?>) { events += name to attrs }
+        override fun event(name: String, attrs: Map<String, Any?>) {
+            events += name to attrs
+            // The voice dialog and the approach alert in the timeline: they share the speaker and the mic.
+            if (name.startsWith("review_") || name.startsWith("fault_approach") || name.startsWith("shift_trail")) mark("event $name $attrs")
+            if (answerPrompts && name == "review_prompt_done" && attrs["state"] == "AwaitingCommand") {
+                val m = mic ?: return
+                mark("worker says \"yes confirm\"")
+                // A second's pause, as a worker takes, past the echo tail (700 ms) of the hint's own "yes confirm".
+                m.say(quiet(1_000))
+                m.say(clips.keyword("confirm.yes_confirm", voice))
+            }
+        }
         override fun error(name: String, t: Throwable?, attrs: Map<String, Any?>) {
             events += name to attrs + ("error" to t?.javaClass?.simpleName)
             mark("error $name $attrs ${t?.javaClass?.simpleName}")
