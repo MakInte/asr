@@ -1,0 +1,243 @@
+# The appliance (plan phase 6): what a release bundle runs on the utility's own server. Not the development
+# stack (deploy/docker-compose.yml): no build, no tunnel, no stub reports, no software attestation, no dev
+# users or dev org, Keycloak in production mode, HTTPS on the LAN with the utility's certificate.
+#
+# `birdseye-release build` copies this file into the bundle's compose/ directory with the files it names, and
+# `birdseye install|upgrade` runs it as
+#
+#   docker compose -p birdseye -f compose/docker-compose.yml --env-file /etc/birdseye/birdseye.env up -d
+#
+# Every image comes from the bundle (`docker load`, checked against the signed manifest), never a registry.
+# Nothing here reaches outside the utility's network: tools/check-egress.py and plan 6.7's egress lab check it.
+name: birdseye
+
+x-api: &api
+  image: fieldvoice/api:${BIRDSEYE_VERSION:?}
+  pull_policy: never
+  environment: &api-env
+    FV_DATABASE_URL: postgresql://fv_app:${FV_DB_APP_PASSWORD:?}@pgbouncer:5432/fieldvoice
+    FV_MIGRATE_DATABASE_URL: postgresql://fv_migrate:${FV_DB_MIGRATE_PASSWORD:?}@db:5432/fieldvoice
+    FV_OIDC_ISSUER: https://${FV_SITE_ADDRESS:?}/auth/realms/fieldvoice
+    FV_OIDC_JWKS_URL: http://idp:8080/auth/realms/fieldvoice/protocol/openid-connect/certs
+    FV_OIDC_AUDIENCE: fieldvoice-api
+    FV_PUBLIC_URL: https://${FV_SITE_ADDRESS:?}
+    FV_DPOP_NONCE_SECRET: ${FV_DPOP_NONCE_SECRET:?}
+    FV_ATTESTATION_APPS: ${FV_ATTESTATION_APPS:?}
+    FV_ATTESTATION_ALLOW_SOFTWARE: "false"
+    FV_ATTESTATION_STATUS_FILE: ${FV_ATTESTATION_STATUS_FILE:-}
+    FV_RECEIPT_KEY_SECRET: ${FV_RECEIPT_KEY_SECRET:?}
+    FV_CONTENT_KEY_SECRET: ${FV_CONTENT_KEY_SECRET:?}
+    FV_KC_ADMIN_URL: http://idp:8080/auth
+    FV_KC_GUEST_CLIENT_SECRET: ${FV_KC_GUESTS_SECRET:?}
+    FV_STORE: s3
+    FV_S3_ENDPOINT: http://s3:8333
+    FV_S3_BUCKET: fv-audio
+    FV_S3_EVIDENCE_BUCKET: fv-evidence
+    FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
+    FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
+    FV_STUB_REPORTS: "false"
+    FV_UNWRAP_URL: http://unwrap:8100
+    FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
+    FV_OTEL_ENDPOINT: http://otel:4318
+    FV_PIPELINE: ${FV_PIPELINE:-false}
+    FV_TSA_KEY_FILE: ${FV_TSA_KEY_FILE:-}
+    FV_TSA_CERT_FILE: ${FV_TSA_CERT_FILE:-}
+    FV_SMTP_HOST: ${FV_SMTP_HOST:-}
+    FV_SMTP_PORT: ${FV_SMTP_PORT:-25}
+    FV_SMTP_FROM: ${FV_SMTP_FROM:-birdseye@localhost}
+    FV_ANCHOR_MAIL_TO: ${FV_ANCHOR_MAIL_TO:-}
+    FV_SIEM_SYSLOG: ${FV_SIEM_SYSLOG:-}
+    FV_BASEMAP_PATH: ${FV_BASEMAP_PATH:-}
+    # Plan 6.6: the licence banner. Keys come with the release (keys/ in the bundle); the licence file and
+    # the install id from `birdseye install` / `birdseye licence`.
+    FV_LICENCE_FILE: /etc/birdseye/licence.json
+    FV_LICENCE_KEYS_FILE: /etc/birdseye/keys/licence.jwks
+    FV_DATAPACK_KEYS_FILE: /etc/birdseye/keys/datapack.jwks
+    FV_INSTALL_ID: ${BIRDSEYE_INSTALL_ID:?}
+  volumes:
+    - /etc/birdseye:/etc/birdseye:ro
+    - /srv/birdseye/basemap:/srv/birdseye/basemap:ro
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgis/postgis:18-3.7
+    pull_policy: never
+    environment:
+      POSTGRES_PASSWORD: ${FV_DB_SUPERUSER_PASSWORD:?}
+      POSTGRES_DB: fieldvoice
+      FV_DB_MIGRATE_PASSWORD: ${FV_DB_MIGRATE_PASSWORD:?}
+      FV_DB_APP_PASSWORD: ${FV_DB_APP_PASSWORD:?}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+    volumes:
+      - /srv/birdseye/pg:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ./bootstrap.sql:/fieldvoice/bootstrap.sql:ro
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d fieldvoice"], interval: 5s, retries: 60 }
+    restart: unless-stopped
+
+  migrate:
+    <<: *api
+    restart: "no"
+    command: ["sh", "-c", "fieldvoice-admin migrate && fieldvoice-admin init-store"]
+    depends_on:
+      db: { condition: service_healthy }
+      s3: { condition: service_healthy }
+
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    pull_policy: never
+    environment:
+      FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
+      FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
+      GOMEMLIMIT: ${FV_S3_MEMORY_LIMIT:-2GiB}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        printf '{"identities":[{"name":"fv-api","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$FV_S3_ACCESS_KEY_ID" "$$FV_S3_SECRET_ACCESS_KEY" > /tmp/s3.json
+        chown seaweed:seaweed /tmp/s3.json && chmod 600 /tmp/s3.json
+        exec /entrypoint.sh server -dir=/data -s3 -s3.config=/tmp/s3.json -master.telemetry=false
+    volumes: [/srv/birdseye/objects:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 5s
+      retries: 60
+    restart: unless-stopped
+
+  idp:
+    image: quay.io/keycloak/keycloak:26.8.2
+    pull_policy: never
+    # Production mode behind Caddy, which terminates TLS; the realm (without dev users or clients) is
+    # imported on first start. Organizations are made by `birdseye install` / `fieldvoice-admin seed-org`.
+    command: ["start", "--http-enabled=true", "--import-realm", "--http-relative-path=/auth"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?}
+      KC_HOSTNAME: https://${FV_SITE_ADDRESS:?}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      FV_KC_GUESTS_SECRET: ${FV_KC_GUESTS_SECRET:?}
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    pull_policy: never
+    environment:
+      DATABASE_URL: postgres://fv_app:${FV_DB_APP_PASSWORD:?}@db:5432/fieldvoice
+      POOL_MODE: transaction
+      AUTH_TYPE: scram-sha-256
+      DEFAULT_POOL_SIZE: ${FV_PGBOUNCER_POOL_SIZE:-20}
+      MAX_CLIENT_CONN: "1000"
+      MAX_PREPARED_STATEMENTS: "200"
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  api:
+    <<: *api
+    depends_on:
+      db: { condition: service_healthy }
+      pgbouncer: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+      s3: { condition: service_started }
+      unwrap: { condition: service_started }
+      otel: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+
+  worker:
+    <<: *api
+    command: ["sh", "-c", "exec fieldvoice-worker ${FV_WORKER_CLASSES:-safety,notify,ingest,geo,export,import,maint}"]
+    depends_on:
+      pgbouncer: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+
+  stt-worker:
+    <<: *api
+    profiles: [ai]
+    command: ["fieldvoice-worker", "stt,extract"]
+    environment:
+      <<: *api-env
+      FV_PIPELINE: "true"
+      FV_STT_MODEL_DIR: /models/stt/${FV_STT_MODEL:-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8}
+      FV_STT_MODE: offline
+      FV_STT_PROVIDER: ${FV_STT_PROVIDER:-cuda}
+      FV_STT_THREADS: ${FV_STT_THREADS:-8}
+      FV_LLM_URL: http://ai:8000/v1
+      FV_LLM_MODEL: Qwen/Qwen3-8B
+    volumes:
+      - /etc/birdseye:/etc/birdseye:ro
+      - /srv/birdseye/models:/models:ro
+    networks: [default, ai]
+    depends_on:
+      pgbouncer: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+
+  ai:
+    profiles: [ai]
+    image: vllm/vllm-openai:${FV_VLLM_VERSION:-v0.11.0}
+    pull_policy: never
+    command: ["--model", "/models/llm/Qwen3-8B", "--served-model-name", "Qwen/Qwen3-8B",
+              "--max-model-len", "8192", "--gpu-memory-utilization", "${FV_LLM_GPU_SHARE:-0.6}"]
+    environment:
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
+      VLLM_NO_USAGE_STATS: "1"
+      DO_NOT_TRACK: "1"
+    volumes: [/srv/birdseye/models:/models:ro]
+    networks: [ai]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
+
+  unwrap:
+    image: fieldvoice/api:${BIRDSEYE_VERSION:?}
+    pull_policy: never
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    command: ["fieldvoice-unwrap", "serve"]
+    environment:
+      FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
+      FV_UNWRAP_KEYS_DIR: /keys
+    volumes: [/srv/birdseye/unwrap-keys:/keys]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/healthz')"]
+      interval: 10s
+    restart: unless-stopped
+
+  otel:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    pull_policy: never
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: [./otel-collector.yaml:/etc/otelcol/config.yaml:ro]
+    ports: ["127.0.0.1:${FV_METRICS_PORT:-8889}:8889"]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11.9
+    pull_policy: never
+    environment:
+      FV_SITE_ADDRESS: ${FV_SITE_ADDRESS:?}
+      FV_PUBLIC_SCHEME: https
+    ports: ["${FV_BIND_ADDRESS:-0.0.0.0}:443:443", "${FV_BIND_ADDRESS:-0.0.0.0}:80:80"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-routes.caddy:/etc/caddy/routes.caddy:ro
+      - /srv/birdseye/tls:/tls:ro
+      - /srv/birdseye/caddy:/data
+    depends_on: [api, idp]
+    restart: unless-stopped
+
+networks:
+  default: {}
+  ai: { internal: true }   # the extraction model and the worker that calls it; no way out

@@ -1,0 +1,24 @@
+# The appliance's front door (plan 6.1/6.2): HTTPS on the utility's LAN with the utility's own certificate.
+# Caddy never asks an ACME CA for one (that would be an outbound call): `auto_https off` plus an explicit
+# `tls` file pair. `birdseye install` puts the pair in /srv/birdseye/tls; `birdseye preflight` checks expiry.
+{
+	auto_https off
+	admin localhost:2019
+}
+
+:80 {
+	redir https://{$FV_SITE_ADDRESS}{uri} permanent
+}
+
+{$FV_SITE_ADDRESS}:443 {
+	tls /tls/cert.pem /tls/key.pem
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+	import /etc/caddy/routes.caddy
+}
