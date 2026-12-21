@@ -7,6 +7,8 @@
   its SHA-256 and size, and an `etag` over the whole list. With `If-None-Match` equal to it, 304. A
   version bump, a new or retired guide, or a change of work functions changes the etag.
 * Retiring a guide (`PATCH`, `retired: true`) drops it from manifests; its files stay.
+* A new file or a change tells every phone and dashboard of the org with a `guide` event (no ids), so
+  phones re-sync the manifest while they have signal.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from . import audit, sealed
+from .events import emit_both
 from .access import allows, permit
 from .db import Principal
 from .digest import jcs
@@ -126,6 +129,7 @@ async def put_guide_file(gid: GuideId, request: Request, p: Principal = Depends(
         await audit.record(conn, p.org_id, str(p.user_id), "guide.version_added", gid,
                            {"version": version, "size": len(data)}, request.state.request_id)
         out = await guide_view(conn, g)
+        await emit_both(conn, p.org_id, "guide")
     return JSONResponse(out, status_code=201)
 
 
@@ -145,7 +149,9 @@ async def update_guide(gid: GuideId, request: Request, p: Principal = Depends(pe
             (body.title or g["title"], codes, retired, gid))).fetchone()
         await audit.record(conn, p.org_id, str(p.user_id), "guide.changed", gid,
                            body.model_dump(exclude_none=True), request.state.request_id)
-        return await guide_view(conn, g)
+        out = await guide_view(conn, g)
+        await emit_both(conn, p.org_id, "guide")
+        return out
 
 
 @router.get("/guides", operation_id="listGuides")

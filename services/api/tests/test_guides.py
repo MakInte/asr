@@ -67,6 +67,25 @@ def test_a_version_bump_reaches_the_manifest_and_old_versions_stay(client, pg, o
     assert old.status_code == 200 and old.content == PDF1, "a phone on version 1 can still fetch it"
 
 
+def test_a_new_file_or_a_change_tells_phones_to_resync(client, pg, org_h, functions, superuser):
+    boss = Caller(client, org="H", roles=("supervisor",))
+    g = client.post("/api/v1/guides", headers=boss.read, json={"title": "Guying"}).json()
+
+    def guide_events_since(seq):
+        return superuser.execute("SELECT audience FROM app.event WHERE org_id = %s AND seq > %s AND type = 'guide' "
+                                 "ORDER BY seq", (org_h, seq)).fetchall()
+
+    def head():
+        return superuser.execute("SELECT coalesce(max(seq), 0) FROM app.event WHERE org_id = %s", (org_h,)).fetchone()[0]
+
+    before = head()
+    assert upload(boss, g["id"], PDF1).status_code == 201
+    assert sorted(r[0] for r in guide_events_since(before)) == ["dashboard", "device"]
+    before = head()
+    assert client.patch(f"/api/v1/guides/{g['id']}", headers=boss.read, json={"retired": True}).status_code == 200
+    assert sorted(r[0] for r in guide_events_since(before)) == ["dashboard", "device"]
+
+
 def test_each_worker_gets_the_guides_for_their_work_functions(client, pg, org_h, functions):
     boss = Caller(client, org="H", roles=("supervisor",))
     lineman, trimmer = worker_with(client, pg, functions["line"]), worker_with(client, pg, functions["veg"])

@@ -5519,7 +5519,7 @@ components:
       additionalProperties: false
       properties:
         t: { enum: [sync, ready, reset, end] }
-        type: { enum: [session_result, report, hazard_flag, crew_alert, work_order] }
+        type: { enum: [session_result, report, hazard_flag, crew_alert, work_order, guide] }
         high: { const: true }
         reason: { enum: [token_expired, device_revoked] }
 
