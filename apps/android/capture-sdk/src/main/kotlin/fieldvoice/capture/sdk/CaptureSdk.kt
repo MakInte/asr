@@ -74,6 +74,10 @@ import fieldvoice.sync.photos.PhotoOutbox
 import fieldvoice.sync.photos.PhotoSend
 import fieldvoice.sync.photos.PhotoUploadScheduler
 import fieldvoice.sync.photos.PhotoWorkers
+import fieldvoice.sync.guides.GuideApi
+import fieldvoice.sync.guides.GuideRepository
+import fieldvoice.sync.guides.GuideSyncScheduler
+import fieldvoice.sync.guides.GuideWorkers
 import fieldvoice.storage.PhotoFiles
 import fieldvoice.sync.trail.ShiftTrailPolicy
 import fieldvoice.sync.trail.ShiftTrailUploader
@@ -104,6 +108,7 @@ import fieldvoice.core.model.review.Revision
 import fieldvoice.core.model.session.TrailPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -340,6 +345,16 @@ object CaptureSdk {
             WorkOrderRepository({ uploads.repo.workOrderCache() }, { config.readClient()?.let(WorkOrderApi::of) })
         }
 
+        /** The org's how-to guides, downloaded for offline reading (T6.18). */
+        val guides: GuideRepository by lazy {
+            GuideRepository(
+                File(app.noBackupFilesDir, "guides"),
+                { config.readClient()?.let(GuideApi::of) },
+                { GuideSyncScheduler.unmetered(app) },
+            )
+        }
+        val guideWork: GuideSyncScheduler by lazy { GuideSyncScheduler.forContext(app) }
+
         /** Alerts from other crews, cached in Room until they expire (T6.15). */
         val crewAlerts: CrewAlertRepository by lazy {
             CrewAlertRepository({ uploads.repo.crewAlertCache() }, { config.readClient()?.let(CrewAlertApi::of) })
@@ -506,7 +521,7 @@ object CaptureSdk {
 
     /**
      * What changed on the appliance while the app is open or a shift runs (`session_result`, `report`,
-     * `hazard_flag`, `crew_alert`, `work_order`, or [RESYNC]). Results are fetched already; a screen showing
+     * `hazard_flag`, `crew_alert`, `work_order`, `guide`, or [RESYNC]). Results are fetched already; a screen showing
      * faults, alerts or orders refreshes its own list. Carries no ids or text: those come from the API.
      */
     val serverChanges: SharedFlow<String> = _serverChanges.asSharedFlow()
@@ -581,6 +596,7 @@ object CaptureSdk {
         RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
         MetricsWorkers.exporter = { uploads.exporter }
         PhotoWorkers.outbox = { uploads.photos }
+        GuideWorkers.repo = { rt.guides }
         // The event stream is open while the app is on screen or a shift runs.
         val gate = EventStreamGate(open = { uploads.events.start() }, close = { uploads.events.stop() })
         app.registerActivityLifecycleCallbacks(ForegroundTracker(gate::foreground))
@@ -591,6 +607,9 @@ object CaptureSdk {
         uploads.metricsWork.kick()
         // Photos still queued (T6.10) go once the phone is online; the worker finds none if the queue is empty.
         uploads.photoWork.kick()
+        // Guides (T6.18) sync at start, when the server says one changed, and after a reconnect.
+        rt.guideWork.kick()
+        streamScope.launch { serverChanges.filter { it == "guide" || it == RESYNC }.collect { rt.guideWork.kick() } }
         // The snapshot of the process that died is read now, before any new shift can write its own.
         val snapshot = runCatching { snapshots.load() }.getOrNull()
         recoveryGate.acquireUninterruptibly()
@@ -933,6 +952,9 @@ object CaptureSdk {
 
     /** The crew's work orders and their ETRs (T6.19); null before [configure]. */
     val workOrders: WorkOrderRepository? get() = runtime?.workOrders
+
+    /** The org's how-to guides kept on the phone (T6.18); null before [configure]. */
+    val guides: GuideRepository? get() = runtime?.guides
 
     /** One fresh position for the fault screen; null without permission or a fix within [timeoutMs]. */
     suspend fun currentPosition(context: android.content.Context, timeoutMs: Long = 15_000): Position? =
