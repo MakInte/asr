@@ -123,11 +123,19 @@ object ReviewModel {
 
     fun lowConfidence(conf: Double?) = conf != null && conf < TranscriptTokens.LOW_CONFIDENCE
 
-    /** Distance (m) and average speed (m/s, null if unknown) of the track; null for fewer than two points. */
+    /**
+     * Distance (m) and average speed (m/s, null if unknown) of the track; null for fewer than two points.
+     * A fix counts only once it is further from the last counted one than either fix's accuracy, so a
+     * phone sitting still doesn't add up its GPS wander as "moved 70 ft".
+     */
     fun movement(track: List<TrailPoint>): Pair<Double, Double?>? {
         if (track.size < 2) return null
         var d = 0.0
-        for (i in 1 until track.size) d += haversine(track[i - 1].lat, track[i - 1].lon, track[i].lat, track[i].lon)
+        var anchor = track.first()
+        for (p in track.drop(1)) {
+            val step = haversine(anchor.lat, anchor.lon, p.lat, p.lon)
+            if (step > maxOf(anchor.accM ?: 0.0, p.accM ?: 0.0)) { d += step; anchor = p }
+        }
         val secs = (track.last().tMonoNs - track.first().tMonoNs) / 1e9
         return d to (if (secs > 0) d / secs else null)
     }
