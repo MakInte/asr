@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The crew's work orders and their ETR (plan 14 T6.19), on Faults near me. -->
+<resources>
+    <string name="work_orders_section">Your crew\'s work orders</string>
+    <!-- "Priority 2" -->
+    <string name="work_orders_priority">Priority %1$d</string>
+    <string name="work_orders_no_etr">No ETR set</string>
+    <!-- "ETR 3:45 PM" -->
+    <string name="work_orders_etr_at">ETR %1$s</string>
+    <string name="work_orders_set_from_now">Set ETR from now</string>
+    <string name="work_orders_1h">1 hour</string>
+    <string name="work_orders_2h">2 hours</string>
+    <string name="work_orders_4h">4 hours</string>
+    <string name="work_orders_clear">Clear ETR</string>
+    <!-- "Offline. Work orders as of 2:10 PM." -->
+    <string name="work_orders_offline">Offline. Work orders as of %1$s.</string>
+    <string name="work_orders_offline_none">Offline. Work orders show when you have signal.</string>
+    <string name="work_orders_etr_set">ETR set. You\'ll hear a reminder 15 minutes before.</string>
+    <string name="work_orders_etr_cleared">ETR cleared.</string>
+    <string name="work_orders_changed">Someone else changed this work order. Showing the latest; try again.</string>
+    <string name="work_orders_not_yours">Only the assigned crew or a supervisor sets this ETR.</string>
+    <string name="work_orders_closed">This work order is closed. Its ETR can\'t change.</string>
+    <string name="work_orders_needs_connection">Setting the ETR needs a connection. Try again when you have signal.</string>
+</resources>

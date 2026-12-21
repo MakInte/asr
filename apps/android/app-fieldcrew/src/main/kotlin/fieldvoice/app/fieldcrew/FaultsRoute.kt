@@ -116,7 +116,7 @@ import kotlin.math.roundToInt
  * Open faults are triangles, fixed ones circles: told apart by shape as well as colour (15 APP-FLT-1).
  * Alerts from other crews (T6.15) sit alongside: "Road blocked here" and "Flooding here", the active ones
  * nearby as squares on the plot and cards with "Clear". The screen refreshes when the server says faults or
- * alerts changed.
+ * alerts changed. The crew's own work orders and their ETR (T6.19) come first, in [CrewWorkOrdersSection].
  */
 @Composable
 fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
@@ -286,6 +286,8 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
         }
         StatusStrip(statusIcon, statusText)
         message?.let { FieldBanner(stringResource(it), icon = Icons.Outlined.Info, tone = BannerTone.Info) }
+
+        CrewWorkOrdersSection(onMessage = { message = it })
 
         val crew = alerts?.alerts.orEmpty()
         if (list != null && here != null) FaultPlot(here!!, list.faults, crew, selected)
