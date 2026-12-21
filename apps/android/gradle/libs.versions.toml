@@ -29,6 +29,7 @@ appauth = "0.11.1"
 work = "2.12.0"
 maplibre = "13.8.0"
 roborazzi = "1.82.0"
+camerax = "1.7.0"
 
 compileSdk = "37"
 compileSdkMinor = "1"
@@ -47,6 +48,10 @@ compose-material-icons-extended = { module = "androidx.compose.material:material
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+# Fault photos (T6.10): the in-app camera; the JPEG stays in memory until it is sealed.
+camerax-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+camerax-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
 hilt-android = { module = "com.google.dagger:hilt-android", version.ref = "hilt" }
 hilt-compiler = { module = "com.google.dagger:hilt-compiler", version.ref = "hilt" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
