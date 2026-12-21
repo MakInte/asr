@@ -512,3 +512,25 @@ interface CrewAlertCacheDao {
         upsert(rows)
     }
 }
+
+@Dao
+interface WorkOrderCacheDao {
+    @Query("SELECT * FROM work_order_cache")
+    suspend fun all(): List<WorkOrderCacheEntity>
+
+    @Query("DELETE FROM work_order_cache")
+    suspend fun clear()
+
+    @Upsert
+    suspend fun upsert(rows: List<WorkOrderCacheEntity>)
+
+    /** One work order changed on this phone (its ETR): keep the cache in step until the next refresh. */
+    @Upsert
+    suspend fun upsert(row: WorkOrderCacheEntity)
+
+    @Transaction
+    suspend fun replaceAll(rows: List<WorkOrderCacheEntity>) {
+        clear()
+        upsert(rows)
+    }
+}

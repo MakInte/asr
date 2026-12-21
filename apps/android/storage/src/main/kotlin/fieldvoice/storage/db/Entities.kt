@@ -246,6 +246,18 @@ data class CrewAlertCacheEntity(
     val fetchedUtcMs: Long,
 )
 
+/**
+ * The crew's work orders as the server last listed them (plan 14 T6.19), so the ETR countdown and its
+ * reminders keep going without signal. [etrUtcMs] is null when no ETR is set.
+ */
+@Entity(tableName = "work_order_cache")
+data class WorkOrderCacheEntity(
+    @PrimaryKey val id: String,
+    val json: String,
+    val etrUtcMs: Long?,
+    val fetchedUtcMs: Long,
+)
+
 
 /**
  * A photo the worker took (plan 14 T6.10), queued until the server has it. The image itself is an encrypted
