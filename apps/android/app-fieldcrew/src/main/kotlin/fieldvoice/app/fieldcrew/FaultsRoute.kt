@@ -27,11 +27,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddLocationAlt
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Flood
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.RemoveRoad
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,8 +72,14 @@ import androidx.core.content.ContextCompat
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.core.faults.FaultGeo
 import fieldvoice.core.faults.Position
+import fieldvoice.sync.api.CrewAlert
+import fieldvoice.sync.api.CrewAlertType
 import fieldvoice.sync.api.FaultStatus
 import fieldvoice.sync.api.HazardFlag
+import fieldvoice.sync.crewalerts.ClearOutcome
+import fieldvoice.sync.crewalerts.CrewAlertRepository
+import fieldvoice.sync.crewalerts.NearbyAlerts
+import fieldvoice.sync.crewalerts.ReportOutcome
 import fieldvoice.sync.faults.FaultCatalog
 import fieldvoice.sync.faults.FileOutcome
 import fieldvoice.sync.faults.HazardKind
@@ -93,6 +101,7 @@ import fieldvoice.ui.photo.PhotoMarkup
 import fieldvoice.ui.theme.FieldVoice
 import fieldvoice.ui.theme.MonoSmall
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
@@ -105,6 +114,9 @@ import kotlin.math.roundToInt
  * would need a server outside the utility), "Report a fault here" with its type picker and duplicate check,
  * and the list nearest first with each fault's moves. Works offline from the last list the phone saw.
  * Open faults are triangles, fixed ones circles: told apart by shape as well as colour (15 APP-FLT-1).
+ * Alerts from other crews (T6.15) sit alongside: "Road blocked here" and "Flooding here", the active ones
+ * nearby as squares on the plot and cards with "Clear". The screen refreshes when the server says faults or
+ * alerts changed.
  */
 @Composable
 fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
@@ -114,6 +126,7 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
     var reload by remember { mutableIntStateOf(0) }
     var here by remember { mutableStateOf<Position?>(null) }
     var nearby by remember { mutableStateOf<NearbyFaults?>(null) }
+    var alerts by remember { mutableStateOf<NearbyAlerts?>(null) }
     var loading by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<Int?>(null) }
     var picking by remember { mutableStateOf(false) }
@@ -133,7 +146,31 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
         loading = true
         here = CaptureSdk.currentPosition(context) ?: here
         nearby = here?.let { p -> CaptureSdk.faults?.nearby(p.lat, p.lon) }
+        alerts = here?.let { p -> CaptureSdk.crewAlerts?.nearby(p.lat, p.lon) }
         loading = false
+    }
+
+    // Another crew filed a fault or an alert, or the stream reconnected: show it without a tap on Refresh.
+    LaunchedEffect(Unit) {
+        CaptureSdk.serverChanges.filter { it == "hazard_flag" || it == "crew_alert" || it == CaptureSdk.RESYNC }.collect { reload++ }
+    }
+
+    fun warn(type: CrewAlertType) = scope.launch {
+        val p = here ?: return@launch run { message = R.string.faults_no_location }
+        message = when (CaptureSdk.crewAlerts?.report(type, p.lat, p.lon)) {
+            is ReportOutcome.Reported -> R.string.crew_alerts_sent
+            is ReportOutcome.Failed, null -> R.string.crew_alerts_needs_connection
+        }
+        reload++
+    }
+
+    fun clear(alert: CrewAlert) = scope.launch {
+        message = when (CaptureSdk.crewAlerts?.clear(alert)) {
+            is ClearOutcome.Cleared -> R.string.crew_alerts_cleared
+            is ClearOutcome.Gone -> R.string.crew_alerts_gone
+            is ClearOutcome.Failed, null -> R.string.crew_alerts_needs_connection
+        }
+        reload++
     }
 
     fun file(kind: HazardKind, confirmNew: Boolean) = scope.launch {
@@ -250,7 +287,8 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
         StatusStrip(statusIcon, statusText)
         message?.let { FieldBanner(stringResource(it), icon = Icons.Outlined.Info, tone = BannerTone.Info) }
 
-        if (list != null && here != null) FaultPlot(here!!, list.faults, selected)
+        val crew = alerts?.alerts.orEmpty()
+        if (list != null && here != null) FaultPlot(here!!, list.faults, crew, selected)
 
         Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
             Button(
@@ -278,6 +316,12 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
                     onNew = { asking = null; file(kind, confirmNew = true) },
                 )
             }
+        }
+
+        WarnCrews(enabled = here != null, onWarn = ::warn)
+        if (here != null && crew.isNotEmpty()) {
+            SectionHeader(stringResource(R.string.crew_alerts_section))
+            crew.forEach { a -> CrewAlertCard(here!!, a, mine = CaptureSdk.crewAlerts?.reportedHere(a.id) == true, onClear = { clear(a) }) }
         }
 
         if (list != null && here != null && list.faults.isNotEmpty()) {
@@ -368,10 +412,12 @@ private fun DuplicateCheck(kind: HazardKind, existing: List<HazardFlag>, onSame:
 }
 
 @Composable
-private fun FaultPlot(here: Position, faults: List<HazardFlag>, selected: String?) {
-    val reach = max(200.0, faults.maxOfOrNull { it.distanceM ?: 0.0 } ?: 0.0) * 1.1
+private fun FaultPlot(here: Position, faults: List<HazardFlag>, alerts: List<CrewAlert>, selected: String?) {
+    val reach = max(200.0, (faults.map { it.distanceM ?: 0.0 } + alerts.map { it.distanceM ?: 0.0 }).maxOrNull() ?: 0.0) * 1.1
     val open = faults.count { it.status.open }
-    val description = stringResource(R.string.faults_plot_description, open, faults.size - open)
+    val description = stringResource(R.string.faults_plot_description, open, faults.size - open) +
+        if (alerts.isEmpty()) "" else " " + stringResource(R.string.crew_alerts_plot_description, alerts.size)
+    val alertColor = FieldVoice.colors.warning
     val ring = MaterialTheme.colorScheme.outlineVariant
     val me = MaterialTheme.colorScheme.primary
     val openColor = MaterialTheme.colorScheme.error
@@ -400,6 +446,12 @@ private fun FaultPlot(here: Position, faults: List<HazardFlag>, selected: String
                     } else {
                         drawCircle(fixedColor, s, at)
                     }
+                }
+                // Crew alerts: amber squares, a third shape (T6.15).
+                alerts.forEach { a ->
+                    val (east, north) = FaultGeo.offsetM(here.lat, here.lon, a.lat, a.lon)
+                    val at = Offset(c.x + (east / reach * r).toFloat(), c.y - (north / reach * r).toFloat())
+                    drawRect(alertColor, Offset(at.x - 15f, at.y - 15f), androidx.compose.ui.geometry.Size(30f, 30f))
                 }
             }
             val label = MaterialTheme.typography.labelMedium
@@ -504,3 +556,68 @@ private fun moveLabel(to: FaultStatus): String = stringResource(
         else -> R.string.fault_move_other
     },
 )
+
+/** "Road blocked here" and "Flooding here": one tap each, sent at once (T6.15). */
+@Composable
+private fun WarnCrews(enabled: Boolean, onWarn: (CrewAlertType) -> Unit) {
+    FieldCard {
+        Text(
+            stringResource(R.string.crew_alerts_warn_title), style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(stringResource(R.string.crew_alerts_warn_hint), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm), verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            CrewAlertType.entries.forEach { t ->
+                OutlinedButton(
+                    onClick = { onWarn(t) }, enabled = enabled, modifier = Modifier.heightIn(min = 56.dp),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(alertIcon(t), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(FieldSpacing.xs))
+                    Text(stringResource(if (t == CrewAlertType.ROADBLOCK) R.string.crew_alerts_roadblock_here else R.string.crew_alerts_flooding_here))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CrewAlertCard(here: Position, a: CrewAlert, mine: Boolean, onClear: () -> Unit) {
+    val compass = stringArrayResource(R.array.faults_compass)
+    val direction = compass[((FaultGeo.bearingDeg(here.lat, here.lon, a.lat, a.lon) / 45.0).roundToInt() % 8 + 8) % 8]
+    val cs = MaterialTheme.colorScheme
+    FieldCard {
+        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            Icon(alertIcon(a.alertType), null, Modifier.size(20.dp).padding(top = 2.dp), tint = FieldVoice.colors.warning)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(FieldSpacing.xs)) {
+                Text(
+                    stringResource(R.string.faults_distance_direction, FaultGeo.spokenDistance(a.distanceM ?: 0.0), direction),
+                    style = MonoSmall, color = cs.primary,
+                )
+                Text(
+                    stringResource(if (a.alertType == CrewAlertType.ROADBLOCK) R.string.crew_alerts_roadblock else R.string.crew_alerts_flooding),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                CrewAlertRepository.expiresUtcMs(a)?.let {
+                    Text(
+                        stringResource(R.string.crew_alerts_until, DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it))),
+                        style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (mine) Text(stringResource(R.string.crew_alerts_yours), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+        a.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        OutlinedButton(
+            onClick = onClear, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            border = BorderStroke(1.dp, cs.outlineVariant),
+        ) {
+            Text(stringResource(if (a.alertType == CrewAlertType.ROADBLOCK) R.string.crew_alerts_clear_road else R.string.crew_alerts_clear_water))
+        }
+    }
+}
+
+private fun alertIcon(t: CrewAlertType): ImageVector = when (t) {
+    CrewAlertType.ROADBLOCK -> Icons.Outlined.RemoveRoad
+    CrewAlertType.FLOODING -> Icons.Outlined.Flood
+}
