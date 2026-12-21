@@ -33,6 +33,7 @@ import java.io.File
         AutoMigration(from = 4, to = 5), // trail_point.sealed (red team: hardened mode seals fixes)
         AutoMigration(from = 5, to = 6), // fault_cache (T6.12)
         AutoMigration(from = 6, to = 7), // photo (T6.10)
+        AutoMigration(from = 7, to = 8), // photo.layer, photo.drawingOf (T6.11)
     ],
 )
 abstract class FieldVoiceDatabase : RoomDatabase() {
@@ -50,7 +51,7 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun photos(): PhotoDao
 
     companion object {
-        const val VERSION = 7
+        const val VERSION = 8
         const val NAME = "fieldvoice.db"
 
         /** Hand-written migrations, in order. Auto-migrations are declared on [Database]. */

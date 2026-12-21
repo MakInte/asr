@@ -1,5 +1,6 @@
 package fieldvoice.storage.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -261,8 +262,13 @@ data class PhotoEntity(
     val attempts: Int = 0,
     val lastError: String? = null,
     val sentUtcMs: Long? = null,
+    /** `photo` or `drawing` (T6.11): a drawing is a PNG of marks over the photo [drawingOf]. */
+    @ColumnInfo(defaultValue = "photo") val layer: String = LAYER_PHOTO,
+    val drawingOf: String? = null,
 ) {
     companion object {
+        const val LAYER_PHOTO = "photo"
+        const val LAYER_DRAWING = "drawing"
         const val STATE_PENDING = "pending"
         const val STATE_SENT = "sent"
         const val STATE_REFUSED = "refused"
