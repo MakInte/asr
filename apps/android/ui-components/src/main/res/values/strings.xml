@@ -130,4 +130,18 @@
     <string name="queue_untitled">Report from %1$s</string>
     <string name="queue_updated">Updated by your manager</string>
     <string name="queue_draft">Draft: %1$s</string>
+    <!-- Marks on a fault photo (T6.11). -->
+    <string name="fv_markup_title">Mark up the photo</string>
+    <string name="fv_markup_hint">Drag to draw an arrow or a ring. With Note, tap where the note goes. The photo itself is kept as taken.</string>
+    <string name="fv_markup_arrow">Arrow</string>
+    <string name="fv_markup_ring">Ring</string>
+    <string name="fv_markup_note">Note</string>
+    <string name="fv_markup_tool_on">Selected</string>
+    <string name="fv_markup_tool_off">Not selected</string>
+    <string name="fv_markup_undo">Undo</string>
+    <string name="fv_markup_canvas">The photo, with %1$d marks. Drag on it to draw.</string>
+    <string name="fv_markup_note_label">Note (a few words)</string>
+    <string name="fv_markup_note_add">Add note</string>
+    <string name="fv_markup_save">Save marks</string>
+    <string name="fv_markup_skip">No marks</string>
 </resources>
