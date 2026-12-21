@@ -35,6 +35,12 @@ interface UploadTrust {
 
     fun verifyReceipt(receipt: FinalizeReceipt): ReceiptVerdict
 
+    /**
+     * A detached ES256 JWS, typ `fv-photo+jws`, over a photo manifest's RFC 8785 bytes (plan 3.4, T6.10). Its
+     * own typ, so a photo's signature can't pass for a Session's. Only the device key can make one.
+     */
+    fun signPhotoManifest(jcs: ByteArray): String = throw UnsupportedOperationException("no device key to sign photos with")
+
     fun verifyConfig(jws: String): ConfigVerdict = ConfigVerdict.Rejected("config verification not supported")
 }
 
@@ -132,6 +138,14 @@ class DeviceUploadTrust(private val key: DeviceKey, private val pins: ReceiptKey
         return Jose.sign(header, manifestJcs(manifest), detached = true, sign = key::signEs256)
     }
 
+    override fun signPhotoManifest(jcs: ByteArray): String {
+        val header = buildJsonObject {
+            put("alg", "ES256")
+            put("typ", PHOTO_TYP)
+        }
+        return Jose.sign(header, jcs, detached = true, sign = key::signEs256)
+    }
+
     override fun verifyReceipt(receipt: FinalizeReceipt): ReceiptVerdict {
         val jws = receipt.jws ?: return ReceiptVerdict.Rejected("the receipt is unsigned")
         val pinned = try {
@@ -167,6 +181,7 @@ class DeviceUploadTrust(private val key: DeviceKey, private val pins: ReceiptKey
 
     companion object {
         const val MANIFEST_TYP = "fv-manifest+jws"
+        const val PHOTO_TYP = "fv-photo+jws"
         const val CONFIG_TYP = "fv-config-effective+jws"
         const val RECEIPT_TYP = "fv-receipt+jws"
         const val ENDORSEMENT_TYP = "fv-receipt-key+jws"

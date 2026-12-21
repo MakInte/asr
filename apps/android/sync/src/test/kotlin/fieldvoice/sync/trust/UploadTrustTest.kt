@@ -7,9 +7,12 @@ import fieldvoice.sync.api.ChunkDigest
 import fieldvoice.sync.api.FinalizeReceipt
 import fieldvoice.sync.api.SignedReceipt
 import fieldvoice.sync.auth.SoftDeviceKey
+import fieldvoice.sync.photos.PhotoKind
+import fieldvoice.sync.photos.PhotoManifest
 import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -36,6 +39,20 @@ class UploadTrustTest {
         assertTrue(payload.contentEquals(manifestJcs(manifest)))
         // What the API hashes: JCS of the manifest JSON exactly as the request carries it.
         assertTrue(manifestJcs(manifest).contentEquals(fieldvoice.core.model.Jcs.canonicalize(FieldVoiceJson.encodeToJsonElement(SessionManifest.serializer(), manifest))))
+    }
+
+    @Test fun `a photo manifest is signed with its own typ, so neither signature passes for the other`() {
+        val key = SoftDeviceKey()
+        val trust = DeviceUploadTrust(key, TestTrust.pinned(org))
+        val m = PhotoManifest(
+            "01JF3Z8Q4K7M2N5P8R1S3T6V9W", "00000000-0000-4000-8000-000000000001", "a".repeat(64), 1234, PhotoManifest.JPEG,
+            1_766_318_400_000, 41.881, -87.63, 4.5, PhotoKind.AFTER, flagId = "flt_" + "c".repeat(32),
+        )
+        val (h, p, s) = trust.signPhotoManifest(m.jcs()).split('.')
+        assertEquals("", p, "detached")
+        val attached = "$h.${Jose.b64(m.jcs())}.$s"
+        assertTrue(Jose.verify(attached, jwkOf(key.pair.public), DeviceUploadTrust.PHOTO_TYP).contentEquals(m.jcs()))
+        assertFailsWith<JoseException> { Jose.verify(attached, jwkOf(key.pair.public), DeviceUploadTrust.MANIFEST_TYP) }
     }
 
     @Test fun `a receipt signed by the pinned key verifies, and only its signed payload counts`() {
