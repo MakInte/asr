@@ -191,6 +191,37 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
             { ApiResult.Ok(core.decode(it, HazardFlag.serializer()), it.code, it.header("ETag")) },
         )
 
+    /** Reports a roadblock or flooding (T6.15); the server tells the crews near it. Retried with the same [idempotencyKey]. */
+    @ApiOperation("createCrewAlert")
+    fun createCrewAlert(request: CrewAlertCreate, idempotencyKey: String? = null): ApiResult<CrewAlert> = core.exchange(
+        {
+            url(core.url("crew-alerts")).post(core.json(request, CrewAlertCreate.serializer()))
+            idempotencyKey?.let { header("Idempotency-Key", it) }
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, CrewAlert.serializer()), it.code, it.header("ETag")) },
+    )
+
+    /** Active crew alerts near a point, nearest first (the org's alert radius, 10 miles by default). */
+    @ApiOperation("listCrewAlerts")
+    fun listCrewAlerts(lat: Double, lon: Double): ApiResult<CrewAlertList> = core.exchange(
+        {
+            val u = core.url("crew-alerts").newBuilder()
+                .addQueryParameter("lat", lat.toString()).addQueryParameter("lon", lon.toString())
+            url(u.build()).get()
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, CrewAlertList.serializer()), it.code) },
+    )
+
+    /** "Road's open": clears an alert. 409 `already_cleared` (with `Problem.alert`) or `expired` when it is gone. */
+    @ApiOperation("clearCrewAlert")
+    fun clearCrewAlert(aid: String, request: CrewAlertClear = CrewAlertClear()): ApiResult<CrewAlert> = core.exchange(
+        { url(core.url("crew-alerts", aid, "clearance")).post(core.json(request, CrewAlertClear.serializer())) },
+        { it },
+        { ApiResult.Ok(core.decode(it, CrewAlert.serializer()), it.code, it.header("ETag")) },
+    )
+
     private fun Request.Builder.versioned(ifMatch: String, idempotencyKey: String?) {
         header("If-Match", ifMatch)
         idempotencyKey?.let { header("Idempotency-Key", it) }

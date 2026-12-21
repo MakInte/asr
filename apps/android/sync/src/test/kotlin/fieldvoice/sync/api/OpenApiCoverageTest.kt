@@ -68,8 +68,8 @@ class OpenApiCoverageTest {
             // Review (T4.3), phone metrics (T5.18), "Report a problem" (T6.21), the fault map (T6.6).
             "confirmReport", "reviseReport", "postMetrics", "postSupportTicket", "listSupportTickets",
             "createHazardFlag", "listHazardFlags", "getHazardFlag", "transitionHazardFlag",
-            // Photos (T6.10).
-            "putPhoto",
+            // Photos (T6.10), alerts from other crews (T6.15).
+            "putPhoto", "createCrewAlert", "listCrewAlerts", "clearCrewAlert",
         )
 
         /** Upload-scope operations the phone doesn't call yet. */

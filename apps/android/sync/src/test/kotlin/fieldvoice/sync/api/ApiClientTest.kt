@@ -468,4 +468,58 @@ class ApiClientTest {
         assertEquals("possible_duplicate", r.problem?.code)
         assertEquals(1, r.problem?.existing?.size)
     }
+
+    private fun alertJson(status: String = "active", version: Int = 1, clearedBy: String? = null) =
+        """{"id":"alr_${"b".repeat(32)}","version":$version,"alert_type":"roadblock","status":"$status",""" +
+            """"point":{"type":"Point","coordinates":[-87.6,41.9]},"note":null,"storm_event_id":null,"created_by":"u-2",""" +
+            """"created_at":"2026-12-21T10:00:00+00:00","expires_at":"2026-12-21T22:00:00+00:00",""" +
+            """"cleared_by":${clearedBy?.let { "\"$it\"" } ?: "null"},"cleared_at":null,"distance_m":804.7}"""
+
+    @Test fun `crew alerts are reported, listed near a point and cleared with the read token`() {
+        val point = fieldvoice.core.model.review.GeoPoint("Point", listOf(-87.6, 41.9))
+        respond(201, alertJson(), "application/json", "ETag" to "\"1\"")
+        val made = read.createCrewAlert(CrewAlertCreate(CrewAlertType.FLOODING, point), "k-2")
+        assertIs<ApiResult.Ok<CrewAlert>>(made)
+        assertEquals(CrewAlertType.ROADBLOCK, made.value.alertType)
+        taken().let {
+            assertEquals("POST", it.method)
+            assertEquals("/api/v1/crew-alerts", it.url.encodedPath)
+            assertEquals("k-2", it.headers["Idempotency-Key"])
+            assertEquals("Bearer read-token", it.headers["Authorization"])
+            val sent = Json.parseToJsonElement(it.body!!.utf8()).jsonObject
+            assertEquals(setOf("alert_type", "point"), sent.keys, "no note unless given")
+            assertEquals("\"flooding\"", sent["alert_type"].toString())
+        }
+
+        respond(200, """{"alerts":[${alertJson()}]}""")
+        val list = read.listCrewAlerts(41.9, -87.6)
+        assertIs<ApiResult.Ok<CrewAlertList>>(list)
+        assertEquals(804.7, list.value.alerts.single().distanceM)
+        assertEquals(41.9, list.value.alerts.single().lat)
+        taken().let {
+            assertEquals("GET", it.method)
+            assertEquals("41.9", it.url.queryParameter("lat"))
+            assertEquals("-87.6", it.url.queryParameter("lon"))
+            assertNull(it.url.queryParameter("include_inactive"))
+        }
+
+        respond(200, alertJson("cleared", 2, "u-1"))
+        val cleared = read.clearCrewAlert("alr_${"b".repeat(32)}")
+        assertIs<ApiResult.Ok<CrewAlert>>(cleared)
+        assertEquals(CrewAlertStatus.CLEARED, cleared.value.status)
+        taken().let {
+            assertEquals("POST", it.method)
+            assertEquals("/api/v1/crew-alerts/alr_${"b".repeat(32)}/clearance", it.url.encodedPath)
+            assertEquals("{}", it.body!!.utf8())
+        }
+    }
+
+    @Test fun `an alert someone already cleared comes back with the alert`() {
+        respond(409, """{"type":"https://errors.fieldvoice.invalid/already_cleared","title":"t","status":409,""" +
+            """"code":"already_cleared","alert":${alertJson("cleared", 2, "u-3")}}""", "application/problem+json")
+        val r = read.clearCrewAlert("alr_${"b".repeat(32)}")
+        assertIs<ApiFailure.Http>(r)
+        assertEquals("already_cleared", r.problem?.code)
+        assertEquals("u-3", r.problem?.alert?.clearedBy)
+    }
 }

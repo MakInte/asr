@@ -38,6 +38,8 @@ data class Problem(
     val existing: List<HazardFlag>? = null,
     /** 412 `version_conflict` on `transitionHazardFlag`: the fault as it is now. */
     val flag: HazardFlag? = null,
+    /** 409 `already_cleared` on `clearCrewAlert`: the alert as someone else cleared it. */
+    val alert: CrewAlert? = null,
 )
 
 /** The server's view of a Session (`Session`), not the review bundle's `SessionState`. */
@@ -341,6 +343,55 @@ data class HazardFlagTransition(
     val duplicateOf: String? = null,
     val note: String? = null,
 )
+
+// ---- crew alerts (plan 3.1, 14 T6.15) -----------------------------------------------------------
+
+/** What another crew can warn about. [wire] is the API's spelling. */
+@Serializable
+enum class CrewAlertType(val wire: String) {
+    @SerialName("roadblock") ROADBLOCK("roadblock"),
+    @SerialName("flooding") FLOODING("flooding"),
+}
+
+/** `CrewAlert.status`: the server's view when it answered; the phone also checks [CrewAlert.expiresAt] itself. */
+@Serializable
+enum class CrewAlertStatus {
+    @SerialName("active") ACTIVE,
+    @SerialName("expired") EXPIRED,
+    @SerialName("cleared") CLEARED,
+}
+
+/** `CrewAlert`: a roadblock or flooding one crew reported for the others; [distanceM] in lists near a point. */
+@Serializable
+data class CrewAlert(
+    val id: String,
+    val version: Int,
+    val alertType: CrewAlertType,
+    val status: CrewAlertStatus,
+    val point: GeoPoint,
+    val note: String? = null,
+    val stormEventId: String? = null,
+    val createdBy: String,
+    val createdAt: String,
+    val expiresAt: String,
+    val clearedBy: String? = null,
+    val clearedAt: String? = null,
+    val distanceM: Double? = null,
+) {
+    val lon: Double get() = point.coordinates[0]
+    val lat: Double get() = point.coordinates[1]
+}
+
+@Serializable
+data class CrewAlertList(val alerts: List<CrewAlert>)
+
+/** The body of `createCrewAlert`. */
+@Serializable
+data class CrewAlertCreate(val alertType: CrewAlertType, val point: GeoPoint, val note: String? = null)
+
+/** The optional body of `clearCrewAlert`. */
+@Serializable
+data class CrewAlertClear(val note: String? = null)
 
 // ---- photos (plan 3.4, 14 T6.10) ----------------------------------------------------------------
 
