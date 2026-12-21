@@ -90,6 +90,28 @@ class PhotoOutbox(
         return id
     }
 
+    /**
+     * Queues a drawing over the photo [photoId] (T6.11): [png] is a transparent PNG of the marks, the photo's
+     * size; the photo itself is kept as taken. It carries the photo's fault, kind, time and place, and goes
+     * after the photo (the queue is oldest first). Null when there is no such photo on this phone.
+     */
+    suspend fun addDrawing(photoId: String, png: ByteArray): String? {
+        require(png.isNotEmpty() && png.size <= MAX_BYTES) { "drawing is empty or over ${MAX_BYTES / (1024 * 1024)} MiB" }
+        val photo = dao().get(photoId)?.takeIf { it.layer == PhotoEntity.LAYER_PHOTO } ?: return null
+        val id = newId()
+        runInterruptible(Dispatchers.IO) { files.write(id, png) }
+        dao().insert(
+            photo.copy(
+                id = id, contentType = PhotoManifest.PNG, sha256 = PhotoManifest.sha256Hex(png), size = png.size.toLong(),
+                createdUtcMs = maxOf(nowUtcMs(), photo.createdUtcMs + 1), state = PhotoEntity.STATE_PENDING,
+                pairOf = null, pairResolved = true, attempts = 0, lastError = null, sentUtcMs = null,
+                layer = PhotoEntity.LAYER_DRAWING, drawingOf = photoId,
+            ),
+        )
+        onQueued()
+        return id
+    }
+
     /** Tries one photo now (the "Mark fixed" path). The earlier queue goes first, so a before photo is ahead of it. */
     suspend fun sendNow(id: String): PhotoSend = lock.withLock {
         for (row in dao().pending()) {
@@ -118,7 +140,7 @@ class PhotoOutbox(
 
     /** Whether the server has an after photo of [flagId] from this phone, which "Mark fixed" needs. */
     suspend fun hasSentAfter(flagId: String): Boolean =
-        dao().forFlag(flagId).any { it.kind == PhotoKind.AFTER.wire && it.state == PhotoEntity.STATE_SENT }
+        dao().forFlag(flagId).any { it.isPhoto && it.kind == PhotoKind.AFTER.wire && it.state == PhotoEntity.STATE_SENT }
 
     suspend fun pendingCount(): Int = dao().pendingCount()
 
@@ -128,7 +150,7 @@ class PhotoOutbox(
         var row = queued
         if (!row.pairResolved) {
             val before = row.flagId?.let { flag ->
-                dao.forFlag(flag).firstOrNull { it.kind == PhotoKind.BEFORE.wire && it.state == PhotoEntity.STATE_SENT }
+                dao.forFlag(flag).firstOrNull { it.isPhoto && it.kind == PhotoKind.BEFORE.wire && it.state == PhotoEntity.STATE_SENT }
             }
             dao.resolvePair(row.id, before?.id)
             row = row.copy(pairOf = before?.id, pairResolved = true)
@@ -143,6 +165,7 @@ class PhotoOutbox(
             takenAtUtcMs = row.takenAtUtcMs, lat = row.lat, lon = row.lon, accM = row.accM,
             kind = PhotoKind.entries.first { it.wire == row.kind },
             flagId = row.flagId, sessionId = row.sessionId, pairOf = row.pairOf,
+            layer = PhotoLayer.entries.first { it.wire == row.layer }, drawingOf = row.drawingOf,
         )
         val signature = signer.signPhotoManifest(manifest.jcs())
         val r = runInterruptible(Dispatchers.IO) { api.putPhoto(row.id, image, row.contentType, manifest.header(), signature) }
@@ -182,6 +205,8 @@ class PhotoOutbox(
     private suspend fun shred(id: String) {
         runCatching { runInterruptible(Dispatchers.IO) { files.shred(id) } }.onFailure { log("photo $id: shred failed: ${it.javaClass.simpleName}") }
     }
+
+    private val PhotoEntity.isPhoto get() = layer == PhotoEntity.LAYER_PHOTO
 
     companion object {
         /** The server's limit (photos.py `MAX_PHOTO_BYTES`). */

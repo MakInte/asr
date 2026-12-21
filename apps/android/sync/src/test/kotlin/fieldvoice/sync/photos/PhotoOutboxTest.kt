@@ -152,6 +152,41 @@ class PhotoOutboxTest {
         assertEquals(PhotoSend.Sent, runBlocking { outbox.sendPending() })
     }
 
+    @Test fun `a drawing goes after its photo with the photo's fault, kind, time and place, and is never the after photo`() {
+        val photo = take(PhotoKind.AFTER)
+        val drawing = runBlocking { outbox.addDrawing(photo, PNG) }!!
+        assertEquals(2, queued)
+        assertEquals(PhotoSend.Sent, runBlocking { outbox.sendPending() })
+        assertEquals(listOf(photo, drawing), server.order)
+        val m = server.manifests.getValue(drawing)
+        val p = server.manifests.getValue(photo)
+        assertEquals("drawing", m["layer"]!!.jsonPrimitive.content)
+        assertEquals(photo, m["drawing_of"]!!.jsonPrimitive.content)
+        assertEquals("image/png", m["content_type"]!!.jsonPrimitive.content)
+        for (k in listOf("flag_id", "kind", "taken_at_utc_ms", "lat", "lon", "acc_m")) assertEquals(p[k], m[k], k)
+        assertNull(m["pair_of"])
+        assertFalse(files.exists(drawing))
+        // Only a drawing over a photo of this phone.
+        assertNull(runBlocking { outbox.addDrawing(drawing, PNG) })
+        assertNull(runBlocking { outbox.addDrawing("01JF3Z8Q4K7M2N5P8R1S3T6V9W", PNG) })
+    }
+
+    @Test fun `a drawing over a photo the server refused is refused too, and shredded`() {
+        val photo = take(PhotoKind.BEFORE, flag = UNKNOWN_FLAG)
+        val drawing = runBlocking { outbox.addDrawing(photo, PNG) }!!
+        assertEquals(PhotoSend.Sent, runBlocking { outbox.sendPending() })
+        assertEquals(PhotoEntity.STATE_REFUSED, row(drawing).state)
+        assertFalse(files.exists(drawing))
+    }
+
+    @Test fun `a before photo's drawing doesn't stand in for the before photo an after photo pairs with`() {
+        val before = take(PhotoKind.BEFORE)
+        runBlocking { outbox.addDrawing(before, PNG) }
+        val after = take(PhotoKind.AFTER)
+        assertEquals(PhotoSend.Sent, runBlocking { outbox.sendNow(after) })
+        assertEquals(before, server.manifests.getValue(after)["pair_of"]!!.jsonPrimitive.content)
+    }
+
     @Test fun `a photo needs a fault or a Session and must fit the server's limit`() {
         runCatching { runBlocking { outbox.add(jpeg(0), PhotoKind.BEFORE, null, null, 1, 0.0, 0.0, null) } }
             .let { assertTrue(it.isFailure) }
@@ -189,9 +224,15 @@ class PhotoOutboxTest {
                 return problem(422, "manifest_mismatch")
             }
             if (m["flag_id"]?.jsonPrimitive?.content == UNKNOWN_FLAG) return problem(422, "unknown_flag")
+            m["drawing_of"]?.jsonPrimitive?.content?.let { d ->
+                val b = manifests[d]
+                if (m["layer"]!!.jsonPrimitive.content != "drawing" || m["content_type"]!!.jsonPrimitive.content != "image/png" ||
+                    b == null || b["layer"]!!.jsonPrimitive.content != "photo" || b["flag_id"] != m["flag_id"]) return problem(422, "invalid_drawing")
+            }
             m["pair_of"]?.jsonPrimitive?.content?.let { p ->
                 val b = manifests[p]
-                if (b == null || b["kind"]!!.jsonPrimitive.content != "before" || b["flag_id"] != m["flag_id"]) return problem(422, "invalid_pair")
+                if (b == null || b["kind"]!!.jsonPrimitive.content != "before" || b["layer"]!!.jsonPrimitive.content != "photo" ||
+                    b["flag_id"] != m["flag_id"]) return problem(422, "invalid_pair")
             }
             val status = when (manifests[id]) {
                 null -> 201.also { manifests[id] = m; order += id }
@@ -216,6 +257,8 @@ class PhotoOutboxTest {
     companion object {
         val FLAG = "flt_" + "a".repeat(32)
         val UNKNOWN_FLAG = "flt_" + "f".repeat(32)
+
+        val PNG = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10, 0, 0)
 
         fun jpeg(n: Int) = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), n.toByte(), 9, 9, 0xFF.toByte(), 0xD9.toByte())
     }
