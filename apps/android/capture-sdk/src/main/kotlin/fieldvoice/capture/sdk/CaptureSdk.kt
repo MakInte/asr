@@ -69,6 +69,12 @@ import fieldvoice.sync.api.UploadClient
 import fieldvoice.sync.metrics.MetricsExportScheduler
 import fieldvoice.sync.metrics.MetricsExporter
 import fieldvoice.sync.metrics.MetricsWorkers
+import fieldvoice.sync.photos.PhotoKind
+import fieldvoice.sync.photos.PhotoOutbox
+import fieldvoice.sync.photos.PhotoSend
+import fieldvoice.sync.photos.PhotoUploadScheduler
+import fieldvoice.sync.photos.PhotoWorkers
+import fieldvoice.storage.PhotoFiles
 import fieldvoice.sync.trail.ShiftTrailPolicy
 import fieldvoice.sync.trail.ShiftTrailUploader
 import fieldvoice.sync.trust.ReceiptKeyPins
@@ -425,6 +431,18 @@ object CaptureSdk {
                 log = { config.telemetry.event("metrics_export", mapOf("detail" to it)) },
             )
         }
+        // Photos (T6.10): sealed under a key each in no_backup, queued in Room, sent by a worker once online.
+        val photoWork: PhotoUploadScheduler by lazy { PhotoUploadScheduler.forContext(app) }
+        val photos: PhotoOutbox by lazy {
+            PhotoOutbox(
+                { repo.photos() },
+                PhotoFiles(File(app.noBackupFilesDir, "photos"), security.fileCipher) { security.keys.deleteKey(KeyScope.photo(it)) },
+                config.uploadClient, config.uploadTrust, deviceId = { enrolled()?.deviceId },
+                newId = { UlidGenerator(System::currentTimeMillis).next() },
+                onQueued = { photoWork.kick() },
+                log = { config.telemetry.event("photos", mapOf("detail" to it)) },
+            )
+        }
         val work: WorkUploadScheduler by lazy { WorkUploadScheduler.forContext(app, repo, wifiOnly = { UploadPrefs.wifiOnly(app) }) }
 
         // Results (T4.2): the read client stays on these workers and the event stream.
@@ -548,6 +566,7 @@ object CaptureSdk {
         ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier) }
         RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
         MetricsWorkers.exporter = { uploads.exporter }
+        PhotoWorkers.outbox = { uploads.photos }
         // The event stream is open while the app is on screen or a shift runs.
         val gate = EventStreamGate(open = { uploads.events.start() }, close = { uploads.events.stop() })
         app.registerActivityLifecycleCallbacks(ForegroundTracker(gate::foreground))
@@ -556,6 +575,8 @@ object CaptureSdk {
         uploads.outbox.kickIfPending()
         // Measurements a killed process left (T5.18) go out once the phone is online.
         uploads.metricsWork.kick()
+        // Photos still queued (T6.10) go once the phone is online; the worker finds none if the queue is empty.
+        uploads.photoWork.kick()
         // The snapshot of the process that died is read now, before any new shift can write its own.
         val snapshot = runCatching { snapshots.load() }.getOrNull()
         recoveryGate.acquireUninterruptibly()
@@ -895,12 +916,48 @@ object CaptureSdk {
 
     /** One fresh position for the fault screen; null without permission or a fix within [timeoutMs]. */
     suspend fun currentPosition(context: android.content.Context, timeoutMs: Long = 15_000): Position? =
+        fix(context, timeoutMs)?.let { Position(it.lat, it.lon, System.currentTimeMillis()) }
+
+    private suspend fun fix(context: android.content.Context, timeoutMs: Long): LatLon? =
         withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine<LatLon?> { cont ->
                 val cancel = CurrentLocation.request(context.applicationContext) { if (cont.isActive) cont.resume(it) }
                 cont.invokeOnCancellation { cancel() }
             }
-        }?.let { Position(it.lat, it.lon, System.currentTimeMillis()) }
+        }
+
+    /** What [savePhoto] did. */
+    sealed interface PhotoSaved {
+        /** Sealed and queued; it goes to the server once online. */
+        data class Queued(val id: String) : PhotoSaved
+        /** No position: the server places every photo, so it isn't kept. */
+        data object NoLocation : PhotoSaved
+        data object NotReady : PhotoSaved
+    }
+
+    /**
+     * Keeps a fault photo (plan 14 T6.10): [jpeg] is sealed to disk under its own key at once and queued.
+     * Time is when it was taken; place is a fresh fix (the server checks it against the trail, never EXIF).
+     */
+    suspend fun savePhoto(context: android.content.Context, flagId: String, kind: PhotoKind, jpeg: ByteArray, takenAtUtcMs: Long): PhotoSaved {
+        val rt = runtime ?: return PhotoSaved.NotReady
+        val at = fix(context, 15_000) ?: return PhotoSaved.NoLocation
+        return withContext(Dispatchers.IO) {
+            PhotoSaved.Queued(rt.uploads.photos.add(jpeg, kind, flagId, takenAtUtcMs = takenAtUtcMs, lat = at.lat, lon = at.lon, accM = at.accM))
+        }
+    }
+
+    /** Tries to send [photoId] now (with any photo queued ahead of it), for "Mark fixed". */
+    suspend fun sendPhoto(photoId: String): PhotoSend {
+        val rt = runtime ?: return PhotoSend.WaitForSignIn
+        return withContext(Dispatchers.IO) { rt.uploads.photos.sendNow(photoId) }
+    }
+
+    /** Whether an after photo of [flagId] from this phone reached the server ("Mark fixed" needs one). */
+    suspend fun hasSentAfterPhoto(flagId: String): Boolean {
+        val rt = runtime ?: return false
+        return withContext(Dispatchers.IO) { rt.uploads.photos.hasSentAfter(flagId) }
+    }
 
     /** The worker's support tickets with status and support's replies (T6.21). */
     suspend fun supportTickets(): ApiResult<SupportTicketList> {
