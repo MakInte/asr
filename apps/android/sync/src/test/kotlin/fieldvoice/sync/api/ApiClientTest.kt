@@ -560,4 +560,37 @@ class ApiClientTest {
         assertNull(cleared.value.etr)
         assertEquals("""{"clear_etr":true}""", taken().body!!.utf8())
     }
+
+    @Test fun `the guide manifest is fetched with If-None-Match and a guide file streamed`() {
+        val gid = "gde_${"d".repeat(32)}"
+        val entry = """{"id":"$gid","title":"Setting a pole","work_functions":["line"],"version":2,"sha256":"${"a".repeat(64)}",""" +
+            """"size":5,"content_type":"application/pdf","href":"/api/v1/guides/$gid/versions/2/content"}"""
+        respond(200, """{"guides":[$entry],"etag":"\"e1\""}""", "application/json", "ETag" to "\"e1\"")
+        val m = read.getGuideManifest()
+        assertIs<ApiResult.Ok<GuideManifest?>>(m)
+        assertEquals("\"e1\"", m.value!!.etag)
+        assertEquals(listOf("line"), m.value!!.guides.single().workFunctions)
+        assertEquals("application/pdf", m.value!!.guides.single().contentType)
+        taken().let {
+            assertEquals("/api/v1/guides/manifest", it.url.encodedPath)
+            assertNull(it.headers["If-None-Match"])
+        }
+
+        respond(304)
+        val same = read.getGuideManifest("\"e1\"")
+        assertIs<ApiResult.Ok<GuideManifest?>>(same)
+        assertEquals(304, same.status)
+        assertNull(same.value)
+        assertEquals("\"e1\"", taken().headers["If-None-Match"])
+
+        respond(200, "%PDF-", "application/pdf")
+        var got = ""
+        val file = read.getGuideContent(gid, 2) { got = it.readBytes().decodeToString() }
+        assertIs<ApiResult.Ok<Unit>>(file)
+        assertEquals("%PDF-", got)
+        assertEquals("/api/v1/guides/$gid/versions/2/content", taken().url.encodedPath)
+
+        respond(404, """{"type":"about:blank","title":"Not found","status":404,"code":"not_found"}""", "application/problem+json")
+        assertIs<ApiFailure.Http>(read.getGuideContent(gid, 3) { error("no body for a 404") })
+    }
 }

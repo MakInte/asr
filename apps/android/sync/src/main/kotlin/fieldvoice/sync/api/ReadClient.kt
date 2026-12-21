@@ -6,6 +6,7 @@ import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.InputStream
 import java.time.Duration
 
 /**
@@ -239,6 +240,31 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         },
         { it },
         { ApiResult.Ok(core.decode(it, WorkOrder.serializer()), it.code, it.header("ETag")) },
+    )
+
+    /**
+     * The guides this worker should keep offline (T6.18). With [ifNoneMatch] equal to the server's etag the
+     * answer is `Ok(null, 304)`: nothing changed.
+     */
+    @ApiOperation("getGuideManifest")
+    fun getGuideManifest(ifNoneMatch: String? = null): ApiResult<GuideManifest?> = core.exchange(
+        {
+            url(core.url("guides", "manifest")).get()
+            ifNoneMatch?.let { header("If-None-Match", it) }
+        },
+        { f -> if (f is ApiFailure.Http && f.status == 304) ApiResult.Ok(null, 304) else f },
+        { ApiResult.Ok(core.decode(it, GuideManifest.serializer()), it.code, it.header("ETag")) },
+    )
+
+    /**
+     * Streams one version of a guide's file to [sink] (up to 100 MB, so never held in memory). The caller
+     * checks its hash. Built from the id and version, never from the manifest's `href`.
+     */
+    @ApiOperation("getGuideContent")
+    fun getGuideContent(guideId: String, version: Int, sink: (InputStream) -> Unit): ApiResult<Unit> = core.exchange(
+        { url(core.url("guides", guideId, "versions", version.toString(), "content")).get() },
+        { it },
+        { r -> r.body.byteStream().use(sink); ApiResult.Ok(Unit, r.code) },
     )
 
     private fun Request.Builder.versioned(ifMatch: String, idempotencyKey: String?) {

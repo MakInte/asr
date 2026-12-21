@@ -71,7 +71,7 @@ class OpenApiCoverageTest {
             // Photos (T6.10), alerts from other crews (T6.15).
             "putPhoto", "createCrewAlert", "listCrewAlerts", "clearCrewAlert",
             // The crew's work orders and their ETR (T6.19).
-            "listWorkOrders", "updateWorkOrder",
+            "listWorkOrders", "updateWorkOrder", "getGuideManifest", "getGuideContent",
         )
 
         /** Upload-scope operations the phone doesn't call yet. */

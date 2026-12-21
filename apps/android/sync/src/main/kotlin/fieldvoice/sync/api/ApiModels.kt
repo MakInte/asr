@@ -458,3 +458,20 @@ data class StoredPhoto(
     val takenAt: String,
     val trailCheck: String,
 )
+
+/** One guide in the caller's manifest (T6.18): its current version's file, by hash and size. */
+@Serializable
+data class GuideEntry(
+    val id: String,
+    val title: String,
+    val workFunctions: List<String> = emptyList(),
+    val version: Int,
+    val sha256: String,
+    val size: Long,
+    val contentType: String,
+    val href: String? = null,
+)
+
+/** `getGuideManifest`: the caller's guides at their current versions, and an [etag] over the whole list. */
+@Serializable
+data class GuideManifest(val guides: List<GuideEntry>, val etag: String)
