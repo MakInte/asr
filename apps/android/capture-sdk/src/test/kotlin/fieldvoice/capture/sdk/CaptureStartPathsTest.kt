@@ -92,6 +92,8 @@ class CaptureStartPathsTest {
         "sync/src/main/kotlin/fieldvoice/sync/metrics/MetricsExporter.kt" to "metrics",
         // T6.10: PUTs the queued fault photos with the upload client, then shreds them. Never touches capture.
         "sync/src/main/kotlin/fieldvoice/sync/photos/PhotoOutbox.kt" to "photos",
+        // T6.18: GETs the guide manifest and files with the read client and writes them to its own folder.
+        "sync/src/main/kotlin/fieldvoice/sync/guides/GuideSyncWorker.kt" to "guides",
     )
 
     private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|CoroutineWorker|ListenableWorker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")
