@@ -522,4 +522,42 @@ class ApiClientTest {
         assertEquals("already_cleared", r.problem?.code)
         assertEquals("u-3", r.problem?.alert?.clearedBy)
     }
+
+    private fun workOrderJson(version: Int = 1, etr: String? = "2026-12-21T22:00:00+00:00") =
+        """{"id":"wo_${"c".repeat(32)}","version":$version,"storm_event_id":null,"crew_id":"crw_${"d".repeat(32)}",""" +
+            """"status":"assigned","priority":2,"etr":${etr?.let { "\"$it\"" } ?: "null"},"note":"two trees on Elm",""" +
+            """"created_by":"u-9","created_at":"2026-12-21T10:00:00+00:00","updated_at":"2026-12-21T10:00:00+00:00",""" +
+            """"flags":[{"id":"flt_${"a".repeat(32)}","hazard_type":"wire_down_unguarded","severity":"high","status":"assigned",""" +
+            """"point":{"type":"Point","coordinates":[-87.6,41.9]}}]}"""
+
+    @Test fun `work orders are listed and their ETR set with If-Match`() {
+        respond(200, """{"work_orders":[${workOrderJson()}]}""")
+        val list = read.listWorkOrders()
+        assertIs<ApiResult.Ok<WorkOrderList>>(list)
+        val wo = list.value.workOrders.single()
+        assertEquals(WorkOrderStatus.ASSIGNED, wo.status)
+        assertEquals("2026-12-21T22:00:00+00:00", wo.etr)
+        assertEquals("wire_down_unguarded", wo.flags.single().hazardType)
+        taken().let {
+            assertEquals("GET", it.method)
+            assertEquals("/api/v1/work-orders", it.url.encodedPath)
+            assertEquals("Bearer read-token", it.headers["Authorization"])
+        }
+
+        respond(200, workOrderJson(2, "2026-12-21T23:00:00+00:00"), "application/json", "ETag" to "\"2\"")
+        val set = read.updateWorkOrder(wo.id, reportEtag(1), WorkOrderPatch(etr = "2026-12-21T23:00:00Z"))
+        assertIs<ApiResult.Ok<WorkOrder>>(set)
+        taken().let {
+            assertEquals("PATCH", it.method)
+            assertEquals("/api/v1/work-orders/wo_${"c".repeat(32)}", it.url.encodedPath)
+            assertEquals("\"1\"", it.headers["If-Match"])
+            assertEquals("""{"etr":"2026-12-21T23:00:00Z"}""", it.body!!.utf8())
+        }
+
+        respond(200, workOrderJson(3, null))
+        val cleared = read.updateWorkOrder(wo.id, reportEtag(2), WorkOrderPatch(clearEtr = true))
+        assertIs<ApiResult.Ok<WorkOrder>>(cleared)
+        assertNull(cleared.value.etr)
+        assertEquals("""{"clear_etr":true}""", taken().body!!.utf8())
+    }
 }

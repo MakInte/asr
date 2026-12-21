@@ -222,6 +222,25 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         { ApiResult.Ok(core.decode(it, CrewAlert.serializer()), it.code, it.header("ETag")) },
     )
 
+    /** The worker's crew's work orders, most urgent first (T6.19). Someone in no crew gets none. */
+    @ApiOperation("listWorkOrders")
+    fun listWorkOrders(): ApiResult<WorkOrderList> = core.exchange(
+        { url(core.url("work-orders")).get() },
+        { it },
+        { ApiResult.Ok(core.decode(it, WorkOrderList.serializer()), it.code) },
+    )
+
+    /** Sets or clears the ETR, or moves the work order. A stale [ifMatch] is 412; a refused change 403 or 409. */
+    @ApiOperation("updateWorkOrder")
+    fun updateWorkOrder(woId: String, ifMatch: String, request: WorkOrderPatch): ApiResult<WorkOrder> = core.exchange(
+        {
+            url(core.url("work-orders", woId)).patch(core.json(request, WorkOrderPatch.serializer()))
+            header("If-Match", ifMatch)
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, WorkOrder.serializer()), it.code, it.header("ETag")) },
+    )
+
     private fun Request.Builder.versioned(ifMatch: String, idempotencyKey: String?) {
         header("If-Match", ifMatch)
         idempotencyKey?.let { header("Idempotency-Key", it) }

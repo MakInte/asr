@@ -393,6 +393,55 @@ data class CrewAlertCreate(val alertType: CrewAlertType, val point: GeoPoint, va
 @Serializable
 data class CrewAlertClear(val note: String? = null)
 
+// ---- work orders and ETR (plan 3.3, 14 T6.19) ---------------------------------------------------
+
+/** `WorkOrder.status`. [wire] is the API's spelling. */
+@Serializable
+enum class WorkOrderStatus(val wire: String) {
+    @SerialName("open") OPEN("open"),
+    @SerialName("assigned") ASSIGNED("assigned"),
+    @SerialName("in_progress") IN_PROGRESS("in_progress"),
+    @SerialName("complete") COMPLETE("complete"),
+    @SerialName("cancelled") CANCELLED("cancelled"),
+    ;
+
+    /** Still being worked: its ETR counts down and may be set. */
+    val active: Boolean get() = this == OPEN || this == ASSIGNED || this == IN_PROGRESS
+}
+
+/** One fault on a work order, as the work order lists it. */
+@Serializable
+data class WorkOrderFlag(val id: String, val hazardType: String, val severity: String, val status: String, val point: GeoPoint)
+
+/** `WorkOrder`: the crew's job. [etr] is the estimated time of restoration, ISO 8601, or null when none is set. */
+@Serializable
+data class WorkOrder(
+    val id: String,
+    val version: Int,
+    val stormEventId: String? = null,
+    val crewId: String? = null,
+    val status: WorkOrderStatus,
+    val priority: Int,
+    val etr: String? = null,
+    val note: String? = null,
+    val createdBy: String,
+    val createdAt: String,
+    val updatedAt: String,
+    val flags: List<WorkOrderFlag> = emptyList(),
+)
+
+@Serializable
+data class WorkOrderList(val workOrders: List<WorkOrder>)
+
+/** The `updateWorkOrder` fields a crew may send: its ETR (set or [clearEtr]) and the status moves. */
+@Serializable
+data class WorkOrderPatch(
+    val etr: String? = null,
+    val clearEtr: Boolean? = null,
+    val status: WorkOrderStatus? = null,
+    val reason: String? = null,
+)
+
 // ---- photos (plan 3.4, 14 T6.10) ----------------------------------------------------------------
 
 /** `Photo`: what the server stored. [trailCheck]: whether the place matched this device's trail (`match`, `mismatch`, `no_trail`). */
