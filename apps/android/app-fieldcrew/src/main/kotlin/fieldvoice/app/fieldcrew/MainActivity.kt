@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.SupportAgent
@@ -136,7 +137,12 @@ class MainActivity : ComponentActivity() {
                 Route.Support -> SupportRoute(go, modifier)
                 // T6.12: faults are org-wide work data, not the worker's recordings: outside the read gate.
                 Route.Faults -> FaultsRoute(go, modifier)
-                Route.Home -> Home(modifier, onReports = { go(Route.Queue) }, onSupport = { go(Route.Support) }, onFaults = { go(Route.Faults) })
+                // T6.18: the org's how-to guides, reference documents rather than recordings: outside the read gate.
+                Route.Guides -> GuidesRoute(go, modifier)
+                Route.Home -> Home(
+                    modifier, onReports = { go(Route.Queue) }, onSupport = { go(Route.Support) },
+                    onFaults = { go(Route.Faults) }, onGuides = { go(Route.Guides) },
+                )
             }
         } else {
             Onboard(plan, step, modifier)
@@ -226,7 +232,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Home(modifier: Modifier, onReports: () -> Unit, onSupport: () -> Unit, onFaults: () -> Unit) {
+    private fun Home(modifier: Modifier, onReports: () -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit) {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
@@ -379,6 +385,12 @@ class MainActivity : ComponentActivity() {
                     subtitle = stringResource(R.string.home_faults_sub),
                     icon = Icons.Outlined.Radar,
                     onClick = onFaults,
+                )
+                NavCard(
+                    title = stringResource(R.string.guides_title),
+                    subtitle = stringResource(R.string.home_guides_sub),
+                    icon = Icons.AutoMirrored.Outlined.MenuBook,
+                    onClick = onGuides,
                 )
                 SignInPrompt(refreshKey = refresh.intValue) // T2.5: until signed in and registered
                 NavCard(
