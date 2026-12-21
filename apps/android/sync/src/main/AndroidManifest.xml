@@ -9,10 +9,12 @@
              of a `${appAuthRedirectScheme}` placeholder, with exactly the redirect URI registered on the
              realm's fieldvoice-android client (AuthConfig.REDIRECT_URI). Exported because the browser
              delivers the redirect; AppAuth checks `state` and the PKCE verifier binds the code to this
-             install. Allowlisted in the app's checkDebugMergedManifest. -->
+             install. Allowlisted in the app's checkDebugMergedManifest. It is an AppCompatActivity, so it needs
+             an AppCompat theme: the app's platform Material theme crashed it on every redirect. -->
         <activity
             android:name="net.openid.appauth.RedirectUriReceiverActivity"
             android:exported="true"
+            android:theme="@style/Theme.AppCompat.Translucent.NoTitleBar"
             tools:node="replace">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

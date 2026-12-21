@@ -143,6 +143,8 @@ abstract class CheckMergedManifest : DefaultTask() {
             val data = r.getElementsByTagName("data").let { l -> (0 until l.length).map { l.item(it) as org.w3c.dom.Element } }
                 .map { attr(it, "scheme") to attr(it, "host") }.toSet()
             if (data != setOf("fieldvoice" to "oauth2redirect")) errors += "RedirectUriReceiverActivity must handle only fieldvoice://oauth2redirect, has $data"
+            // It extends AppCompatActivity: without an AppCompat theme it crashes on every sign-in redirect.
+            if (attr(r, "theme").orEmpty().isEmpty()) errors += "RedirectUriReceiverActivity needs an AppCompat theme (it inherits the app's platform theme)"
         }
         elements("activity").firstOrNull { attr(it, "name") == "fieldvoice.app.fieldcrew.auth.SignInActivity" }?.let { a ->
             if (attr(a, "exported") != "false" || hasIntentFilter(a)) errors += "SignInActivity must be exported=false with no intent-filter"
