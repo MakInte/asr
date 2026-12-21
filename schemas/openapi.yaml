@@ -2291,7 +2291,8 @@ paths:
       summary: Assign, move, set or clear the ETR, reprioritize or add faults
       description: |
         Needs `If-Match` (428 without, 412 when stale). Supervisors and admins change anything; the
-        assigned crew's members only move it `assigned` → `in_progress` → `complete` (403 otherwise).
+        assigned crew's members only move it `assigned` → `in_progress` → `complete`, and set or clear its
+        ETR while it isn't complete or cancelled (APP-GDE-2; 403 otherwise, 409 once closed).
         Moves: open → assigned, cancelled; assigned → in_progress, open, cancelled; in_progress → complete,
         assigned, cancelled. Anything else is 409 `invalid_transition`. Each change is a revision; `reason`
         is kept with it.

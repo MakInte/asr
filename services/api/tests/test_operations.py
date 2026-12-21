@@ -127,8 +127,10 @@ def test_only_the_assigned_crew_moves_its_work_order_and_others_dont_see_it(clie
     assert client.get(path, headers=b1.read).status_code == 404
     assert wo["id"] not in [w["id"] for w in client.get("/api/v1/work-orders", headers=b1.read).json()["work_orders"]]
     assert wo["id"] in [w["id"] for w in client.get("/api/v1/work-orders", headers=a1.read).json()["work_orders"]]
-    r = client.patch(path, headers={**a1.read, "If-Match": '"1"'}, json={"etr": "2026-12-21T00:00:00Z"})
-    assert r.status_code == 403
+    r = client.patch(path, headers={**b1.read, "If-Match": '"1"'}, json={"etr": "2026-12-21T00:00:00Z"})
+    assert r.status_code == 404   # another crew doesn't see it
+    r = client.patch(path, headers={**a1.read, "If-Match": '"1"'}, json={"priority": 1})
+    assert r.status_code == 403   # priority stays a supervisor's call
     r = client.patch(path, headers={**a1.read, "If-Match": '"1"'}, json={"status": "complete"})
     assert (r.status_code, r.json()["code"]) == (409, "invalid_transition")
     r = client.patch(path, headers={**a1.read, "If-Match": '"1"'}, json={"status": "in_progress"})
@@ -160,3 +162,25 @@ def test_work_orders_refuse_unknown_faults_and_crews_and_open_ones_can_be_assign
     assert {x["status"] for x in r.json()["flags"]} == {"assigned"}
     assert [w["id"] for w in client.get("/api/v1/work-orders", headers=sup.read, params={"flag_id": f}).json()[
         "work_orders"]] == [wo["id"]]
+
+
+def test_the_assigned_crew_sets_and_clears_its_etr_while_open(client, people, setup_):
+    """APP-GDE-2 (T6.19): "the crew or a supervisor sets an ETR"; every change is a revision."""
+    sup, a2 = people["sup"], people["a2"]
+    wo = client.post("/api/v1/work-orders", headers=sup.read, json={
+        "flag_ids": [fault(a2, -88.05)], "crew_id": setup_["crew_a"]}).json()
+    path = f"/api/v1/work-orders/{wo['id']}"
+    r = client.patch(path, headers={**a2.read, "If-Match": '"1"'},
+                     json={"etr": "2026-12-21T02:00:00Z", "reason": "by voice"})
+    assert r.status_code == 200, r.text
+    assert r.json()["etr"] == "2026-12-21T02:00:00+00:00"
+    last = r.json()["revisions"][-1]
+    assert last["actor"] == people["ids"]["a2"]
+    assert last["changes"]["etr"] == [None, "2026-12-21T02:00:00+00:00"]
+    r = client.patch(path, headers={**a2.read, "If-Match": '"2"'}, json={"clear_etr": True})
+    assert r.status_code == 200 and r.json()["etr"] is None
+    r = client.patch(path, headers={**a2.read, "If-Match": '"3"'}, json={"status": "in_progress"})
+    r = client.patch(path, headers={**a2.read, "If-Match": '"4"'}, json={"status": "complete"})
+    assert r.json()["status"] == "complete"
+    r = client.patch(path, headers={**a2.read, "If-Match": '"5"'}, json={"etr": "2026-12-21T03:00:00Z"})
+    assert (r.status_code, r.json()["code"]) == (409, "invalid_transition")

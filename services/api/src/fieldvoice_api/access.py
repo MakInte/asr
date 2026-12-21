@@ -76,7 +76,7 @@ PERMISSIONS: dict[str, Rule] = {
     "work_order.read": Rule(ALL_ROLES),                  # field workers: their own crew's only
     "work_order.read_all": Rule(OVERSIGHT),
     "work_order.manage": Rule(MANAGERS),                 # create, assign, ETR, priority, cancel
-    "work_order.progress": Rule(OPERATORS),              # in_progress, complete: the assigned crew
+    "work_order.progress": Rule(OPERATORS),              # in_progress, complete, ETR (APP-GDE-2): the assigned crew
     "photo.upload": Rule(OPERATORS),                     # plan 3.4
     "photo.read": Rule(ALL_ROLES),
     "sign_off.create": Rule(OPERATORS),                  # plan 3.5

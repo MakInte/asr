@@ -470,7 +470,8 @@ async def get_work_order(wo_id: WoId, request: Request, p: Principal = Depends(p
 async def update_work_order(wo_id: WoId, request: Request, p: Principal = Depends(permit("work_order.read")),
                             if_match: Annotated[str | None, Header()] = None):
     """Assign, reassign, move, set or clear the ETR, reprioritize, add faults. Each change is checked
-    against the caller: crews only move their own work order to `in_progress` and `complete`."""
+    against the caller: crews only move their own work order to `in_progress` and `complete`, and set or
+    clear its ETR while it is still open (APP-GDE-2)."""
     raw = await read_json(request, 16 * 1024)
     body: WorkOrderPatch = parse(WorkOrderPatch, raw)
     sha = _sha(raw)
@@ -480,10 +481,16 @@ async def update_work_order(wo_id: WoId, request: Request, p: Principal = Depend
         _match(if_match, row["version"])
         changes: dict[str, list] = {}
         new = dict(row)
-        managerial = (body.crew_id is not None or body.etr is not None or body.clear_etr or body.priority is not None
-                      or body.add_flag_ids or body.note is not None)
+        managerial = (body.crew_id is not None or body.priority is not None or body.add_flag_ids
+                      or body.note is not None)
         if managerial and not manager:
-            raise ApiError(403, "forbidden", "only a supervisor or admin changes crew, ETR, priority, note or faults")
+            raise ApiError(403, "forbidden", "only a supervisor or admin changes crew, priority, note or faults")
+        # APP-GDE-2 (T6.19): the crew or a supervisor sets the ETR; a crew only on its own, open work order.
+        if (body.etr is not None or body.clear_etr) and not manager:
+            if not allows(p.roles, "work_order.progress") or await _my_crew(conn, p) != row["crew_id"]:
+                raise ApiError(403, "forbidden", "only the assigned crew or a supervisor sets this ETR")
+            if row["status"] in ("complete", "cancelled"):
+                raise ApiError(409, "invalid_transition", f"this work order is {row['status']}")
         if body.crew_id is not None and body.crew_id != row["crew_id"]:
             await _check_crew(conn, body.crew_id)
             new["crew_id"] = body.crew_id
