@@ -89,6 +89,19 @@ class KeyProviderTest {
         assertEquals("session-$SID", KeyScope.fromAad("fv1|$SID|audio/0001.flac".toByteArray()).name)
         assertEquals("session-$SID", KeyScope.fromAad("fv1|$SID|manifest.json".toByteArray()).name)
         assertEquals("shift-$SID2", KeyScope.fromAad("fv1|shift|$SID2|events.jsonl".toByteArray()).name)
+        assertEquals("photo-$SID2", KeyScope.fromAad("fv1|photo|$SID2|image".toByteArray()).name)
+        assertFailsWith<IllegalArgumentException> { KeyScope.fromAad("fv1|photo|$SID2".toByteArray()) }
+    }
+
+    @Test
+    fun `a photo's key is its own, and deleting it leaves the Session's`() {
+        val p = provider(tmp.root)
+        val f = File(tmp.root, "p.fve")
+        StreamingFileCipher(p).openAppend(f, "fv1|photo|$SID2|image".toByteArray()).use { it.write(bytes(300)) }
+        p.streamingKey(KeyScope.session(SID), create = true)
+        p.deleteKey(KeyScope.photo(SID2))
+        assertNull(p.streamingKey(KeyScope.photo(SID2), create = false))
+        assertNotNull(p.streamingKey(KeyScope.session(SID), create = false))
     }
 
     @Test

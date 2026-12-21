@@ -7,6 +7,8 @@ package fieldvoice.security
  *
  * - `fv1|<session ulid>|<path>`        → `session-<ulid>`
  * - `fv1|shift|<shift ulid>|<name>`    → `shift-<ulid>`
+ * - `fv1|photo|<photo ulid>|<name>`    → `photo-<ulid>` (T6.10): one key per photo, deleted once the
+ *   server has it, so the queued file is shredded with its key like a Session's
  *
  * Any other AAD is rejected, so a new file type has to pick its scope on purpose.
  */
@@ -24,6 +26,8 @@ value class KeyScope private constructor(val name: String) {
 
         fun shift(id: String) = KeyScope("shift-${checkName(id)}")
 
+        fun photo(id: String) = KeyScope("photo-${checkName(id)}")
+
         fun fromAad(aad: ByteArray): KeyScope {
             val s = aad.toString(Charsets.UTF_8)
             require(s.startsWith(PREFIX)) { "AAD must start with $PREFIX" }
@@ -32,6 +36,9 @@ value class KeyScope private constructor(val name: String) {
             return if (parts[0] == "shift") {
                 require(parts.size >= 3) { "shift AAD must be fv1|shift|<id>|<name>" }
                 shift(parts[1])
+            } else if (parts[0] == "photo") {
+                require(parts.size >= 3) { "photo AAD must be fv1|photo|<id>|<name>" }
+                photo(parts[1])
             } else {
                 session(parts[0])
             }
