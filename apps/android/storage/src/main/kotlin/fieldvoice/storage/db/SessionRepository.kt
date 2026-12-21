@@ -92,6 +92,7 @@ class SessionRepository(
 
     /** The nearby-fault cache (T6.12). */
     fun faultCache(): FaultCacheDao = db.faults()
+    fun crewAlertCache(): CrewAlertCacheDao = db.crewAlerts()
 
     /** The photo queue (T6.10). */
     fun photos(): PhotoDao = db.photos()

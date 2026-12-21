@@ -487,3 +487,28 @@ interface PhotoDao {
 
 /** A count and the oldest row's creation time (null when there are none). */
 data class PendingCount(val n: Int, val oldestUtcMs: Long?)
+
+@Dao
+interface CrewAlertCacheDao {
+    @Query("SELECT * FROM crew_alert_cache")
+    suspend fun all(): List<CrewAlertCacheEntity>
+
+    @Query("DELETE FROM crew_alert_cache")
+    suspend fun clear()
+
+    @Upsert
+    suspend fun upsert(rows: List<CrewAlertCacheEntity>)
+
+    /** One alert reported or cleared on this phone: keep the cache in step until the next refresh. */
+    @Upsert
+    suspend fun upsert(row: CrewAlertCacheEntity)
+
+    @Query("DELETE FROM crew_alert_cache WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Transaction
+    suspend fun replaceAll(rows: List<CrewAlertCacheEntity>) {
+        clear()
+        upsert(rows)
+    }
+}

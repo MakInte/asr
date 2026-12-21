@@ -234,6 +234,18 @@ data class FaultCacheEntity(
     val fetchedUtcMs: Long,
 )
 
+/**
+ * The last crew alerts the server listed near the worker (plan 14 T6.15), kept for offline use like
+ * [FaultCacheEntity]. [expiresUtcMs] lets the phone drop an expired alert without asking the server.
+ */
+@Entity(tableName = "crew_alert_cache")
+data class CrewAlertCacheEntity(
+    @PrimaryKey val id: String,
+    val json: String,
+    val expiresUtcMs: Long,
+    val fetchedUtcMs: Long,
+)
+
 
 /**
  * A photo the worker took (plan 14 T6.10), queued until the server has it. The image itself is an encrypted
