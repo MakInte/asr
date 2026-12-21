@@ -24,7 +24,7 @@ import java.io.File
     entities = [
         ShiftEntity::class, SessionEntity::class, AudioChunkEntity::class, SessionFileEntity::class,
         TrailPointEntity::class, ReportEntity::class, RevisionOutboxEntity::class, DraftTranscriptEntity::class,
-        PushTokenEntity::class, MetricPointEntity::class, FaultCacheEntity::class,
+        PushTokenEntity::class, MetricPointEntity::class, FaultCacheEntity::class, PhotoEntity::class,
     ],
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // revision_outbox.conflictJson (T4.5)
@@ -32,6 +32,7 @@ import java.io.File
         AutoMigration(from = 3, to = 4), // metric_point; session.sealedUtcMs, speechEndUtcMs (T5.18)
         AutoMigration(from = 4, to = 5), // trail_point.sealed (red team: hardened mode seals fixes)
         AutoMigration(from = 5, to = 6), // fault_cache (T6.12)
+        AutoMigration(from = 6, to = 7), // photo (T6.10)
     ],
 )
 abstract class FieldVoiceDatabase : RoomDatabase() {
@@ -46,9 +47,10 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun pushTokens(): PushTokenDao
     abstract fun metrics(): MetricPointDao
     abstract fun faults(): FaultCacheDao
+    abstract fun photos(): PhotoDao
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
         const val NAME = "fieldvoice.db"
 
         /** Hand-written migrations, in order. Auto-migrations are declared on [Database]. */

@@ -233,3 +233,38 @@ data class FaultCacheEntity(
     val fetchedUtcMs: Long,
 )
 
+
+/**
+ * A photo the worker took (plan 14 T6.10), queued until the server has it. The image itself is an encrypted
+ * file under its own key ([fieldvoice.storage.PhotoFiles]); this row holds what the signed manifest says.
+ * [state]: `pending` (waiting to go up), `sent` (the server stored it; file and key deleted), `refused` (the
+ * server will never take it, [lastError] says why; file and key deleted). [pairOf] is fixed at the first
+ * attempt, so every retry signs the same manifest.
+ */
+@Entity(tableName = "photo", indices = [Index("flagId"), Index("state")])
+data class PhotoEntity(
+    @PrimaryKey val id: String,
+    val flagId: String?,
+    val sessionId: String?,
+    val kind: String,
+    val contentType: String,
+    val sha256: String,
+    val size: Long,
+    val takenAtUtcMs: Long,
+    val lat: Double,
+    val lon: Double,
+    val accM: Double?,
+    val createdUtcMs: Long,
+    val state: String = STATE_PENDING,
+    val pairOf: String? = null,
+    val pairResolved: Boolean = false,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+    val sentUtcMs: Long? = null,
+) {
+    companion object {
+        const val STATE_PENDING = "pending"
+        const val STATE_SENT = "sent"
+        const val STATE_REFUSED = "refused"
+    }
+}

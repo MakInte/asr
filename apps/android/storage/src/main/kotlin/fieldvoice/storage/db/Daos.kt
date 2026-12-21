@@ -450,5 +450,40 @@ interface FaultCacheDao {
     }
 }
 
+@Dao
+interface PhotoDao {
+    @Insert
+    suspend fun insert(row: PhotoEntity)
+
+    @Query("SELECT * FROM photo WHERE id = :id")
+    suspend fun get(id: String): PhotoEntity?
+
+    @Query("SELECT * FROM photo WHERE state = 'pending' ORDER BY createdUtcMs")
+    suspend fun pending(): List<PhotoEntity>
+
+    /** A fault's photos from this phone, newest first. */
+    @Query("SELECT * FROM photo WHERE flagId = :flagId ORDER BY createdUtcMs DESC")
+    suspend fun forFlag(flagId: String): List<PhotoEntity>
+
+    @Query("UPDATE photo SET pairOf = :pairOf, pairResolved = 1 WHERE id = :id")
+    suspend fun resolvePair(id: String, pairOf: String?)
+
+    @Query("UPDATE photo SET attempts = attempts + 1, lastError = :error WHERE id = :id")
+    suspend fun attempted(id: String, error: String?)
+
+    @Query("UPDATE photo SET state = 'sent', sentUtcMs = :at, lastError = NULL WHERE id = :id")
+    suspend fun sent(id: String, at: Long)
+
+    @Query("UPDATE photo SET state = 'refused', lastError = :error WHERE id = :id")
+    suspend fun refused(id: String, error: String)
+
+    @Query("SELECT COUNT(*) FROM photo WHERE state = 'pending'")
+    suspend fun pendingCount(): Int
+
+    /** Rows whose photo is done with (sent or refused) and older than [beforeUtcMs]; their files are gone already. */
+    @Query("DELETE FROM photo WHERE state != 'pending' AND createdUtcMs < :beforeUtcMs")
+    suspend fun prune(beforeUtcMs: Long): Int
+}
+
 /** A count and the oldest row's creation time (null when there are none). */
 data class PendingCount(val n: Int, val oldestUtcMs: Long?)
