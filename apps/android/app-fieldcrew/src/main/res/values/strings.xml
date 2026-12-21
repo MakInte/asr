@@ -148,7 +148,7 @@
     <string name="faults_moved">Updated.</string>
     <string name="faults_changed">Someone changed this fault first. Here it is as it is now.</string>
     <string name="faults_refused">Your role can\'t make that change.</string>
-    <string name="faults_refused_photo">It needs an after photo of the fix before it can be marked fixed, and this phone can\'t take one yet. Ask your supervisor to close it.</string>
+    <string name="faults_refused_photo">It still needs an after photo of the fix before it can be marked fixed.</string>
     <string name="faults_refused_checklist">Sign the Safe to Re-Energize checklist for this fault first.</string>
     <string name="faults_refused_state">That change isn\'t possible for this fault now. Here it is as it is now.</string>
     <string name="faults_refresh">Refresh</string>
@@ -172,4 +172,24 @@
     <string name="fault_move_fixed">Mark fixed</string>
     <string name="fault_move_cancel">Cancel this report</string>
     <string name="fault_move_other">Change status</string>
+    <!-- Fault photos (T6.10). -->
+    <string name="photo_add">Add a photo</string>
+    <string name="photo_title_before">Photo of the fault</string>
+    <string name="photo_title_after">Photo of the fix</string>
+    <string name="photo_hint">%1$s. The photo goes to your employer\'s server with the time and place it was taken, then is deleted from this phone.</string>
+    <string name="photo_take">Take photo</string>
+    <string name="photo_use">Use photo</string>
+    <string name="photo_retake">Retake</string>
+    <string name="photo_review_description">The photo you took</string>
+    <string name="photo_camera_failed">The camera didn\'t work. Try again, or cancel.</string>
+    <string name="photo_camera_denied">Photos need the camera. You can allow it in the phone\'s settings for Field Crew.</string>
+    <string name="photo_after_needed">Take a photo of the fix to mark it fixed.</string>
+    <string name="photo_saving">Saving the photo…</string>
+    <string name="photo_no_location">The photo wasn\'t kept: the phone couldn\'t find where you are. Check location is on and try again.</string>
+    <string name="photo_failed">The photo couldn\'t be saved. Try again.</string>
+    <string name="photo_sent">Photo added to the fault.</string>
+    <string name="photo_saved_offline">Photo saved. It will be sent when the phone has a connection.</string>
+    <string name="photo_saved_mark_later">Photo of the fix saved. It will be sent when the phone has a connection; then tap Mark fixed again.</string>
+    <string name="photo_refused">The server didn\'t accept the photo, so it was deleted from this phone.</string>
+    <string name="photo_refused_gone">That fault is no longer on the server, so the photo was deleted from this phone.</string>
 </resources>

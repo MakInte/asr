@@ -1,6 +1,10 @@
 package fieldvoice.app.fieldcrew
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.Button
@@ -60,6 +65,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.core.faults.FaultGeo
 import fieldvoice.core.faults.Position
@@ -70,6 +76,8 @@ import fieldvoice.sync.faults.FileOutcome
 import fieldvoice.sync.faults.HazardKind
 import fieldvoice.sync.faults.MoveOutcome
 import fieldvoice.sync.faults.NearbyFaults
+import fieldvoice.sync.photos.PhotoKind
+import fieldvoice.sync.photos.PhotoSend
 import fieldvoice.ui.components.BadgeTone
 import fieldvoice.ui.components.BannerTone
 import fieldvoice.ui.components.FieldBanner
@@ -105,6 +113,13 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
     var picking by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<Pair<HazardKind, List<HazardFlag>>?>(null) }
     var selected by remember { mutableStateOf<String?>(null) }
+    // T6.10: the fault and kind the camera is open for, and the one waiting on the camera permission.
+    var camera by remember { mutableStateOf<PhotoFor?>(null) }
+    var askingCamera by remember { mutableStateOf<PhotoFor?>(null) }
+    val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) camera = askingCamera else message = R.string.photo_camera_denied
+        askingCamera = null
+    }
 
     LaunchedEffect(reload) {
         loading = true
@@ -122,14 +137,59 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    fun move(flag: HazardFlag, to: FaultStatus) = scope.launch {
-        message = when (val r = CaptureSdk.faults?.move(flag, to, here?.lat, here?.lon)) {
+    fun openCamera(req: PhotoFor) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            camera = req
+        } else {
+            askingCamera = req
+            cameraPermission.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    /** [afterPhoto]: this move follows an after photo just sent, so a second refusal doesn't reopen the camera. */
+    fun move(flag: HazardFlag, to: FaultStatus, afterPhoto: Boolean = false) = scope.launch {
+        val r = CaptureSdk.faults?.move(flag, to, here?.lat, here?.lon)
+        // Mark fixed needs an after photo (APP-PHO-4, org setting after_photo_required): take it now.
+        if (r is MoveOutcome.Refused && r.code == "after_photo_required" && !afterPhoto) {
+            message = R.string.photo_after_needed
+            openCamera(PhotoFor(flag, PhotoKind.AFTER))
+            return@launch
+        }
+        message = when (r) {
             is MoveOutcome.Moved -> R.string.faults_moved
             is MoveOutcome.Changed -> R.string.faults_changed
             is MoveOutcome.Refused -> refusal(r.code)
             is MoveOutcome.Failed, null -> R.string.faults_needs_connection
         }
         reload++
+    }
+
+    // The photo is sealed and queued first, so it is never lost; then sent now if there is signal.
+    fun usePhoto(req: PhotoFor, shot: TakenPhoto) = scope.launch {
+        camera = null
+        message = R.string.photo_saving
+        val saved = CaptureSdk.savePhoto(context, req.flag.id, req.kind, shot.jpeg, shot.takenAtUtcMs)
+        if (saved !is CaptureSdk.PhotoSaved.Queued) {
+            message = if (saved == CaptureSdk.PhotoSaved.NoLocation) R.string.photo_no_location else R.string.photo_failed
+            return@launch
+        }
+        val after = req.kind == PhotoKind.AFTER
+        when (val sent = CaptureSdk.sendPhoto(saved.id)) {
+            PhotoSend.Sent -> if (after) move(req.flag, FaultStatus.REMEDIATED, afterPhoto = true) else message = R.string.photo_sent
+            is PhotoSend.Refused -> message = photoRefusal(sent.code)
+            is PhotoSend.Retry, PhotoSend.WaitForSignIn -> message = if (after) R.string.photo_saved_mark_later else R.string.photo_saved_offline
+        }
+    }
+
+    camera?.let { req ->
+        PhotoCapture(
+            title = stringResource(if (req.kind == PhotoKind.AFTER) R.string.photo_title_after else R.string.photo_title_before),
+            hint = stringResource(R.string.photo_hint, FaultCatalog.label(req.flag.hazardType)),
+            onUse = { usePhoto(req, it) },
+            onCancel = { camera = null },
+            modifier = modifier,
+        )
+        return
     }
 
     Column(
@@ -197,13 +257,24 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
         if (list != null && here != null && list.faults.isNotEmpty()) {
             SectionHeader(stringResource(R.string.faults_nearest_first))
             list.faults.forEach { f ->
-                FaultCard(here!!, f, f.id == selected, onSelect = { selected = f.id }, onMove = { to -> move(f, to) })
+                FaultCard(
+                    here!!, f, f.id == selected, onSelect = { selected = f.id }, onMove = { to -> move(f, to) },
+                    onPhoto = { openCamera(PhotoFor(f, PhotoKind.BEFORE)) },
+                )
             }
         }
     }
 }
 
-/** Where the list came from: live, the saved copy, or why there is none. */
+/** The fault a photo is for, and whether it shows the fault (before) or the fix (after). */
+private data class PhotoFor(val flag: HazardFlag, val kind: PhotoKind)
+
+/** Why the server refused a photo (photos.py), in the worker's words. */
+private fun photoRefusal(code: String): Int = when (code) {
+    "unknown_flag" -> R.string.photo_refused_gone
+    else -> R.string.photo_refused
+}
+
 /** Why the server refused a move (faults.py `transition_hazard_flag`), in the worker's words; else the role. */
 private fun refusal(code: String?): Int = when (code) {
     "after_photo_required" -> R.string.faults_refused_photo
@@ -325,7 +396,7 @@ private fun FaultPlot(here: Position, faults: List<HazardFlag>, selected: String
 }
 
 @Composable
-private fun FaultCard(here: Position, f: HazardFlag, selected: Boolean, onSelect: () -> Unit, onMove: (FaultStatus) -> Unit) {
+private fun FaultCard(here: Position, f: HazardFlag, selected: Boolean, onSelect: () -> Unit, onMove: (FaultStatus) -> Unit, onPhoto: () -> Unit) {
     val compass = stringArrayResource(R.array.faults_compass)
     val bearing = FaultGeo.bearingDeg(here.lat, here.lon, f.lat, f.lon)
     val direction = compass[((bearing / 45.0).roundToInt() % 8 + 8) % 8]
@@ -363,6 +434,17 @@ private fun FaultCard(here: Position, f: HazardFlag, selected: Boolean, onSelect
                     onClick = { onMove(to) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     border = BorderStroke(1.dp, cs.outlineVariant),
                 ) { Text(moveLabel(to)) }
+            }
+            if (f.status.open) {
+                OutlinedButton(
+                    onClick = onPhoto, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                ) {
+                    Icon(Icons.Outlined.PhotoCamera, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(FieldSpacing.xs))
+                    Text(stringResource(R.string.photo_add))
+                }
             }
         }
     }
