@@ -123,10 +123,10 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
     }
 
     fun move(flag: HazardFlag, to: FaultStatus) = scope.launch {
-        message = when (CaptureSdk.faults?.move(flag, to, here?.lat, here?.lon)) {
+        message = when (val r = CaptureSdk.faults?.move(flag, to, here?.lat, here?.lon)) {
             is MoveOutcome.Moved -> R.string.faults_moved
             is MoveOutcome.Changed -> R.string.faults_changed
-            is MoveOutcome.Refused -> R.string.faults_refused
+            is MoveOutcome.Refused -> refusal(r.code)
             is MoveOutcome.Failed, null -> R.string.faults_needs_connection
         }
         reload++
@@ -204,6 +204,14 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
 }
 
 /** Where the list came from: live, the saved copy, or why there is none. */
+/** Why the server refused a move (faults.py `transition_hazard_flag`), in the worker's words; else the role. */
+private fun refusal(code: String?): Int = when (code) {
+    "after_photo_required" -> R.string.faults_refused_photo
+    "checklist_required" -> R.string.faults_refused_checklist
+    "invalid_transition" -> R.string.faults_refused_state
+    else -> R.string.faults_refused
+}
+
 @Composable
 private fun StatusStrip(icon: ImageVector, text: String) {
     Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLow) {
