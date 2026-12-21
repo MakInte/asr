@@ -197,9 +197,14 @@ class RevisionSender(
         throw Stop(OutboxRun.Outcome.Retry(afterMs, reason))
     }
 
+    /**
+     * Fails [row] for good. A refused confirm or discard also takes back the outcome the phone showed
+     * when the worker decided: the report returns to the server's last state (the stored copy).
+     */
     private suspend fun fail(row: RevisionOutboxEntity, reason: String) {
         log("revision ${row.id} (${row.kind}) failed: $reason")
-        repo.revisionFailed(row.id, reason)
+        val reopen = if (row.kind in OutboxKind.CONFIRMATIONS) repo.report(row.reportId)?.let { item(it)?.report }?.let { serverCopy(it) } else null
+        repo.revisionFailed(row.id, reason, reopen)
         failed++
     }
 

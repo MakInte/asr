@@ -243,6 +243,18 @@ class RevisionSenderTest {
         assertNull(row(bad.id).resultVersion)
     }
 
+    @Test fun `a refused confirm reopens the report instead of leaving it shown as sent`() {
+        val rid = fetched()
+        val rev = submit(rid)
+        assertEquals(ReportStatus.CONFIRMED, local(rid).status, "the phone decides at once")
+        server.fault({ true }) { server.problem(409, "invalid_transition") }
+
+        assertEquals(OutboxRun(OutboxRun.Outcome.Drained, failed = 1), send())
+        assertEquals(OutboxStatus.FAILED, row(rev.id).status)
+        assertEquals(ReportStatus.NEEDS_REVIEW, local(rid).status, "back to the server's state")
+        assertEquals(1, local(rid).version)
+    }
+
     @Test fun `ownVersion follows the phone's own applied revisions`() {
         fun acked(base: Int, result: Int) = RevisionOutboxEntity("x$base", "r", base, "pin", "{}", 0, OutboxStatus.ACKED, resultVersion = result)
         assertEquals(1, RevisionSender.ownVersion(1, emptyList()))

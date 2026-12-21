@@ -380,9 +380,16 @@ class SessionRepository(
     /** Not sent for now (network, 5xx, sign-in): PENDING again with the reason. */
     suspend fun revisionRetryLater(id: String, error: String?): Boolean = db.revisions().retryLater(id, error?.take(500)) == 1
 
-    /** The server refused it for good (a bug or a report that is gone): FAILED, never sent again. */
-    suspend fun revisionFailed(id: String, error: String): Boolean =
-        db.revisions().settle(id, OutboxStatus.FAILED, error.take(500), null, null) == 1
+    /**
+     * The server refused it for good (a bug or a report that is gone): FAILED, never sent again. With [serverCopy] (a refused decision) the report takes the
+     * server's outcome back once nothing else of it is unsent, so the phone stops showing a decision the
+     * server refused.
+     */
+    suspend fun revisionFailed(id: String, error: String, serverCopy: ReportEntity? = null): Boolean = db.withTransaction {
+        val settled = db.revisions().settle(id, OutboxStatus.FAILED, error.take(500), null, null) == 1
+        if (settled && serverCopy != null && db.revisions().unsent(serverCopy.reportId) == 0) storeServerCopy(serverCopy, keepOutcome = false)
+        settled
+    }
 
     /**
      * The server applied revision [id] (or already had it): ACKED at [version]. [report] is the server's
