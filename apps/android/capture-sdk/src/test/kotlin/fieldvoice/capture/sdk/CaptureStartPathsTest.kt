@@ -90,6 +90,8 @@ class CaptureStartPathsTest {
         "sync/src/main/kotlin/fieldvoice/sync/review/RevisionOutboxWorker.kt" to "revisions",
         // T5.18: POSTs the stored, content-free metrics with the upload client and deletes them. Nothing else.
         "sync/src/main/kotlin/fieldvoice/sync/metrics/MetricsExporter.kt" to "metrics",
+        // T6.10: PUTs the queued fault photos with the upload client, then shreds them. Never touches capture.
+        "sync/src/main/kotlin/fieldvoice/sync/photos/PhotoOutbox.kt" to "photos",
     )
 
     private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|CoroutineWorker|ListenableWorker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")
