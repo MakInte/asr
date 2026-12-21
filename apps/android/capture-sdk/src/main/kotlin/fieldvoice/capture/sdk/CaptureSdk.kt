@@ -947,6 +947,15 @@ object CaptureSdk {
         }
     }
 
+    /**
+     * Queues the marks drawn over [photoId] (plan 14 T6.11) as a transparent [png] layer the server keeps beside
+     * the untouched photo. It goes after its photo. Null when there is no such photo on this phone.
+     */
+    suspend fun saveDrawing(photoId: String, png: ByteArray): String? {
+        val rt = runtime ?: return null
+        return withContext(Dispatchers.IO) { rt.uploads.photos.addDrawing(photoId, png) }
+    }
+
     /** Tries to send [photoId] now (with any photo queued ahead of it), for "Mark fixed". */
     suspend fun sendPhoto(photoId: String): PhotoSend {
         val rt = runtime ?: return PhotoSend.WaitForSignIn
