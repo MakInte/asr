@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -86,9 +87,14 @@ import fieldvoice.ui.components.FieldSpacing
 import fieldvoice.ui.components.ScreenHeader
 import fieldvoice.ui.components.SectionHeader
 import fieldvoice.ui.components.StatusBadge
+import fieldvoice.ui.photo.Mark
+import fieldvoice.ui.photo.MarkPainter
+import fieldvoice.ui.photo.PhotoMarkup
 import fieldvoice.ui.theme.FieldVoice
 import fieldvoice.ui.theme.MonoSmall
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.max
@@ -116,6 +122,8 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
     // T6.10: the fault and kind the camera is open for, and the one waiting on the camera permission.
     var camera by remember { mutableStateOf<PhotoFor?>(null) }
     var askingCamera by remember { mutableStateOf<PhotoFor?>(null) }
+    // T6.11: the photo just taken, waiting for marks (or none) before it is kept.
+    var marking by remember { mutableStateOf<Pair<PhotoFor, TakenPhoto>?>(null) }
     val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) camera = askingCamera else message = R.string.photo_camera_denied
         askingCamera = null
@@ -165,13 +173,19 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
     }
 
     // The photo is sealed and queued first, so it is never lost; then sent now if there is signal.
-    fun usePhoto(req: PhotoFor, shot: TakenPhoto) = scope.launch {
+    // Marks (T6.11) go as a separate transparent layer queued after the photo; the photo itself is kept as taken.
+    fun usePhoto(req: PhotoFor, shot: TakenPhoto, marks: List<Mark>) = scope.launch {
         camera = null
+        marking = null
         message = R.string.photo_saving
         val saved = CaptureSdk.savePhoto(context, req.flag.id, req.kind, shot.jpeg, shot.takenAtUtcMs)
         if (saved !is CaptureSdk.PhotoSaved.Queued) {
             message = if (saved == CaptureSdk.PhotoSaved.NoLocation) R.string.photo_no_location else R.string.photo_failed
             return@launch
+        }
+        if (marks.isNotEmpty()) {
+            val png = withContext(Dispatchers.Default) { MarkPainter.layer(shot.preview.width, shot.preview.height, marks) }
+            CaptureSdk.saveDrawing(saved.id, png)
         }
         val after = req.kind == PhotoKind.AFTER
         when (val sent = CaptureSdk.sendPhoto(saved.id)) {
@@ -181,11 +195,23 @@ fun FaultsRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
+    marking?.let { (req, shot) ->
+        BackHandler { marking = null; camera = req }
+        val image = remember(shot) { shot.preview.asImageBitmap() }
+        PhotoMarkup(
+            photo = image,
+            onDone = { usePhoto(req, shot, it) },
+            onSkip = { usePhoto(req, shot, emptyList()) },
+            modifier = modifier,
+        )
+        return
+    }
+
     camera?.let { req ->
         PhotoCapture(
             title = stringResource(if (req.kind == PhotoKind.AFTER) R.string.photo_title_after else R.string.photo_title_before),
             hint = stringResource(R.string.photo_hint, FaultCatalog.label(req.flag.hazardType)),
-            onUse = { usePhoto(req, it) },
+            onUse = { marking = req to it; camera = null },
             onCancel = { camera = null },
             modifier = modifier,
         )
