@@ -175,6 +175,33 @@ class ApiClientTest {
         assertTrue(assertIs<ApiFailure.Http>(upload.discardSession(sid, request)).retryable)
     }
 
+    @Test fun `putPhoto sends the image with its manifest and signature headers, under the upload token`() {
+        val image = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 1, 2, 3)
+        val stored = """{"id":"$sid","flag_id":"flt_${"a".repeat(32)}","session_id":null,"kind":"after","layer":"photo",""" +
+            """"pair_of":null,"drawing_of":null,"sha256":"${"b".repeat(64)}","size":6,"content_type":"image/jpeg",""" +
+            """"taken_at":"2026-12-21T12:00:00+00:00","point":{"type":"Point","coordinates":[-87.6,41.9]},"acc_m":5.0,""" +
+            """"device_id":"00000000-0000-4000-8000-000000000001","uploaded_by":"u","trail_check":"match",""" +
+            """"trail_distance_m":3.2,"created_at":"2026-12-21T12:00:01+00:00","content_deleted_at":null}"""
+        respond(201, stored)
+        val ok = assertIs<ApiResult.Ok<StoredPhoto>>(upload.putPhoto(sid, image, "image/jpeg", "eyJ2IjoxfQ", "aGVhZGVy..c2ln"))
+        assertEquals(201, ok.status)
+        assertEquals("after", ok.value.kind)
+        assertEquals("match", ok.value.trailCheck)
+        val req = taken()
+        assertEquals("PUT", req.method)
+        assertEquals("/api/v1/photos/$sid", req.url.encodedPath)
+        assertEquals("Bearer upload-token", req.headers["Authorization"])
+        assertEquals("eyJ2IjoxfQ", req.headers["Photo-Manifest"])
+        assertEquals("aGVhZGVy..c2ln", req.headers["Photo-Signature"])
+        assertEquals("image/jpeg", req.headers["Content-Type"])
+        assertTrue(image.contentEquals(req.body!!.toByteArray()))
+
+        respond(200, stored, "application/json", "Idempotent-Replayed" to "true")
+        assertEquals(200, assertIs<ApiResult.Ok<StoredPhoto>>(upload.putPhoto(sid, image, "image/jpeg", "eyJ2IjoxfQ", "x..y")).status)
+        respond(422, problem(422, "manifest_signature_invalid"), "application/problem+json")
+        assertEquals("manifest_signature_invalid", assertIs<ApiFailure.Http>(upload.putPhoto(sid, image, "image/jpeg", "e", "x..y")).problem?.code)
+    }
+
     @Test fun `a non-problem error body still gives a typed failure`() {
         respond(502, "<html>bad gateway</html>", "text/html")
         val result = upload.putChunk(sid, 1, byteArrayOf(0), 0, 1)

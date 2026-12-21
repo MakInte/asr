@@ -68,9 +68,11 @@ class OpenApiCoverageTest {
             // Review (T4.3), phone metrics (T5.18), "Report a problem" (T6.21), the fault map (T6.6).
             "confirmReport", "reviseReport", "postMetrics", "postSupportTicket", "listSupportTickets",
             "createHazardFlag", "listHazardFlags", "getHazardFlag", "transitionHazardFlag",
+            // Photos (T6.10).
+            "putPhoto",
         )
 
-        /** Upload-scope operations the phone doesn't call yet: photo capture has no phone screen (plan 3.4). */
-        val UPLOAD_NOT_ON_PHONE = setOf("putPhoto")
+        /** Upload-scope operations the phone doesn't call yet. */
+        val UPLOAD_NOT_ON_PHONE = emptySet<String>()
     }
 }

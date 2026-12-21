@@ -341,3 +341,20 @@ data class HazardFlagTransition(
     val duplicateOf: String? = null,
     val note: String? = null,
 )
+
+// ---- photos (plan 3.4, 14 T6.10) ----------------------------------------------------------------
+
+/** `Photo`: what the server stored. [trailCheck]: whether the place matched this device's trail (`match`, `mismatch`, `no_trail`). */
+@Serializable
+data class StoredPhoto(
+    val id: String,
+    val flagId: String? = null,
+    val sessionId: String? = null,
+    val kind: String,
+    val layer: String,
+    val pairOf: String? = null,
+    val sha256: String,
+    val size: Long,
+    val takenAt: String,
+    val trailCheck: String,
+)

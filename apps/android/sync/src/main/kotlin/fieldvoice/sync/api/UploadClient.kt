@@ -5,6 +5,7 @@ import fieldvoice.core.model.session.SessionOpen
 import fieldvoice.core.model.session.TrailPoint
 import kotlinx.serialization.KSerializer
 import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -102,6 +103,24 @@ class UploadClient(baseUrl: HttpUrl, http: OkHttpClient, uploadToken: TokenSourc
         { it },
         { ApiResult.Ok(core.decode(it, FinalizeResponse.serializer()), it.code) },
     )
+
+    /**
+     * A photo (plan 3.4, T6.10): [image] with its manifest in `Photo-Manifest` (base64url of the JCS bytes) and
+     * the device key's detached JWS in `Photo-Signature`. 201 stored, 200 the same photo again (a retry);
+     * 409 `photo_exists` and the 422s (signature, links, mismatch) come back as [ApiFailure.Http].
+     */
+    @ApiOperation("putPhoto")
+    fun putPhoto(photoId: String, image: ByteArray, contentType: String, manifestHeader: String, signature: String): ApiResult<StoredPhoto> =
+        core.exchange(
+            {
+                url(core.url("photos", photoId))
+                    .header("Photo-Manifest", manifestHeader)
+                    .header("Photo-Signature", signature)
+                    .put(image.toRequestBody(contentType.toMediaType()))
+            },
+            { it },
+            { ApiResult.Ok(core.decode(it, StoredPhoto.serializer()), it.code) },
+        )
 
     /** A batch of trail points as NDJSON; the server dedupes points, so re-sending a batch is safe. */
     @ApiOperation("putTrailBatch")
