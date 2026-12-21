@@ -553,7 +553,7 @@ private fun TranscriptSection(v: ReviewView, playback: PlaybackState, canEdit: B
             }
             return@FieldCard
         }
-        Text(stringResource(R.string.review_transcript_hint), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+        Text(stringResource(if (canEdit) R.string.review_transcript_hint else R.string.review_transcript_hint_listen), style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
         val unsure = stringResource(R.string.review_unsure)
         for (seg in segments) {
             val tokens = remember(seg) { TranscriptTokens.of(seg) }

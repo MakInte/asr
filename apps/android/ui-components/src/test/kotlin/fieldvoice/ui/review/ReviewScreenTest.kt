@@ -82,6 +82,7 @@ class ReviewScreenTest {
         compose.onNodeWithTag(ReviewTags.DISCARD).assertDoesNotExist()
         compose.onNodeWithTag(ReviewTags.LOCATION).assertDoesNotExist()
         compose.onNodeWithTag(ReviewTags.CHIP + "severity").assertDoesNotExist()
+        compose.onNodeWithTag(ReviewTags.LIST).performScrollToNode(hasText("Tap a word to hear it."))
         assertEquals(false, ReviewModel.canEdit(v))
     }
 

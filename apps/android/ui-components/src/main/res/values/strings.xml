@@ -71,6 +71,7 @@
     <string name="review_user_set">Set by you</string>
     <string name="review_transcript">What you said</string>
     <string name="review_transcript_hint">Tap a word to hear it. Press and hold to correct it.</string>
+    <string name="review_transcript_hint_listen">Tap a word to hear it.</string>
     <string name="review_no_transcript">No transcript yet.</string>
     <string name="review_draft_badge">Draft</string>
     <string name="review_draft_hint">Transcribed on this phone, so some words may be wrong. The full transcript replaces it when it arrives. Tap a word to hear it.</string>
