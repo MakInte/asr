@@ -51,6 +51,8 @@
     <string name="review_sent">Sent</string>
     <string name="review_discarded">Discarded</string>
     <string name="review_acknowledged">Seen by your manager</string>
+    <string name="review_answer">Answer</string>
+    <string name="review_answer_source">Source: %1$s</string>
     <string name="review_conflict">Updated by your manager. See the home screen.</string>
     <string name="review_urgent">Urgent</string>
     <string name="review_best_guess">Best guess · check it</string>
@@ -123,6 +125,7 @@
     <string name="queue_stage_failed">Failed (retrying)</string>
     <string name="queue_stage_discarded">Discarded</string>
     <string name="queue_stage_no_report">Nothing to report found</string>
+    <string name="queue_stage_answered">Answer</string>
     <string name="queue_untitled">Report from %1$s</string>
     <string name="queue_updated">Updated by your manager</string>
     <string name="queue_draft">Draft: %1$s</string>

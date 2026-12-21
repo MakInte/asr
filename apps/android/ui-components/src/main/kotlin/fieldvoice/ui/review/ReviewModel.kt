@@ -98,15 +98,26 @@ object ReviewModel {
     fun holdToConfirm(s: Severity) = s.ordinal >= Severity.HIGH.ordinal
 
     /** Batch confirm from the queue: below high severity and not held by a conflict (04 §2.3 item 7 holds the rest). */
-    fun batchConfirmable(r: QueueReport) = !holdToConfirm(r.severity) && !r.conflict
+    fun batchConfirmable(r: QueueReport) = !holdToConfirm(r.severity) && !r.conflict && !r.answer
 
     /** A report type id as words when the report has no title: `utility.pole_damage@1.0.0` → "Pole damage". */
     fun typeName(type: String): String =
         type.substringBefore('@').substringAfterLast('.').replace('_', ' ').replaceFirstChar { it.titlecase() }
 
-    fun canDecide(v: ReviewView) = (v.phase == ReportPhase.NEEDS_REVIEW || v.phase == ReportPhase.DRAFT) && !v.conflict
+    fun canDecide(v: ReviewView) = (v.phase == ReportPhase.NEEDS_REVIEW || v.phase == ReportPhase.DRAFT) && !v.conflict && !isAnswer(v)
 
-    fun canEdit(v: ReviewView) = v.phase != ReportPhase.DISCARDED && !v.conflict
+    fun canEdit(v: ReviewView) = v.phase != ReportPhase.DISCARDED && !v.conflict && !isAnswer(v)
+
+    /** A Q&A answer (04 §1.4): read back, never confirmed or edited; the server refuses both (09 §2.3 R4). */
+    fun isAnswer(v: ReviewView) = v.item.report.reviewPolicy is ReviewPolicy.AnswerPolicy
+
+    /** What an answer says, and where it comes from (the policy's citation); null if [v] isn't an answer. */
+    fun answer(v: ReviewView): Pair<String, String>? {
+        val policy = v.item.report.reviewPolicy as? ReviewPolicy.AnswerPolicy ?: return null
+        val said = v.item.report.spokenSummary.trim()
+        val text = said.ifBlank { v.item.answer?.answer?.trim().orEmpty() }
+        return text to policy.citation.trim()
+    }
 
     fun offersEscalation(v: ReviewView) = (v.item.report.reviewPolicy as? ReviewPolicy.Explicit)?.offerEscalation == true
 

@@ -72,6 +72,19 @@ class ReviewScreenTest {
         compose.onNodeWithTag(ReviewTags.LIST).performScrollToNode(hasText("office dashboard", substring = true))
     }
 
+    @Test fun `an answer is read with its source, with nothing to confirm, edit or place`() {
+        val v = ReviewFixtures.view("answer-refused")
+        show(v, "unresolved")
+        compose.onNodeWithTag(ReviewTags.ANSWER).assertExists()
+        compose.onNodeWithText(v.item.report.spokenSummary).assertExists()
+        compose.onNodeWithText("Source: No company document covers this").assertExists()
+        compose.onNodeWithTag(ReviewTags.CONFIRM).assertDoesNotExist()
+        compose.onNodeWithTag(ReviewTags.DISCARD).assertDoesNotExist()
+        compose.onNodeWithTag(ReviewTags.LOCATION).assertDoesNotExist()
+        compose.onNodeWithTag(ReviewTags.CHIP + "severity").assertDoesNotExist()
+        assertEquals(false, ReviewModel.canEdit(v))
+    }
+
     @Test fun `candidate names come from the explanation, a letter it doesn't name has none`() {
         assertEquals(
             mapOf("A" to "Griggs Reservoir substation", "B" to "Antrim Lake substation"),

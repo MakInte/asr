@@ -130,6 +130,7 @@ import java.util.Locale
 /** Test tags of the review screen's controls (UI and screenshot tests). */
 object ReviewTags {
     const val CONFIRM = "review_confirm"
+    const val ANSWER = "review_answer"
     const val DISCARD = "review_discard"
     const val ESCALATE = "review_escalate"
     const val UNDO = "review_undo"
@@ -234,9 +235,12 @@ fun ReviewScreen(
             verticalArrangement = Arrangement.spacedBy(FieldSpacing.lg),
         ) {
             item { Header(view, ReviewModel.movement(track)?.first, onClose) }
+            // A question gets its answer first, and nothing to confirm, edit or place.
+            val answer = ReviewModel.answer(view)
+            if (answer != null) item { AnswerSection(answer.first, answer.second) }
             item { AudioBar(playback, onPlayback) }
             item { TranscriptSection(view, playback, canEdit, onPlayback, onFix = { s, t -> fixing = s to t }) }
-            item {
+            if (answer == null) item {
                 FieldsSection(chips, canEdit, severeKey = report.severity >= Severity.HIGH) { c ->
                     when {
                         !canEdit -> c.evidenceMs?.let { onPlayback(PlaybackCommand.PlayFrom((it - ReviewModel.PRE_ROLL_MS).coerceAtLeast(0))) }
@@ -247,7 +251,7 @@ fun ReviewScreen(
                     }
                 }
             }
-            item {
+            if (answer == null) item {
                 LocationSection(geometry, canEdit, onAdjust = { adjusting = true }, onPick = { i ->
                     val c = geometry.candidates[i]
                     onRevision(Revision.PinMove(newId(), rid, view.version, c.at.lat, c.at.lon))
@@ -313,6 +317,7 @@ internal fun stateLabel(v: ReviewView): String = stringResource(
     when {
         v.conflict -> R.string.review_conflict
         v.phase == ReportPhase.DISCARDED -> R.string.review_discarded
+        ReviewModel.isAnswer(v) -> R.string.review_answer
         v.phase == ReportPhase.NEEDS_REVIEW || v.phase == ReportPhase.DRAFT -> R.string.review_needs_review
         v.phase == ReportPhase.CONFIRMED || v.phase == ReportPhase.AUTO_PENDING -> if (v.unsent > 0) R.string.review_sending else R.string.review_sent
         else -> R.string.review_acknowledged
@@ -365,6 +370,21 @@ private fun Header(v: ReviewView, movedMeters: Double?, onClose: () -> Unit) {
                 if (moved != null) {
                     StatusBadge(stringResource(R.string.review_moved, GeometryView.distance(moved)), BadgeTone.Neutral, icon = Icons.AutoMirrored.Outlined.DirectionsWalk)
                 }
+            }
+        }
+    }
+}
+
+/** A Q&A answer: what it says, and the document it comes from (or that none covers it). */
+@Composable
+private fun AnswerSection(text: String, source: String) {
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm), modifier = Modifier.testTag(ReviewTags.ANSWER)) {
+        SectionHeader(stringResource(R.string.review_answer), modifier = Modifier.semantics { heading() })
+        FieldCard {
+            if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
+            if (source.isNotEmpty()) {
+                Text(stringResource(R.string.review_answer_source, source), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
             }
         }
     }

@@ -3,6 +3,7 @@ package fieldvoice.capture.sdk.review
 import fieldvoice.capture.sdk.stt.DraftStt
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.review.ReviewItem
+import fieldvoice.core.model.review.ReviewPolicy
 import fieldvoice.core.model.review.Revision
 import fieldvoice.core.model.review.Severity
 import fieldvoice.core.model.session.FieldVoiceJson
@@ -31,11 +32,12 @@ enum class ReportPhase { DRAFT, NEEDS_REVIEW, AUTO_PENDING, CONFIRMED, DISCARDED
 
 /**
  * Where a Session is on its way (04 §2.4): Recorded → Uploading → Processing → Needs review → Sending →
- * Sent → Acknowledged, or Failed, Discarded, or no report (a command, an answer, nothing said).
+ * Sent → Acknowledged, or Failed, Discarded, Answered (a question; the answer is read, never confirmed), or no
+ * report (a command, nothing said).
  */
 enum class QueueStage(val dots: Int) {
     RECORDED(1), UPLOADING(1), PROCESSING(2), NEEDS_REVIEW(3), SENDING(3), SENT(4), ACKNOWLEDGED(5),
-    FAILED(0), DISCARDED(0), NO_REPORT(3);
+    FAILED(0), DISCARDED(0), NO_REPORT(3), ANSWERED(0);
 
     companion object { const val DOTS = 5 }
 }
@@ -50,6 +52,8 @@ data class QueueReport(
     val phase: ReportPhase,
     /** One of its revisions waits for the worker after the server changed the report (T4.5). */
     val conflict: Boolean,
+    /** A Q&A answer: never confirmed, so never in review or a batch confirm. */
+    val answer: Boolean = false,
 )
 
 data class QueueItem(
@@ -188,6 +192,8 @@ class ScreenReview(
 
         internal fun item(s: SessionEntity, r: ReportEntity?, rows: List<RevisionOutboxEntity>, draft: String? = null): QueueItem {
             val unsent = rows.count { it.status in UNSETTLED }
+            val stored = r?.let { runCatching { FieldVoiceJson.decodeFromString(ReviewItem.serializer(), it.payloadJson).report }.getOrNull() }
+            val answer = stored?.reviewPolicy is ReviewPolicy.AnswerPolicy
             val stage = when (s.status) {
                 SessionStatus.RECORDING, SessionStatus.CLOSING, SessionStatus.SEALED -> QueueStage.RECORDED
                 SessionStatus.UPLOADING -> QueueStage.UPLOADING
@@ -197,14 +203,13 @@ class ScreenReview(
                 SessionStatus.RESULT_READY, SessionStatus.REVIEWING, SessionStatus.DONE -> when (r?.status) {
                     null -> if (s.status == SessionStatus.DONE) QueueStage.NO_REPORT else QueueStage.PROCESSING
                     ReportStatus.DISCARDED -> QueueStage.DISCARDED
-                    ReportStatus.NEEDS_REVIEW, ReportStatus.DRAFT -> QueueStage.NEEDS_REVIEW
+                    ReportStatus.NEEDS_REVIEW, ReportStatus.DRAFT -> if (answer) QueueStage.ANSWERED else QueueStage.NEEDS_REVIEW
                     ReportStatus.ACKNOWLEDGED, ReportStatus.DISPATCHED, ReportStatus.RESOLVED -> QueueStage.ACKNOWLEDGED
                     ReportStatus.CONFIRMED, ReportStatus.AUTO_PENDING -> if (unsent > 0) QueueStage.SENDING else QueueStage.SENT
                 }
             }
             val report = r?.let {
-                val title = runCatching { FieldVoiceJson.decodeFromString(ReviewItem.serializer(), it.payloadJson).report.title }.getOrNull()
-                QueueReport(it.reportId, it.version, title, it.reportType, it.severity, phase(it.status), rows.any { row -> row.status == OutboxStatus.CONFLICT })
+                QueueReport(it.reportId, it.version, stored?.title, it.reportType, it.severity, phase(it.status), rows.any { row -> row.status == OutboxStatus.CONFLICT }, answer)
             }
             return QueueItem(
                 s.id, s.createdUtcMs, s.durationMs, s.urgentHint || s.urgentServer, stage, report, s.lastError,

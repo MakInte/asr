@@ -160,4 +160,19 @@ class ScreenReviewTest {
             assertTrue(it.report!!.conflict)
         }
     }
+
+    @Test fun `an answer is answered, not waiting for review, and the stored title still shows`() {
+        val a = stored("answer-refused")
+        val s = SessionEntity(
+            id = a.sessionId, shiftId = "sh", toolId = "t", purpose = SessionPurpose.REPORT, trigger = Trigger.APP_BUTTON,
+            status = SessionStatus.RESULT_READY, statusChangedUtcMs = 0, createdUtcMs = 5, createdMonoNs = 0, bootCount = 0,
+            epochStart = 0, startFrame = 0, urgentHint = false, micRoute = "builtin", dirPath = "/x",
+        )
+        ScreenReview.item(s, a, emptyList()).let {
+            assertEquals(QueueStage.ANSWERED, it.stage)
+            assertTrue(it.report!!.answer)
+            assertEquals("Grounding a de-energized line", it.report!!.title)
+        }
+        assertEquals(QueueStage.NEEDS_REVIEW, ScreenReview.item(s, stored("hazard-pin"), emptyList()).stage)
+    }
 }

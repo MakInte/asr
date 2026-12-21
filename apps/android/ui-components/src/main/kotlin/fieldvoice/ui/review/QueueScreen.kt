@@ -262,7 +262,8 @@ private fun QueueRow(item: QueueItem, selection: Selection, onClick: () -> Unit)
     val named = item.report?.let { it.title ?: ReviewModel.typeName(it.type) }
     val failed = item.stage == QueueStage.FAILED
     // Done or dead ends recede; a failure stands out; the rest are white cards.
-    val muted = item.stage == QueueStage.ACKNOWLEDGED || item.stage == QueueStage.NO_REPORT || item.stage == QueueStage.DISCARDED
+    val muted = item.stage == QueueStage.ACKNOWLEDGED || item.stage == QueueStage.NO_REPORT || item.stage == QueueStage.DISCARDED ||
+        item.stage == QueueStage.ANSWERED
     val seen = item.stage == QueueStage.ACKNOWLEDGED
     Surface(
         onClick = onClick,
@@ -394,5 +395,6 @@ private fun stageLabel(s: QueueStage) = stringResource(
         QueueStage.FAILED -> R.string.queue_stage_failed
         QueueStage.DISCARDED -> R.string.queue_stage_discarded
         QueueStage.NO_REPORT -> R.string.queue_stage_no_report
+        QueueStage.ANSWERED -> R.string.queue_stage_answered
     },
 )
