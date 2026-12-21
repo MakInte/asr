@@ -65,6 +65,8 @@
     <string name="fv_say_fault_ahead">%1$s.</string>
     <!-- T6.15: "Crew alert: road blocked, about 1.2 miles to the north", built by CrewAlertAnnouncer. -->
     <string name="fv_say_crew_alert">%1$s.</string>
+    <!-- T6.19: "ETR in 15 minutes for Broken pole", built by EtrReminders. -->
+    <string name="fv_say_etr_reminder">%1$s.</string>
     <string name="fv_say_paused_for">Listening paused for %1$s.</string>
     <string name="fv_say_paused_until_resume">Listening paused until you resume.</string>
     <string name="fv_say_paused">Listening is paused.</string>

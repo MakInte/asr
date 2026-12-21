@@ -64,6 +64,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import fieldvoice.capture.sdk.runtime.CrewAlertWatcher
+import fieldvoice.capture.sdk.runtime.EtrWatcher
 import fieldvoice.capture.sdk.runtime.FaultApproachWatcher
 import fieldvoice.core.faults.WatchedFault
 import fieldvoice.sync.faults.FaultCatalog
@@ -93,7 +94,7 @@ class CaptureService : Service(), CaptureHost {
     /** Earcons, speech and haptics (T3.4), on their own thread. */
     private lateinit var feedback: AndroidFeedback
     /** The approach alert's thread (T6.14); null before [onCreate] and after [onDestroy]. */
-    private var faultIo: java.util.concurrent.ExecutorService? = null
+    private var faultIo: java.util.concurrent.ScheduledExecutorService? = null
     /** SEC-29 / X5: the shift trail upload, when the org turned it on; network calls off the capture thread. */
     private var trailIo: java.util.concurrent.ScheduledExecutorService? = null
     /** Uploads during the shift (F4); created on the capture thread (it opens the encrypted database). */
@@ -202,7 +203,17 @@ class CaptureService : Service(), CaptureHost {
             mine = rt.crewAlerts::reportedHere,
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
         )
-        faultIo = Executors.newSingleThreadExecutor { r -> Thread(r, "fv-fault-watch") }
+        // T6.19: the ETR reminders, ticking on the same thread; the cache keeps time without signal.
+        val etrWatcher = EtrWatcher(
+            refresh = { runBlocking { rt.workOrders.mine() } },
+            timers = { runBlocking { rt.workOrders.timers() } },
+            cue = { feedback.cue(it) },
+            verbose = { CaptureSdk.verboseFeedback },
+            log = { name, fields -> rt.config.telemetry.event(name, fields) },
+        )
+        faultIo = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fv-fault-watch") }.also {
+            it.scheduleWithFixedDelay({ runCatching { etrWatcher.tick() } }, 0, EtrWatcher.TICK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }
         val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p ->
             controller.onTrailPoint(p)
             faultIo?.execute {
@@ -213,6 +224,10 @@ class CaptureService : Service(), CaptureHost {
         CaptureSdk.serverChanges
             .filter { it == "crew_alert" || it == CaptureSdk.RESYNC }
             .onEach { faultIo?.execute { runCatching { crewWatcher.onChanged() } } }
+            .launchIn(scope)
+        CaptureSdk.serverChanges
+            .filter { it == "work_order" || it == CaptureSdk.RESYNC }
+            .onEach { etrWatcher.onChanged() }
             .launchIn(scope)
         val review = voiceReview(rt)
         controller = CaptureController(
