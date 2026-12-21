@@ -67,6 +67,19 @@ class WorkUploadScheduler(
         }
     }
 
+    /**
+     * Sign-in: work held for a credential sits in backoff (it retried with none), and [kickAll]'s `KEEP`
+     * would leave it there for minutes. Replace it so held Sessions go now; a run in flight has no
+     * credential to lose.
+     */
+    override fun onCredentialsChanged() {
+        scope.launch {
+            repo.inStatus(SessionLifecycle.UPLOADABLE).forEach {
+                enqueue(it.id, it.urgentHint, policy = ExistingWorkPolicy.REPLACE)
+            }
+        }
+    }
+
     /** [delayMs] > 0 (a `Retry-After`) can't be expedited: expedited work never waits. */
     fun enqueue(id: String, urgent: Boolean, delayMs: Long = 0, policy: ExistingWorkPolicy? = null, throttled: Int = 0) {
         val p = policy ?: if (urgent && delayMs == 0L) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE

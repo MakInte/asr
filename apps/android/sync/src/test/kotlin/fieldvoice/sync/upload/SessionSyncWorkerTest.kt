@@ -158,6 +158,27 @@ class SessionSyncWorkerTest {
         assertEquals(emptyList(), api.log)
     }
 
+    @Test fun `signing in replaces work held in no-credential backoff so it runs now`() {
+        SyncWorkers.graph = { SyncWorkers.Graph(phone.uploader(null), scheduler) }
+        val sid = phone.record(chunks = 1)
+        phone.seal(sid)
+        scheduler.kick(sid, urgent = false)
+        val held = infos(sid).single()
+        driver.setAllConstraintsMet(held.id)
+        awaitTrue("held for sign-in") { wm.getWorkInfoById(held.id).get()!!.let { it.runAttemptCount == 1 && it.state == WorkInfo.State.ENQUEUED } }
+
+        SyncWorkers.graph = { SyncWorkers.Graph(phone.uploader(api.client()), scheduler) }
+        scheduler.onCredentialsChanged()
+        awaitTrue("replaced") { infos(sid).any { it.id != held.id && it.state == WorkInfo.State.ENQUEUED } }
+        val fresh = infos(sid).single { it.id != held.id }
+        assertEquals(0, fresh.runAttemptCount, "a fresh run, not the backed-off one")
+        assertEquals(0, fresh.initialDelayMillis)
+
+        driver.setAllConstraintsMet(fresh.id)
+        awaitState(fresh.id, WorkInfo.State.SUCCEEDED)
+        assertEquals(SessionStatus.UPLOADED, phone.row(sid).status)
+    }
+
     @Test fun `APPEND_OR_REPLACE - a chunk encoded while the worker runs gets its own run after it`() {
         val sid = phone.record(chunks = 1)
         val inFlight = CountDownLatch(1)
