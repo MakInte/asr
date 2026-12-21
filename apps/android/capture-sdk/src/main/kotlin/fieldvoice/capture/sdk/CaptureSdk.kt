@@ -149,6 +149,8 @@ import fieldvoice.sync.api.SupportTicketList
 import fieldvoice.sync.support.SupportBundle
 import fieldvoice.sync.faults.FaultRepository
 import fieldvoice.sync.faults.FaultApi
+import fieldvoice.sync.crewalerts.CrewAlertApi
+import fieldvoice.sync.crewalerts.CrewAlertRepository
 import fieldvoice.context.sensors.location.CurrentLocation
 import fieldvoice.context.sensors.location.LatLon
 import fieldvoice.core.faults.Position
@@ -329,6 +331,11 @@ object CaptureSdk {
         /** Nearby faults, cached in Room for offline use (T6.12). */
         val faults: FaultRepository by lazy {
             FaultRepository({ uploads.repo.faultCache() }, { config.readClient()?.let(FaultApi::of) })
+        }
+
+        /** Alerts from other crews, cached in Room until they expire (T6.15). */
+        val crewAlerts: CrewAlertRepository by lazy {
+            CrewAlertRepository({ uploads.repo.crewAlertCache() }, { config.readClient()?.let(CrewAlertApi::of) })
         }
 
         /** When an authenticated API call last succeeded (10 §6.6); the app's API clients record it. */
@@ -913,6 +920,9 @@ object CaptureSdk {
 
     /** Faults near the worker (plan 14 T6.12, T6.13): null before [configure]. */
     val faults: FaultRepository? get() = runtime?.faults
+
+    /** Roadblocks and flooding other crews reported nearby (T6.15); null before [configure]. */
+    val crewAlerts: CrewAlertRepository? get() = runtime?.crewAlerts
 
     /** One fresh position for the fault screen; null without permission or a fix within [timeoutMs]. */
     suspend fun currentPosition(context: android.content.Context, timeoutMs: Long = 15_000): Position? =

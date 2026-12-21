@@ -51,6 +51,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -62,6 +63,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import fieldvoice.capture.sdk.runtime.CrewAlertWatcher
 import fieldvoice.capture.sdk.runtime.FaultApproachWatcher
 import fieldvoice.core.faults.WatchedFault
 import fieldvoice.sync.faults.FaultCatalog
@@ -192,11 +194,26 @@ class CaptureService : Service(), CaptureHost {
             verbose = { CaptureSdk.verboseFeedback },
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
         )
+        // T6.15: alerts from other crews, fetched when the server says they changed; same thread as T6.14.
+        val crewWatcher = CrewAlertWatcher(
+            load = { lat, lon -> runBlocking { rt.crewAlerts.nearby(lat, lon) }.alerts },
+            cue = { feedback.cue(it) },
+            verbose = { CaptureSdk.verboseFeedback },
+            mine = rt.crewAlerts::reportedHere,
+            log = { name, fields -> rt.config.telemetry.event(name, fields) },
+        )
         faultIo = Executors.newSingleThreadExecutor { r -> Thread(r, "fv-fault-watch") }
         val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p ->
             controller.onTrailPoint(p)
-            faultIo?.execute { runCatching { watcher.onPoint(p.lat, p.lon) } }
+            faultIo?.execute {
+                runCatching { watcher.onPoint(p.lat, p.lon) }
+                runCatching { crewWatcher.onPoint(p.lat, p.lon) }
+            }
         }
+        CaptureSdk.serverChanges
+            .filter { it == "crew_alert" || it == CaptureSdk.RESYNC }
+            .onEach { faultIo?.execute { runCatching { crewWatcher.onChanged() } } }
+            .launchIn(scope)
         val review = voiceReview(rt)
         controller = CaptureController(
             capture = capture,
