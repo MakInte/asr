@@ -475,3 +475,61 @@ data class GuideEntry(
 /** `getGuideManifest`: the caller's guides at their current versions, and an [etag] over the whole list. */
 @Serializable
 data class GuideManifest(val guides: List<GuideEntry>, val etag: String)
+
+/** `enrolGuest`'s body (T6.35): a visiting worker redeems a mutual-aid code. No token: the code is the credential. */
+@Serializable
+data class GuestEnrolmentRequest(val code: String, val displayName: String, val company: String, val email: String? = null)
+
+/**
+ * `enrolGuest`'s answer: a storm guest account. [password] is one-time and shown only here; Keycloak asks for a
+ * new one at the first sign-in. The account sees one territory and ends at [expiresAt].
+ */
+@Serializable
+data class GuestAccount(
+    val username: String,
+    val password: String,
+    val org: String,
+    val userId: String,
+    val expiresAt: String,
+    val stormEventId: String,
+    val territoryId: String,
+    val workFunctions: List<String> = emptyList(),
+    val crewId: String? = null,
+    val passwordChangeRequired: Boolean = true,
+) {
+    override fun toString() = "GuestAccount(username=$username, org=$org, expiresAt=$expiresAt)"   // never the password
+}
+
+/** `getBriefing` (T6.35): what is around the day's work, each list nearest (or most severe) first. */
+@Serializable
+data class Briefing(
+    val generatedAt: String,
+    val radiusM: Double,
+    val stormEvents: List<BriefingStorm> = emptyList(),
+    /** Null: the caller isn't limited to territories. */
+    val territories: List<BriefingTerritory>? = null,
+    /** When a guest's (or any time-limited) access ends. */
+    val accessEndsAt: String? = null,
+    val workOrders: List<BriefingWorkOrder> = emptyList(),
+    val hazards: List<BriefingHazard> = emptyList(),
+    val criticalLoads: List<BriefingLoad> = emptyList(),
+    val crewAlerts: List<BriefingAlert> = emptyList(),
+)
+
+@Serializable
+data class BriefingStorm(val id: String, val name: String, val exercise: Boolean = false)
+
+@Serializable
+data class BriefingTerritory(val id: String, val name: String)
+
+@Serializable
+data class BriefingWorkOrder(val id: String, val status: String, val priority: Int, val etr: String? = null, val flagIds: List<String> = emptyList())
+
+@Serializable
+data class BriefingHazard(val id: String, val hazardType: String, val severity: String, val status: String, val point: GeoPoint, val distanceM: Double)
+
+@Serializable
+data class BriefingLoad(val id: String, val category: String, val name: String, val point: GeoPoint, val distanceM: Double)
+
+@Serializable
+data class BriefingAlert(val id: String, val alertType: String, val expiresAt: String, val point: GeoPoint, val distanceM: Double)

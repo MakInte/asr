@@ -56,8 +56,8 @@ internal class HttpCore(private val base: HttpUrl, private val http: OkHttpClien
         FieldVoiceJson.encodeToString(serializer, value).toRequestBody(JSON)
 
     /**
-     * Sends the request with the slot's token ([authenticated] = false: none, for the one operation that
-     * needs no credential). [ok] sees only 2xx responses; everything else, including an undecodable 2xx
+     * Sends the request with the slot's token ([authenticated] = false: none, for the operations
+     * that need no credential: the attestation challenge and guest enrolment). [ok] sees only 2xx responses; everything else, including an undecodable 2xx
      * body, goes to [fail] as an [ApiFailure]. [started] gets the call before it runs (a stream cancels it to stop).
      */
     fun <R> exchange(

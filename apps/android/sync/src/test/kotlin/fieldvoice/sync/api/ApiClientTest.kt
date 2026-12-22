@@ -561,6 +561,50 @@ class ApiClientTest {
         assertEquals("""{"clear_etr":true}""", taken().body!!.utf8())
     }
 
+    @Test fun `the briefing is asked around a point, or the crew's work alone (T6_35)`() {
+        val pt = """{"type":"Point","coordinates":[-97.1,32.7]}"""
+        respond(200, """{"generated_at":"2026-12-21T12:00:00Z","radius_m":8046.7,"storm_events":[{"id":"stm_1","name":"Ice storm","exercise":false}],""" +
+            """"territories":[{"id":"t1","name":"North"}],"access_ends_at":"2026-12-24T12:00:00Z",""" +
+            """"work_orders":[{"id":"wo_1","status":"assigned","priority":1,"etr":null,"flag_ids":["hf_1"]}],""" +
+            """"hazards":[{"id":"hf_1","hazard_type":"wire_down","severity":"critical","status":"assigned","point":$pt,"distance_m":120.5}],""" +
+            """"critical_loads":[{"id":"cl_1","category":"hospital","name":"Mercy","point":$pt,"distance_m":900}],""" +
+            """"crew_alerts":[{"id":"ca_1","alert_type":"roadblock","expires_at":"2026-12-21T16:00:00Z","point":$pt,"distance_m":50}]}""")
+        val b = read.getBriefing(32.7, -97.1)
+        assertIs<ApiResult.Ok<Briefing>>(b)
+        assertEquals("Ice storm", b.value.stormEvents.single().name)
+        assertEquals(listOf("hf_1"), b.value.workOrders.single().flagIds)
+        assertEquals("critical", b.value.hazards.single().severity)
+        assertEquals("Mercy", b.value.criticalLoads.single().name)
+        assertEquals("North", b.value.territories!!.single().name)
+        taken().let {
+            assertEquals("/api/v1/briefing", it.url.encodedPath)
+            assertEquals("32.7", it.url.queryParameter("lat"))
+            assertEquals("Bearer read-token", it.headers["Authorization"])
+        }
+
+        respond(200, """{"generated_at":"2026-12-21T12:00:00Z","radius_m":1,"storm_events":[],"territories":null,"access_ends_at":null,""" +
+            """"work_orders":[],"hazards":[],"critical_loads":[],"crew_alerts":[]}""")
+        assertNull((read.getBriefing() as ApiResult.Ok).value.territories)
+        assertNull(taken().url.queryParameter("lat"))
+    }
+
+    @Test fun `a guest enrolment sends no token and never prints the password (T6_35)`() {
+        respond(201, """{"username":"guest-abcd2345","password":"one-time-pw","org":"acme","user_id":"6f1c2b9e-1a2b-4c3d-8e9f-0a1b2c3d4e5f",""" +
+            """"expires_at":"2026-12-24T12:00:00Z","storm_event_id":"stm_1","territory_id":"t1","work_functions":["line"],""" +
+            """"crew_id":null,"password_change_required":true}""", "application/json", "Cache-Control" to "no-store")
+        val g = read.enrolGuest(GuestEnrolmentRequest("ABCD-EFGH-JKMN", "Pat Lee", "Contractor Co"))
+        assertIs<ApiResult.Ok<GuestAccount>>(g)
+        assertEquals("guest-abcd2345", g.value.username)
+        assertTrue("one-time-pw" !in g.value.toString())
+        taken().let {
+            assertEquals("/api/v1/mutual-aid/enrolments", it.url.encodedPath)
+            assertNull(it.headers["Authorization"])
+            assertEquals("""{"code":"ABCD-EFGH-JKMN","display_name":"Pat Lee","company":"Contractor Co"}""", it.body!!.utf8())
+        }
+        respond(410, problem(410, "code_expired"))
+        assertEquals("code_expired", (read.enrolGuest(GuestEnrolmentRequest("ABCD-EFGH-JKMN", "Pat", "Co")) as ApiFailure.Http).problem?.code)
+    }
+
     @Test fun `the guide manifest is fetched with If-None-Match and a guide file streamed`() {
         val gid = "gde_${"d".repeat(32)}"
         val entry = """{"id":"$gid","title":"Setting a pole","work_functions":["line"],"version":2,"sha256":"${"a".repeat(64)}",""" +

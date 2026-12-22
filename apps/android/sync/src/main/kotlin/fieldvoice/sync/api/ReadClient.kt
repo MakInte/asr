@@ -243,6 +243,30 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
     )
 
     /**
+     * Open faults, critical loads and crew alerts around the day's work (T6.35): the crew's open work orders,
+     * and [lat]/[lon] when given. With neither the server answers 422 `no_work_area`.
+     */
+    @ApiOperation("getBriefing")
+    fun getBriefing(lat: Double? = null, lon: Double? = null): ApiResult<Briefing> = core.exchange(
+        {
+            val u = core.url("briefing").newBuilder()
+            if (lat != null && lon != null) u.addQueryParameter("lat", lat.toString()).addQueryParameter("lon", lon.toString())
+            url(u.build()).get()
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, Briefing.serializer()), it.code) },
+    )
+
+    /** Unauthenticated (T6.35): a visiting worker redeems a mutual-aid code before they have an account. */
+    @ApiOperation("enrolGuest")
+    fun enrolGuest(request: GuestEnrolmentRequest): ApiResult<GuestAccount> = core.exchange(
+        { url(core.url("mutual-aid", "enrolments")).post(core.json(request, GuestEnrolmentRequest.serializer())) },
+        { it },
+        { ApiResult.Ok(core.decode(it, GuestAccount.serializer()), it.code) },
+        authenticated = false,
+    )
+
+    /**
      * The guides this worker should keep offline (T6.18). With [ifNoneMatch] equal to the server's etag the
      * answer is `Ok(null, 304)`: nothing changed.
      */
