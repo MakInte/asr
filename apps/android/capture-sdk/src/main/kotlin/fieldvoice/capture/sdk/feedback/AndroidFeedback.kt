@@ -231,6 +231,7 @@ class AndroidFeedback(
         if (c.key == "fault_ahead") return r.getString(R.string.fv_say_fault_ahead, c.args["line"].orEmpty())
         if (c.key == "crew_alert") return r.getString(R.string.fv_say_crew_alert, c.args["line"].orEmpty())
         if (c.key == "etr_reminder") return r.getString(R.string.fv_say_etr_reminder, c.args["line"].orEmpty())
+        if (c.key == "briefing") return r.getString(R.string.fv_say_briefing, c.args["line"].orEmpty())
         if (c.key == "paused_for") {
             val min = (c.args["min"]?.toLongOrNull() ?: 0).toInt()
             return r.getString(R.string.fv_say_paused_for, r.getQuantityString(R.plurals.fv_say_minutes, min, min))

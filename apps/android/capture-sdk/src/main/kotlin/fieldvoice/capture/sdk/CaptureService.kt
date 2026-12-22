@@ -65,6 +65,7 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import fieldvoice.capture.sdk.runtime.CrewAlertWatcher
 import fieldvoice.capture.sdk.runtime.EtrWatcher
+import fieldvoice.capture.sdk.runtime.BriefingWatcher
 import fieldvoice.capture.sdk.runtime.FaultApproachWatcher
 import fieldvoice.core.faults.WatchedFault
 import fieldvoice.sync.faults.FaultCatalog
@@ -211,14 +212,25 @@ class CaptureService : Service(), CaptureHost {
             verbose = { CaptureSdk.verboseFeedback },
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
         )
+        // T6.35: the day's briefing, said once at the first trail point (or without one, after a wait).
+        val briefingWatcher = BriefingWatcher(
+            load = { lat, lon -> runBlocking { rt.briefing.today(lat, lon) } },
+            cue = { feedback.cue(it) },
+            verbose = { CaptureSdk.verboseFeedback },
+            log = { name, fields -> rt.config.telemetry.event(name, fields) },
+        )
         faultIo = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fv-fault-watch") }.also {
-            it.scheduleWithFixedDelay({ runCatching { etrWatcher.tick() } }, 0, EtrWatcher.TICK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            it.scheduleWithFixedDelay({
+                runCatching { etrWatcher.tick() }
+                runCatching { briefingWatcher.tick() }
+            }, 0, EtrWatcher.TICK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
         val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p ->
             controller.onTrailPoint(p)
             faultIo?.execute {
                 runCatching { watcher.onPoint(p.lat, p.lon) }
                 runCatching { crewWatcher.onPoint(p.lat, p.lon) }
+                runCatching { briefingWatcher.onPoint(p.lat, p.lon) }
             }
         }
         CaptureSdk.serverChanges

@@ -157,6 +157,8 @@ import fieldvoice.sync.faults.FaultApi
 import fieldvoice.sync.crewalerts.CrewAlertApi
 import fieldvoice.sync.crewalerts.CrewAlertRepository
 import fieldvoice.sync.workorders.WorkOrderApi
+import fieldvoice.sync.briefing.BriefingApi
+import fieldvoice.sync.briefing.BriefingRepository
 import fieldvoice.sync.workorders.WorkOrderRepository
 import fieldvoice.context.sensors.location.CurrentLocation
 import fieldvoice.context.sensors.location.LatLon
@@ -354,6 +356,11 @@ object CaptureSdk {
             )
         }
         val guideWork: GuideSyncScheduler by lazy { GuideSyncScheduler.forContext(app) }
+
+        /** The day's briefing, the last one kept in Room for the screen offline (T6.35). */
+        val briefing: BriefingRepository by lazy {
+            BriefingRepository({ uploads.repo.briefingCache() }, { config.readClient()?.let(BriefingApi::of) })
+        }
 
         /** Alerts from other crews, cached in Room until they expire (T6.15). */
         val crewAlerts: CrewAlertRepository by lazy {
@@ -949,6 +956,9 @@ object CaptureSdk {
 
     /** Roadblocks and flooding other crews reported nearby (T6.15); null before [configure]. */
     val crewAlerts: CrewAlertRepository? get() = runtime?.crewAlerts
+
+    /** The day's briefing around the crew's work (T6.35); null before [configure]. */
+    val briefing: BriefingRepository? get() = runtime?.briefing
 
     /** The crew's work orders and their ETRs (T6.19); null before [configure]. */
     val workOrders: WorkOrderRepository? get() = runtime?.workOrders
