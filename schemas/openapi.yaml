@@ -2876,7 +2876,7 @@ paths:
                 properties:
                   username: { type: string }
                   password: { type: string, description: One-time; shown only here }
-                  org: { type: string, description: The org's alias, for the sign-in screen }
+                  org: { type: string, description: "The org's alias, for the sign-in screen" }
                   user_id: { type: string, format: uuid }
                   expires_at: { type: string, format: date-time }
                   storm_event_id: { type: string }
@@ -5055,7 +5055,7 @@ components:
         expires_at: { type: [string, 'null'], format: date }
         days_left: { type: [integer, 'null'], description: Negative once expired }
         features: { type: array, items: { type: string } }
-        users: { type: [integer, 'null'], description: Licensed users; informational, never enforced }
+        users: { type: [integer, 'null'], description: "Licensed users; informational, never enforced" }
         banner:
           oneOf:
             - type: 'null'
@@ -5153,7 +5153,7 @@ components:
       additionalProperties: false
       required: [challenge, expires_in]
       properties:
-        challenge: { type: string, pattern: '^[A-Za-z0-9_-]{16,171}$', description: base64url, no padding }
+        challenge: { type: string, pattern: '^[A-Za-z0-9_-]{16,171}$', description: "base64url, no padding" }
         expires_in: { type: integer, minimum: 1 }
 
     Problem:
@@ -5651,7 +5651,7 @@ components:
           description: |
             Required, except for an OSM extract (`format` osm, `source` osm) and a signed data pack
             (`format` datapack, `.fvpack.zip`, `source` the pack's name), whose mappings are fixed.
-        dry_run: { type: boolean, default: false, description: do everything, then roll it back }
+        dry_run: { type: boolean, default: false, description: "do everything, then roll it back" }
         full: { type: boolean, default: false, description: retire this source's assets the file no longer lists }
 
     DataImport:
@@ -5703,7 +5703,7 @@ components:
       properties:
         type: { const: Feature }
         id: { type: string, pattern: '^ast_[0-9a-f]{32}$' }
-        geometry: { type: [object, 'null'], description: GeoJSON geometry in WGS 84, or null }
+        geometry: { type: [object, 'null'], description: "GeoJSON geometry in WGS 84, or null" }
         properties:
           type: object
           required: [source, external_id, asset_type, name, parent_id, attributes, retired, updated_at, attribution]
@@ -5832,7 +5832,7 @@ components:
         expires_at: { type: string, format: date-time }
         cleared_by: { type: [string, 'null'] }
         cleared_at: { type: [string, 'null'], format: date-time }
-        distance_m: { type: number, minimum: 0, description: From the query point, when one was given }
+        distance_m: { type: number, minimum: 0, description: "From the query point, when one was given" }
 
     TranscriptCorrection:
       type: object
@@ -6067,7 +6067,7 @@ components:
         signer_name: { type: string }
         point: { $ref: './review-bundle.schema.json#/$defs/point' }
         supersedes: { type: [string, 'null'] }
-        superseded_by: { type: [string, 'null'], description: The correction in force instead, if any }
+        superseded_by: { type: [string, 'null'], description: "The correction in force instead, if any" }
         signed_at: { type: string, format: date-time, description: The server's clock }
 
     Guide:
@@ -6076,7 +6076,7 @@ components:
       properties:
         id: { type: string, pattern: '^gde_[0-9a-f]{32}$' }
         title: { type: string }
-        work_functions: { type: array, items: { type: string }, description: Empty, everyone }
+        work_functions: { type: array, items: { type: string }, description: "Empty, everyone" }
         current_version: { type: [integer, 'null'], minimum: 1 }
         retired: { type: boolean }
         created_at: { type: string, format: date-time }
