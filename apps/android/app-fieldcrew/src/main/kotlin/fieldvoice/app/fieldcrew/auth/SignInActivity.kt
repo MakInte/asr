@@ -42,6 +42,8 @@ class SignInActivity : ComponentActivity() {
     private var browser: AppAuthBrowser? = null
     private var flow: SignInFlow? = null
 
+    private val passkeys by lazy { PasskeyOffer(this) }
+
     /** The browser step in flight; kept across recreation so its result is fed to the right slot. */
     private var pending: SignInFlow.Step.Browser? = null
 
@@ -50,14 +52,16 @@ class SignInActivity : ComponentActivity() {
         val flow = flow ?: return@registerForActivityResult
         pending = null
         val result: BrowserResult = browser?.result(res.data) ?: return@registerForActivityResult
-        run { flow.onBrowserResult(step, result) }
+        run(offering = step.action != null) { flow.onBrowserResult(step, result) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Account screen: no screenshots, recording or Recents thumbnail (SEC-12, T2.10).
         SecureScreen.apply(this)
-        pending = savedInstanceState?.getString(KEY_SLOT)?.let { SignInFlow.Step.Browser(TokenSlot.valueOf(it), savedInstanceState.getBoolean(KEY_SILENT)) }
+        pending = savedInstanceState?.getString(KEY_SLOT)?.let {
+            SignInFlow.Step.Browser(TokenSlot.valueOf(it), savedInstanceState.getBoolean(KEY_SILENT), savedInstanceState.getString(KEY_ACTION))
+        }
         address.value = savedInstanceState?.getString(KEY_ADDRESS).orEmpty()
         connected()
         setContent {
@@ -71,7 +75,17 @@ class SignInActivity : ComponentActivity() {
             FieldVoiceTheme(contrast) {
                 val connecting = connectUi.value
                 val c = current.value
-                if (connecting != null || c == null) {
+                val state = ui.value
+                if (state is SignInUi.OfferPasskey) {
+                    PasskeyOfferScreen(
+                        state = state,
+                        onSetUp = { flow?.let { f -> run { f.passkeySetup() } } },
+                        onNotNow = {
+                            subject()?.let(passkeys::declined)
+                            finish()
+                        },
+                    )
+                } else if (connecting != null || c == null) {
                     ConnectScreen(
                         address = address.value,
                         onAddress = { address.value = it },
@@ -90,6 +104,7 @@ class SignInActivity : ComponentActivity() {
                         onChangeServer = if (c.changeable) ({ connectUi.value = ConnectUi.Editing() }) else null,
                         onClose = ::finish,
                         expired = authGraph.value?.auth?.state?.collectAsState()?.value is AuthState.SignInRequired,
+                        passkey = remember { subject()?.let(passkeys::hasPasskey) == true },
                     )
                 }
             }
@@ -149,6 +164,7 @@ class SignInActivity : ComponentActivity() {
         pending?.let {
             outState.putString(KEY_SLOT, it.slot.name)
             outState.putBoolean(KEY_SILENT, it.silent)
+            outState.putString(KEY_ACTION, it.action)
         }
     }
 
@@ -157,9 +173,12 @@ class SignInActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun subject(): String? = authGraph.value?.auth?.subject()
+
     /** Runs one blocking flow call off the main thread, then acts on the step it returns. */
-    private fun run(call: () -> SignInFlow.Step) {
-        ui.value = SignInUi.Working
+    /** [offering]: the call belongs to the fingerprint offer, so its errors show there. */
+    private fun run(offering: Boolean = ui.value is SignInUi.OfferPasskey, call: () -> SignInFlow.Step) {
+        ui.value = if (offering) SignInUi.OfferPasskey(working = true) else SignInUi.Working
         lifecycleScope.launch {
             val step = withContext(Dispatchers.IO) { call() }
             when (step) {
@@ -171,11 +190,23 @@ class SignInActivity : ComponentActivity() {
                     SignInNotifier.cancel(this@SignInActivity)
                     // Held uploads (no credential, or recorded before registration) can go now (T2.6).
                     CaptureSdk.onCredentialsChanged()
-                    ui.value = SignInUi.Done
                     setResult(RESULT_OK)
+                    // Then offer fingerprint sign-in (T6.8), once per person until they choose.
+                    if (passkeys.shouldOffer(step.subject)) {
+                        ui.value = SignInUi.OfferPasskey()
+                    } else {
+                        ui.value = SignInUi.Done
+                        finish()
+                    }
+                }
+                is SignInFlow.Step.PasskeyDone -> {
+                    // A browser closed half-way is asked again at the next sign-in.
+                    if (step.registered) subject()?.let(passkeys::setUp)
+                    ui.value = SignInUi.Done
                     finish()
                 }
-                is SignInFlow.Step.Failed -> ui.value = SignInUi.Failed(step.message, step.canRetry)
+                is SignInFlow.Step.Failed -> ui.value =
+                    if (offering) SignInUi.OfferPasskey(error = step.message) else SignInUi.Failed(step.message, step.canRetry)
             }
         }
     }
@@ -183,6 +214,7 @@ class SignInActivity : ComponentActivity() {
     private companion object {
         const val KEY_SLOT = "fv.signin.slot"
         const val KEY_SILENT = "fv.signin.silent"
+        const val KEY_ACTION = "fv.signin.action"
         const val KEY_ADDRESS = "fv.connect.address"
 
         /** MainActivity's UI preferences: read here only for the high-contrast setting. */

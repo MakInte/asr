@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Verified
@@ -44,6 +45,9 @@ sealed interface SignInUi {
     data object Working : SignInUi
     data object Done : SignInUi
     data class Failed(val message: String, val canRetry: Boolean) : SignInUi
+
+    /** Signed in; offering fingerprint sign-in (T6.8). [working]: the browser is open; [error]: the last try failed. */
+    data class OfferPasskey(val working: Boolean = false, val error: String? = null) : SignInUi
 }
 
 /**
@@ -61,6 +65,7 @@ fun SignInScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     expired: Boolean = false,
+    passkey: Boolean = false,
 ) {
     val enabled = state == SignInUi.Idle || (state is SignInUi.Failed && state.canRetry)
     val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -86,7 +91,7 @@ fun SignInScreen(
         if (expired) {
             FieldBanner(
                 title = stringResource(R.string.auth_expired_title),
-                body = stringResource(R.string.auth_sign_in_again_text),
+                body = stringResource(if (passkey) R.string.auth_sign_in_again_passkey else R.string.auth_sign_in_again_text),
                 icon = Icons.Outlined.Schedule,
             )
         }
@@ -107,8 +112,42 @@ fun SignInScreen(
                 Text(stringResource(R.string.auth_working), style = MaterialTheme.typography.bodyMedium)
             }
             is SignInUi.Failed -> FieldBanner(title = state.message, icon = Icons.Outlined.ErrorOutline)
-            SignInUi.Idle -> Unit
+            SignInUi.Idle, is SignInUi.OfferPasskey -> Unit
         }
+    }
+}
+
+/**
+ * After sign-in: offer fingerprint sign-in, a passkey on the company sign-in page (T6.8). The browser
+ * opens once more on the session it just made; Keycloak's page and Android's passkey sheet do the rest.
+ */
+@Composable
+fun PasskeyOfferScreen(state: SignInUi.OfferPasskey, onSetUp: () -> Unit, onNotNow: () -> Unit, modifier: Modifier = Modifier) {
+    val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+    SetupPage(
+        step = stringResource(R.string.passkey_step),
+        title = stringResource(R.string.passkey_title),
+        explainer = stringResource(R.string.passkey_explainer),
+        modifier = modifier,
+        actions = {
+            Button(onClick = onSetUp, enabled = !state.working, modifier = button) {
+                Icon(Icons.Outlined.Fingerprint, null, Modifier.size(20.dp))
+                Spacer(Modifier.width(FieldSpacing.sm))
+                Text(stringResource(R.string.passkey_set_up))
+            }
+            OutlinedButton(onClick = onNotNow, enabled = !state.working, modifier = button) { Text(stringResource(R.string.auth_not_now)) }
+        },
+    ) {
+        FieldCard {
+            Text(stringResource(R.string.passkey_how), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (state.working) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Text(stringResource(R.string.passkey_working), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        state.error?.let { FieldBanner(title = it, icon = Icons.Outlined.ErrorOutline) }
     }
 }
 
@@ -137,9 +176,16 @@ fun SignInPrompt(refreshKey: Any?, modifier: Modifier = Modifier) {
     val needed = state !is AuthState.SignedIn || !enrolled
     if (!needed) return
     val again = state is AuthState.SignInRequired
+    val passkey = remember(refreshKey) { graph.auth.subject()?.let { PasskeyOffer(context).hasPasskey(it) } == true }
     FieldBanner(
         title = stringResource(if (again) R.string.auth_expired_title else R.string.auth_prompt_title),
-        body = stringResource(if (again) R.string.auth_sign_in_again_text else R.string.auth_prompt_body),
+        body = stringResource(
+            when {
+                !again -> R.string.auth_prompt_body
+                passkey -> R.string.auth_sign_in_again_passkey
+                else -> R.string.auth_sign_in_again_text
+            },
+        ),
         icon = if (again) Icons.Outlined.Schedule else Icons.AutoMirrored.Outlined.Login,
         tone = if (again) BannerTone.Error else BannerTone.Attention,
         modifier = modifier,
