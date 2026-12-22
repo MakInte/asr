@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Assignment
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material3.MaterialTheme
@@ -139,9 +140,11 @@ class MainActivity : ComponentActivity() {
                 Route.Faults -> FaultsRoute(go, modifier)
                 // T6.18: the org's how-to guides, reference documents rather than recordings: outside the read gate.
                 Route.Guides -> GuidesRoute(go, modifier)
+                // T6.35: the pre-job briefing is org work data too: outside the read gate.
+                Route.Briefing -> BriefingRoute(go, modifier)
                 Route.Home -> Home(
                     modifier, onReports = { go(Route.Queue) }, onSupport = { go(Route.Support) },
-                    onFaults = { go(Route.Faults) }, onGuides = { go(Route.Guides) },
+                    onFaults = { go(Route.Faults) }, onGuides = { go(Route.Guides) }, onBriefing = { go(Route.Briefing) },
                 )
             }
         } else {
@@ -232,7 +235,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Home(modifier: Modifier, onReports: () -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit) {
+    private fun Home(modifier: Modifier, onReports: () -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit, onBriefing: () -> Unit) {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
@@ -380,6 +383,12 @@ class MainActivity : ComponentActivity() {
             onTakeTheirs = { CaptureSdk.resolveConflict(it, keepMine = false) },
             afterActions = {
                 ReportsCard(queue.needsReview.size, onReports)
+                NavCard(
+                    title = stringResource(R.string.briefing_title),
+                    subtitle = stringResource(R.string.home_briefing_sub),
+                    icon = Icons.Outlined.Campaign,
+                    onClick = onBriefing,
+                )
                 NavCard(
                     title = stringResource(R.string.faults_open),
                     subtitle = stringResource(R.string.home_faults_sub),

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pre-job briefing (plan 14 T6.35). -->
+<resources>
+    <string name="briefing_title">Today\'s briefing</string>
+    <string name="home_briefing_sub">The storm, your work, and the dangers near it</string>
+    <string name="briefing_refresh">Refresh</string>
+    <string name="briefing_loading">Getting today\'s briefing…</string>
+    <string name="briefing_none">No briefing yet. It downloads the first time you have signal.</string>
+    <!-- "Made Mon 6:40 AM" -->
+    <string name="briefing_made">Made %1$s</string>
+    <!-- "Couldn't reach the server. This briefing was made Mon 6:40 AM." -->
+    <string name="briefing_offline">Couldn\'t reach the server. This briefing was made %1$s.</string>
+    <string name="briefing_no_area">Your crew has no open work orders and the phone doesn\'t know where you are. Turn on location, or ask dispatch for your work.</string>
+    <string name="briefing_drill">Drill</string>
+    <string name="briefing_drill_note">This storm is an exercise.</string>
+    <!-- "Your access ends Thursday at 5:00 PM" -->
+    <string name="briefing_access_ends">Your access ends %1$s</string>
+    <string name="briefing_territories">Your territories</string>
+    <string name="briefing_work">Your crew\'s work</string>
+    <string name="briefing_no_work">Your crew has no open work orders.</string>
+    <!-- "Priority 2" -->
+    <string name="briefing_priority">Priority %1$d</string>
+    <!-- "Restored by 4:30 PM" -->
+    <string name="briefing_etr">Restored by %1$s</string>
+    <string name="briefing_faults">Open faults near your work</string>
+    <string name="briefing_no_faults">No open faults near your work.</string>
+    <string name="briefing_loads">Critical loads near your work</string>
+    <string name="briefing_alerts">Crew alerts</string>
+    <string name="briefing_at_work">At your work</string>
+    <!-- "about 1.2 miles away" -->
+    <string name="briefing_away">%1$s away</string>
+    <string name="briefing_sev_critical">Critical</string>
+    <string name="briefing_sev_high">High</string>
+    <string name="briefing_sev_medium">Medium</string>
+    <string name="briefing_sev_low">Low</string>
+    <string name="briefing_sev_info">Info</string>
+</resources>

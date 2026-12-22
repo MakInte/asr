@@ -34,6 +34,7 @@ sealed interface Route {
     data object Support : Route
     data object Faults : Route
     data object Guides : Route
+    data object Briefing : Route
     data class Review(val reportId: String, val next: List<String> = emptyList()) : Route
 
     companion object {
@@ -44,6 +45,7 @@ sealed interface Route {
             Support -> "support"
             Faults -> "faults"
             Guides -> "guides"
+            Briefing -> "briefing"
             is Review -> "review:" + (listOf(r.reportId) + r.next).joinToString(",")
         }
 
@@ -52,6 +54,7 @@ sealed interface Route {
             s == "support" -> Support
             s == "faults" -> Faults
             s == "guides" -> Guides
+            s == "briefing" -> Briefing
             s.startsWith("review:") -> s.removePrefix("review:").split(',').filter { it.isNotEmpty() }
                 .let { ids -> if (ids.isEmpty()) Home else Review(ids.first(), ids.drop(1)) }
             else -> Home
