@@ -29,12 +29,16 @@ class AppAuthBrowser(context: Context, private val config: AuthConfig) : Closeab
         Uri.parse(config.endpoints.token.toString()),
     )
 
-    /** The intent to launch (with `startActivityForResult`/ActivityResult) for [step]. */
-    fun intent(step: SignInFlow.Step.Browser): Intent {
+    /**
+     * The intent to launch (with `startActivityForResult`/ActivityResult) for [step]. [loginHint] fills in the
+     * username on the sign-in page, e.g. a storm guest's account just made (T6.35).
+     */
+    fun intent(step: SignInFlow.Step.Browser, loginHint: String? = null): Intent {
         val request = AuthorizationRequest.Builder(serviceConfig, config.clientId, ResponseTypeValues.CODE, Uri.parse(config.redirectUri))
             .setScope(step.slot.scope)
             .setCodeVerifier(CodeVerifierUtil.generateRandomCodeVerifier())
             .apply { if (step.silent) setPrompt(AuthorizationRequest.Prompt.NONE) }
+            .apply { if (!step.silent) loginHint?.let(::setLoginHint) }
             .apply { step.action?.let { setAdditionalParameters(mapOf(KC_ACTION to it)) } }
             .build()
         return service.getAuthorizationRequestIntent(request)
