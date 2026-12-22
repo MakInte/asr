@@ -15,6 +15,11 @@
   "offlineSessionMaxLifespan": 7776000,
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
+  "webAuthnPolicyPasswordlessRpEntityName": "FieldVoice",
+  "webAuthnPolicyPasswordlessSignatureAlgorithms": ["ES256", "RS256"],
+  "webAuthnPolicyPasswordlessResidentKey": "required",
+  "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
+  "webAuthnPolicyPasswordlessPasskeysEnabled": true,
   "roles": {
     "realm": [
       { "name": "field_worker", "description": "Crew member using the phone app" },
