@@ -514,6 +514,18 @@ interface CrewAlertCacheDao {
 }
 
 @Dao
+interface BriefingCacheDao {
+    @Query("SELECT * FROM briefing_cache WHERE id = 0")
+    suspend fun get(): BriefingCacheEntity?
+
+    @Upsert
+    suspend fun put(row: BriefingCacheEntity)
+
+    @Query("DELETE FROM briefing_cache")
+    suspend fun clear()
+}
+
+@Dao
 interface WorkOrderCacheDao {
     @Query("SELECT * FROM work_order_cache")
     suspend fun all(): List<WorkOrderCacheEntity>

@@ -258,6 +258,17 @@ data class WorkOrderCacheEntity(
     val fetchedUtcMs: Long,
 )
 
+/**
+ * The last day's briefing the server gave (plan 14 T6.35): open faults, critical loads and crew alerts around
+ * the crew's work, so the briefing screen still shows it without signal. One row ([id] is always 0).
+ */
+@Entity(tableName = "briefing_cache")
+data class BriefingCacheEntity(
+    @PrimaryKey val id: Int = 0,
+    val json: String,
+    val fetchedUtcMs: Long,
+)
+
 
 /**
  * A photo the worker took (plan 14 T6.10), queued until the server has it. The image itself is an encrypted

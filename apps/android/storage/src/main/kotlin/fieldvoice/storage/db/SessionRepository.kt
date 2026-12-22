@@ -94,6 +94,7 @@ class SessionRepository(
     fun faultCache(): FaultCacheDao = db.faults()
     fun crewAlertCache(): CrewAlertCacheDao = db.crewAlerts()
     fun workOrderCache(): WorkOrderCacheDao = db.workOrders()
+    fun briefingCache(): BriefingCacheDao = db.briefing()
 
     /** The photo queue (T6.10). */
     fun photos(): PhotoDao = db.photos()

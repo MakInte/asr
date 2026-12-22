@@ -25,7 +25,7 @@ import java.io.File
         ShiftEntity::class, SessionEntity::class, AudioChunkEntity::class, SessionFileEntity::class,
         TrailPointEntity::class, ReportEntity::class, RevisionOutboxEntity::class, DraftTranscriptEntity::class,
         PushTokenEntity::class, MetricPointEntity::class, FaultCacheEntity::class, PhotoEntity::class,
-        CrewAlertCacheEntity::class, WorkOrderCacheEntity::class,
+        CrewAlertCacheEntity::class, WorkOrderCacheEntity::class, BriefingCacheEntity::class,
     ],
     autoMigrations = [
         AutoMigration(from = 1, to = 2), // revision_outbox.conflictJson (T4.5)
@@ -37,6 +37,7 @@ import java.io.File
         AutoMigration(from = 7, to = 8), // photo.layer, photo.drawingOf (T6.11)
         AutoMigration(from = 8, to = 9), // crew_alert_cache (T6.15)
         AutoMigration(from = 9, to = 10), // work_order_cache (T6.19)
+        AutoMigration(from = 10, to = 11), // briefing_cache (T6.35)
     ],
 )
 abstract class FieldVoiceDatabase : RoomDatabase() {
@@ -54,9 +55,10 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun photos(): PhotoDao
     abstract fun crewAlerts(): CrewAlertCacheDao
     abstract fun workOrders(): WorkOrderCacheDao
+    abstract fun briefing(): BriefingCacheDao
 
     companion object {
-        const val VERSION = 10
+        const val VERSION = 11
         const val NAME = "fieldvoice.db"
 
         /** Hand-written migrations, in order. Auto-migrations are declared on [Database]. */
