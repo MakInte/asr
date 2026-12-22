@@ -4,13 +4,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import fieldvoice.app.fieldcrew.R
 import fieldvoice.capture.sdk.CaptureSdk
+import fieldvoice.sync.api.GuestAccount
 import fieldvoice.sync.auth.AppAuthBrowser
 import fieldvoice.sync.auth.AuthState
 import fieldvoice.sync.auth.BrowserResult
@@ -20,6 +23,7 @@ import fieldvoice.sync.connect.CurrentConnection
 import fieldvoice.sync.connect.InvalidServerAddress
 import fieldvoice.sync.connect.ProbeResult
 import fieldvoice.sync.connect.ServerConnection
+import fieldvoice.sync.mutualaid.GuestEnrolment
 import fieldvoice.ui.security.SecureScreen
 import fieldvoice.ui.theme.FieldVoiceContrast
 import fieldvoice.ui.theme.FieldVoiceTheme
@@ -44,6 +48,9 @@ class SignInActivity : ComponentActivity() {
 
     private val passkeys by lazy { PasskeyOffer(this) }
 
+    /** A storm guest account just made (T6.35); kept across rotation (not saved state: it holds the password). */
+    private val guest by viewModels<GuestHolder>()
+
     /** The browser step in flight; kept across recreation so its result is fed to the right slot. */
     private var pending: SignInFlow.Step.Browser? = null
 
@@ -64,6 +71,7 @@ class SignInActivity : ComponentActivity() {
         }
         address.value = savedInstanceState?.getString(KEY_ADDRESS).orEmpty()
         connected()
+        if (guest.account != null) ui.value = SignInUi.GuestReady()
         setContent {
             // The app's look: the worker's high-contrast setting (kept by MainActivity), else the system's dark mode.
             val high = remember { getSharedPreferences(UI_PREFS, MODE_PRIVATE).getBoolean(PREF_HIGH_CONTRAST, false) }
@@ -85,6 +93,10 @@ class SignInActivity : ComponentActivity() {
                             finish()
                         },
                     )
+                } else if (state is SignInUi.GuestCode && c != null) {
+                    GuestCodeScreen(state = state, onSubmit = ::enrolGuest, onBack = { ui.value = SignInUi.Idle })
+                } else if (state is SignInUi.GuestReady && c != null && guest.account != null) {
+                    GuestReadyScreen(guest.account!!, error = state.error, onSignIn = { flow?.let { f -> run { f.start() } } })
                 } else if (connecting != null || c == null) {
                     ConnectScreen(
                         address = address.value,
@@ -105,6 +117,7 @@ class SignInActivity : ComponentActivity() {
                         onClose = ::finish,
                         expired = authGraph.value?.auth?.state?.collectAsState()?.value is AuthState.SignInRequired,
                         passkey = remember { subject()?.let(passkeys::hasPasskey) == true },
+                        onGuest = { ui.value = SignInUi.GuestCode() },
                     )
                 }
             }
@@ -173,6 +186,22 @@ class SignInActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    /** Redeems a mutual-aid code off the main thread (T6.35); no sign-in needed. */
+    private fun enrolGuest(code: String, name: String, company: String, email: String) {
+        val read = authGraph.value?.clients?.read ?: return
+        ui.value = SignInUi.GuestCode(working = true)
+        lifecycleScope.launch {
+            val out = withContext(Dispatchers.IO) { GuestEnrolment(read::enrolGuest).redeem(code, name, company, email) }
+            ui.value = when (out) {
+                is GuestEnrolment.Outcome.Enrolled -> {
+                    guest.account = out.account
+                    SignInUi.GuestReady()
+                }
+                is GuestEnrolment.Outcome.Refused -> SignInUi.GuestCode(error = out.reason)
+            }
+        }
+    }
+
     private fun subject(): String? = authGraph.value?.auth?.subject()
 
     /** Runs one blocking flow call off the main thread, then acts on the step it returns. */
@@ -184,15 +213,19 @@ class SignInActivity : ComponentActivity() {
             when (step) {
                 is SignInFlow.Step.Browser -> {
                     pending = step
-                    browser?.let { launcher.launch(it.intent(step)) }
+                    browser?.let { launcher.launch(it.intent(step, loginHint = guest.account?.username)) }
                 }
                 is SignInFlow.Step.Done -> {
                     SignInNotifier.cancel(this@SignInActivity)
                     // Held uploads (no credential, or recorded before registration) can go now (T2.6).
                     CaptureSdk.onCredentialsChanged()
                     setResult(RESULT_OK)
-                    // Then offer fingerprint sign-in (T6.8), once per person until they choose.
-                    if (passkeys.shouldOffer(step.subject)) {
+                    // Signed in: the one-time password is spent (Keycloak made them change it).
+                    val wasGuest = guest.account != null
+                    guest.account = null
+                    // Then offer fingerprint sign-in (T6.8), once per person until they choose; not to a
+                    // storm guest, whose account ends within days.
+                    if (!wasGuest && passkeys.shouldOffer(step.subject)) {
                         ui.value = SignInUi.OfferPasskey()
                     } else {
                         ui.value = SignInUi.Done
@@ -205,8 +238,11 @@ class SignInActivity : ComponentActivity() {
                     ui.value = SignInUi.Done
                     finish()
                 }
-                is SignInFlow.Step.Failed -> ui.value =
-                    if (offering) SignInUi.OfferPasskey(error = step.message) else SignInUi.Failed(step.message, step.canRetry)
+                is SignInFlow.Step.Failed -> ui.value = when {
+                    offering -> SignInUi.OfferPasskey(error = step.message)
+                    guest.account != null -> SignInUi.GuestReady(error = step.message)
+                    else -> SignInUi.Failed(step.message, step.canRetry)
+                }
             }
         }
     }
@@ -221,4 +257,9 @@ class SignInActivity : ComponentActivity() {
         const val UI_PREFS = "field_crew_ui"
         const val PREF_HIGH_CONTRAST = "high_contrast"
     }
+}
+
+/** Holds a new guest account across configuration changes, in memory only (T6.35). */
+class GuestHolder : ViewModel() {
+    var account: GuestAccount? = null
 }

@@ -62,4 +62,34 @@
     <string name="restriction_server_url_description">The Birdseye appliance\'s HTTPS address, e.g. https://birdseye.example.lan</string>
     <string name="restriction_server_cert_title">Server certificate SHA-256</string>
     <string name="restriction_server_cert_description">Only if the appliance\'s certificate is from your own CA: the SHA-256 fingerprint that birdseye phone-setup prints.</string>
+    <!-- Visiting (mutual-aid) crews redeem a code from the host utility (T6.35). -->
+    <string name="guest_open">Visiting crew? Use a code</string>
+    <string name="guest_step">Visiting crew</string>
+    <string name="guest_title">Sign up with your code</string>
+    <string name="guest_explainer">The utility\'s supervisor gives each visiting crew a code. It makes you an account for this storm only.</string>
+    <string name="guest_code">Code</string>
+    <string name="guest_name">Your name</string>
+    <string name="guest_company">Your company</string>
+    <string name="guest_email">Email (optional)</string>
+    <string name="guest_submit">Make my account</string>
+    <string name="guest_working">Making your account…</string>
+    <string name="guest_back">Back</string>
+    <string name="guest_err_missing">Fill in the code, your name and your company.</string>
+    <string name="guest_err_unknown">That code isn\'t right. Check it with the supervisor who gave it to you.</string>
+    <string name="guest_err_expired">That code has expired. Ask the supervisor for a new one.</string>
+    <string name="guest_err_revoked">That code was withdrawn. Ask the supervisor for a new one.</string>
+    <string name="guest_err_used_up">That code has been used as often as it may be. Ask the supervisor for a new one.</string>
+    <string name="guest_err_storm_closed">The storm this code was for is closed.</string>
+    <string name="guest_err_invalid">Something in the form isn\'t right. Check the email address.</string>
+    <string name="guest_err_unavailable">The server can\'t make accounts right now. Try again in a minute, or ask the supervisor.</string>
+    <string name="guest_err_offline">Couldn\'t reach the server. Check your signal and try again.</string>
+    <string name="guest_ready_title">Your account is ready</string>
+    <string name="guest_ready_explainer">Write down this password or copy it now: it is shown only once. The sign-in page fills in your username, then asks you to choose a new password.</string>
+    <string name="guest_username">Username</string>
+    <string name="guest_password">One-time password</string>
+    <string name="guest_copy">Copy password</string>
+    <string name="guest_copied">Password copied</string>
+    <!-- "Your access ends Thursday 5:00 PM" -->
+    <string name="guest_ends">Your access ends %1$s</string>
+    <string name="guest_sign_in">Sign in now</string>
 </resources>

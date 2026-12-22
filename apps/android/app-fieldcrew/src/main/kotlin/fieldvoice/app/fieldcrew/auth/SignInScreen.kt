@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Fingerprint
@@ -33,6 +34,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fieldvoice.app.fieldcrew.R
 import fieldvoice.sync.auth.AuthState
+import fieldvoice.sync.mutualaid.GuestEnrolment
 import fieldvoice.ui.components.BadgeTone
 import fieldvoice.ui.components.BannerTone
 import fieldvoice.ui.components.FieldBanner
@@ -48,6 +50,15 @@ sealed interface SignInUi {
 
     /** Signed in; offering fingerprint sign-in (T6.8). [working]: the browser is open; [error]: the last try failed. */
     data class OfferPasskey(val working: Boolean = false, val error: String? = null) : SignInUi
+
+    /** A visiting worker's code form (T6.35). [error]: why the last try was refused. */
+    data class GuestCode(val working: Boolean = false, val error: GuestEnrolment.Reason? = null) : SignInUi
+
+    /**
+     * The guest account was made: show its username and one-time password before the browser, and again if
+     * the browser sign-in failed ([error]), so the password isn't lost.
+     */
+    data class GuestReady(val error: String? = null) : SignInUi
 }
 
 /**
@@ -66,6 +77,7 @@ fun SignInScreen(
     modifier: Modifier = Modifier,
     expired: Boolean = false,
     passkey: Boolean = false,
+    onGuest: (() -> Unit)? = null,
 ) {
     val enabled = state == SignInUi.Idle || (state is SignInUi.Failed && state.canRetry)
     val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
@@ -83,6 +95,14 @@ fun SignInScreen(
             onChangeServer?.let {
                 OutlinedButton(onClick = it, enabled = state !is SignInUi.Working, modifier = button) {
                     Text(stringResource(R.string.connect_change))
+                }
+            }
+            // T6.35: a visiting crew has no account yet; the host supervisor's code makes one.
+            onGuest?.let {
+                OutlinedButton(onClick = it, enabled = state !is SignInUi.Working, modifier = button) {
+                    Icon(Icons.Outlined.Badge, null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(FieldSpacing.sm))
+                    Text(stringResource(R.string.guest_open))
                 }
             }
             OutlinedButton(onClick = onClose, modifier = button) { Text(stringResource(R.string.auth_not_now)) }
@@ -112,7 +132,7 @@ fun SignInScreen(
                 Text(stringResource(R.string.auth_working), style = MaterialTheme.typography.bodyMedium)
             }
             is SignInUi.Failed -> FieldBanner(title = state.message, icon = Icons.Outlined.ErrorOutline)
-            SignInUi.Idle, is SignInUi.OfferPasskey -> Unit
+            SignInUi.Idle, is SignInUi.OfferPasskey, is SignInUi.GuestCode, is SignInUi.GuestReady -> Unit
         }
     }
 }
