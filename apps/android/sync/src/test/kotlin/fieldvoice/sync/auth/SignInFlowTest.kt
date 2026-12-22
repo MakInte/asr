@@ -85,6 +85,37 @@ class SignInFlowTest {
         assertEquals(installId, enrolment.installId())
     }
 
+    @Test fun `the passkey step registers on the browser session and replaces only the read grant (T6_8)`() {
+        h.signIn(m)
+        deviceOk()
+        assertIs<SignInFlow.Step.Done>(flow.start())
+        val upload = h.store.get("auth.upload")
+
+        val step = flow.passkeySetup()
+        assertEquals(SignInFlow.Step.Browser(TokenSlot.READ, silent = false, action = "webauthn-register-passwordless"), step)
+        h.idp.enqueue(json(200, tokenJson("user-1", READ_SCOPE, "rt-pk")))
+        assertEquals(SignInFlow.Step.PasskeyDone(registered = true),
+            flow.onBrowserResult(step, code("pk").copy(actionStatus = "success")))
+        assertTrue("rt-pk" in h.store.get("auth.read")!!)
+        assertEquals(upload, h.store.get("auth.upload"), "the upload grant is untouched")
+        assertEquals(1, h.api.requestCount, "no second registration")
+    }
+
+    @Test fun `a passkey step the person cancels or Keycloak refuses is not a registration (T6_8)`() {
+        h.signIn(m)
+        val step = flow.passkeySetup()
+        assertEquals(SignInFlow.Step.PasskeyDone(registered = false), flow.onBrowserResult(step, BrowserResult.Cancelled))
+        // Cancelled on Keycloak's page: it still signs the person in and says so.
+        h.idp.enqueue(json(200, tokenJson("user-1", READ_SCOPE, "rt-c")))
+        assertEquals(SignInFlow.Step.PasskeyDone(registered = false),
+            flow.onBrowserResult(step, code("c").copy(actionStatus = "cancelled")))
+        assertIs<SignInFlow.Step.Failed>(flow.onBrowserResult(step, BrowserResult.Error("invalid_request")))
+        // Another person in the browser can't take over the read slot.
+        h.idp.enqueue(json(200, tokenJson("user-2", READ_SCOPE, "rt-x")))
+        assertIs<SignInFlow.Step.Failed>(flow.onBrowserResult(step, code("x").copy(actionStatus = "success")))
+        assertTrue("rt-c" in h.store.get("auth.read")!!)
+    }
+
     @Test fun `a device owned by another user is refused with a message for a person`() {
         h.signIn(m)
         h.api.enqueue(json(403, """{"type":"t","title":"forbidden","status":403,"code":"device_not_owned"}"""))

@@ -35,6 +35,7 @@ class AppAuthBrowser(context: Context, private val config: AuthConfig) : Closeab
             .setScope(step.slot.scope)
             .setCodeVerifier(CodeVerifierUtil.generateRandomCodeVerifier())
             .apply { if (step.silent) setPrompt(AuthorizationRequest.Prompt.NONE) }
+            .apply { step.action?.let { setAdditionalParameters(mapOf(KC_ACTION to it)) } }
             .build()
         return service.getAuthorizationRequestIntent(request)
     }
@@ -45,7 +46,7 @@ class AppAuthBrowser(context: Context, private val config: AuthConfig) : Closeab
         AuthorizationResponse.fromIntent(data)?.let { r ->
             val code = r.authorizationCode ?: return BrowserResult.Error("no_code")
             val verifier = r.request.codeVerifier ?: return BrowserResult.Error("no_verifier")
-            return BrowserResult.Code(code, verifier, config.redirectUri)
+            return BrowserResult.Code(code, verifier, config.redirectUri, r.additionalParameters[KC_ACTION_STATUS])
         }
         val e = AuthorizationException.fromIntent(data) ?: return BrowserResult.Cancelled
         if (e == AuthorizationException.GeneralErrors.USER_CANCELED_AUTH_FLOW) return BrowserResult.Cancelled
@@ -53,4 +54,10 @@ class AppAuthBrowser(context: Context, private val config: AuthConfig) : Closeab
     }
 
     override fun close() = service.dispose()
+
+    private companion object {
+        /** Keycloak's application-initiated action parameter, and the status it adds to the redirect. */
+        const val KC_ACTION = "kc_action"
+        const val KC_ACTION_STATUS = "kc_action_status"
+    }
 }
