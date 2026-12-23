@@ -1,0 +1,50 @@
+# Transcript-to-fields extraction (Rscribe plan T7.2)
+
+**Every transcript here is made up.** No real scouter's words are in this set yet. Real transcripts,
+labelled by someone who knows the work, would beat all of these; add them as `cases/r*.json` when there
+are some (with names, addresses and anything else personal taken out).
+
+## What is here
+
+| Path | What |
+|---|---|
+| `cases/b*.json` | 36 hand-written reports in the way scouters talk: pole numbers, "two spans east of", numbers as words, self-corrections ("P-1204, no, sorry, P-1240"), a hazard that turns out not to be ours, "no outage" |
+| `cases/d*.json` | 6 second reports of the same or a nearby event, worded the way another scouter would |
+| `cases/v*.json` | each `b` case as speech recognition might hand it over: made by `make_variants.py`, never edited by hand |
+| `pairs.jsonl` | duplicate, related and unrelated pairs of cases, for duplicate and link suggestions (T7.22) |
+| `vocab/default.json` | the made-up utility's lists: materials, circuits, id formats and protocols. Hazard types are the built-in ones |
+| `baseline-rules.json` | the rules alone. CI runs this part again |
+| `baseline.json`, `result.json` | rules plus a model: the baseline, and the last run's result |
+
+A case's `expected` holds the fields a person would fill in from the words. A field it leaves out has its
+empty value: no hazard, no id, `energized: unknown`, no materials. So an id nobody said counts as an error.
+`severity` is never below the org's own rule for the expected hazard (the hazard type's severity, at least
+high for a safety hazard). `protocol_refs` are labelled but not scored until the extractor gives them (T7.26).
+
+Labelling choices, so new cases follow them:
+* `asset_type` is the equipment the report is about. A bare pole-format id ("by P-1043") is a pole. A
+  report about a feeder with no equipment named is `circuit`. Equipment named only as context ("the
+  recloser locked out") is not the asset.
+* `asset_id` is the id as said, the first one when two are said, the corrected one after a correction.
+* `materials` are what the scouter says is needed, not every piece of equipment named.
+* `customers_out` is a count of customers or houses without power; "sixty customers on it" is not one.
+
+## Run
+
+From `services/api`:
+
+    uv run fieldvoice-extract-eval --rules-only --cases ../../evals/extract/cases --out ../../evals/extract/baseline-rules.json
+    uv run fieldvoice-extract-eval --url http://127.0.0.1:18091/v1 --model qwen3-8b \
+        --cases ../../evals/extract/cases --out ../../evals/extract/result.json
+
+`--url` is any OpenAI-compatible chat endpoint (or `FV_LLM_URL` and `FV_LLM_MODEL`): vLLM, llama.cpp's
+`llama-server`, or Ollama. After editing a `b` case, re-run `python3 evals/extract/make_variants.py`.
+
+## Gate
+
+`tools/extract-gate.py` fails when a result is on another set or engine than its baseline, has any
+severity below the rules' own (zero tolerance), lost more than 2 points on any field, has more cases
+below the org's rule for their hazard, or a lower JSON-valid rate. A slower p95 is only a warning: it
+depends on the machine. CI runs the rules-only eval itself, and gates the committed `result.json`,
+because CI has no model. Whoever changes the prompt, the schema, the model or the rules re-runs the eval
+and commits `result.json`; moving a baseline is a deliberate change with its reason in the commit message.
