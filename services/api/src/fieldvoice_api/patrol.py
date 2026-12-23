@@ -101,6 +101,7 @@ async def _crew_ok(conn, crew_id: str | None) -> None:
 
 async def _announce(conn, org_id) -> None:
     await emit(conn, org_id, "dashboard", "work_order")
+    await emit(conn, org_id, "device", "patrol_zone")    # the phones' offline maps fetch `mine` (T8.3)
 
 
 @router.post("/patrol-zones", operation_id="createPatrolZone")

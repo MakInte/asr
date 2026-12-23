@@ -53,7 +53,8 @@ TYPES = frozenset({"session_result", "report", "hazard_flag", "crew_alert", "wor
                    "scouter_state",         # dashboard only (T7.11): a scouter's state changed (throttled)
                    "feed",                  # dashboard only (T7.14): a feed item (feed.py; its seq is the item's)
                    "message",               # T7.16: device (high, per recipient) and dashboard (messages.py)
-                   "catalogue"})            # device only (T8.2): setup lists, materials or templates changed
+                   "catalogue",             # device only (T8.2): setup lists, materials or templates changed
+                   "patrol_zone"})          # device only (T8.3): a patrol zone was drawn, changed or assigned
 PAGE = 500
 KEEP_DAYS = 7  # how long events stay replayable
 
