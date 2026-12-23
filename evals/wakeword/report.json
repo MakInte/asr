@@ -7,7 +7,7 @@
     "host": "Mac OS X aarch64",
     "config": {
         "num_threads": 1,
-        "max_active_paths": 4,
+        "max_active_paths": 16,
         "num_trailing_blanks": 1,
         "feed_block_frames": 640,
         "start_margin_frames": 16000,
@@ -20,7 +20,7 @@
     "audio": {
         "source": "macOS `say` TTS via apps/android/tools/make-kws-fixtures.sh; synthetic, NOT the 03 §2.2 field set",
         "voices": 12,
-        "keyword_clips": 336,
+        "keyword_clips": 516,
         "speech_clips": 180,
         "keyword_gaps": "seeded uniform 0.6–4.0 s of floor between clips (random phase against sherpa's own reset)",
         "background": "gaussian floor sigma 30 LSB under all audio; noise runs: white noise sigma 1000 LSB"
@@ -40,10 +40,10 @@
             "gated": false,
             "summary": {
                 "utterances": 132,
-                "detected": 52,
-                "recall": 0.394,
+                "detected": 54,
+                "recall": 0.409,
                 "cross_fires_on_keyword_clips": 0,
-                "false_accepts_on_speech_all_sets": 62,
+                "false_accepts_on_speech_all_sets": 83,
                 "speech_seconds_per_set": 1428.653,
                 "spotter_duty_speech": 1.0,
                 "spotter_duty_noise": 1.0
@@ -56,20 +56,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 4,
-                    "miss_rate": 0.667,
+                    "detected": 8,
+                    "miss_rate": 0.333,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 290,
+                        "min": 202,
                         "p50": 374,
-                        "p95": 455,
-                        "max": 455
+                        "p95": 648,
+                        "max": 648
                     },
                     "start_error_ms": {
-                        "min": -118,
+                        "min": -141,
                         "p50": -69,
-                        "p95": -50,
-                        "max": -50
+                        "p95": -33,
+                        "max": -33
                     }
                 },
                 {
@@ -79,20 +79,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 3,
-                    "miss_rate": 0.75,
+                    "detected": 5,
+                    "miss_rate": 0.583,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 187,
-                        "p50": 239,
-                        "p95": 435,
-                        "max": 435
+                        "min": 98,
+                        "p50": 118,
+                        "p95": 239,
+                        "max": 239
                     },
                     "start_error_ms": {
                         "min": -142,
-                        "p50": -138,
-                        "p95": -129,
-                        "max": -129
+                        "p50": -135,
+                        "p95": -119,
+                        "max": -119
                     }
                 },
                 {
@@ -125,18 +125,18 @@
                     "threshold": 0.35,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 2,
-                    "miss_rate": 0.833,
+                    "detected": 3,
+                    "miss_rate": 0.75,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 100,
-                        "p50": 264,
-                        "p95": 264,
-                        "max": 264
+                        "min": 264,
+                        "p50": 388,
+                        "p95": 409,
+                        "max": 409
                     },
                     "start_error_ms": {
-                        "min": -119,
-                        "p50": -52,
+                        "min": -92,
+                        "p50": -84,
                         "p95": -52,
                         "max": -52
                     }
@@ -152,16 +152,16 @@
                     "miss_rate": 0.417,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 189,
-                        "p50": 352,
+                        "min": 93,
+                        "p50": 333,
                         "p95": 420,
                         "max": 420
                     },
                     "start_error_ms": {
                         "min": -144,
                         "p50": -137,
-                        "p95": -105,
-                        "max": -105
+                        "p95": -120,
+                        "max": -120
                     }
                 },
                 {
@@ -171,20 +171,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 8,
+                    "miss_rate": 0.333,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 191,
-                        "p50": 422,
-                        "p95": 694,
-                        "max": 694
+                        "min": 108,
+                        "p50": 395,
+                        "p95": 599,
+                        "max": 599
                     },
                     "start_error_ms": {
                         "min": -138,
-                        "p50": -74,
-                        "p95": -52,
-                        "max": -52
+                        "p50": -80,
+                        "p95": 166,
+                        "max": 166
                     }
                 },
                 {
@@ -194,18 +194,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 8,
-                    "miss_rate": 0.333,
+                    "detected": 7,
+                    "miss_rate": 0.417,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 174,
-                        "p50": 501,
-                        "p95": 558,
-                        "max": 558
+                        "p50": 390,
+                        "p95": 533,
+                        "max": 533
                     },
                     "start_error_ms": {
                         "min": -103,
-                        "p50": -76,
+                        "p50": -70,
                         "p95": 123,
                         "max": 123
                     }
@@ -217,18 +217,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 5,
+                    "miss_rate": 0.583,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": -54,
-                        "p50": 185,
-                        "p95": 349,
-                        "max": 349
+                        "p50": 109,
+                        "p95": 197,
+                        "max": 197
                     },
                     "start_error_ms": {
                         "min": -94,
-                        "p50": -45,
+                        "p50": -49,
                         "p95": -36,
                         "max": -36
                     }
@@ -240,18 +240,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 4,
+                    "miss_rate": 0.667,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 243,
-                        "p50": 432,
-                        "p95": 488,
-                        "max": 488
+                        "min": 112,
+                        "p50": 272,
+                        "p95": 351,
+                        "max": 351
                     },
                     "start_error_ms": {
-                        "min": -128,
-                        "p50": -110,
+                        "min": -122,
+                        "p50": -109,
                         "p95": 125,
                         "max": 125
                     }
@@ -263,18 +263,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 4,
-                    "miss_rate": 0.667,
+                    "detected": 1,
+                    "miss_rate": 0.917,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 74,
+                        "min": 237,
                         "p50": 237,
-                        "p95": 387,
-                        "max": 387
+                        "p95": 237,
+                        "max": 237
                     },
                     "start_error_ms": {
-                        "min": -133,
-                        "p50": -121,
+                        "min": -44,
+                        "p50": -44,
                         "p95": -44,
                         "max": -44
                     }
@@ -290,16 +290,16 @@
                     "miss_rate": 0.667,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 383,
+                        "min": 501,
                         "p50": 554,
                         "p95": 559,
                         "max": 559
                     },
                     "start_error_ms": {
                         "min": -120,
-                        "p50": -105,
-                        "p95": -103,
-                        "max": -103
+                        "p50": -111,
+                        "p95": -56,
+                        "max": -56
                     }
                 }
             ],
@@ -348,11 +348,11 @@
                             "per_hour": 0.0
                         },
                         "urgent.urgent": {
-                            "false_accepts": 4,
-                            "per_hour": 10.042
+                            "false_accepts": 5,
+                            "per_hour": 12.553
                         }
                     },
-                    "wake_lines_logged": 4,
+                    "wake_lines_logged": 5,
                     "spotter_duty": 1.0
                 },
                 {
@@ -428,8 +428,8 @@
                     "seconds": 1428.653,
                     "by_keyword": {
                         "confirm.confirm": {
-                            "false_accepts": 9,
-                            "per_hour": 22.679
+                            "false_accepts": 11,
+                            "per_hour": 27.718
                         },
                         "change.location": {
                             "false_accepts": 0,
@@ -444,15 +444,15 @@
                             "per_hour": 22.679
                         },
                         "later.later": {
-                            "false_accepts": 24,
-                            "per_hour": 60.477
+                            "false_accepts": 43,
+                            "per_hour": 108.354
                         },
                         "details.details": {
-                            "false_accepts": 9,
-                            "per_hour": 22.679
+                            "false_accepts": 8,
+                            "per_hour": 20.159
                         }
                     },
-                    "wake_lines_logged": 51,
+                    "wake_lines_logged": 71,
                     "spotter_duty": 1.0
                 },
                 {
@@ -495,11 +495,11 @@
             "description": "T3.1 phrases and thresholds, every frame to the spotter",
             "gated": false,
             "summary": {
-                "utterances": 228,
-                "detected": 129,
-                "recall": 0.566,
+                "utterances": 408,
+                "detected": 270,
+                "recall": 0.662,
                 "cross_fires_on_keyword_clips": 0,
-                "false_accepts_on_speech_all_sets": 14,
+                "false_accepts_on_speech_all_sets": 34,
                 "speech_seconds_per_set": 1457.174,
                 "spotter_duty_speech": 1.0,
                 "spotter_duty_noise": 1.0
@@ -509,23 +509,23 @@
                     "keyword_id": "start.okay_rscribe",
                     "phrase": "okay rscribe",
                     "set": "idle",
-                    "threshold": 0.15,
+                    "threshold": 0.2,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 7,
-                    "miss_rate": 0.417,
+                    "detected": 11,
+                    "miss_rate": 0.083,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 327,
-                        "p50": 420,
+                        "p50": 467,
                         "p95": 703,
                         "max": 703
                     },
                     "start_error_ms": {
-                        "min": -119,
+                        "min": -121,
                         "p50": -101,
-                        "p95": 61,
-                        "max": 61
+                        "p95": 141,
+                        "max": 141
                     }
                 },
                 {
@@ -535,18 +535,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 9,
+                    "miss_rate": 0.25,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 350,
-                        "p50": 430,
-                        "p95": 572,
-                        "max": 572
+                        "min": 227,
+                        "p50": 354,
+                        "p95": 446,
+                        "max": 446
                     },
                     "start_error_ms": {
                         "min": -143,
-                        "p50": 70,
+                        "p50": -100,
                         "p95": 151,
                         "max": 151
                     }
@@ -558,18 +558,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 7,
-                    "miss_rate": 0.417,
+                    "detected": 10,
+                    "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 159,
-                        "p50": 313,
-                        "p95": 387,
-                        "max": 387
+                        "p50": 354,
+                        "p95": 496,
+                        "max": 496
                     },
                     "start_error_ms": {
                         "min": -113,
-                        "p50": 17,
+                        "p50": 18,
                         "p95": 87,
                         "max": 87
                     }
@@ -581,17 +581,17 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 7,
-                    "miss_rate": 0.417,
+                    "detected": 9,
+                    "miss_rate": 0.25,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 68,
+                        "min": 57,
                         "p50": 134,
-                        "p95": 307,
-                        "max": 307
+                        "p95": 309,
+                        "max": 309
                     },
                     "start_error_ms": {
-                        "min": -105,
+                        "min": -121,
                         "p50": -41,
                         "p95": -17,
                         "max": -17
@@ -604,8 +604,8 @@
                     "threshold": 0.35,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 5,
-                    "miss_rate": 0.583,
+                    "detected": 6,
+                    "miss_rate": 0.5,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 265,
@@ -614,7 +614,7 @@
                         "max": 521
                     },
                     "start_error_ms": {
-                        "min": -103,
+                        "min": -110,
                         "p50": -79,
                         "p95": -45,
                         "max": -45
@@ -627,20 +627,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 10,
+                    "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 233,
-                        "p50": 387,
+                        "p50": 366,
                         "p95": 519,
                         "max": 519
                     },
                     "start_error_ms": {
                         "min": -145,
-                        "p50": -132,
-                        "p95": -124,
-                        "max": -124
+                        "p50": -124,
+                        "p95": -72,
+                        "max": -72
                     }
                 },
                 {
@@ -650,20 +650,365 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 7,
-                    "miss_rate": 0.417,
+                    "detected": 9,
+                    "miss_rate": 0.25,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 23,
-                        "p50": 221,
+                        "p50": 225,
                         "p95": 366,
                         "max": 366
                     },
                     "start_error_ms": {
                         "min": -142,
-                        "p50": -124,
+                        "p50": -122,
                         "p95": -109,
                         "max": -109
+                    }
+                },
+                {
+                    "keyword_id": "command.mark_in_progress",
+                    "phrase": "mark in progress",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 5,
+                    "miss_rate": 0.583,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 223,
+                        "p50": 236,
+                        "p95": 456,
+                        "max": 456
+                    },
+                    "start_error_ms": {
+                        "min": -129,
+                        "p50": -114,
+                        "p95": -52,
+                        "max": -52
+                    }
+                },
+                {
+                    "keyword_id": "command.mark_fixed",
+                    "phrase": "mark fixed",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 150,
+                        "p50": 446,
+                        "p95": 535,
+                        "max": 535
+                    },
+                    "start_error_ms": {
+                        "min": -118,
+                        "p50": -89,
+                        "p95": -27,
+                        "max": -27
+                    }
+                },
+                {
+                    "keyword_id": "command.take_photo",
+                    "phrase": "take photo",
+                    "set": "recording",
+                    "threshold": 0.3,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 203,
+                        "p50": 339,
+                        "p95": 450,
+                        "max": 450
+                    },
+                    "start_error_ms": {
+                        "min": -101,
+                        "p50": -64,
+                        "p95": 135,
+                        "max": 135
+                    }
+                },
+                {
+                    "keyword_id": "command.road_blocked",
+                    "phrase": "road blocked",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 2.0,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 275,
+                        "p50": 374,
+                        "p95": 614,
+                        "max": 614
+                    },
+                    "start_error_ms": {
+                        "min": -132,
+                        "p50": -109,
+                        "p95": -85,
+                        "max": -85
+                    }
+                },
+                {
+                    "keyword_id": "command.flooding",
+                    "phrase": "road flooded",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 2.0,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 134,
+                        "p50": 361,
+                        "p95": 390,
+                        "max": 390
+                    },
+                    "start_error_ms": {
+                        "min": -126,
+                        "p50": -75,
+                        "p95": -14,
+                        "max": -14
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_30",
+                    "phrase": "ETR thirty minutes",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 333,
+                        "p50": 429,
+                        "p95": 506,
+                        "max": 506
+                    },
+                    "start_error_ms": {
+                        "min": -143,
+                        "p50": -129,
+                        "p95": 90,
+                        "max": 90
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_60",
+                    "phrase": "ETR one hour",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 8,
+                    "miss_rate": 0.333,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 51,
+                        "p50": 293,
+                        "p95": 475,
+                        "max": 475
+                    },
+                    "start_error_ms": {
+                        "min": -141,
+                        "p50": -118,
+                        "p95": -113,
+                        "max": -113
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_90",
+                    "phrase": "ETR ninety minutes",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 220,
+                        "p50": 367,
+                        "p95": 650,
+                        "max": 650
+                    },
+                    "start_error_ms": {
+                        "min": -145,
+                        "p50": -136,
+                        "p95": -122,
+                        "max": -122
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_120",
+                    "phrase": "ETR two hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 77,
+                        "p50": 294,
+                        "p95": 442,
+                        "max": 442
+                    },
+                    "start_error_ms": {
+                        "min": -144,
+                        "p50": -124,
+                        "p95": 86,
+                        "max": 86
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_180",
+                    "phrase": "ETR three hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 57,
+                        "p50": 266,
+                        "p95": 348,
+                        "max": 348
+                    },
+                    "start_error_ms": {
+                        "min": -140,
+                        "p50": -126,
+                        "p95": 91,
+                        "max": 91
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_240",
+                    "phrase": "ETR four hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 10,
+                        "p50": 83,
+                        "p95": 371,
+                        "max": 371
+                    },
+                    "start_error_ms": {
+                        "min": -138,
+                        "p50": -127,
+                        "p95": -117,
+                        "max": -117
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_300",
+                    "phrase": "ETR five hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 55,
+                        "p50": 298,
+                        "p95": 425,
+                        "max": 425
+                    },
+                    "start_error_ms": {
+                        "min": -144,
+                        "p50": -130,
+                        "p95": 85,
+                        "max": 85
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_360",
+                    "phrase": "ETR six hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 157,
+                        "p50": 259,
+                        "p95": 383,
+                        "max": 383
+                    },
+                    "start_error_ms": {
+                        "min": -148,
+                        "p50": -132,
+                        "p95": 89,
+                        "max": 89
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_480",
+                    "phrase": "ETR eight hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 5,
+                    "miss_rate": 0.583,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 200,
+                        "p50": 374,
+                        "p95": 449,
+                        "max": 449
+                    },
+                    "start_error_ms": {
+                        "min": -131,
+                        "p50": -127,
+                        "p95": 81,
+                        "max": 81
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_720",
+                    "phrase": "ETR twelve hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 125,
+                        "p50": 210,
+                        "p95": 453,
+                        "max": 453
+                    },
+                    "start_error_ms": {
+                        "min": -138,
+                        "p50": -126,
+                        "p95": -121,
+                        "max": -121
                     }
                 },
                 {
@@ -673,20 +1018,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 8,
+                    "miss_rate": 0.333,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 191,
-                        "p50": 422,
-                        "p95": 694,
-                        "max": 694
+                        "min": 108,
+                        "p50": 395,
+                        "p95": 599,
+                        "max": 599
                     },
                     "start_error_ms": {
                         "min": -138,
-                        "p50": -74,
-                        "p95": -52,
-                        "max": -52
+                        "p50": -80,
+                        "p95": 166,
+                        "max": 166
                     }
                 },
                 {
@@ -696,18 +1041,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 7,
+                    "miss_rate": 0.417,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 168,
                         "p50": 364,
-                        "p95": 559,
-                        "max": 559
+                        "p95": 432,
+                        "max": 432
                     },
                     "start_error_ms": {
                         "min": -140,
-                        "p50": -129,
+                        "p50": -125,
                         "p95": -115,
                         "max": -115
                     }
@@ -730,7 +1075,7 @@
                     },
                     "start_error_ms": {
                         "min": -139,
-                        "p50": -115,
+                        "p50": -107,
                         "p95": -23,
                         "max": -23
                     }
@@ -742,18 +1087,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 4,
-                    "miss_rate": 0.667,
+                    "detected": 5,
+                    "miss_rate": 0.583,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 117,
-                        "p50": 213,
-                        "p95": 267,
-                        "max": 267
+                        "min": -53,
+                        "p50": 186,
+                        "p95": 269,
+                        "max": 269
                     },
                     "start_error_ms": {
                         "min": -94,
-                        "p50": -39,
+                        "p50": -45,
                         "p95": -36,
                         "max": -36
                     }
@@ -765,18 +1110,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 10,
-                    "miss_rate": 0.167,
+                    "detected": 8,
+                    "miss_rate": 0.333,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": -124,
-                        "p50": 106,
-                        "p95": 266,
-                        "max": 266
+                        "p50": 74,
+                        "p95": 142,
+                        "max": 142
                     },
                     "start_error_ms": {
                         "min": -142,
-                        "p50": -116,
+                        "p50": -121,
                         "p95": -74,
                         "max": -74
                     }
@@ -788,18 +1133,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 7,
+                    "miss_rate": 0.417,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 241,
-                        "p50": 365,
-                        "p95": 441,
-                        "max": 441
+                        "min": 148,
+                        "p50": 241,
+                        "p95": 365,
+                        "max": 365
                     },
                     "start_error_ms": {
                         "min": -130,
-                        "p50": -117,
+                        "p50": -122,
                         "p95": 160,
                         "max": 160
                     }
@@ -811,20 +1156,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 9,
-                    "miss_rate": 0.25,
+                    "detected": 7,
+                    "miss_rate": 0.417,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 173,
                         "p50": 236,
-                        "p95": 391,
-                        "max": 391
+                        "p95": 383,
+                        "max": 383
                     },
                     "start_error_ms": {
                         "min": -139,
-                        "p50": -125,
-                        "p95": 145,
-                        "max": 145
+                        "p50": -128,
+                        "p95": 130,
+                        "max": 130
                     }
                 },
                 {
@@ -840,12 +1185,12 @@
                     "end_latency_ms": {
                         "min": 326,
                         "p50": 365,
-                        "p95": 472,
-                        "max": 472
+                        "p95": 512,
+                        "max": 512
                     },
                     "start_error_ms": {
                         "min": -132,
-                        "p50": -110,
+                        "p50": -122,
                         "p95": -44,
                         "max": -44
                     }
@@ -857,20 +1202,20 @@
                     "threshold": 0.1,
                     "boost": 2.5,
                     "utterances": 12,
-                    "detected": 1,
-                    "miss_rate": 0.917,
+                    "detected": 2,
+                    "miss_rate": 0.833,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 274,
-                        "p50": 274,
-                        "p95": 274,
-                        "max": 274
+                        "p50": 334,
+                        "p95": 334,
+                        "max": 334
                     },
                     "start_error_ms": {
                         "min": -138,
-                        "p50": -138,
-                        "p95": -138,
-                        "max": -138
+                        "p50": -116,
+                        "p95": -116,
+                        "max": -116
                     }
                 },
                 {
@@ -884,13 +1229,13 @@
                     "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 138,
-                        "p50": 343,
+                        "min": 76,
+                        "p50": 244,
                         "p95": 418,
                         "max": 418
                     },
                     "start_error_ms": {
-                        "min": -68,
+                        "min": -67,
                         "p50": -49,
                         "p95": 167,
                         "max": 167
@@ -926,18 +1271,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 5,
-                    "miss_rate": 0.583,
+                    "detected": 6,
+                    "miss_rate": 0.5,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 375,
-                        "p50": 524,
+                        "p50": 540,
                         "p95": 624,
                         "max": 624
                     },
                     "start_error_ms": {
                         "min": -139,
-                        "p50": -126,
+                        "p50": -121,
                         "p95": -106,
                         "max": -106
                     }
@@ -1002,6 +1347,66 @@
                         "urgent.urgent_report": {
                             "false_accepts": 0,
                             "per_hour": 0.0
+                        },
+                        "command.mark_in_progress": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.mark_fixed": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.take_photo": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.road_blocked": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.flooding": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_30": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_60": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_90": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_120": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_180": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_240": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_300": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_360": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_480": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_720": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
                         }
                     },
                     "wake_lines_logged": 0,
@@ -1029,6 +1434,66 @@
                             "per_hour": 0.0
                         },
                         "urgent.urgent_report": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.mark_in_progress": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.mark_fixed": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.take_photo": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.road_blocked": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.flooding": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_30": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_60": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_90": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_120": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_180": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_240": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_300": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_360": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_480": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_720": {
                             "false_accepts": 0,
                             "per_hour": 0.0
                         }
@@ -1104,8 +1569,8 @@
                             "per_hour": 0.0
                         },
                         "confirm.thats_correct": {
-                            "false_accepts": 2,
-                            "per_hour": 5.04
+                            "false_accepts": 18,
+                            "per_hour": 45.357
                         },
                         "change.location": {
                             "false_accepts": 0,
@@ -1120,8 +1585,8 @@
                             "per_hour": 0.0
                         },
                         "repeat.repeat_that": {
-                            "false_accepts": 5,
-                            "per_hour": 12.599
+                            "false_accepts": 8,
+                            "per_hour": 20.159
                         },
                         "later.ask_me_later": {
                             "false_accepts": 0,
@@ -1132,7 +1597,7 @@
                             "per_hour": 0.0
                         }
                     },
-                    "wake_lines_logged": 7,
+                    "wake_lines_logged": 26,
                     "spotter_duty": 1.0
                 },
                 {
@@ -1198,8 +1663,8 @@
                             "per_hour": 0.0
                         },
                         "ack.got_it": {
-                            "false_accepts": 0,
-                            "per_hour": 0.0
+                            "false_accepts": 1,
+                            "per_hour": 2.471
                         },
                         "ack.copy_that": {
                             "false_accepts": 0,
@@ -1214,7 +1679,7 @@
                             "per_hour": 0.0
                         }
                     },
-                    "wake_lines_logged": 0,
+                    "wake_lines_logged": 1,
                     "spotter_duty": 1.0
                 },
                 {
@@ -1257,11 +1722,11 @@
             "description": "T3.1 phrases and thresholds behind the Silero VAD gate (GatedSpotter defaults): what the app runs",
             "gated": true,
             "summary": {
-                "utterances": 228,
-                "detected": 162,
-                "recall": 0.711,
+                "utterances": 408,
+                "detected": 326,
+                "recall": 0.799,
                 "cross_fires_on_keyword_clips": 0,
-                "false_accepts_on_speech_all_sets": 15,
+                "false_accepts_on_speech_all_sets": 36,
                 "speech_seconds_per_set": 1457.174,
                 "spotter_duty_speech": 0.926,
                 "spotter_duty_noise": 0.0
@@ -1271,23 +1736,23 @@
                     "keyword_id": "start.okay_rscribe",
                     "phrase": "okay rscribe",
                     "set": "idle",
-                    "threshold": 0.15,
+                    "threshold": 0.2,
                     "boost": 1.5,
                     "utterances": 12,
                     "detected": 10,
                     "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 340,
-                        "p50": 537,
+                        "min": 288,
+                        "p50": 528,
                         "p95": 620,
                         "max": 620
                     },
                     "start_error_ms": {
-                        "min": -121,
-                        "p50": -101,
-                        "p95": 61,
-                        "max": 61
+                        "min": -124,
+                        "p50": 55,
+                        "p95": 141,
+                        "max": 141
                     }
                 },
                 {
@@ -1297,20 +1762,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 6,
-                    "miss_rate": 0.5,
+                    "detected": 10,
+                    "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 272,
+                        "min": 255,
                         "p50": 366,
                         "p95": 559,
                         "max": 559
                     },
                     "start_error_ms": {
                         "min": -143,
-                        "p50": -120,
-                        "p95": 72,
-                        "max": 72
+                        "p50": 61,
+                        "p95": 151,
+                        "max": 151
                     }
                 },
                 {
@@ -1320,20 +1785,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 11,
-                    "miss_rate": 0.083,
+                    "detected": 12,
+                    "miss_rate": 0.0,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 235,
-                        "p50": 337,
-                        "p95": 507,
+                        "p50": 359,
+                        "p95": 496,
                         "max": 507
                     },
                     "start_error_ms": {
                         "min": -113,
-                        "p50": 17,
+                        "p50": 18,
                         "p95": 45,
-                        "max": 45
+                        "max": 87
                     }
                 },
                 {
@@ -1343,17 +1808,17 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 8,
-                    "miss_rate": 0.333,
+                    "detected": 9,
+                    "miss_rate": 0.25,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 57,
+                        "min": 111,
                         "p50": 214,
                         "p95": 352,
                         "max": 352
                     },
                     "start_error_ms": {
-                        "min": -105,
+                        "min": -121,
                         "p50": -41,
                         "p95": -17,
                         "max": -17
@@ -1366,18 +1831,18 @@
                     "threshold": 0.35,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 3,
-                    "miss_rate": 0.75,
+                    "detected": 6,
+                    "miss_rate": 0.5,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 254,
-                        "p50": 281,
-                        "p95": 522,
-                        "max": 522
+                        "min": 202,
+                        "p50": 350,
+                        "p95": 548,
+                        "max": 548
                     },
                     "start_error_ms": {
-                        "min": -103,
-                        "p50": -58,
+                        "min": -110,
+                        "p50": -60,
                         "p95": -45,
                         "max": -45
                     }
@@ -1389,20 +1854,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 8,
-                    "miss_rate": 0.333,
+                    "detected": 10,
+                    "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 114,
-                        "p50": 353,
+                        "min": 67,
+                        "p50": 231,
                         "p95": 439,
                         "max": 439
                     },
                     "start_error_ms": {
                         "min": -145,
-                        "p50": -132,
-                        "p95": -113,
-                        "max": -113
+                        "p50": -131,
+                        "p95": -72,
+                        "max": -72
                     }
                 },
                 {
@@ -1412,12 +1877,12 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 8,
-                    "miss_rate": 0.333,
+                    "detected": 10,
+                    "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 134,
-                        "p50": 221,
+                        "min": -17,
+                        "p50": 166,
                         "p95": 374,
                         "max": 374
                     },
@@ -1429,20 +1894,365 @@
                     }
                 },
                 {
-                    "keyword_id": "continue.continue",
-                    "phrase": "continue",
-                    "set": "closing",
-                    "threshold": 0.25,
+                    "keyword_id": "command.mark_in_progress",
+                    "phrase": "mark in progress",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 256,
+                        "p50": 503,
+                        "p95": 553,
+                        "max": 553
+                    },
+                    "start_error_ms": {
+                        "min": -129,
+                        "p50": -113,
+                        "p95": -52,
+                        "max": -52
+                    }
+                },
+                {
+                    "keyword_id": "command.mark_fixed",
+                    "phrase": "mark fixed",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 6,
+                    "miss_rate": 0.5,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 212,
+                        "p50": 335,
+                        "p95": 511,
+                        "max": 511
+                    },
+                    "start_error_ms": {
+                        "min": -126,
+                        "p50": -110,
+                        "p95": -61,
+                        "max": -61
+                    }
+                },
+                {
+                    "keyword_id": "command.take_photo",
+                    "phrase": "take photo",
+                    "set": "recording",
+                    "threshold": 0.3,
                     "boost": 1.5,
                     "utterances": 12,
                     "detected": 9,
                     "miss_rate": 0.25,
                     "other_detections": 0,
                     "end_latency_ms": {
+                        "min": 259,
+                        "p50": 354,
+                        "p95": 521,
+                        "max": 521
+                    },
+                    "start_error_ms": {
+                        "min": -101,
+                        "p50": -69,
+                        "p95": 135,
+                        "max": 135
+                    }
+                },
+                {
+                    "keyword_id": "command.road_blocked",
+                    "phrase": "road blocked",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 2.0,
+                    "utterances": 12,
+                    "detected": 12,
+                    "miss_rate": 0.0,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 251,
+                        "p50": 477,
+                        "p95": 570,
+                        "max": 588
+                    },
+                    "start_error_ms": {
+                        "min": -132,
+                        "p50": -109,
+                        "p95": -85,
+                        "max": -85
+                    }
+                },
+                {
+                    "keyword_id": "command.flooding",
+                    "phrase": "road flooded",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 2.0,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 103,
+                        "p50": 325,
+                        "p95": 430,
+                        "max": 430
+                    },
+                    "start_error_ms": {
+                        "min": -126,
+                        "p50": -73,
+                        "p95": -14,
+                        "max": -14
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_30",
+                    "phrase": "ETR thirty minutes",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 253,
+                        "p50": 391,
+                        "p95": 586,
+                        "max": 586
+                    },
+                    "start_error_ms": {
+                        "min": -148,
+                        "p50": -129,
+                        "p95": 101,
+                        "max": 101
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_60",
+                    "phrase": "ETR one hour",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 13,
+                        "p50": 262,
+                        "p95": 390,
+                        "max": 390
+                    },
+                    "start_error_ms": {
+                        "min": -141,
+                        "p50": -130,
+                        "p95": -113,
+                        "max": -113
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_90",
+                    "phrase": "ETR ninety minutes",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 207,
+                        "p50": 416,
+                        "p95": 524,
+                        "max": 524
+                    },
+                    "start_error_ms": {
+                        "min": -145,
+                        "p50": -136,
+                        "p95": -122,
+                        "max": -122
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_120",
+                    "phrase": "ETR two hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 72,
+                        "p50": 253,
+                        "p95": 412,
+                        "max": 412
+                    },
+                    "start_error_ms": {
+                        "min": -144,
+                        "p50": -124,
+                        "p95": 86,
+                        "max": 86
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_180",
+                    "phrase": "ETR three hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 108,
+                        "p50": 225,
+                        "p95": 357,
+                        "max": 357
+                    },
+                    "start_error_ms": {
+                        "min": -140,
+                        "p50": -129,
+                        "p95": 91,
+                        "max": 91
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_240",
+                    "phrase": "ETR four hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 24,
+                        "p50": 180,
+                        "p95": 331,
+                        "max": 331
+                    },
+                    "start_error_ms": {
+                        "min": -138,
+                        "p50": -124,
+                        "p95": -116,
+                        "max": -116
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_300",
+                    "phrase": "ETR five hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 95,
+                        "p50": 195,
+                        "p95": 454,
+                        "max": 454
+                    },
+                    "start_error_ms": {
+                        "min": -144,
+                        "p50": -133,
+                        "p95": 85,
+                        "max": 85
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_360",
+                    "phrase": "ETR six hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 168,
+                        "p50": 334,
+                        "p95": 443,
+                        "max": 443
+                    },
+                    "start_error_ms": {
+                        "min": -145,
+                        "p50": -129,
+                        "p95": 89,
+                        "max": 89
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_480",
+                    "phrase": "ETR eight hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 160,
+                        "p50": 290,
+                        "p95": 394,
+                        "max": 394
+                    },
+                    "start_error_ms": {
+                        "min": -143,
+                        "p50": -127,
+                        "p95": 81,
+                        "max": 81
+                    }
+                },
+                {
+                    "keyword_id": "command.etr_720",
+                    "phrase": "ETR twelve hours",
+                    "set": "recording",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 146,
+                        "p50": 280,
+                        "p95": 331,
+                        "max": 331
+                    },
+                    "start_error_ms": {
+                        "min": -139,
+                        "p50": -126,
+                        "p95": -120,
+                        "max": -120
+                    }
+                },
+                {
+                    "keyword_id": "continue.continue",
+                    "phrase": "continue",
+                    "set": "closing",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
                         "min": 211,
                         "p50": 315,
-                        "p95": 609,
-                        "max": 609
+                        "p95": 599,
+                        "max": 599
                     },
                     "start_error_ms": {
                         "min": -138,
@@ -1458,20 +2268,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 8,
-                    "miss_rate": 0.333,
+                    "detected": 9,
+                    "miss_rate": 0.25,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 284,
-                        "p50": 417,
-                        "p95": 633,
-                        "max": 633
+                        "p50": 334,
+                        "p95": 472,
+                        "max": 472
                     },
                     "start_error_ms": {
                         "min": -147,
                         "p50": -129,
-                        "p95": -118,
-                        "max": -118
+                        "p95": -117,
+                        "max": -117
                     }
                 },
                 {
@@ -1485,16 +2295,16 @@
                     "miss_rate": 0.0,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 254,
-                        "p50": 481,
-                        "p95": 571,
+                        "min": 251,
+                        "p50": 411,
+                        "p95": 526,
                         "max": 576
                     },
                     "start_error_ms": {
                         "min": -139,
                         "p50": -107,
-                        "p95": -23,
-                        "max": -4
+                        "p95": -92,
+                        "max": -23
                     }
                 },
                 {
@@ -1504,14 +2314,14 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 8,
-                    "miss_rate": 0.333,
+                    "detected": 9,
+                    "miss_rate": 0.25,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": -13,
-                        "p50": 77,
-                        "p95": 241,
-                        "max": 241
+                        "min": -79,
+                        "p50": 76,
+                        "p95": 213,
+                        "max": 213
                     },
                     "start_error_ms": {
                         "min": -108,
@@ -1527,12 +2337,12 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 11,
-                    "miss_rate": 0.083,
+                    "detected": 10,
+                    "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 10,
-                        "p50": 196,
+                        "min": -54,
+                        "p50": 176,
                         "p95": 288,
                         "max": 288
                     },
@@ -1554,10 +2364,10 @@
                     "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 125,
-                        "p50": 241,
-                        "p95": 453,
-                        "max": 453
+                        "min": 81,
+                        "p50": 157,
+                        "p95": 407,
+                        "max": 407
                     },
                     "start_error_ms": {
                         "min": -130,
@@ -1573,18 +2383,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 10,
-                    "miss_rate": 0.167,
+                    "detected": 11,
+                    "miss_rate": 0.083,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 147,
-                        "p50": 297,
-                        "p95": 428,
-                        "max": 428
+                        "min": 32,
+                        "p50": 191,
+                        "p95": 331,
+                        "max": 331
                     },
                     "start_error_ms": {
                         "min": -139,
-                        "p50": -115,
+                        "p50": -122,
                         "p95": 145,
                         "max": 145
                     }
@@ -1596,20 +2406,20 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 9,
-                    "miss_rate": 0.25,
+                    "detected": 10,
+                    "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 232,
-                        "p50": 365,
-                        "p95": 524,
-                        "max": 524
+                        "p50": 405,
+                        "p95": 558,
+                        "max": 558
                     },
                     "start_error_ms": {
-                        "min": -132,
-                        "p50": -118,
-                        "p95": -94,
-                        "max": -94
+                        "min": -133,
+                        "p50": -110,
+                        "p95": -44,
+                        "max": -44
                     }
                 },
                 {
@@ -1619,20 +2429,20 @@
                     "threshold": 0.1,
                     "boost": 2.5,
                     "utterances": 12,
-                    "detected": 4,
-                    "miss_rate": 0.667,
+                    "detected": 2,
+                    "miss_rate": 0.833,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 194,
+                        "min": 214,
                         "p50": 323,
-                        "p95": 334,
-                        "max": 334
+                        "p95": 323,
+                        "max": 323
                     },
                     "start_error_ms": {
-                        "min": -137,
+                        "min": -120,
                         "p50": -116,
-                        "p95": -88,
-                        "max": -88
+                        "p95": -116,
+                        "max": -116
                     }
                 },
                 {
@@ -1646,8 +2456,8 @@
                     "miss_rate": 0.083,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 120,
-                        "p50": 210,
+                        "min": 76,
+                        "p50": 184,
                         "p95": 498,
                         "max": 498
                     },
@@ -1665,12 +2475,12 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 7,
-                    "miss_rate": 0.417,
+                    "detected": 8,
+                    "miss_rate": 0.333,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 101,
-                        "p50": 178,
+                        "p50": 222,
                         "p95": 348,
                         "max": 348
                     },
@@ -1688,18 +2498,18 @@
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 9,
-                    "miss_rate": 0.25,
+                    "detected": 10,
+                    "miss_rate": 0.167,
                     "other_detections": 0,
                     "end_latency_ms": {
                         "min": 321,
-                        "p50": 420,
+                        "p50": 504,
                         "p95": 599,
                         "max": 599
                     },
                     "start_error_ms": {
                         "min": -140,
-                        "p50": -121,
+                        "p50": -124,
                         "p95": -61,
                         "max": -61
                     }
@@ -1764,6 +2574,66 @@
                         "urgent.urgent_report": {
                             "false_accepts": 0,
                             "per_hour": 0.0
+                        },
+                        "command.mark_in_progress": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.mark_fixed": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.take_photo": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.road_blocked": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.flooding": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_30": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_60": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_90": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_120": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_180": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_240": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_300": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_360": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_480": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_720": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
                         }
                     },
                     "wake_lines_logged": 0,
@@ -1793,6 +2663,66 @@
                         "urgent.urgent_report": {
                             "false_accepts": 0,
                             "per_hour": 0.0
+                        },
+                        "command.mark_in_progress": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.mark_fixed": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.take_photo": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.road_blocked": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.flooding": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_30": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_60": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_90": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_120": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_180": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_240": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_300": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_360": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_480": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "command.etr_720": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
                         }
                     },
                     "wake_lines_logged": 0,
@@ -1804,8 +2734,8 @@
                     "seconds": 1435.563,
                     "by_keyword": {
                         "continue.continue": {
-                            "false_accepts": 9,
-                            "per_hour": 22.57
+                            "false_accepts": 12,
+                            "per_hour": 30.093
                         },
                         "start.okay_rscribe": {
                             "false_accepts": 0,
@@ -1820,7 +2750,7 @@
                             "per_hour": 0.0
                         }
                     },
-                    "wake_lines_logged": 9,
+                    "wake_lines_logged": 12,
                     "spotter_duty": 0.929
                 },
                 {
@@ -1866,8 +2796,8 @@
                             "per_hour": 0.0
                         },
                         "confirm.thats_correct": {
-                            "false_accepts": 3,
-                            "per_hour": 7.56
+                            "false_accepts": 16,
+                            "per_hour": 40.318
                         },
                         "change.location": {
                             "false_accepts": 0,
@@ -1882,8 +2812,8 @@
                             "per_hour": 0.0
                         },
                         "repeat.repeat_that": {
-                            "false_accepts": 3,
-                            "per_hour": 7.56
+                            "false_accepts": 7,
+                            "per_hour": 17.639
                         },
                         "later.ask_me_later": {
                             "false_accepts": 0,
@@ -1894,7 +2824,7 @@
                             "per_hour": 0.0
                         }
                     },
-                    "wake_lines_logged": 6,
+                    "wake_lines_logged": 23,
                     "spotter_duty": 0.934
                 },
                 {
@@ -1968,15 +2898,15 @@
                             "per_hour": 0.0
                         },
                         "ack.roger_that": {
-                            "false_accepts": 0,
-                            "per_hour": 0.0
+                            "false_accepts": 1,
+                            "per_hour": 2.471
                         },
                         "ack.understood": {
                             "false_accepts": 0,
                             "per_hour": 0.0
                         }
                     },
-                    "wake_lines_logged": 0,
+                    "wake_lines_logged": 1,
                     "spotter_duty": 0.913
                 },
                 {

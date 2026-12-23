@@ -59,14 +59,15 @@ data class KeywordSet(val name: String, val keywords: List<Keyword>) {
 object PilotKeywordSets {
     /**
      * Rscribe T7.10: "okay Rscribe". The product name is said "are scribe", and the KWS model spells words, so the
-     * keyword listens for three spellings of it under one id; the spellings and the low threshold are the pick of
+     * keyword may listen for several spellings of it under one id; the spelling and the threshold are the pick of
      * WakePhraseEvalTest (evals/wakeword/rscribe-report.json): no false accept on speech, near-sounding lines
-     * ("okay describe", "subscribe"), cab noise or radio chatter, and the best hit rate of the 30 candidates. Synthetic
-     * voices and noise only: M1's scouter recordings re-pick it.
+     * ("okay describe", "subscribe"), cab noise or radio chatter, and the best hit rate of the 30 candidates. Since
+     * T8.5's 16 decoder paths that is "okay our scribe" alone at 0.2 (it was three spellings at 0.15 with 4 paths).
+     * Synthetic voices and noise only: M1's scouter recordings re-pick it.
      */
     val START = Keyword(
-        "start.okay_rscribe", KeywordRole.START, "okay rscribe", threshold = 0.15f,
-        sounds = listOf("okay are scribe", "okay our scribe", "okay r scribe"),
+        "start.okay_rscribe", KeywordRole.START, "okay rscribe", threshold = 0.2f,
+        sounds = listOf("okay our scribe"),
     )
     /** The T3.1 wake phrase, still heard for one release so scouters used to it are not left talking to nothing. */
     val START_LEGACY = Keyword("start.okay_field_voice", KeywordRole.START, "okay field voice")

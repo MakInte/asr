@@ -14,7 +14,7 @@
     },
     "pick_rule": "no false accept anywhere, then the highest worst-case hit rate, then mean hit rate, then the higher threshold",
     "known_weakness": "radio: every candidate hears the phrase in at most 2 of 12 clips through the synthetic radio chain; the gate is worst_hit_rate_cab > 0.5 (clean and cab), radio is reported only",
-    "pick": "are_scribe+our_scribe+r_scribe@0.15",
+    "pick": "our_scribe@0.2",
     "candidates": [
         {
             "candidate": "are_scribe@0.15",
@@ -23,17 +23,17 @@
             ],
             "threshold": 0.15,
             "hit_rate": {
-                "clean": 0.583,
-                "cab_10db": 0.333,
-                "cab_5db": 0.167,
-                "radio": 0.0
+                "clean": 0.917,
+                "cab_10db": 0.917,
+                "cab_5db": 0.667,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.167,
-            "mean_hit_rate": 0.271,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.667,
+            "mean_hit_rate": 0.667,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 3,
+                "confusable": 9,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -51,17 +51,17 @@
             ],
             "threshold": 0.2,
             "hit_rate": {
-                "clean": 0.5,
-                "cab_10db": 0.417,
-                "cab_5db": 0.333,
-                "radio": 0.0
+                "clean": 1.0,
+                "cab_10db": 0.75,
+                "cab_5db": 0.667,
+                "radio": 0.083
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.313,
+            "worst_hit_rate": 0.083,
+            "worst_hit_rate_cab": 0.667,
+            "mean_hit_rate": 0.625,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 2,
+                "confusable": 8,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -79,17 +79,17 @@
             ],
             "threshold": 0.25,
             "hit_rate": {
-                "clean": 0.333,
-                "cab_10db": 0.333,
-                "cab_5db": 0.333,
-                "radio": 0.0
+                "clean": 0.75,
+                "cab_10db": 0.5,
+                "cab_5db": 0.417,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.25,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.417,
+            "mean_hit_rate": 0.458,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 1,
+                "confusable": 6,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -107,17 +107,17 @@
             ],
             "threshold": 0.3,
             "hit_rate": {
-                "clean": 0.417,
-                "cab_10db": 0.417,
-                "cab_5db": 0.333,
-                "radio": 0.0
+                "clean": 0.333,
+                "cab_10db": 0.25,
+                "cab_5db": 0.5,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.292,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.25,
+            "mean_hit_rate": 0.313,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 1,
+                "confusable": 5,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -137,15 +137,15 @@
             "hit_rate": {
                 "clean": 0.25,
                 "cab_10db": 0.333,
-                "cab_5db": 0.25,
-                "radio": 0.0
+                "cab_5db": 0.417,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.0,
+            "worst_hit_rate": 0.167,
             "worst_hit_rate_cab": 0.25,
-            "mean_hit_rate": 0.208,
+            "mean_hit_rate": 0.292,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 1,
+                "confusable": 2,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -163,17 +163,17 @@
             ],
             "threshold": 0.15,
             "hit_rate": {
-                "clean": 0.667,
-                "cab_10db": 0.583,
-                "cab_5db": 0.5,
-                "radio": 0.083
+                "clean": 1.0,
+                "cab_10db": 0.917,
+                "cab_5db": 0.833,
+                "radio": 0.25
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.5,
-            "mean_hit_rate": 0.458,
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.75,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 2,
+                "confusable": 8,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -191,17 +191,17 @@
             ],
             "threshold": 0.2,
             "hit_rate": {
-                "clean": 0.75,
-                "cab_10db": 0.583,
-                "cab_5db": 0.5,
-                "radio": 0.083
+                "clean": 1.0,
+                "cab_10db": 0.833,
+                "cab_5db": 1.0,
+                "radio": 0.5
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.5,
-            "mean_hit_rate": 0.479,
+            "worst_hit_rate": 0.5,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.833,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 1,
+                "confusable": 9,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -219,17 +219,17 @@
             ],
             "threshold": 0.25,
             "hit_rate": {
-                "clean": 0.417,
-                "cab_10db": 0.333,
-                "cab_5db": 0.333,
-                "radio": 0.083
+                "clean": 0.5,
+                "cab_10db": 0.583,
+                "cab_5db": 0.583,
+                "radio": 0.417
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.292,
+            "worst_hit_rate": 0.417,
+            "worst_hit_rate_cab": 0.5,
+            "mean_hit_rate": 0.521,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 2,
+                "confusable": 8,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -247,14 +247,14 @@
             ],
             "threshold": 0.3,
             "hit_rate": {
-                "clean": 0.417,
-                "cab_10db": 0.333,
-                "cab_5db": 0.25,
-                "radio": 0.083
+                "clean": 0.583,
+                "cab_10db": 0.583,
+                "cab_5db": 0.5,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.25,
-            "mean_hit_rate": 0.271,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.5,
+            "mean_hit_rate": 0.458,
             "false_accepts": {
                 "speech": 0,
                 "confusable": 3,
@@ -275,17 +275,17 @@
             ],
             "threshold": 0.35,
             "hit_rate": {
-                "clean": 0.333,
-                "cab_10db": 0.417,
-                "cab_5db": 0.417,
+                "clean": 0.25,
+                "cab_10db": 0.333,
+                "cab_5db": 0.333,
                 "radio": 0.167
             },
             "worst_hit_rate": 0.167,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.25,
+            "mean_hit_rate": 0.271,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 1,
+                "confusable": 3,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -303,17 +303,17 @@
             ],
             "threshold": 0.15,
             "hit_rate": {
-                "clean": 0.583,
-                "cab_10db": 0.333,
-                "cab_5db": 0.417,
-                "radio": 0.0
+                "clean": 0.917,
+                "cab_10db": 0.833,
+                "cab_5db": 0.833,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.333,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.688,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 5,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -331,17 +331,17 @@
             ],
             "threshold": 0.2,
             "hit_rate": {
-                "clean": 0.417,
-                "cab_10db": 0.667,
-                "cab_5db": 0.333,
+                "clean": 0.917,
+                "cab_10db": 0.917,
+                "cab_5db": 0.75,
                 "radio": 0.083
             },
             "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.375,
+            "worst_hit_rate_cab": 0.75,
+            "mean_hit_rate": 0.667,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 6,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -359,17 +359,17 @@
             ],
             "threshold": 0.25,
             "hit_rate": {
-                "clean": 0.583,
-                "cab_10db": 0.25,
-                "cab_5db": 0.333,
-                "radio": 0.0
+                "clean": 0.75,
+                "cab_10db": 0.75,
+                "cab_5db": 0.75,
+                "radio": 0.083
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.25,
-            "mean_hit_rate": 0.292,
+            "worst_hit_rate": 0.083,
+            "worst_hit_rate_cab": 0.75,
+            "mean_hit_rate": 0.583,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 5,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -387,17 +387,17 @@
             ],
             "threshold": 0.3,
             "hit_rate": {
-                "clean": 0.5,
-                "cab_10db": 0.167,
+                "clean": 0.583,
+                "cab_10db": 0.583,
                 "cab_5db": 0.333,
                 "radio": 0.0
             },
             "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.167,
-            "mean_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.333,
+            "mean_hit_rate": 0.375,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 2,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -415,17 +415,17 @@
             ],
             "threshold": 0.35,
             "hit_rate": {
-                "clean": 0.417,
-                "cab_10db": 0.333,
-                "cab_5db": 0.167,
-                "radio": 0.0
+                "clean": 0.5,
+                "cab_10db": 0.583,
+                "cab_5db": 0.333,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.167,
-            "mean_hit_rate": 0.229,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.333,
+            "mean_hit_rate": 0.396,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 2,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -445,16 +445,16 @@
             "threshold": 0.15,
             "hit_rate": {
                 "clean": 0.917,
-                "cab_10db": 0.333,
-                "cab_5db": 0.583,
-                "radio": 0.083
+                "cab_10db": 0.917,
+                "cab_5db": 0.833,
+                "radio": 0.417
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.479,
+            "worst_hit_rate": 0.417,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.771,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 1,
+                "confusable": 8,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -473,17 +473,17 @@
             ],
             "threshold": 0.2,
             "hit_rate": {
-                "clean": 0.667,
-                "cab_10db": 0.5,
-                "cab_5db": 0.333,
-                "radio": 0.083
+                "clean": 1.0,
+                "cab_10db": 0.917,
+                "cab_5db": 0.583,
+                "radio": 0.25
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.396,
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.583,
+            "mean_hit_rate": 0.688,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 2,
+                "confusable": 8,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -504,15 +504,15 @@
             "hit_rate": {
                 "clean": 0.75,
                 "cab_10db": 0.417,
-                "cab_5db": 0.25,
-                "radio": 0.083
+                "cab_5db": 0.75,
+                "radio": 0.333
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.25,
-            "mean_hit_rate": 0.375,
+            "worst_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.417,
+            "mean_hit_rate": 0.563,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 10,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -531,17 +531,17 @@
             ],
             "threshold": 0.3,
             "hit_rate": {
-                "clean": 0.667,
-                "cab_10db": 0.333,
-                "cab_5db": 0.417,
-                "radio": 0.083
+                "clean": 0.5,
+                "cab_10db": 0.583,
+                "cab_5db": 0.583,
+                "radio": 0.25
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.375,
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.5,
+            "mean_hit_rate": 0.479,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 4,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -560,17 +560,17 @@
             ],
             "threshold": 0.35,
             "hit_rate": {
-                "clean": 0.083,
-                "cab_10db": 0.167,
+                "clean": 0.167,
+                "cab_10db": 0.25,
                 "cab_5db": 0.417,
                 "radio": 0.167
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.083,
-            "mean_hit_rate": 0.208,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.167,
+            "mean_hit_rate": 0.25,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 3,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -590,17 +590,17 @@
             ],
             "threshold": 0.15,
             "hit_rate": {
-                "clean": 0.667,
-                "cab_10db": 0.583,
-                "cab_5db": 0.583,
-                "radio": 0.083
+                "clean": 1.0,
+                "cab_10db": 0.833,
+                "cab_5db": 0.833,
+                "radio": 0.333
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.583,
-            "mean_hit_rate": 0.479,
+            "worst_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.75,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 8,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -620,17 +620,17 @@
             ],
             "threshold": 0.2,
             "hit_rate": {
-                "clean": 0.667,
-                "cab_10db": 0.583,
-                "cab_5db": 0.667,
-                "radio": 0.083
+                "clean": 1.0,
+                "cab_10db": 0.917,
+                "cab_5db": 0.833,
+                "radio": 0.333
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.583,
-            "mean_hit_rate": 0.5,
+            "worst_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.771,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 2,
+                "confusable": 8,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -650,17 +650,17 @@
             ],
             "threshold": 0.25,
             "hit_rate": {
-                "clean": 0.75,
-                "cab_10db": 0.583,
-                "cab_5db": 0.417,
-                "radio": 0.083
+                "clean": 0.833,
+                "cab_10db": 0.75,
+                "cab_5db": 0.75,
+                "radio": 0.25
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.417,
-            "mean_hit_rate": 0.458,
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.75,
+            "mean_hit_rate": 0.646,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 7,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -681,16 +681,16 @@
             "threshold": 0.3,
             "hit_rate": {
                 "clean": 0.833,
-                "cab_10db": 0.417,
+                "cab_10db": 0.667,
                 "cab_5db": 0.583,
-                "radio": 0.083
+                "radio": 0.25
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.417,
-            "mean_hit_rate": 0.479,
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.583,
+            "mean_hit_rate": 0.583,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 2,
+                "confusable": 6,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -710,17 +710,17 @@
             ],
             "threshold": 0.35,
             "hit_rate": {
-                "clean": 0.667,
-                "cab_10db": 0.5,
-                "cab_5db": 0.25,
-                "radio": 0.0
+                "clean": 0.583,
+                "cab_10db": 0.667,
+                "cab_5db": 0.667,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.25,
-            "mean_hit_rate": 0.354,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.583,
+            "mean_hit_rate": 0.521,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 0,
+                "confusable": 2,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -741,17 +741,17 @@
             ],
             "threshold": 0.15,
             "hit_rate": {
-                "clean": 0.833,
-                "cab_10db": 0.667,
-                "cab_5db": 0.333,
-                "radio": 0.083
+                "clean": 1.0,
+                "cab_10db": 0.833,
+                "cab_5db": 0.75,
+                "radio": 0.25
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.479,
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.75,
+            "mean_hit_rate": 0.708,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 1,
+                "confusable": 10,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -772,17 +772,17 @@
             ],
             "threshold": 0.2,
             "hit_rate": {
-                "clean": 0.583,
-                "cab_10db": 0.417,
-                "cab_5db": 0.333,
-                "radio": 0.167
+                "clean": 0.917,
+                "cab_10db": 0.917,
+                "cab_5db": 0.833,
+                "radio": 0.333
             },
-            "worst_hit_rate": 0.167,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.375,
+            "worst_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.75,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 3,
+                "confusable": 7,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -803,17 +803,17 @@
             ],
             "threshold": 0.25,
             "hit_rate": {
-                "clean": 0.75,
-                "cab_10db": 0.417,
-                "cab_5db": 0.417,
-                "radio": 0.083
+                "clean": 1.0,
+                "cab_10db": 0.75,
+                "cab_5db": 0.667,
+                "radio": 0.25
             },
-            "worst_hit_rate": 0.083,
-            "worst_hit_rate_cab": 0.417,
-            "mean_hit_rate": 0.417,
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.667,
+            "mean_hit_rate": 0.667,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 3,
+                "confusable": 10,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -835,16 +835,16 @@
             "threshold": 0.3,
             "hit_rate": {
                 "clean": 0.5,
-                "cab_10db": 0.583,
-                "cab_5db": 0.5,
-                "radio": 0.167
+                "cab_10db": 0.75,
+                "cab_5db": 0.333,
+                "radio": 0.25
             },
-            "worst_hit_rate": 0.167,
-            "worst_hit_rate_cab": 0.5,
-            "mean_hit_rate": 0.438,
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.333,
+            "mean_hit_rate": 0.458,
             "false_accepts": {
                 "speech": 0,
-                "confusable": 1,
+                "confusable": 6,
                 "cab_noise": 0,
                 "radio_chatter": 0
             },
@@ -866,13 +866,13 @@
             "threshold": 0.35,
             "hit_rate": {
                 "clean": 0.583,
-                "cab_10db": 0.333,
-                "cab_5db": 0.5,
-                "radio": 0.0
+                "cab_10db": 0.417,
+                "cab_5db": 0.667,
+                "radio": 0.167
             },
-            "worst_hit_rate": 0.0,
-            "worst_hit_rate_cab": 0.333,
-            "mean_hit_rate": 0.354,
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.417,
+            "mean_hit_rate": 0.458,
             "false_accepts": {
                 "speech": 0,
                 "confusable": 1,

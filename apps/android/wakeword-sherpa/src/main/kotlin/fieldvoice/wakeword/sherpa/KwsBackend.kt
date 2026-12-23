@@ -32,7 +32,7 @@ class KwsHit(val label: String, val timestamps: FloatArray)
 /** Tuning shared by both backends (sherpa `KeywordSpotterConfig`). */
 data class SherpaKwsConfig(
     val numThreads: Int = 1,
-    val maxActivePaths: Int = 4,
+    val maxActivePaths: Int = 16,
     /** Blank frames (40 ms each) needed after the last token; trades latency for false triggers (08 §11 item 2). */
     val numTrailingBlanks: Int = 1,
     val provider: String = "cpu",
