@@ -371,7 +371,7 @@ private fun StatusStrip(icon: ImageVector, text: String) {
 
 /** The fault types as large chips, in place of a dialog (one tap, no list to scroll). */
 @Composable
-private fun TypePicker(onPick: (HazardKind) -> Unit, onCancel: () -> Unit) {
+internal fun TypePicker(onPick: (HazardKind) -> Unit, onCancel: () -> Unit) {
     FieldCard {
         Text(
             stringResource(R.string.faults_pick_type), style = MaterialTheme.typography.titleMedium,
@@ -389,7 +389,7 @@ private fun TypePicker(onPick: (HazardKind) -> Unit, onCancel: () -> Unit) {
 }
 
 @Composable
-private fun DuplicateCheck(kind: HazardKind, existing: List<HazardFlag>, onSame: () -> Unit, onNew: () -> Unit) {
+internal fun DuplicateCheck(kind: HazardKind, existing: List<HazardFlag>, onSame: () -> Unit, onNew: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     FieldCard(container = cs.errorContainer, border = false) {
         Text(
