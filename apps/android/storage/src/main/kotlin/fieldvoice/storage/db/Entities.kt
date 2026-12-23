@@ -355,3 +355,40 @@ data class PhotoEntity(
         const val STATE_REFUSED = "refused"
     }
 }
+
+/**
+ * A dispatch message to this scouter (Rscribe T7.17), from the server's inbox (`GET /devices/{id}/messages`).
+ * The phone notes each step here first ([deliveredUtcMs] when stored, [spokenUtcMs] when the speech scheduler
+ * finished it, [ackedUtcMs] by voice or button, [reply]); [receiptDirty] says the server hasn't been told, and
+ * the sender posts the whole receipt (the server keeps each step once, so a repeat is harmless). [rev] goes up
+ * with each local change, so a post that raced a newer change doesn't clear the flag.
+ *
+ * Not sealed in hardened mode, like the work-order and briefing caches: a sealed row can't be opened while the
+ * phone is locked, and a message must be said then. Pruned a week after it was acknowledged or expired.
+ */
+@Entity(tableName = "dispatch_message", indices = [Index("createdUtcMs"), Index("receiptDirty")])
+data class DispatchMessageEntity(
+    @PrimaryKey val id: String,
+    /** The server's `created_at`. */
+    val createdUtcMs: Long,
+    val fromName: String?,
+    val crewName: String?,
+    val text: String,
+    val urgent: Boolean,
+    val flagId: String? = null,
+    val reportId: String? = null,
+    val workOrderId: String? = null,
+    val expiresUtcMs: Long? = null,
+    /** When this phone stored it. */
+    val receivedUtcMs: Long,
+    val deliveredUtcMs: Long? = null,
+    val spokenUtcMs: Long? = null,
+    val ackedUtcMs: Long? = null,
+    /** `voice` or `button`, with [ackedUtcMs]. */
+    val ackVia: String? = null,
+    val reply: String? = null,
+    val receiptDirty: Boolean = false,
+    val rev: Int = 0,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+)

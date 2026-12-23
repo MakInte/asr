@@ -625,3 +625,75 @@ interface WorkOrderCacheDao {
         upsert(rows)
     }
 }
+
+@Dao
+interface DispatchMessageDao {
+    /** A message already stored keeps its row (and its local steps): -1. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(row: DispatchMessageEntity): Long
+
+    @Query("SELECT * FROM dispatch_message WHERE id = :id")
+    suspend fun get(id: String): DispatchMessageEntity?
+
+    @Query("SELECT * FROM dispatch_message ORDER BY createdUtcMs DESC, id DESC")
+    fun observeAll(): Flow<List<DispatchMessageEntity>>
+
+    @Query("SELECT * FROM dispatch_message ORDER BY createdUtcMs DESC, id DESC")
+    suspend fun all(): List<DispatchMessageEntity>
+
+    /** The inbox cursor: the newest message this phone holds. */
+    @Query("SELECT id FROM dispatch_message ORDER BY createdUtcMs DESC, id DESC LIMIT 1")
+    suspend fun newestId(): String?
+
+    @Query("SELECT * FROM dispatch_message WHERE receiptDirty = 1 ORDER BY createdUtcMs")
+    suspend fun dirty(): List<DispatchMessageEntity>
+
+    @Query("UPDATE dispatch_message SET deliveredUtcMs = :at, receiptDirty = 1, rev = rev + 1 WHERE id = :id AND deliveredUtcMs IS NULL")
+    suspend fun delivered(id: String, at: Long): Int
+
+    @Query("UPDATE dispatch_message SET spokenUtcMs = :at, receiptDirty = 1, rev = rev + 1 WHERE id = :id AND spokenUtcMs IS NULL")
+    suspend fun spoken(id: String, at: Long): Int
+
+    /** An acknowledgment also marks the message delivered. Only the first counts. */
+    @Query(
+        "UPDATE dispatch_message SET ackedUtcMs = :at, ackVia = :via, deliveredUtcMs = coalesce(deliveredUtcMs, :at), " +
+            "receiptDirty = 1, rev = rev + 1 WHERE id = :id AND ackedUtcMs IS NULL",
+    )
+    suspend fun acknowledged(id: String, at: Long, via: String): Int
+
+    /** The one reply, after the acknowledgment. */
+    @Query("UPDATE dispatch_message SET reply = :reply, receiptDirty = 1, rev = rev + 1 WHERE id = :id AND reply IS NULL AND ackedUtcMs IS NOT NULL")
+    suspend fun replied(id: String, reply: String): Int
+
+    /** Steps the server already has (from another phone of the same scouter) fill the ones this phone lacks. */
+    @Query(
+        "UPDATE dispatch_message SET deliveredUtcMs = coalesce(deliveredUtcMs, :delivered), spokenUtcMs = coalesce(spokenUtcMs, :spoken), " +
+            "ackVia = CASE WHEN ackedUtcMs IS NULL THEN :via ELSE ackVia END, ackedUtcMs = coalesce(ackedUtcMs, :acked), " +
+            "reply = coalesce(reply, :reply) WHERE id = :id",
+    )
+    suspend fun merge(id: String, delivered: Long?, spoken: Long?, acked: Long?, via: String?, reply: String?): Int
+
+    /** The server took the receipt as of [rev]; a later change keeps the flag. */
+    @Query("UPDATE dispatch_message SET receiptDirty = 0, attempts = 0, lastError = NULL WHERE id = :id AND rev = :rev")
+    suspend fun sent(id: String, rev: Int): Int
+
+    @Query("UPDATE dispatch_message SET attempts = attempts + 1, lastError = :error WHERE id = :id")
+    suspend fun retryLater(id: String, error: String?): Int
+
+    /** The server will never take it (not a recipient any more, a reply it refused): stop trying. */
+    @Query("UPDATE dispatch_message SET receiptDirty = 0, lastError = :error WHERE id = :id")
+    suspend fun giveUp(id: String, error: String): Int
+
+    /**
+     * Old messages with nothing left to send: acknowledged or expired before [beforeUtcMs], or never acknowledged and
+     * sent before it (the inbox shows a week).
+     */
+    @Query(
+        "DELETE FROM dispatch_message WHERE receiptDirty = 0 AND (ackedUtcMs < :beforeUtcMs OR expiresUtcMs < :beforeUtcMs " +
+            "OR createdUtcMs < :beforeUtcMs)",
+    )
+    suspend fun prune(beforeUtcMs: Long): Int
+
+    @Query("DELETE FROM dispatch_message")
+    suspend fun clear()
+}
