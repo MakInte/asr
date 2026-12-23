@@ -28,6 +28,10 @@ SAMPLE_RATE = 16000
 WINDOW_S = 25.0            # Parakeet takes far more; shorter windows keep latency and memory even
 TAIL_PAD_S = 1.0           # a streaming model needs trailing silence to flush its last words
 LEAD_PAD_S = 1.0           # and leading silence, or it drops the first words (measured: evals/stt/README.md)
+#: Parakeet (offline) answered nothing at all for a clip whose speech starts on its first sample, and the
+#: whole clip once given half a second of silence first (T7.4, evals/stt clip 06). A recording that starts
+#: as the button is pressed does that.
+OFFLINE_LEAD_PAD_S = 0.5
 MAX_HOTWORDS = 400
 
 
@@ -224,10 +228,12 @@ class SherpaEngine:
                 res = r.get_result_all(s)
                 return (res.text, list(res.tokens), [max(0.0, t - LEAD_PAD_S) for t in res.timestamps],
                         list(getattr(res, "ys_probs", None) or []))
-            s.accept_waveform(SAMPLE_RATE, pcm)
+            s.accept_waveform(SAMPLE_RATE, np.concatenate([np.zeros(int(OFFLINE_LEAD_PAD_S * SAMPLE_RATE), np.float32),
+                                                           pcm.astype(np.float32, copy=False)]))
             r.decode_stream(s)
             res = s.result
-            return res.text, list(res.tokens), list(res.timestamps), list(getattr(res, "ys_log_probs", None) or [])
+            return (res.text, list(res.tokens), [max(0.0, t - OFFLINE_LEAD_PAD_S) for t in res.timestamps],
+                    list(getattr(res, "ys_log_probs", None) or []))
 
 
 def _clean(text: str) -> str:

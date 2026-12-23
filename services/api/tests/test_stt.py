@@ -88,3 +88,17 @@ def test_phrase_boosting_brings_out_the_orgs_words():
     pcm = decode_flac(chunks())
     assert "cross arms" in engine.transcribe(pcm, []).text
     assert "crossarms" in engine.transcribe(pcm, ["crossarms", "insulators"]).text
+
+
+OFFLINE = Path(os.environ.get("FV_TEST_STT_OFFLINE_MODEL",
+                              Path.home() / "models" / "stt" / "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8"))
+
+
+@pytest.mark.skipif(not (OFFLINE / "tokens.txt").exists(), reason=f"no local Parakeet model at {OFFLINE}")
+def test_parakeet_hears_speech_that_starts_on_the_first_sample():
+    """T7.4: without leading silence Parakeet answered nothing for this clip (evals/stt clip 06)."""
+    clip = Path(__file__).parents[3] / "evals" / "stt" / "clips" / "06.flac"
+    t = SherpaEngine(str(OFFLINE), mode="offline", threads=2).transcribe(decode_flac([clip.read_bytes()]), [])
+    assert "main and fifth street" in t.text.lower(), t.text
+    first = t.segments[0].words[0]
+    assert 0 <= first.t_ms < 500   # timings are the recording's, not the padded audio's
