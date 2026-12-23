@@ -37,7 +37,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import ai, lifecycle, ops, routing
+from . import ai, imagery, lifecycle, ops, routing
 from .host import Compose, Docker, Layout, OpError
 
 
@@ -88,6 +88,19 @@ def parser(prog: str = "birdseye") -> argparse.ArgumentParser:
     rt.add_argument("--data-dir", type=Path, help="where the graphs go (default /srv/birdseye/routing; the "
                                                   "development stack uses deploy/routing-data)")
     rt.add_argument("--image", default=routing.IMAGE)
+    im = sub.add_parser("imagery", help="aerial imagery layers (Rscribe T7.31)")
+    im.add_argument("action", choices=["import", "fetch", "list", "remove"])
+    im.add_argument("target", nargs="?", help="import: a GeoTIFF or a directory of them; remove: a layer id")
+    im.add_argument("--attribution", help="import: who made the imagery, as the map credits it (required)")
+    im.add_argument("--title", help="the layer's name on the map (default: Aerial imagery DATE)")
+    im.add_argument("--date", help="the capture date, YYYY-MM-DD (import: when the file names carry none)")
+    im.add_argument("--bbox", help="W,S,E,N in degrees: import crops to it; fetch needs it")
+    im.add_argument("--max-zoom", type=int, help="import: cap the zoom; fetch: the deepest zoom (at most 16)")
+    im.add_argument("--min-zoom", type=int, default=8, help="fetch: the shallowest zoom (default 8)")
+    im.add_argument("--data-dir", type=Path, help="where the layers go (default /srv/birdseye/imagery; the "
+                                                  "development stack uses deploy/imagery-data)")
+    im.add_argument("--gdal-image", default=imagery.GDAL_IMAGE)
+    im.add_argument("--pmtiles-image", default=imagery.PMTILES_IMAGE)
     return p
 
 
@@ -154,6 +167,30 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input, prog: str = 
             text, code = ops.report([ops.Check(*c) for c in routing.checks(layout, compose)])
             print(text.rsplit("\n", 1)[0])
             return code
+    elif a.cmd == "imagery":
+        root = a.data_dir or imagery.imagery_dir(layout)
+        bbox = imagery.parse_bbox(a.bbox) if a.bbox else None
+        when = imagery.parse_date(a.date) if a.date else None
+        if a.action == "import":
+            if not a.target:
+                raise OpError("birdseye imagery import DIR --attribution TEXT")
+            imagery.import_dir(layout, docker, Path(a.target), attribution=a.attribution or "", title=a.title,
+                               captured=when, bbox=bbox, max_zoom=a.max_zoom, data_dir=a.data_dir,
+                               gdal_image=a.gdal_image, pmtiles_image=a.pmtiles_image)
+        elif a.action == "fetch":
+            if bbox is None:
+                raise OpError("birdseye imagery fetch --bbox W,S,E,N")
+            imagery.fetch(layout, docker, bbox, min_zoom=a.min_zoom,
+                          max_zoom=imagery.USGS_MAX_ZOOM if a.max_zoom is None else a.max_zoom, title=a.title,
+                          captured=when, data_dir=a.data_dir, pmtiles_image=a.pmtiles_image)
+        elif a.action == "remove":
+            if not a.target:
+                raise OpError("birdseye imagery remove LAYER_ID")
+            imagery.remove(layout, a.target, data_dir=a.data_dir)
+        else:
+            for m in imagery.layers(root):
+                print(f"{m['id']}  captured {m.get('captured') or 'unknown':10}  z{m['minzoom']}-{m['maxzoom']}  "
+                      f"{m.get('bytes', 0) / 2**20:8.1f} MB  {m['title']}  ({m['attribution']})")
     elif a.cmd == "version":
         prev = layout.previous / "manifest.json"
         previous = json.loads(prev.read_text())["version"] if layout.previous.is_symlink() else None

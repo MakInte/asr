@@ -7,7 +7,7 @@
     /etc/birdseye/trusted/*.pub               the vendor's release-signing public keys (from the install media)
     /etc/birdseye/keys/                       the running release's keys/ (licence and data-pack trust roots)
     /etc/birdseye/licence.json                the licence (`birdseye licence install`)
-    /srv/birdseye/…                           data: pg, objects, tls, caddy, models, unwrap-keys, basemap, routing
+    /srv/birdseye/…                           data: pg, objects, tls, caddy, models, unwrap-keys, basemap, routing, imagery
     $BIRDSEYE_BACKUP_DIR                      backups, on a second disk or the NAS (plan 6.3)
 
 Every path hangs off `root` (default /) so the tests run the CLI against a temporary directory, and every
@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 PROJECT = "birdseye"
-DATA_DIRS = ("pg", "objects", "tls", "caddy", "models", "unwrap-keys", "basemap", "routing")
+DATA_DIRS = ("pg", "objects", "tls", "caddy", "models", "unwrap-keys", "basemap", "routing", "imagery")
 # Extensions only the superuser can create, which a release's migrations need (sql/bootstrap.sql makes them on
 # a new install). vector: pgvector, for embeddings (Rscribe T7.25); the db image carries it from that release.
 EXTENSIONS_SQL = "CREATE EXTENSION IF NOT EXISTS vector"
