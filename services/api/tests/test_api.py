@@ -538,7 +538,7 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "createDrill", "getDrillResult", "registerWebKey", "listWebKeys", "revokeWebKey",
               "getRoster", "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters", "getFeedFilter",
               "updateFeedFilter", "deleteFeedFilter", "sendMessage", "listMessages", "getMessage",
-              "getFaultCandidates", "suggestNotifications", "getRecommendation"}
+              "getFaultCandidates", "suggestNotifications", "getRecommendation", "getHotspots", "getFaultDensity"}
 # Console operations an admin may not use: probed with this role's token instead.
 PROBE_ROLE = {"sendMessage": "supervisor"}
 
@@ -615,7 +615,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "listMessages", "getMessage", "postMessageReceipt",
                                          "listDeviceMessages", "getFaultCandidates", "suggestNotifications",
                                          "getRecommendation", "listFaultLinks", "createFaultLink", "getFaultLink",
-                                         "confirmFaultLink", "rejectFaultLink", "getFaultGroup", "splitFaultGroup"}
+                                         "confirmFaultLink", "rejectFaultLink", "getFaultGroup", "splitFaultGroup",
+                                         "getHotspots", "getFaultDensity"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
