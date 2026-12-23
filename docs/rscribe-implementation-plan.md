@@ -164,6 +164,15 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
   - extraction uses the verified text;
   - after a timeout, extraction runs exactly once.
 - Also delete the stale "stub mode" docstring (`sessions.py:1234`), and make the pipeline the default in the appliance compose (fixtures only in dev).
+- **Done 2026-12-23** (commits 716820d…329c707; `tests/test_verification.py`, 18 tests). Where the build differs from the text above:
+  - The wait is `state='processing'`, `stage='verify'`, not a new state `awaiting_verify`. Every client, export and state check already treats `processing` as "not ready yet", so nothing else had to learn a new state. Migration 0039's docstring has the reasons. T7.8's busy rule therefore reads `stage='verify'`.
+  - The migration is 0039, not 0037 (numbers shifted by 2).
+  - `fv:verify_timeout` is one scheduled job per session, at `due_at`, not a periodic sweep. A run that comes too early re-queues itself.
+  - Sessions the rules already read as a safety hazard are also extracted at once, like urgent ones. Their check stays `pending_after` and re-extracts with cause `verify`.
+  - The report field is `transcript_verification` (`verified`|`unverified`|`pending`), because `fields.verification` already holds the checker's flags.
+  - `GET` returns word `conf` (the least likely piece's probability) and `low_confidence` 0.6 for the phone.
+  - A phone without T7.6 can't submit, so its sessions wait out the timeout. Turn `verify_required` off for such an org until T7.6 ships.
+  - `FV_GPU_METRICS` no longer follows `FV_PIPELINE`; set it with `--profile ai`.
 
 ### T7.6 Phone: verify transcript, then submit — L
 - **New screen "Check transcript"**, before the existing review:
@@ -228,7 +237,7 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
   - `PUT /devices/{id}/state {state, at, reason?, position?}`: owner device only, rate-limited, idempotent by `at`.
   - Position is stored only when the org setting `live_positions` is on (D1). Otherwise `position_source='last_report'`, filled from the latest report fix.
 - **Events:** dashboard type `scouter_state` (throttled to one per user per 10 s).
-- **Server-side transitions.** Shift start/stop is already known. Work-order acceptance sets `en_route`/`on_job` (`operations.py`). `awaiting_verify` sessions set `verifying`.
+- **Server-side transitions.** Shift start/stop is already known. Work-order acceptance sets `en_route`/`on_job` (`operations.py`). Sessions at `stage='verify'` (T7.5's wait) set `verifying`.
 - Tests: transitions, RLS, D1 off means no live position is ever stored, retention.
 
 ### T7.12 Phone: state heartbeat — S
