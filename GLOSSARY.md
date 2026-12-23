@@ -1,6 +1,6 @@
 # Glossary
 
-Canonical terms for the field-voice product (Android app, server, dashboard).
+Canonical terms for Rscribe (Android app, server, dashboard). Code, packages and the appliance CLI keep the older names `fieldvoice` and `birdseye`; only what people read says Rscribe.
 
 **Shift**
 The period between a worker's visible "Start shift" and "Stop shift" during which the app listens for a trigger. A Shift contains many Sessions.
@@ -34,3 +34,23 @@ One unbroken run of microphone capture with its own time anchors. A restart of t
 
 **Pre-roll**
 Audio from just before the trigger that is kept with the Session (never more than 2 s).
+
+**Scouter**
+A `field_worker` whose work function is `patrol`: they drive the network looking for faults and report what they see. Repair crews are field workers too, but not scouters.
+_Avoid:_ patroller, inspector, worker (when the patrol role is meant).
+
+**Verification**
+The scouter's check of a Session's transcript on the phone before extraction runs. Urgent Sessions skip it and are verified afterwards; one left unverified past the org's timeout is extracted from the raw transcript and marked `unverified`.
+_Avoid:_ approval, review (review is the dispatcher's).
+
+**Dispatch message**
+A short message from a dispatcher to one or more scouters, read aloud on the phone with an offline voice when the scouter isn't busy. It can ask the scouter to go somewhere.
+_Avoid:_ ask-the-worker, push, alert (alerts are crew alerts).
+
+**Link**
+A recorded relation between two Reports, either `duplicate` (the same fault reported twice) or `related` (different faults with a common cause). Suggested by the server, confirmed by a person.
+_Avoid:_ merge, match.
+
+**Group**
+The set of Reports joined by Links, shown and handled as one fault on the dashboard.
+_Avoid:_ cluster (a cluster is a map rendering), incident.
