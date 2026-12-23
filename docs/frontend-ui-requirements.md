@@ -1136,20 +1136,32 @@ Admin › Guides (§6.3) and as "Ask the guides" in report detail next to the pr
 
 ## 8. Not in the API: don't build these
 
-From the research wireframes (04 §4, §7.6–7.7). None of these has a backend today:
+The first version of this section (from the research wireframes, 04 §4, §7.6–7.7) said the backend had
+none of the dispatch features. That is reversed (decision D5 in the Rscribe plan); these are now built
+and have screens above:
 
-- "Ask the worker" (a question pushed to a worker's earbud or phone).
+- Spoken messages to scouters, with receipts (§7.24; was "Ask the worker").
+- Duplicate suggestions and merging, by a person only (§7.2 links and groups).
+- Scouter positions on the map and the roster (§7.1, §7.23), live only when the org turns
+  `live_positions` on, otherwise the place of the latest report, always labelled (D1).
+- A timeline histogram that brushes the map (§7.1, §7.25: `getFaultTimeline`).
+- Cloud geometry for uncertain report locations (§7.1 report clouds, §7.3 location).
+- Dispatch recommendations (§7.24) and a live feed (§7.22).
+
+Still not built; don't design screens for them:
+
 - SLA timers and escalation on new → acknowledged.
-- Automatic duplicate suggestions and "merge" (a fault can be marked `duplicate` of another by hand).
-- Live crew positions on the map (plan 3.8, nearby crews, waits on a legal review). Fleet health shows
-  last upload, not position.
-- A timeline histogram that brushes the map. The data could be built from `listReports`, but nothing
-  aggregates it; leave it out of the first version.
 - Daily digest settings (email digests are configured on the server).
-- Corridor or cloud geometry for uncertain locations (the API returns points with accuracy).
 - Kannada, transliteration and translation (the pilot is US English only).
 - User and role administration, device revocation and org settings editing. These are done in Keycloak
-  and with `fieldvoice-admin` on the server today (see gap B5).
+  and with `fieldvoice-admin` on the server today (gap B5).
+- Voice replies to messages. A recipient acknowledges by voice or button; a `reply` is typed on the
+  phone. The console only shows it.
+- Planning several faults at once for several scouters (route optimisation). Recommendations are per
+  fault.
+- Recalling or editing a sent message.
+- Refs to other records inside feed headlines (a headline is plain text; `refs` holds the links).
+- An org time zone. Times come in UTC; show them in the browser's zone, and label UTC buckets (§7.25).
 
 ---
 
