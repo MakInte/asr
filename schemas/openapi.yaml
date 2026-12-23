@@ -3496,6 +3496,35 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /reports/{rid}/gpx:
+    parameters:
+      - $ref: '#/components/parameters/Rid'
+    get:
+      operationId: getReportGpx
+      security:
+        - oidc: [read]
+      tags: [reports]
+      summary: One report as GPX for a GPS unit, with its photos and the scouter's track
+      description: |
+        T7.34. The report's pin as a waypoint (title, type, severity, urgency, review state, location kind
+        and spoken summary in `desc` and as `rs:field` extensions; its time is when the report was made),
+        each photo with a fix as a waypoint (`photo_of`, `acc_m`, the time it was taken), and the same
+        trail as `getReport` (10 minutes before the session opened until it was complete, at most 2000
+        points) as a track, a new segment after five minutes without a fix or a phone restart. Whoever may
+        read the report may have it; every download is written to the audit log.
+      responses:
+        '200':
+          description: The report as a GPX 1.1 file to save
+          headers:
+            Content-Disposition: { schema: { type: string } }
+          content:
+            application/gpx+xml:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /reports/{rid}:
     parameters:
       - $ref: '#/components/parameters/Rid'
@@ -4893,18 +4922,76 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /exports/trails:
+    get:
+      operationId: exportTrails
+      security:
+        - oidc: [read]
+      tags: [exports]
+      summary: Download device trails within a window as GPX, CSV, GeoJSON, KML or a zipped Shapefile
+      description: |
+        T7.34. Where people were: oversight roles only (`trail.export`), and not for a user limited to some
+        territories (403), since a trail isn't kept by territory. `from` and `to` are required and at most
+        7 days apart; `device_id`, `user_id` and `bbox` narrow it. GPX has one track per device, named for
+        its user (with `user.read`) and the device id's first 8 characters, with a new segment after five
+        minutes without a fix or when the phone restarted; each point has its time and, when known, its
+        altitude. The other formats have one point per fix. What a trail holds depends on the org: the
+        urgent lead-in always, the whole shift only with the setting `shift_trail_upload`. Every download
+        is written to the audit log. 413 `export_too_large` past 200000 fixes.
+      parameters:
+        - name: format
+          in: query
+          required: true
+          schema: { type: string, enum: [csv, geojson, kml, gpx, shapefile] }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: device_id, in: query, schema: { type: string, format: uuid } }
+        - { name: user_id, in: query, schema: { type: string, format: uuid } }
+        - name: bbox
+          in: query
+          description: minLon,minLat,maxLon,maxLat (WGS 84)
+          schema: { type: string }
+      responses:
+        '200':
+          description: The trails as a file to save
+          headers:
+            Content-Disposition: { schema: { type: string } }
+            X-Export-Rows: { schema: { type: integer, minimum: 0 } }
+            X-Export-Columns: { schema: { type: string } }
+          content:
+            application/gpx+xml:
+              schema: { type: string }
+            text/csv:
+              schema: { type: string }
+            application/geo+json:
+              schema: { type: object }
+            application/vnd.google-earth.kml+xml:
+              schema: { type: string }
+            application/zip:
+              schema: { type: string, format: binary }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /exports/{layer}:
     get:
       operationId: exportLayer
       security:
         - oidc: [read]
       tags: [exports]
-      summary: Download a layer as CSV, GeoJSON, KML or a zipped Shapefile
+      summary: Download a layer as CSV, GeoJSON, KML, GPX or a zipped Shapefile
       description: |
-        Plan 5.2. Rows are the ones row-level security lets the caller see; columns the caller's role may
+        Plan 5.2, T7.34. Rows are the ones row-level security lets the caller see; columns the caller's role may
         not see are left out (who identified, resolved and verified a fault needs `user.read`; an asset's
         customer count needs `customer_count.read`). `X-Export-Columns` names the columns sent. Without
-        `storm_event_id`, faults of exercise storm events are left out. Times are UTC. CSV cells that
+        `storm_event_id`, faults of exercise storm events are left out. `reports` are the report pins,
+        withdrawn ones left out; field workers get their own; the author's name needs `user.read`. GPX
+        1.1: a point is a waypoint, a line a track, a polygon a track of its closed rings
+        (`<type>polygon</type>`); the values are in each `desc` and again as `rs:field` extensions
+        (namespace `https://rscribe.invalid/gpx/1`); a row with no geometry is left out of a GPX file.
+        Times are UTC. CSV cells that
         start with `=`, `+`, `-` or `@` are prefixed with `'`. A Shapefile holding more than one geometry
         family is split into one set of files per family inside the zip. Every download is written to
         the audit log. 413 `export_too_large` past 200000 rows: narrow it with `bbox`, `storm_event_id`
@@ -4913,11 +5000,11 @@ paths:
         - name: layer
           in: path
           required: true
-          schema: { type: string, enum: [faults, assets, critical_loads, patrol_zones] }
+          schema: { type: string, enum: [faults, assets, critical_loads, patrol_zones, reports] }
         - name: format
           in: query
           required: true
-          schema: { type: string, enum: [csv, geojson, kml, shapefile] }
+          schema: { type: string, enum: [csv, geojson, kml, gpx, shapefile] }
         - $ref: '#/components/parameters/SummaryStorm'
         - $ref: '#/components/parameters/SummaryFrom'
         - $ref: '#/components/parameters/SummaryTo'
@@ -4938,6 +5025,8 @@ paths:
             application/geo+json:
               schema: { type: object }
             application/vnd.google-earth.kml+xml:
+              schema: { type: string }
+            application/gpx+xml:
               schema: { type: string }
             application/zip:
               schema: { type: string, format: binary }
@@ -6300,7 +6389,7 @@ components:
       type: object
       required: [id, title, itemType, crs, extent, links]
       properties:
-        id: { type: string, enum: [faults, assets, critical_loads, patrol_zones] }
+        id: { type: string, enum: [faults, assets, critical_loads, patrol_zones, reports] }
         title: { type: string }
         itemType: { const: feature }
         crs: { type: array, items: { type: string } }
