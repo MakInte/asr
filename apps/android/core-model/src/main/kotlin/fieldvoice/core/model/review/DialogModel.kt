@@ -42,8 +42,24 @@ data class ReviewSubject(
     val policy: ReviewPolicy,
     /** Editable slots, in the server's order; the AskSlot slot is always among them. */
     val slots: List<SlotChoice>,
+    /**
+     * A transcript check (Rscribe T7.6), not a report: [summary] is the words as heard. "Yes confirm" sends
+     * them as they are; "change" and "cancel recording" leave the check for the screen (nothing to discard
+     * on the server, and words aren't corrected by voice).
+     */
+    val transcriptCheck: Boolean = false,
 ) {
     companion object {
+        /** The id prefix of a transcript check's [ReviewSubject.id]: `check:<session id>`. */
+        const val CHECK_PREFIX = "check:"
+
+        /** The transcript check of Session [sessionId] as a voice-review subject. */
+        fun check(sessionId: String, heard: String) =
+            ReviewSubject(ReportId(CHECK_PREFIX + sessionId), 0, heard, ReviewPolicy.Explicit(), emptyList(), transcriptCheck = true)
+
+        /** The Session of a transcript check's id, or null for a report. */
+        fun checkSession(id: ReportId): String? = id.value.takeIf { it.startsWith(CHECK_PREFIX) }?.removePrefix(CHECK_PREFIX)
+
         fun from(item: ReviewItem): ReviewSubject {
             val r = item.report
             val editable = r.slots.filter { it.editable }.map { SlotChoice(it.key, it.label, it.display) }
@@ -193,6 +209,9 @@ sealed interface Prompt {
     data object GotIt : Prompt
     data object SavedToPhone : Prompt
     data object ChangeOnPhone : Prompt
+    /** A transcript check (Rscribe T7.6): the words as heard. */
+    data class Check(val heard: String) : Prompt
+    data object CheckAgain : Prompt
 
     /**
      * en-US text (US-only pilot). The hints name the `review` keyword set's phrases exactly ("yes
@@ -213,6 +232,8 @@ sealed interface Prompt {
         GotIt -> "Got it, updating."
         SavedToPhone -> "Saved to your phone."
         ChangeOnPhone -> "Saved. Change it on your phone."
+        is Check -> "Here's what I heard: ${sentence(heard)} Say yes confirm if that's right, or ask me later."
+        CheckAgain -> "Say yes confirm, or ask me later."
     }
 
     companion object {

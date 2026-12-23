@@ -71,7 +71,16 @@ class ReviewDialog(private val params: DialogParams = DialogParams(), private va
 
     private fun announce(r: ReviewSubject, attempt: Int, next: AfterSpeech) = DialogTransition(
         Announcing(r, attempt, next),
-        listOf(Earcon(DialogEarcon.QUESTION), Speak(if (next == AfterSpeech.ESCALATION) Prompt.Escalate(r.summary) else Prompt.Review(r.summary))),
+        listOf(
+            Earcon(DialogEarcon.QUESTION),
+            Speak(
+                when {
+                    r.transcriptCheck -> Prompt.Check(r.summary)
+                    next == AfterSpeech.ESCALATION -> Prompt.Escalate(r.summary)
+                    else -> Prompt.Review(r.summary)
+                },
+            ),
+        ),
     )
 
     // ---- Announcing ----------------------------------------------------------------------------------
@@ -109,7 +118,8 @@ class ReviewDialog(private val params: DialogParams = DialogParams(), private va
         is DialogEvent.Command -> when (e.role) {
             CommandRole.CONFIRM -> confirm(s.report, implicit = false, escalate = s.escalate)
             CommandRole.CHANGE -> change(s, e.slot)
-            CommandRole.CANCEL -> discard(s.report, spoken = true)
+            // A transcript check has nothing to discard: the screen offers to check or trash the recording.
+            CommandRole.CANCEL -> if (s.report.transcriptCheck) deferred(s.report) else discard(s.report, spoken = true)
             CommandRole.REPEAT -> repeat(s)
             CommandRole.LATER -> deferred(s.report)
             CommandRole.DETAILS, CommandRole.CONTINUE, CommandRole.PAUSE -> s.stay()
@@ -119,7 +129,10 @@ class ReviewDialog(private val params: DialogParams = DialogParams(), private va
 
     /** 04 §1.3: one shorter re-prompt, then "saved for review". Never confirm or discard on silence. */
     private fun timeout(s: AwaitingCommand): DialogTransition =
-        if (s.attempt <= 1) DialogTransition(s.copy(attempt = 2, deadline = null), listOf(Speak(Prompt.ConfirmOrChange(s.escalate))))
+        if (s.attempt <= 1) DialogTransition(
+            s.copy(attempt = 2, deadline = null),
+            listOf(Speak(if (s.report.transcriptCheck) Prompt.CheckAgain else Prompt.ConfirmOrChange(s.escalate))),
+        )
         else deferred(s.report)
 
     private fun repeat(s: AwaitingCommand): DialogTransition =
@@ -130,6 +143,7 @@ class ReviewDialog(private val params: DialogParams = DialogParams(), private va
         val r = s.report
         val slot = pickSlot(r, named)
         return when {
+            r.transcriptCheck -> deferred(r, Speak(Prompt.ChangeOnPhone))   // words are corrected on the screen
             !params.slotAnswers -> deferred(r, Speak(Prompt.ChangeOnPhone))
             slot != null -> DialogTransition(SlotQuestion(r, s.attempt, slot, deadline = null), listOf(Speak(Prompt.AskSlot(slot))))
             r.slots.isEmpty() -> deferred(r)                         // nothing to change by voice: the screen
