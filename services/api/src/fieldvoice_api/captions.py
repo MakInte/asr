@@ -58,7 +58,18 @@ what is visible; don't guess causes, places, ids or how urgent it is. Don't desc
 plates or house numbers.
 equipment: each kind of utility equipment you can see (tree and vehicle only when they matter to the
 equipment). Empty if none.
-damage: each kind of damage you can see; ["none_visible"] when you see none."""
+damage: the damage or hazards you can clearly see, the same things your caption says; ["none_visible"] only
+when you see none. Name a tag only when the photo plainly shows it, not when it might be there; most photos
+need one or two. What the tags mean:
+- wire_down: a conductor on or near the ground or a road, not just sagging;
+- broken_pole: a pole snapped or split; leaning_pole: a pole tilted out of plumb but whole;
+- broken_crossarm: a crossarm broken or hanging;
+- tree_on_line: a tree or large limb resting on wires; vegetation_contact: branches touching or growing into
+  wires;
+- burn_or_fire: flame, smoke, sparks, arcing or scorch marks on equipment;
+- damaged_transformer, damaged_insulator: visibly cracked, burst, burnt or hanging off;
+- flooding: standing or running water over a road or ground; road_blocked: a road closed or obstructed;
+- other_damage: damage that fits no other tag."""
 
 SCHEMA: dict[str, Any] = {
     "type": "object",
