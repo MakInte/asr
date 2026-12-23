@@ -109,6 +109,8 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"  # the api fetches JWKS from http://idp:8080 directly
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
+      JAVA_OPTS_APPEND: -Dliquibase.analytics.enabled=false   # no call to config.liquibase.com (T8.14)
+      LIQUIBASE_ANALYTICS_ENABLED: "false"
       FV_DEV_PASSWORD: ${FV_DEV_PASSWORD:?}    # used by the realm import for the dev users
       FV_KC_GUESTS_SECRET: ${FV_KC_GUESTS_SECRET:?}   # the realm import's fieldvoice-guests client (plan 3.7)
     volumes:

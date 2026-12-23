@@ -178,6 +178,10 @@ services:
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
       KC_PROXY_HEADERS: xforwarded
       KC_HEALTH_ENABLED: "true"
+      # Liquibase (Keycloak's schema migrations) otherwise asks config.liquibase.com whether to send usage
+      # analytics: found by the egress lab (Rscribe T8.14). Both the property and the environment form.
+      JAVA_OPTS_APPEND: -Dliquibase.analytics.enabled=false
+      LIQUIBASE_ANALYTICS_ENABLED: "false"
       FV_KC_GUESTS_SECRET: ${FV_KC_GUESTS_SECRET:?}
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
