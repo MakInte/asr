@@ -124,7 +124,7 @@ Ticket numbers (T6.x, B6.x) refer to `docs/android-research/14-utility-gap-plan.
 | A way for IT to deliver updates to users | Missing | T6.7, T5.13. |
 | Public data to stage | Partial | Stub report and audio fixtures exist. `feature-research` has a study of public map layers. No utility dataset is staged. |
 | Data to simulate | Partial | Simulated reports and synthetic-voice audio exist. No simulated assets, crews or storm. |
-| Demo method | Partial | A proof-of-concept app (`app-poc`) exists. No demo script or scenario. B6.1. |
+| Demo method | Built | `docs/demo/`: a wind-storm drill scenario (`schemas/examples/drill-demo.json`), a synthetic guide, the presenter's script, and a server-side dry run (`services/api/tests/test_demo.py`). Not yet rehearsed on phones. T8.18 (B6.1). |
 | Website | Missing | B6.2. |
 | Data sheet | Missing | B6.3. |
 

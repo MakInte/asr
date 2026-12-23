@@ -924,6 +924,28 @@ Mark each with the ticket that must land first. The user builds the frontend fro
   - **Deviations:**
     - There is no independent penetration test. The "pen-test summary" is the internal red-team rounds and later findings, with a proposed scope for an outside test.
     - Gaps left open: MFA beyond passkeys, IdP federation and SCIM, remote wipe (T8.19), vulnerability scanning and the APK SBOM (T8.19), FIPS, the provisional role table, and data the product does not encrypt (audio without hardened mode, DB backups and WAL).
+- **T8.18 — Done (2026-12-23), server side; not yet rehearsed on phones.** Commits ef09e4ed (scenario, guide), 3d68436b (dry run), ca207111 (presenter's script), and the feature-status line.
+  - **Scenario:** `schemas/examples/drill-demo.json`, "Rscribe demo: wind storm on the east side".
+    - Two crews and four scouters make ten calls.
+    - Five faults cluster at Maple and Fifth.
+    - A second report of the same Maple wire comes 25 m from the first, inside the 150 ft duplicate distance.
+    - Two lone faults are far off, plus a leaning pole and an outage.
+    - Expectations are pinned for the Maple wire (east-1 ranked first, east-2 told) and the County Road wire (west-1 first).
+  - **Guide:** `docs/demo/storm-safety-guide.md`, synthetic.
+  - **Dry run:** `services/api/tests/test_demo.py` plays the scenario through the real API and pipeline. It checks each step:
+    - verify: the scouter corrects "fourteen" to "forty", and `customers_out` is 40;
+    - feed items;
+    - the recommendation's ranking;
+    - a message from the suggestion reaching the phone, with its receipt;
+    - the guide's section 2.1 cited with a checked quote;
+    - the duplicate link suggested and confirmed;
+    - the cluster's cells hot and the lone faults' cells not;
+    - the drill result all ok.
+  - **Script:** `docs/demo/README.md` has setup, a timeline, what to show and say at each step, fewer-phone options and fallbacks.
+  - **Deviations:**
+    - The phone app has no drill-script screen and doesn't play a call's `clip`, so scouters read printed lines.
+    - The dry run uses scripted speech and the fake retrieval models. The real models and the phones are covered only by the rehearsal the script asks for, which hasn't been done.
+    - The dashboard screens named in the script are the user's frontend (frontend-ui-requirements §7.14, §7.22–7.25). The API operations are named alongside them.
 
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.
