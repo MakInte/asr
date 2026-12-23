@@ -570,6 +570,43 @@ object CaptureSdk {
      */
     val driving: StateFlow<Boolean> = _driving.asStateFlow()
 
+    private val _speechVoice = MutableStateFlow<fieldvoice.capture.sdk.feedback.VoiceSource?>(null)
+
+    /**
+     * Which voice says the phone's lines (Rscribe T7.9): an offline system voice, the bundled one, or
+     * [VoiceSource.NONE][fieldvoice.capture.sdk.feedback.VoiceSource.NONE], where lines are shown ([unspokenLines])
+     * instead of said and the home screen should warn. A network voice is never used. Null until known: the shift's
+     * first line, or [checkSpeechVoice].
+     */
+    val speechVoice: StateFlow<fieldvoice.capture.sdk.feedback.VoiceSource?> = _speechVoice.asStateFlow()
+
+    private val _unspokenLines = MutableSharedFlow<String>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** A line the phone would have said but has no offline voice for (T7.9): show it while the app is on screen. */
+    val unspokenLines: SharedFlow<String> = _unspokenLines.asSharedFlow()
+
+    /**
+     * Finds which voice the phone would use (starts the system TTS engine for a moment), for the home screen's
+     * warning before a shift. Updates [speechVoice].
+     */
+    suspend fun checkSpeechVoice(): fieldvoice.capture.sdk.feedback.VoiceSource = withContext(Dispatchers.IO) {
+        val rt = runtime()
+        val source = fieldvoice.capture.sdk.feedback.VoiceChooser.probe(rt.app, File(rt.app.noBackupFilesDir, "models")) { name, fields ->
+            rt.config.telemetry.event(name, fields)
+        }
+        onSpeechVoice(source)
+        source
+    }
+
+    internal fun onSpeechVoice(source: fieldvoice.capture.sdk.feedback.VoiceSource) {
+        _speechVoice.value = source
+        runtime?.app?.let { fieldvoice.capture.sdk.feedback.FeedbackPrefs.setVoice(it, source) }
+    }
+
+    internal fun onUnspoken(text: String) {
+        _unspokenLines.tryEmit(text)
+    }
+
     /** A trail fix from the capture service (monotonic time). */
     internal fun onTrailFix(atNs: Long, speedMps: Double?) {
         _driving.value = synchronized(driveLock) { drive.fix(atNs, speedMps) }
@@ -649,6 +686,7 @@ object CaptureSdk {
         config.telemetry.event("draft_stt", mapOf("available" to (rt.draftModels != null)))
         config.telemetry.event("hardened_mode", mapOf("capable" to security.hardened))
         runtime = rt
+        _speechVoice.value = fieldvoice.capture.sdk.feedback.FeedbackPrefs.voice(app)
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work, uploads.canceller, uploads.discarder) }
         ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.checkNotifier) }

@@ -171,7 +171,11 @@ class CaptureService : Service(), CaptureHost {
             foreground = { inForeground },
             verbose = { CaptureSdk.verboseFeedback },
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
-        )
+            // T7.9: the bundled voice sits with the other on-device models; a line with no offline voice is shown.
+            models = java.io.File(noBackupFilesDir, "models"),
+            onScreen = CaptureSdk::onUnspoken,
+            onVoice = CaptureSdk::onSpeechVoice,
+        ).also { it.prepare() }
         executor = ScheduledThreadPoolExecutor(1) { r -> Thread(r, "fv-capture-state") }
         // First task on the capture thread, so every later controller call sees it.
         executor.execute {

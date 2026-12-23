@@ -13,14 +13,11 @@ import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import fieldvoice.capture.sdk.R
 import fieldvoice.capture.sdk.state.EarconKind
 import fieldvoice.capture.sdk.state.Effect
 import fieldvoice.capture.sdk.state.HapticPattern
-import java.util.Locale
-import java.util.concurrent.CountDownLatch
+import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
@@ -43,6 +40,9 @@ import java.util.concurrent.TimeUnit
  *   Each reports its word starts (`onRangeStart`, for the coordinator's echo guard) and its end;
  *   [stopLines] is barge-in: it cuts the line playing and drops the queued ones, from any thread.
  *
+ * - Lines are said by an offline voice only (Rscribe T7.9, [VoiceChooser]): an offline system voice, else the
+ *   bundled one, else none. With none, the line goes to [onScreen] instead (the earcons and haptics still play).
+ *
  * Not done: the 04 §1.2 volume floor (raising a stream's volume is the user's call; a muted stream means
  * haptics only) and E3(d)'s "earcons muted when the output falls back to the loudspeaker".
  */
@@ -50,6 +50,12 @@ class AndroidFeedback(
     private val context: Context,
     private val foreground: () -> Boolean,
     private val verbose: () -> Boolean,
+    /** Where the wake-word models live: the bundled voice is looked for under it (null: no bundled voice). */
+    private val models: File? = null,
+    /** A line no voice could say (T7.9): show it. Feedback thread. */
+    private val onScreen: (String) -> Unit = {},
+    /** The voice was chosen (T7.9). Feedback thread. */
+    private val onVoice: (VoiceSource) -> Unit = {},
     private val log: (String, Map<String, Any?>) -> Unit,
 ) {
     private val audio = context.getSystemService(AudioManager::class.java)
@@ -66,12 +72,12 @@ class AndroidFeedback(
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
     private val pcm = HashMap<Pair<EarconKind, Int>, ShortArray>()
-    private var tts: TextToSpeech? = null
-    private var ttsReady: CountDownLatch? = null
-    @Volatile private var ttsOk = false
+    private var voice: LineVoice? = null
+    /** When the voice was last chosen (elapsed ms); 0: never. A failed choice is retried after [VOICE_RETRY_MS]. */
+    private var voiceChosenAt = 0L
     /** Bumped by [stopLines]: a review line queued before the bump is dropped unsaid. */
     private val lineGeneration = java.util.concurrent.atomic.AtomicLong()
-    @Volatile private var speaking: TextToSpeech? = null
+    @Volatile private var speaking: LineVoice? = null
 
     /** What happens to a review line (callbacks on the feedback or TTS thread: post them on). */
     interface LineListener {
@@ -114,6 +120,15 @@ class AndroidFeedback(
         speaking?.stop()
     }
 
+    /** Chooses the voice now (and loads the bundled one), so the first line isn't late. Any thread. */
+    fun prepare() {
+        try {
+            executor.execute { voice() }
+        } catch (_: RejectedExecutionException) {
+            // shutting down
+        }
+    }
+
     /** Any thread. Effects other than Earcon / Speak / Haptic are ignored. */
     fun cue(effect: Effect) {
         try {
@@ -141,8 +156,8 @@ class AndroidFeedback(
     fun shutdown(awaitMs: Long) {
         executor.shutdown()
         if (!executor.awaitTermination(awaitMs, TimeUnit.MILLISECONDS)) executor.shutdownNow()
-        tts?.shutdown()
-        tts = null
+        voice?.release()
+        voice = null
     }
 
     private fun play(effect: Effect) {
@@ -204,36 +219,28 @@ class AndroidFeedback(
             log("feedback_dropped", mapOf("reason" to "unknown_speech_key", "cue" to c.key))
             return
         }
-        val engine = engine() ?: run {
+        val voice = voice() ?: run {
+            onScreen(text)
             log("feedback_dropped", mapOf("reason" to "tts_unavailable", "cue" to c.key))
             return
         }
-        val done = CountDownLatch(1)
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) = Unit
-            override fun onDone(id: String?) = done.countDown()
-            @Deprecated("Deprecated in Java") override fun onError(id: String?) = done.countDown()
-            override fun onError(id: String?, code: Int) = done.countDown()
-        })
-        if (engine.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), c.key) != TextToSpeech.SUCCESS) return
-        if (!done.await(SPEECH_TIMEOUT_MS, TimeUnit.MILLISECONDS)) engine.stop()
+        voice.say(text, c.key, scoLeadMs = 0, timeoutMs = SPEECH_TIMEOUT_MS, cut = { false }) { }
     }
 
-    /** Built on first use; waits for the engine's init (feedback thread only). */
-    private fun engine(): TextToSpeech? {
-        if (tts == null) {
-            val ready = CountDownLatch(1)
-            ttsReady = ready
-            tts = TextToSpeech(context) { status ->
-                ttsOk = status == TextToSpeech.SUCCESS
-                ready.countDown()
-            }
+    /**
+     * The voice (feedback thread): chosen on first use, and again after [VOICE_RETRY_MS] while there is none
+     * (the system engine may have been slow to start, or a voice was installed since).
+     */
+    private fun voice(): LineVoice? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (voice == null && (voiceChosenAt == 0L || now - voiceChosenAt >= VOICE_RETRY_MS)) {
+            voiceChosenAt = now
+            voice = VoiceChooser.choose(context, models, speechAttrs, log)
+            val v = voice
+            onVoice(v?.source ?: VoiceSource.NONE)
+            log("tts_voice", mapOf("source" to (v?.source ?: VoiceSource.NONE).wire, "voice" to v?.name))
         }
-        if (ttsReady?.await(TTS_INIT_TIMEOUT_MS, TimeUnit.MILLISECONDS) != true || !ttsOk) return null
-        return tts!!.also {
-            it.setAudioAttributes(speechAttrs)
-            it.language = Locale.US
-        }
+        return voice
     }
 
     private fun text(c: Cue.Say): String? {
@@ -265,38 +272,31 @@ class AndroidFeedback(
             !ctx.foreground -> return l.failed("not_foreground")
             ctx.inCall -> return l.failed("in_call")
         }
+        val voice = voice() ?: run {
+            onScreen(text)
+            return l.failed("tts_unavailable")
+        }
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(speechAttrs)
             .setOnAudioFocusChangeListener { }
             .build()
         if (audio.requestAudioFocus(req) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return l.failed("focus_denied")
         try {
-            val engine = engine() ?: return l.failed("tts_unavailable")
-            val utterance = if (gen == null) "fv-message-$id" else "fv-review-$id"
-            val end = CountDownLatch(1)
-            var outcome: String? = null // null: cut
-            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(uid: String?) { if (uid == utterance) l.progress(0) }
-                override fun onRangeStart(uid: String?, start: Int, end: Int, frame: Int) { if (uid == utterance && start > 0) l.progress(start) }
-                override fun onDone(uid: String?) { if (uid == utterance) { outcome = "done"; end.countDown() } }
-                override fun onStop(uid: String?, interrupted: Boolean) { if (uid == utterance || uid == SCO_LEAD) end.countDown() }
-                @Deprecated("Deprecated in Java") override fun onError(uid: String?) { if (uid == utterance) { outcome = "tts_error"; end.countDown() } }
-                override fun onError(uid: String?, code: Int) { if (uid == utterance) { outcome = "tts_error"; end.countDown() } }
-            })
             if (gen != null && gen != lineGeneration.get()) return
-            speaking = engine
+            speaking = voice
+            val utterance = if (gen == null) "fv-message-$id" else "fv-review-$id"
             // 04 §1.2: an SCO link clips the first ~300 ms.
-            if (ctx.scoOutput) engine.playSilentUtterance(FeedbackGate.SCO_LEAD_MS.toLong(), TextToSpeech.QUEUE_ADD, SCO_LEAD)
-            if (engine.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), utterance) != TextToSpeech.SUCCESS) return l.failed("tts_error")
-            if (gen != null && gen != lineGeneration.get()) engine.stop() // cut between the check and speak()
-            if (!end.await(LINE_BASE_MS + LINE_MS_PER_CHAR * text.length, TimeUnit.MILLISECONDS)) {
-                engine.stop()
-                return l.failed("tts_timeout")
-            }
+            val outcome = voice.say(
+                text, utterance,
+                scoLeadMs = if (ctx.scoOutput) FeedbackGate.SCO_LEAD_MS else 0,
+                timeoutMs = LINE_BASE_MS + LINE_MS_PER_CHAR * text.length,
+                cut = { gen != null && gen != lineGeneration.get() },
+                progress = l::progress,
+            )
             when (outcome) {
-                "done" -> l.done()
-                null -> if (gen == null) l.failed("stopped") // a review line: barge-in, the coordinator knows
-                else -> l.failed(outcome!!)
+                LineVoice.Outcome.DONE -> l.done()
+                LineVoice.Outcome.STOPPED -> if (gen == null) l.failed("stopped") // a review line: barge-in, the coordinator knows
+                else -> l.failed(outcome.reason)
             }
         } finally {
             speaking = null
@@ -352,12 +352,12 @@ class AndroidFeedback(
             AudioDeviceInfo.TYPE_BLE_HEADSET,
         )
         const val TAIL_MS = 30L
-        const val TTS_INIT_TIMEOUT_MS = 3_000L
+        /** A phone with no voice tries again this long after (a slow engine start, a voice installed since). */
+        const val VOICE_RETRY_MS = 5 * 60_000L
         const val SPEECH_TIMEOUT_MS = 8_000L
         /** A review line's backstop: 2 s plus 150 ms a character (a summary is ~12 chars/s). */
         const val LINE_BASE_MS = 2_000L
         const val LINE_MS_PER_CHAR = 150L
-        const val SCO_LEAD = "fv-sco-lead"
 
         val SPEECH = mapOf(
             "listening_on" to R.string.fv_say_listening_on,
