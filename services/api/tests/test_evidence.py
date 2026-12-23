@@ -215,3 +215,36 @@ def test_an_edited_pack_fails(xclient, work_order, tmp_path):
     (tmp_path / "x.zip").write_bytes(b"not a zip")
     assert verifier.main(["pack", str(tmp_path / "x.zip")], out=io.StringIO()) == 2
 
+
+
+def test_dispatch_messages_about_the_fault_go_in_the_pack(xclient, work_order, superuser, tmp_path):
+    """T7.16: a message that refers to the work order's fault is in the pack with its receipts, its sending
+    and acknowledgment are among the pack's audit events, and the pack still verifies."""
+    from .test_scouterstate import uid_of
+    wo, boss, worker = work_order, work_order["boss"], work_order["worker"]
+    device = worker.enrol()
+    uid = uid_of(superuser, device)
+    r = xclient.post("/api/v1/messages", headers=boss.read,
+                     json={"to_user_ids": [uid], "text": "Hold at the pole until the crew arrives",
+                           "priority": "urgent", "refs": {"flag_id": wo["flag"]}})
+    assert r.status_code == 201, r.text
+    mid = r.json()["id"]
+    ack = xclient.post(f"/api/v1/messages/{mid}/receipts", headers=worker.read,
+                       json={"device_id": device, "acknowledged_at": "2026-01-01T00:00:00Z", "ack_via": "voice"})
+    assert ack.status_code == 200, ack.text
+    # An unrelated message stays out.
+    other = xclient.post("/api/v1/messages", headers=boss.read, json={"to_user_ids": [uid], "text": "Lunch?"})
+    assert other.status_code == 201, other.text
+
+    pack = pack_of(xclient, Caller(xclient, org="X", roles=("auditor",)), wo["id"])
+    assert pack.status_code == 200, pack.text
+    z = zipfile.ZipFile(io.BytesIO(pack.content))
+    assert f"messages/{other.json()['id']}.json" not in z.namelist()
+    held = json.loads(z.read(f"messages/{mid}.json"))
+    assert held["message"]["text"] == "Hold at the pole until the crew arrives"
+    assert "idempotency_key" not in held["message"] and "request_sha256" not in held["message"]
+    assert [x["acknowledged_at"] is not None for x in held["receipts"]] == [True]
+    events = z.read("audit/events.jsonl").decode()
+    assert '"message.sent"' in events and '"message.acknowledged"' in events
+    code, out = check(tmp_path, pack.content)
+    assert code == 0, out

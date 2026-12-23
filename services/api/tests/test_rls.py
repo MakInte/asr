@@ -208,6 +208,11 @@ def seed_core_entities(pg, org, kc_sub):
           10 ** 15 + uuid.uuid4().int % 10 ** 9, user)
         q("INSERT INTO app.feed_filter (org_id, user_id, name, rule) VALUES (%s, %s, %s, '{}') RETURNING 1",
           user, f"seed {uuid.uuid4().hex[:8]}")
+        # Dispatch messages (0042): one message to the user, and their receipt
+        msg = q("INSERT INTO app.dispatch_message (org_id, from_user, to_users, text, text_sha256) "
+                "VALUES (%s, %s, ARRAY[%s::uuid], 'Check Elm', %s) RETURNING id", user, user, bytes(32))[0]
+        q("INSERT INTO app.message_receipt (org_id, message_id, user_id) VALUES (%s, %s, %s) RETURNING 1",
+          msg, user)
 
 
 @pytest.fixture
