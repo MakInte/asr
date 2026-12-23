@@ -668,6 +668,11 @@ Add to `FIELDS_SCHEMA`, keeping the llama.cpp subset (T7.3). Each field feeds a 
 
 ### T7.30 Reports layer — S
 Tile layer `reports`: submitted reports with verification state, severity and group membership. It sits alongside the existing `faults` layer.
+- **Done 2026-12-23** (commit 40a09d3) in `tiles.py`, with `test_tiles` +1 and the OpenAPI layer enums. Each feature is a report at its pin or cloud's most likely point (`report.geom`), with `review_state`, `verification`, severity, type, `urgent`, `placeholder`, `verdict`, `fault_id`/`fault_status` and `group_id`/`group_primary`. Where the build differs from the text above:
+  - **"Submitted" means not withdrawn, from the last 7 days.** Urgent placeholders are included (`placeholder: true`): they matter most before the words arrive. A report with no point yet (unresolved) can't be drawn and is left out.
+  - **Verification uses the API's names** (`verification.status_of`): `not_required`, `awaiting`, `pending_after` (urgent, checked afterwards), `timed_out`, `verified`.
+  - **Groups belong to faults** (T7.21), so a report's group is the live group of the fault it filed; a dissolved group shows none. Absent values are left out of the feature, as MVT has no null.
+  - Any role may read it (`report.read`); RLS keeps field workers to their own reports and territory-restricted users to their territories.
 
 ### T7.31 Aerial imagery — M
 - `birdseye imagery import <GeoTIFF/COG dir>` builds a raster PMTiles file (GDAL + `pmtiles convert`) for the territory bbox. It is served at `/imagery.pmtiles` with an attribution entry in `/layers`.
