@@ -173,6 +173,11 @@
     <string name="fault_move_cancel">Cancel this report</string>
     <string name="fault_move_other">Change status</string>
     <!-- Fault photos (T6.10). -->
+    <string name="record_photo">Photo</string>
+    <string name="record_photo_title">Photo for this report</string>
+    <string name="record_photo_hint">The photo goes with the report you are recording, with the time and place it was taken. Recording carries on while the camera is open. You choose which photos to keep when you check the transcript.</string>
+    <string name="record_photo_saved">Photo saved. It will be sent with the report.</string>
+    <string name="record_photo_sent">Photo added to the report.</string>
     <string name="photo_add">Add a photo</string>
     <string name="photo_title_before">Photo of the fault</string>
     <string name="photo_title_after">Photo of the fix</string>

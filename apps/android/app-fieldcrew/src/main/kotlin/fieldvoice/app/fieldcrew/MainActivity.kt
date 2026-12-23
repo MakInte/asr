@@ -3,6 +3,7 @@ package fieldvoice.app.fieldcrew
 import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -24,12 +25,18 @@ import fieldvoice.ui.theme.FieldVoiceContrast
 import fieldvoice.ui.theme.FieldVoiceTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.core.content.ContextCompat
+import fieldvoice.sync.photos.PhotoKind
+import fieldvoice.sync.photos.PhotoSend
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -262,6 +269,24 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /**
+     * T7.7: a photo taken during recording [sid]. Sealed and queued first, so it is never lost; it is sent
+     * once the server has the Session, and the scouter picks which to keep when checking the transcript.
+     */
+    private suspend fun saveRecordingPhoto(sid: String, shot: TakenPhoto) {
+        val saved = CaptureSdk.savePhoto(this, null, PhotoKind.DURING, shot.jpeg, shot.takenAtUtcMs, sessionId = sid)
+        val message = when (saved) {
+            is CaptureSdk.PhotoSaved.Queued -> when (CaptureSdk.sendPhoto(saved.id)) {
+                PhotoSend.Sent -> R.string.record_photo_sent
+                is PhotoSend.Refused -> R.string.photo_refused
+                is PhotoSend.Retry, PhotoSend.WaitForSignIn -> R.string.record_photo_saved
+            }
+            CaptureSdk.PhotoSaved.NoLocation -> R.string.photo_no_location
+            else -> R.string.photo_failed
+        }
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    }
+
     @Composable
     private fun Home(modifier: Modifier, onReports: () -> Unit, onCheck: (String) -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit, onBriefing: () -> Unit) {
         val shift by CaptureSdk.shift.collectAsState()
@@ -278,6 +303,33 @@ class MainActivity : ComponentActivity() {
         // to the queue).
         val stages = queue.items.associate { it.sessionId to it.stage }
         val waiting = sessions.filter { s -> stages[s.id]?.let { it in WAITING } ?: true }
+        val scope = rememberCoroutineScope()
+        // T7.7: the recording the camera is open for, and the one waiting on the camera permission.
+        var photoFor by remember { mutableStateOf<String?>(null) }
+        var askingPhoto by remember { mutableStateOf<String?>(null) }
+        val cameraPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) photoFor = askingPhoto
+            else Toast.makeText(this, R.string.photo_camera_denied, Toast.LENGTH_LONG).show()
+            askingPhoto = null
+        }
+        photoFor?.let { sid ->
+            // While the camera is open the scouter isn't speaking: hold the silence stop (up to 2 min).
+            DisposableEffect(sid) {
+                CaptureSdk.cameraOpen(true)
+                onDispose { CaptureSdk.cameraOpen(false) }
+            }
+            PhotoCapture(
+                title = stringResource(R.string.record_photo_title),
+                hint = stringResource(R.string.record_photo_hint),
+                onUse = { shot ->
+                    photoFor = null
+                    scope.launch { saveRecordingPhoto(sid, shot) }
+                },
+                onCancel = { photoFor = null },
+                modifier = modifier,
+            )
+            return
+        }
         ShiftHome(
             state = shift,
             sessions = waiting,
@@ -364,6 +416,7 @@ class MainActivity : ComponentActivity() {
                 sessionsNote = stringResource(R.string.home_sessions_note),
                 navigateTitle = stringResource(R.string.home_navigate),
                 settingsTitle = stringResource(R.string.home_settings),
+                photo = stringResource(R.string.record_photo),
             ),
             urgentSessions = queue.items.filter { it.urgent }.mapTo(HashSet()) { it.sessionId },
             elapsedRealtimeMs = SystemClock::elapsedRealtime,
@@ -386,6 +439,16 @@ class MainActivity : ComponentActivity() {
             onPause = { CaptureSdk.pause() },
             onResume = { CaptureSdk.resume() },
             onHazard = { CaptureSdk.hazard() },
+            onPhoto = {
+                shift.sessionId?.let { sid ->
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        photoFor = sid
+                    } else {
+                        askingPhoto = sid
+                        cameraPermission.launch(Manifest.permission.CAMERA)
+                    }
+                }
+            },
             wifiOnly = wifiOnly,
             onWifiOnly = { wifiOnly = it; CaptureSdk.wifiOnlyUploads = it },
             conflicts = if (gate == GateState.Open) conflicts else emptyList(),
