@@ -38,7 +38,7 @@ router = APIRouter(tags=["access"])
 
 ID_RE = r"^bg_[0-9a-f]{20}$"
 PENDING_MINUTES = 60
-Role = Literal["field_worker", "supervisor", "admin", "auditor"]
+Role = Literal["field_worker", "dispatcher", "supervisor", "admin", "auditor"]
 State = Literal["pending", "active", "expired", "denied", "revoked", "lapsed"]
 assert set(Role.__args__) == set(KNOWN_ROLES)   # type: ignore[attr-defined]
 

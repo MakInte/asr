@@ -4366,7 +4366,7 @@ paths:
               additionalProperties: false
               required: [role, reason]
               properties:
-                role: { enum: [field_worker, supervisor, admin, auditor] }
+                role: { enum: [field_worker, dispatcher, supervisor, admin, auditor] }
                 reason: { type: string, minLength: 10, maxLength: 2000 }
                 minutes: { type: integer, minimum: 5, maximum: 240, default: 60 }
       responses:
@@ -5268,7 +5268,7 @@ components:
       properties:
         id: { type: string, pattern: '^bg_[0-9a-f]{20}$' }
         state: { enum: [pending, active, expired, denied, revoked, lapsed] }
-        role: { enum: [field_worker, supervisor, admin, auditor] }
+        role: { enum: [field_worker, dispatcher, supervisor, admin, auditor] }
         reason: { type: string }
         minutes: { type: integer, minimum: 5, maximum: 240 }
         requested_by: { type: string, format: uuid }
