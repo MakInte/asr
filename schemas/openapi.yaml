@@ -730,8 +730,12 @@ paths:
       security:
         - oidc: [read]
       tags: [devices]
-      summary: Rotate the FCM token
-      description: The server only ever sends the content-free data message in `PushMessage`.
+      summary: Rotate the FCM token (deprecated)
+      deprecated: true
+      description: |
+        Deprecated (Rscribe T8.9). Still accepted and stored so an older phone's call succeeds, but the
+        server sends no pushes: the device event stream (`streamDeviceEvents`) tells the phone to fetch.
+        The phone no longer calls it. `registerDevice`'s `fcm_token` is the same.
       requestBody:
         required: true
         content:
@@ -6886,7 +6890,7 @@ components:
           maxItems: 10
           description: The device key's Keystore certificate chain, leaf first, DER in base64 (T5.3).
           items: { type: string, contentEncoding: base64 }
-        fcm_token: { type: string }
+        fcm_token: { type: string, deprecated: true, description: "Stored but unused: the server sends no pushes (T8.9)." }
 
     Device:
       type: object
@@ -6982,8 +6986,9 @@ components:
     PushMessage:
       type: object
       description: |
-        The only FCM data message the server sends (10 §0.8, §7.4; plan 13 T4.2): "fetch over your
-        authenticated channel". It carries no ids, names, places, severities or text, because FCM is not
+        Not sent any more (Rscribe T8.9: no FCM; the device event stream does this). Kept as the rule
+        for any push ever added back. The only FCM data message the server sent (10 §0.8, §7.4; plan 13
+        T4.2): "fetch over your authenticated channel". It carries no ids, names, places, severities or text, because FCM is not
         end-to-end encrypted, and nothing in it can make the phone listen (12 R10). FCM data values are
         strings, hence `"1"`. Priority is FCM metadata, not content: high when there is something to review
         (08 F9), normal otherwise. The phone ignores any other message.
