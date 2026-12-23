@@ -2549,6 +2549,36 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /photos/search:
+    get:
+      operationId: searchPhotos
+      security:
+        - oidc: [read]
+      tags: [photos]
+      summary: Photos found by their machine-made captions (Rscribe T7.28)
+      description: |
+        Photos whose caption or tags match `q`, best match first: English full-text search in Postgres's
+        web-search syntax (words, "a phrase", -word). Only photos the caller may see (as `getPhoto`) whose
+        files are still stored. Captions exist only while the org's `photo_captions` setting is on; they are
+        machine-made, and never change a fault's or report's severity.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 200 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+      responses:
+        '200':
+          description: Matching photos, each with its caption
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photos]
+                properties:
+                  photos: { type: array, items: { $ref: '#/components/schemas/Photo' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /photos/{photo_id}:
     parameters:
       - $ref: '#/components/parameters/PhotoId'
@@ -7332,7 +7362,7 @@ components:
     Photo:
       type: object
       required: [id, flag_id, session_id, kind, layer, pair_of, drawing_of, sha256, size, content_type, taken_at,
-                 point, acc_m, device_id, uploaded_by, trail_check, trail_distance_m, created_at]
+                 point, acc_m, device_id, uploaded_by, trail_check, trail_distance_m, created_at, caption]
       properties:
         id: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
         flag_id: { type: [string, 'null'] }
@@ -7358,6 +7388,37 @@ components:
           type: [string, 'null']
           format: date-time
           description: When retention deleted the file (the row, hash and manifest stay); `getPhotoContent` is then 410
+        caption:
+          oneOf:
+            - { $ref: '#/components/schemas/PhotoCaption' }
+            - { type: 'null' }
+          description: The vision model's caption (T7.28), null until written or when the org's `photo_captions` is off
+
+    PhotoCaption:
+      type: object
+      description: |
+        Machine-made (Rscribe T7.28): show it as the model's, never as the scouter's words. It never changes a
+        fault's or report's severity. Deleted with the photo's file under retention.
+      required: [text, equipment, damage, machine_made, model, created_at]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 200, description: One sentence describing what is visible }
+        equipment:
+          type: array
+          maxItems: 8
+          items:
+            enum: [pole, crossarm, insulator, conductor, transformer, cutout, recloser, switch, regulator, capacitor,
+                   meter, streetlight, guy_wire, service_drop, pad_mount, vehicle, tree]
+        damage:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items:
+            enum: [none_visible, wire_down, broken_pole, leaning_pole, broken_crossarm, tree_on_line,
+                   vegetation_contact, burn_or_fire, damaged_transformer, damaged_insulator, flooding, road_blocked,
+                   other_damage]
+        machine_made: { const: true }
+        model: { type: string, description: The model that wrote it }
+        created_at: { type: string, format: date-time }
 
     SignOff:
       type: object
@@ -8588,10 +8649,11 @@ components:
         applied: { type: boolean, description: false when nothing new was noted }
         receipt: { $ref: '#/components/schemas/MessageReceiptTimes' }
     FeedType:
-      enum: [report_submitted, transcript_verified, photo_added, fault_filed, fault_changed, scouter_state,
-             message_sent, message_delivered, message_spoken, message_acknowledged, link_suggested, weather_alert,
-             break_glass, dispatch_suggested]
-      description: "`message_*` from T7.16 (a reply comes as `message_acknowledged`); `link_suggested` (T7.21): the system thinks two faults are one hazard or related (refs: the newer `flag_id`, `other_flag_id`, `link_id`);
+      enum: [report_submitted, transcript_verified, photo_added, photo_captioned, fault_filed, fault_changed,
+             scouter_state, message_sent, message_delivered, message_spoken, message_acknowledged, link_suggested,
+             weather_alert, break_glass, dispatch_suggested]
+      description: "`photo_captioned` (T7.28): the vision model's caption of a photo as the headline, machine-made, always `info` (body: caption, equipment, damage, machine_made, model);
+        `message_*` from T7.16 (a reply comes as `message_acknowledged`); `link_suggested` (T7.21): the system thinks two faults are one hazard or related (refs: the newer `flag_id`, `other_flag_id`, `link_id`);
         `dispatch_suggested` (T7.19): who could take a new safety fault, never sent to anyone"
     FeedSeverity:
       enum: [info, low, medium, high, critical]

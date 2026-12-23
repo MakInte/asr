@@ -106,6 +106,7 @@ EXPECTED = {
     ("patch", "/work-orders/{wo_id}"): "updateWorkOrder",
     ("get", "/photos"): "listPhotos",
     ("put", "/photos/{photo_id}"): "putPhoto",
+    ("get", "/photos/search"): "searchPhotos",
     ("get", "/photos/{photo_id}"): "getPhoto",
     ("get", "/photos/{photo_id}/content"): "getPhotoContent",
     ("post", "/sign-offs"): "createSignOff",
