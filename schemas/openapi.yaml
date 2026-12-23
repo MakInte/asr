@@ -1725,7 +1725,10 @@ paths:
       summary: Everything active, for the phone to keep offline
       description: |
         Every active list item, active material and the newest version of each template. Send the last
-        `ETag` as `If-None-Match`; 304 when nothing changed.
+        `ETag` as `If-None-Match`; 304 when nothing changed. An org with no `hazard_type` items gets the hazards
+        extraction reads for it, and one with no `damage_code` items five starting conditions (broken pole,
+        downed wire, crossarm, transformer, tree or vegetation); those carry `attrs.default: true` and give way
+        to the org's first item of its own.
       parameters:
         - { name: If-None-Match, in: header, schema: { type: string } }
       responses:

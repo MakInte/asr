@@ -181,3 +181,19 @@ def test_the_phone_syncs_the_catalogue_and_gets_304_until_it_changes(client, adm
                                                                                      "active": False})
     gone = client.get("/api/v1/setup/catalogue", headers=worker.read).json()
     assert f"D{RUN}" not in [i["code"] for i in gone["lists"]["damage_code"]]
+
+
+def test_an_org_without_lists_gets_the_hazards_extraction_uses_and_the_starting_damage_codes():
+    from fieldvoice_api.pipeline.extract import DEFAULT_HAZARDS
+    from fieldvoice_api.setup import with_defaults
+
+    empty = with_defaults({"hazard_type": [], "damage_code": [], "circuit": [], "asset_id_format": []})
+    assert [h["code"] for h in empty["hazard_type"]] == [h.code for h in DEFAULT_HAZARDS]
+    wire = empty["hazard_type"][0]
+    assert wire["attrs"] == {"spoken": "wire down, wires down, line down, lines down, downed wire, conductor down, "
+                                       "conductor on the ground", "severity": "critical", "safety": "yes", "default": True}
+    assert [d["name"] for d in empty["damage_code"]] == ["Broken pole", "Downed wire", "Crossarm", "Transformer",
+                                                         "Tree or vegetation"]
+    own = {"code": "x", "name": "X", "attrs": {}, "sort": 0}
+    kept = with_defaults({"hazard_type": [own], "damage_code": [own], "circuit": [], "asset_id_format": []})
+    assert kept["hazard_type"] == [own] and kept["damage_code"] == [own]

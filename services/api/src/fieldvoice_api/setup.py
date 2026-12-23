@@ -370,12 +370,36 @@ async def catalogue(request: Request, response: Response, p: Principal = Depends
     lists: dict[str, list] = {name: [] for name in LISTS}
     for it in items:
         lists[it.pop("list")].append(it)
-    doc = {"lists": lists, "materials": materials, "templates": templates}
+    doc = {"lists": with_defaults(lists), "materials": materials, "templates": templates}
     etag = '"' + hashlib.sha256(jcs(doc)).hexdigest()[:32] + '"'
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
     response.headers["ETag"] = etag
     return {**doc, "etag": etag}
+
+
+#: The damage checklist's starting values (15 APP-FRM-2, "asset condition"), until an org sets up its own.
+DEFAULT_DAMAGE_CODES = (("broken_pole", "Broken pole"), ("downed_wire", "Downed wire"), ("crossarm", "Crossarm"),
+                        ("transformer", "Transformer"), ("vegetation", "Tree or vegetation"))
+
+
+def with_defaults(lists: dict[str, list]) -> dict[str, list]:
+    """An org with no hazard types gets the ones extraction uses for it (extract.DEFAULT_HAZARDS), and one with no
+    damage codes the starting checklist, so the phone's forms offer what the server would read from speech.
+    Defaults carry `"default": true` in attrs; an org's first item of its own replaces them all."""
+    from .pipeline.extract import DEFAULT_HAZARDS
+
+    out = dict(lists)
+    if not out.get("hazard_type"):
+        out["hazard_type"] = [
+            {"code": h.code, "name": h.name, "sort": i,
+             "attrs": {"spoken": ", ".join(h.spoken), "severity": h.severity, "safety": "yes" if h.safety else "no",
+                       "default": True}}
+            for i, h in enumerate(DEFAULT_HAZARDS)]
+    if not out.get("damage_code"):
+        out["damage_code"] = [{"code": c, "name": n, "sort": i, "attrs": {"default": True}}
+                              for i, (c, n) in enumerate(DEFAULT_DAMAGE_CODES)]
+    return out
 
 
 def _json(v: Any) -> str:
