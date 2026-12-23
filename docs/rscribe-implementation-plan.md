@@ -887,6 +887,15 @@ Mark each with the ticket that must land first. The user builds the frontend fro
     - Device-bound keys through policy (resident key not required) weren't chosen. On Android they still go through Google Play services, and whether Play services keeps one with no Google account signed in is unconfirmed (reports disagree). It needs a test on a phone without a Google account [HW].
     - Whether a passkey manager is set up isn't visible to an app, so on phones that might have one the setup itself is the test.
     - The README's kcadm line now uses the realm's relying-party name, Rscribe.
+- **T8.12 — Done (2026-12-23).** Commits a8aa0a63 (api), 75ddf53a (birdseye), 6ea22190 (compose, README), fbd380df (egress baseline).
+  - **Import:** `birdseye attestation import FILE [--date YYYY-MM-DD]` checks the file is Google's status-list JSON (a non-empty `entries` map of hex serials to REVOKED or SUSPENDED). It writes `/etc/birdseye/attestation-status.json` and a `.meta.json` (sha256, entries, listing date, import time) atomically and logs it. The listing date comes from `--date`, else the file's mtime. A future date, or a list older than the one installed, is refused. `birdseye attestation status` shows what is installed.
+  - **API:** the appliance compose points `FV_ATTESTATION_STATUS_FILE` at that path. `ImportedRevocationList` rereads the file when it changes, so no restart is needed, and keeps the last good copy if a write is half done. Age is counted from the listing date, not from when it was read. Each verdict records the list it was checked against (`status_list`: source, age, entries, stale).
+  - **Preflight:** warns when no list is installed (with the download URL and the command) or the list is over 30 days old.
+  - **Tests:** API `test_attestation.py` (34), birdseye `test_attestation.py` (8).
+  - **Deviations:**
+    - A list over 30 days old is still used, with a warning and `stale` in the verdict, rather than refusing enrolment. Refusing would stop all enrolment on an air-gapped site that missed a monthly import.
+    - With no list installed, enrolment goes on with no revocation check, as before; the preflight warning is the prompt.
+    - The egress baseline gained two identifiers that were missing: the GPX namespace (T7.34) and the Play services presence check (T8.8).
 
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.
