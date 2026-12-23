@@ -1,0 +1,134 @@
+{
+ "from": "2026-12-20T08:00:00Z",
+ "scouters": [
+  {
+   "display_name": "Ana",
+   "faults_found": 2,
+   "faults_resolved": 0,
+   "first_report_in_shift": {
+    "count": 1,
+    "median_s": 2100.0,
+    "p90_s": 2100.0,
+    "shifts_without_report": 1
+   },
+   "messages": null,
+   "on_shift_s": 39600,
+   "reports": 4,
+   "reports_per_on_shift_hour": 0.27,
+   "shifts": 2,
+   "time_in_state_s": {
+    "available": 36600,
+    "en_route": 0,
+    "off_shift": 3600,
+    "on_job": 0,
+    "reporting": 600,
+    "unavailable": 1800,
+    "verifying": 600
+   },
+   "user_id": "00000000-0000-7000-8000-000000000001",
+   "verify_turnaround": {
+    "count": 2,
+    "median_s": 120.0,
+    "p90_s": 720.0,
+    "timed_out": 0
+   }
+  },
+  {
+   "display_name": "Ben",
+   "faults_found": 1,
+   "faults_resolved": 1,
+   "first_report_in_shift": {
+    "count": 0,
+    "median_s": null,
+    "p90_s": null,
+    "shifts_without_report": 0
+   },
+   "messages": null,
+   "on_shift_s": 36000,
+   "reports": 1,
+   "reports_per_on_shift_hour": 0.1,
+   "shifts": 0,
+   "time_in_state_s": {
+    "available": 21600,
+    "en_route": 1800,
+    "off_shift": 7200,
+    "on_job": 12600,
+    "reporting": 0,
+    "unavailable": 0,
+    "verifying": 0
+   },
+   "user_id": "00000000-0000-7000-8000-000000000002",
+   "verify_turnaround": {
+    "count": 0,
+    "median_s": null,
+    "p90_s": null,
+    "timed_out": 1
+   }
+  },
+  {
+   "display_name": "Cy",
+   "faults_found": 0,
+   "faults_resolved": 0,
+   "first_report_in_shift": {
+    "count": 0,
+    "median_s": null,
+    "p90_s": null,
+    "shifts_without_report": 0
+   },
+   "messages": null,
+   "on_shift_s": 0,
+   "reports": 0,
+   "reports_per_on_shift_hour": null,
+   "shifts": 0,
+   "time_in_state_s": {
+    "available": 0,
+    "en_route": 0,
+    "off_shift": 0,
+    "on_job": 0,
+    "reporting": 0,
+    "unavailable": 0,
+    "verifying": 0
+   },
+   "user_id": "00000000-0000-7000-8000-000000000003",
+   "verify_turnaround": {
+    "count": 0,
+    "median_s": null,
+    "p90_s": null,
+    "timed_out": 0
+   }
+  }
+ ],
+ "storm_event_id": null,
+ "to": "2026-12-20T20:00:00Z",
+ "totals": {
+  "faults_found": 3,
+  "faults_resolved": 1,
+  "first_report_in_shift": {
+   "count": 1,
+   "median_s": 2100.0,
+   "p90_s": 2100.0,
+   "shifts_without_report": 1
+  },
+  "messages": null,
+  "on_shift_s": 75600,
+  "reports": 5,
+  "reports_per_on_shift_hour": 0.19,
+  "scouters": 3,
+  "shifts": 2,
+  "time_in_state_s": {
+   "available": 58200,
+   "en_route": 1800,
+   "off_shift": 10800,
+   "on_job": 12600,
+   "reporting": 600,
+   "unavailable": 1800,
+   "verifying": 600
+  },
+  "verify_turnaround": {
+   "count": 2,
+   "median_s": 120.0,
+   "p90_s": 720.0,
+   "timed_out": 1
+  }
+ }
+}

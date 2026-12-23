@@ -1,0 +1,37 @@
+{
+ "from": "2026-12-20T08:00:00Z",
+ "scouters": [],
+ "storm_event_id": "stm_00000000000000000000000000000000",
+ "to": "2026-12-20T20:00:00Z",
+ "totals": {
+  "faults_found": 0,
+  "faults_resolved": 0,
+  "first_report_in_shift": {
+   "count": 0,
+   "median_s": null,
+   "p90_s": null,
+   "shifts_without_report": 0
+  },
+  "messages": null,
+  "on_shift_s": 0,
+  "reports": 0,
+  "reports_per_on_shift_hour": null,
+  "scouters": 0,
+  "shifts": 0,
+  "time_in_state_s": {
+   "available": 0,
+   "en_route": 0,
+   "off_shift": 0,
+   "on_job": 0,
+   "reporting": 0,
+   "unavailable": 0,
+   "verifying": 0
+  },
+  "verify_turnaround": {
+   "count": 0,
+   "median_s": null,
+   "p90_s": null,
+   "timed_out": 0
+  }
+ }
+}

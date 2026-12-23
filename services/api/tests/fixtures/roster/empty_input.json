@@ -1,0 +1,13 @@
+{
+ "window": {
+  "from": "2026-12-20T08:00:00Z",
+  "to": "2026-12-20T20:00:00Z",
+  "storm_event_id": "stm_00000000000000000000000000000000"
+ },
+ "users": [],
+ "events": [],
+ "reports": [],
+ "checks": [],
+ "found": [],
+ "resolved": []
+}
