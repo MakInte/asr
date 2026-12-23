@@ -12,6 +12,7 @@ import fieldvoice.wakeword.api.KeywordSet
 import fieldvoice.wakeword.api.ListenEvent
 import fieldvoice.wakeword.api.PilotKeywordSets
 import fieldvoice.wakeword.api.VadTransition
+import fieldvoice.wakeword.api.VoiceCommandKeywords
 import fieldvoice.wakeword.api.VoiceActivityDetector
 import fieldvoice.wakeword.api.WakeWordEngine
 import org.junit.Test
@@ -170,6 +171,70 @@ class RingListenerTest {
         write(640); l.pump(ring, KeywordSetName.REVIEW)
         write(640); l.pump(ring, KeywordSetName.IDLE)
         assertEquals(KeywordSetName.IDLE, l.activeSet)
+    }
+
+    @Test fun `RECORDING right after a wake phrase hears again from its end (T8_5)`() {
+        val vad = SwitchVad()
+        val l = RingListener(GatedSpotter(engine, vad, GateConfig(hangoverMs = 1_000)))
+        l.pump(ring, KeywordSetName.IDLE)
+        vad.speaking = true                                  // "okay Rscribe, mark fixed" in one breath
+        write(12_000, markAt = 10_000)                       // the wake phrase: frames 2 001..10 000
+        assertIs<ListenEvent.Keyword>(l.pump(ring, KeywordSetName.IDLE).single { it is ListenEvent.Keyword })
+        write(3_200)
+        val n = engine.fed.size
+        l.pump(ring, KeywordSetName.RECORDING)
+        val margin = RingListener.REHEAR_MARGIN_FRAMES
+        assertEquals(Triple("recording", 10_001L - margin, 0), engine.activations.last())
+        val again = engine.fed.drop(n).first()
+        assertEquals(10_001L - margin, again.first, "the new set heard again from the rehear point")
+        assertEquals(15_199L, engine.fed.last().last)
+    }
+
+    @Test fun `no rehear when the wake phrase ended over a second before the switch, or outside RECORDING`() {
+        val vad = SwitchVad()
+        val l = RingListener(GatedSpotter(engine, vad, GateConfig(hangoverMs = 5_000)))
+        l.pump(ring, KeywordSetName.IDLE)
+        vad.speaking = true
+        write(12_000, markAt = 10_000); l.pump(ring, KeywordSetName.IDLE)
+        repeat(2) { write(9_000); l.pump(ring, KeywordSetName.IDLE) } // 1.25 s after the phrase: its own report is long started
+        l.pump(ring, KeywordSetName.RECORDING)
+        assertEquals(Triple("recording", 30_000L, 0), engine.activations.last())
+
+        write(12_000, markAt = 10_000); l.pump(ring, KeywordSetName.RECORDING)
+        l.pump(ring, KeywordSetName.CLOSING)
+        assertEquals(Triple("closing", 42_000L, 0), engine.activations.last())
+    }
+
+    @Test fun `asset keywords join the RECORDING set at the next switch to it (T8_5)`() {
+        val pole = VoiceCommandKeywords.asset("4417", "pole")!!
+        val tx = VoiceCommandKeywords.asset("TX404", "transformer")!!
+        listener.pump(ring, KeywordSetName.RECORDING)
+        assertTrue(listener.assetKeywords.isEmpty())
+        listener.listenForAssets(listOf(pole, tx, pole, PilotKeywordSets.START)) // a duplicate and a non-command: dropped
+        write(640); listener.pump(ring, KeywordSetName.RECORDING)
+        assertTrue(listener.assetKeywords.isEmpty(), "not mid-report")
+        listener.pump(ring, KeywordSetName.IDLE)
+        val before = engine.prepared
+        listener.pump(ring, KeywordSetName.RECORDING)
+        assertEquals(listOf(pole, tx), listener.assetKeywords)
+        val rec = engine.prepared.single { it.name == "recording" }
+        assertEquals(PilotKeywordSets.tuned().single { it.name == "recording" }.keywords + listOf(pole, tx), rec.keywords)
+        assertEquals(before.filter { it.name != "recording" }, engine.prepared.filter { it.name != "recording" })
+        // The same list again: no re-prepare.
+        val prepared = engine.prepared
+        listener.listenForAssets(listOf(pole, tx))
+        listener.pump(ring, KeywordSetName.IDLE); listener.pump(ring, KeywordSetName.RECORDING)
+        assertTrue(prepared === engine.prepared)
+    }
+
+    @Test fun `assets the engine can't spell are left out`() {
+        val engine = object : WakeWordEngine by RecordingEngine() {
+            override fun canSpell(k: fieldvoice.wakeword.api.Keyword) = k.id != "asset.tx404"
+        }
+        val l = RingListener(GatedSpotter(engine, QuietVad(), GateConfig(enabled = false)))
+        l.listenForAssets(listOfNotNull(VoiceCommandKeywords.asset("4417", "pole"), VoiceCommandKeywords.asset("TX404", "transformer")))
+        l.pump(ring, KeywordSetName.RECORDING)
+        assertEquals(listOf("asset.4417"), l.assetKeywords.map { it.id })
     }
 
     @Test fun `refuses keyword sets that miss a listened set`() {

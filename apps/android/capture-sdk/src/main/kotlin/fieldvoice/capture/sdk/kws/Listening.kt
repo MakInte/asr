@@ -3,6 +3,7 @@ package fieldvoice.capture.sdk.kws
 import fieldvoice.capture.sdk.state.KeywordSetName
 import fieldvoice.core.audio.PcmRing
 import fieldvoice.core.model.session.SessionManifest
+import fieldvoice.wakeword.api.Keyword
 import fieldvoice.wakeword.api.GatedSpotter
 import fieldvoice.wakeword.api.ListenEvent
 import fieldvoice.wakeword.api.ListenTuning
@@ -54,14 +55,22 @@ class LazyListener(
     override val modelId: String,
     private val build: () -> KeywordListener,
 ) : KeywordListener {
-    private var delegate: KeywordListener? = null
+    @Volatile private var delegate: KeywordListener? = null
     private var closed = false
+
+    /** The last asset list, kept for a delegate not yet built (T8.5). */
+    @Volatile private var assets: List<Keyword>? = null
 
     override fun pump(ring: PcmRing, set: KeywordSetName): List<ListenEvent> {
         check(!closed) { "listener closed" }
         if (set == KeywordSetName.NONE && delegate == null) return emptyList()
-        val d = delegate ?: build().also { delegate = it }
+        val d = delegate ?: build().also { b -> delegate = b; assets?.let(b::listenForAssets) }
         return d.pump(ring, set)
+    }
+
+    override fun listenForAssets(keywords: List<Keyword>) {
+        assets = keywords
+        delegate?.listenForAssets(keywords)
     }
 
     override fun close() {
