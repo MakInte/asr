@@ -176,6 +176,15 @@ class UrgentHint(Event):
     keyword_id: str | None = None
 
 
+class VoiceCommand(Event):
+    """Rscribe T8.5: a voice command the phone heard; an asset's is the phone's hint of what the report is about."""
+    type: Literal["voice_command"]
+    command: Literal["mark_in_progress", "mark_fixed", "etr", "take_photo", "road_blocked", "flooding", "asset"]
+    context: Literal["review", "recording", "closing", "idle"]
+    keyword_id: str | None = None
+    value: Annotated[str, Field(max_length=40)] | None = None
+
+
 class _LocationFields(_Open):
     lat: Annotated[float, Field(ge=-90, le=90)]
     lon: Annotated[float, Field(ge=-180, le=180)]
@@ -293,7 +302,7 @@ EVENT_TYPES: dict[str, type[Event]] = {
     cls.model_fields["type"].annotation.__args__[0]: cls  # type: ignore[union-attr]
     for cls in (
         SessionStart, ClockAnchor, AudioEpoch, AudioAnchor, Wake, Button, EndCandidate, EndRejected, End,
-        Continue, Cancel, Vad, Command, UrgentHint, Location, Heading, Activity, RouteChange, Gap, MicState,
+        Continue, Cancel, Vad, Command, UrgentHint, VoiceCommand, Location, Heading, Activity, RouteChange, Gap, MicState,
         State, Chunk, Battery, Network, Thermal, ClockChange, Error,
     )
 }

@@ -155,6 +155,17 @@ sealed interface EventBody {
         override val wireType get() = "urgent_hint"
     }
 
+    /**
+     * A voice command the phone heard (Rscribe T8.5): [command] with its [value] (an ETR's minutes, an asset's
+     * id, an alert's type). One that ends the opening report (mark in progress, mark fixed, ETR) goes in the
+     * shift log; take photo, an alert and an asset go in the report's own log, where the server reads an asset
+     * as the phone's hint of what the report is about.
+     */
+    @Serializable data class VoiceCommand(
+        val command: VoiceCommandName, val context: CommandContext,
+        val keywordId: String? = null, val value: String? = null,
+    ) : EventBody { override val wireType get() = "voice_command" }
+
     @Serializable data class Location(
         val lat: Double, val lon: Double, val provider: LocationProvider,
         val accM: Double? = null, val altM: Double? = null, val vAccM: Double? = null,
@@ -229,6 +240,7 @@ sealed interface EventBody {
             "vad" to Vad.serializer(),
             "command" to Command.serializer(),
             "urgent_hint" to UrgentHint.serializer(),
+            "voice_command" to VoiceCommand.serializer(),
             "location" to Location.serializer(),
             "heading" to Heading.serializer(),
             "activity" to Activity.serializer(),
@@ -291,6 +303,11 @@ sealed interface EventBody {
     @SerialName("later") LATER, @SerialName("details") DETAILS, @SerialName("continue") CONTINUE, @SerialName("pause") PAUSE,
 }
 @Serializable enum class CommandContext { @SerialName("review") REVIEW, @SerialName("recording") RECORDING, @SerialName("closing") CLOSING, @SerialName("idle") IDLE }
+@Serializable enum class VoiceCommandName {
+    @SerialName("mark_in_progress") MARK_IN_PROGRESS, @SerialName("mark_fixed") MARK_FIXED, @SerialName("etr") ETR,
+    @SerialName("take_photo") TAKE_PHOTO, @SerialName("road_blocked") ROAD_BLOCKED, @SerialName("flooding") FLOODING,
+    @SerialName("asset") ASSET,
+}
 @Serializable enum class UrgentVia { @SerialName("keyword") KEYWORD, @SerialName("button") BUTTON, @SerialName("report_type") REPORT_TYPE }
 @Serializable enum class LocationProvider { @SerialName("fused") FUSED, @SerialName("gps") GPS, @SerialName("network") NETWORK, @SerialName("unknown") UNKNOWN }
 @Serializable enum class LocationMode { @SerialName("idle") IDLE, @SerialName("recording") RECORDING }

@@ -23,6 +23,7 @@ object EventSamples {
         Vad(true, 0, 500, 1_200),
         Command(CommandRole.CONFIRM, "cmd.confirm", CommandContext.REVIEW, 0.9, "location", "rpt_1"),
         UrgentHint(UrgentVia.KEYWORD, "urgent.hazard"),
+        VoiceCommand(VoiceCommandName.ASSET, CommandContext.RECORDING, "asset.p4417", "P4417"),
         Location(39.74, -104.99, LocationProvider.FUSED, 3.5, 1_600.0, 2.0, 12.0, 0.5, 359.9, 4.0,
             1_765_390_000_000, 12_345.6, false, false, LocationMode.RECORDING),
         Heading(270.0, HeadingSource.ROTATION_VECTOR, 3, 7.5, 277.5, -10.0, 2.0),

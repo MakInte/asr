@@ -212,6 +212,18 @@
       "if": {
         "properties": {
           "type": {
+            "const": "voice_command"
+          }
+        }
+      },
+      "then": {
+        "$ref": "#/$defs/voice_command"
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "type": {
             "const": "location"
           }
         }
@@ -802,6 +814,42 @@
         },
         "keyword_id": {
           "type": "string"
+        }
+      }
+    },
+    "voice_command": {
+      "type": "object",
+      "description": "Rscribe T8.5: a voice command the phone heard. Mark in progress, mark fixed and ETR end the report the wake phrase opened and are logged on the shift; take photo, an alert and an asset are logged in the report. value: an ETR's minutes, an asset's normalized id, an alert's type.",
+      "required": [
+        "command",
+        "context"
+      ],
+      "properties": {
+        "command": {
+          "enum": [
+            "mark_in_progress",
+            "mark_fixed",
+            "etr",
+            "take_photo",
+            "road_blocked",
+            "flooding",
+            "asset"
+          ]
+        },
+        "context": {
+          "enum": [
+            "review",
+            "recording",
+            "closing",
+            "idle"
+          ]
+        },
+        "keyword_id": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 40
         }
       }
     },
