@@ -469,9 +469,13 @@ New `recommend.py`, perm `recommend.read`.
 - They also create a **suggested** `duplicate` link (T7.21) to the nearby open fault.
 
 Add a test for it.
+- **Done 2026-12-23**, after T7.21 because it needs the link table (commits 37f96db, fba50d0). Tests: a pipeline case in `test_pipeline`, the matching rules in `test_links`. Where the build differs from the text above:
+  - Every fault filed with a report (the pipeline's safety fault, the fast path, a confirmed hazard report) gets the check, in `faults.file_flag`. A person filing by hand already got the 409 and chose `confirm_new`, so theirs doesn't.
+  - The match is the nearest open fault within `duplicate_distance_ft` of the same hazard type, or of any type while either is `unclassified_hazard`. The fast path's fault is checked again when it is classified or moved to the confirmed pin.
+  - Score: 1.0 on the spot down to 0.5 at the org's distance, ×0.8 when a type isn't known yet. Reasons: the distance, the type match, how far apart in time.
 
 ### T7.21 Links and groups — M
-- **Migration 0041:**
+- **Migration 0041** (built as 0044):
   - `app.fault_group`: id, primary_flag_id, state `auto|confirmed`, confirmed_by, at;
   - `app.fault_link`: a, b, kind `duplicate|related`, state `suggested|confirmed|rejected`, score, reasons jsonb, by, at, unique (a, b, kind).
 - **Rules,** following Oracle NMS ([grouping](https://docs.oracle.com/en/industries/energy-water/network-management-system/2502/nms-users-guide/NMS_USER_25025/03_WT_EventMgmt.04.27.html)):
@@ -485,6 +489,15 @@ Add a test for it.
   - `POST /fault-links/{id}/confirm|reject`;
   - `POST /fault-groups/{id}/split`.
 - Evidence packs include group members. KPIs count a group once.
+- **Done 2026-12-23** (commits 332a7bc…e8a6bdf). Tests: api `test_links` 8, an evidence-pack case, RLS seed rows; schemas 111. Where the build differs from the text above:
+  - **Paths** follow the existing names: `GET /hazard-flags/{fid}/links`, `GET /fault-links/{link_id}`, `POST /fault-links`, `POST /fault-links/{link_id}/confirm|reject`, `GET /fault-groups/{group_id}`, `POST /fault-groups/{group_id}/split`. New permission `fault.link` (field roles and dispatch); reads follow fault visibility.
+  - **Every fault in a group has `hazard_flag.group_id`, the primary too.** Setting it doesn't bump the fault's version. A group made or joined by a person is `confirmed`. `auto` is in the schema for T7.22, but nothing makes one yet: the system only suggests.
+  - **Merging:** when one fault is in a group, the other joins it. Otherwise the earlier-filed fault is the primary, unless only the later one can be (e.g. the earlier one is verified). Two faults in different groups are refused (409 `different_groups`), and so is a fault that leads a group with members (409 `group_primary`). A link made by hand is confirmed at once.
+  - **`POST /hazard-flags/{fid}/transitions` with `to: duplicate` now does the same:** it records a confirmed link and joins the group, and `duplicate_of` becomes the group's primary.
+  - **Split** puts each member back to the status before its duplicate move, as a revision, and rejects its duplicate links so they aren't suggested again. A group left with no members is dissolved (`dissolved_at`), never deleted.
+  - **Rejecting** a confirmed related link undoes it. A confirmed duplicate link is undone by splitting (409 `link_merged`). A rejected link can still be confirmed later.
+  - **Evidence packs** add the faults grouped with the work order's (`faults/`) and `groups/<grp>.json` with the links. KPIs and summaries already leave out `duplicate` faults, so a group counts once.
+  - **Feed:** `link_suggested` ("Possible duplicate: wire down fault 25 ft from a wire down fault"), with refs `flag_id` (the newer), `other_flag_id` and `link_id`.
 
 ### T7.22 Link suggestion job — M
 `fv:link` runs after extract and suggests candidates in stages:
