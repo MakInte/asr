@@ -110,7 +110,7 @@ copied from the install media into `FV_MODELS_DIR` (default `/srv/birdseye/model
     models/stt/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/   encoder, decoder, joiner .onnx + tokens.txt
     models/llm/Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gguf          Qwen/Qwen3-8B-GGUF (Apache-2.0, ungated)
 
-set `FV_PIPELINE=true` and start with `--profile ai`. `stt-worker` runs the `stt` and `extract` queues
+set `FV_GPU_METRICS=true` and start with `--profile ai` (`FV_PIPELINE` is on by default in the appliance). `stt-worker` runs the `stt` and `extract` queues
 (sherpa-onnx in process); `ai` serves the GGUF file with llama.cpp's `llama-server` (CUDA image, pinned by
 digest) on an internal-only network, with `--offline` and no web UI. Nothing is downloaded at runtime. Another
 file: `FV_LLM_GGUF` (path under `models/llm/`) and `FV_LLM_MODEL` (the name it answers to). Without `ai`,

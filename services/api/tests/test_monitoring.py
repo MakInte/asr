@@ -71,7 +71,7 @@ def test_prometheus_scrapes_the_exporters_and_loads_the_alerts():
     assert targets["ops"] == ["ops-exporter:9188"] and targets["api"] == ["otel:8889"]
     assert jobs["gpu"]["file_sd_configs"] == [{"files": ["/prometheus/targets/gpu.json"]}]
     assert SERVICES["prometheus"]["entrypoint"] == ["/fieldvoice/prometheus.sh"]
-    assert SERVICES["prometheus"]["environment"]["FV_GPU_METRICS"] == "${FV_GPU_METRICS:-${FV_PIPELINE:-false}}"
+    assert SERVICES["prometheus"]["environment"]["FV_GPU_METRICS"] == "${FV_GPU_METRICS:-false}"
     assert (MON / "prometheus.sh").stat().st_mode & 0o111
     assert SERVICES["ops-exporter"]["command"][-2:] == ["--port", "9188"]
     assert prom["rule_files"] == ["/etc/prometheus/alerts.yml"]

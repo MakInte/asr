@@ -49,7 +49,9 @@ x-api: &api
     FV_UNWRAP_URL: http://unwrap:8100
     FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
     FV_OTEL_ENDPOINT: http://otel:4318
-    FV_PIPELINE: ${FV_PIPELINE:-false}
+    # On by default (Rscribe T7.5): a finished session is queued for speech to text even before the models
+    # are in; the jobs run once a worker with the ai or ai-mac profile starts. Stub results are development only.
+    FV_PIPELINE: ${FV_PIPELINE:-true}
     FV_TSA_KEY_FILE: ${FV_TSA_KEY_FILE:-}
     FV_TSA_CERT_FILE: ${FV_TSA_CERT_FILE:-}
     FV_SMTP_HOST: ${FV_SMTP_HOST:-}
@@ -322,7 +324,7 @@ services:
     command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
               "--storage.tsdb.retention.time=${FV_METRICS_RETENTION:-30d}"]
     environment:
-      FV_GPU_METRICS: ${FV_GPU_METRICS:-${FV_PIPELINE:-false}}
+      FV_GPU_METRICS: ${FV_GPU_METRICS:-false}
     volumes:
       - ./monitoring/prometheus.sh:/fieldvoice/prometheus.sh:ro
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro

@@ -21,7 +21,7 @@ Prometheus, Loki and Grafana run on the appliance itself. Alerts go out by mail 
 | `FV_OPS_ALLOW` | `private_ranges` | addresses allowed to open `/grafana/`, space-separated CIDRs. Narrow it to the operations subnet |
 | `FV_GRAFANA_ADMIN_PASSWORD` | generated | Grafana user `admin`. `birdseye install` writes it; `birdseye upgrade` adds it to an older install |
 | `FV_METRICS_RETENTION` | `30d` | how long Prometheus keeps metrics |
-| `FV_GPU_METRICS` | `FV_PIPELINE` | `true` when the appliance runs with `--profile ai`. Prometheus scrapes `dcgm` only then; otherwise each scrape would send the name `dcgm` to the site's DNS server |
+| `FV_GPU_METRICS` | `false` | `true` when the appliance runs with `--profile ai`. Prometheus scrapes `dcgm` only then; otherwise each scrape would send the name `dcgm` to the site's DNS server |
 
 ## Alerts
 
