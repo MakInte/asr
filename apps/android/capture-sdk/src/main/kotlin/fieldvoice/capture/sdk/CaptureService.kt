@@ -12,6 +12,9 @@ import androidx.core.app.ServiceCompat
 import fieldvoice.capture.sdk.bench.AudioProgress
 import fieldvoice.capture.sdk.bench.BenchRunner
 import fieldvoice.capture.sdk.feedback.AndroidFeedback
+import fieldvoice.capture.sdk.runtime.SpeechOut
+import fieldvoice.capture.sdk.speech.SpeechMessage
+import fieldvoice.capture.sdk.speech.SpeechScheduler
 import fieldvoice.capture.sdk.kws.LazyListener
 import fieldvoice.capture.sdk.kws.Listening
 import fieldvoice.capture.sdk.review.AndroidReviewHost
@@ -28,6 +31,7 @@ import fieldvoice.capture.sdk.state.CaptureParams
 import fieldvoice.capture.sdk.state.CaptureReducer
 import fieldvoice.capture.sdk.state.CaptureState
 import fieldvoice.capture.sdk.state.Effect
+import fieldvoice.capture.sdk.state.HapticPattern
 import fieldvoice.capture.sdk.stt.DraftStt
 import fieldvoice.capture.sdk.stt.DraftTranscriber
 import fieldvoice.core.audio.AudioCapture
@@ -194,14 +198,14 @@ class CaptureService : Service(), CaptureHost {
                 runBlocking { rt.faults.nearby(lat, lon) }.faults.filter { it.status.open }
                     .map { WatchedFault(it.id, it.lat, it.lon, FaultCatalog.label(it.hazardType)) }
             },
-            cue = { feedback.cue(it) },
+            cue = ::watcherCue,
             verbose = { CaptureSdk.verboseFeedback },
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
         )
         // T6.15: alerts from other crews, fetched when the server says they changed; same thread as T6.14.
         val crewWatcher = CrewAlertWatcher(
             load = { lat, lon -> runBlocking { rt.crewAlerts.nearby(lat, lon) }.alerts },
-            cue = { feedback.cue(it) },
+            cue = ::watcherCue,
             verbose = { CaptureSdk.verboseFeedback },
             mine = rt.crewAlerts::reportedHere,
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
@@ -210,14 +214,14 @@ class CaptureService : Service(), CaptureHost {
         val etrWatcher = EtrWatcher(
             refresh = { runBlocking { rt.workOrders.mine() } },
             timers = { runBlocking { rt.workOrders.timers() } },
-            cue = { feedback.cue(it) },
+            cue = ::watcherCue,
             verbose = { CaptureSdk.verboseFeedback },
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
         )
         // T6.35: the day's briefing, said once at the first trail point (or without one, after a wait).
         val briefingWatcher = BriefingWatcher(
             load = { lat, lon -> runBlocking { rt.briefing.today(lat, lon) } },
-            cue = { feedback.cue(it) },
+            cue = ::watcherCue,
             verbose = { CaptureSdk.verboseFeedback },
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
         )
@@ -278,6 +282,9 @@ class CaptureService : Service(), CaptureHost {
             },
             review = review,
             freeBytes = { EnvironmentReceivers.freeBytes(rt.store.baseDir) },
+            speech = SpeechScheduler(),
+            speechOut = speechOut(rt.config.telemetry),
+            verbose = { CaptureSdk.verboseFeedback },
         )
         environment = EnvironmentReceivers(this, executor, ::post).also { it.start() }
         if (review != null) watchVoiceQueue(rt)
@@ -407,6 +414,32 @@ class CaptureService : Service(), CaptureHost {
             .onEach { list -> post { it.offerReviews(list) } }
             .catch { t -> rt.config.telemetry.error("review_queue_failed", t) }
             .launchIn(scope)
+    }
+
+    /**
+     * The watchers' cues (T6.14, T6.15, T6.19, T6.35): earcons play at once (a tone is fine during a
+     * report); their lines go through the speech scheduler (Rscribe T7.8), which says them when the channel
+     * is free, so none is spoken over a recording.
+     */
+    private fun watcherCue(e: Effect) {
+        if (e is Effect.Speak) post { it.offerSpeech(SpeechScheduler.forWatcher(e.key, e.args)) } else feedback.cue(e)
+    }
+
+    private fun speechOut(telemetry: fieldvoice.core.telemetry.Telemetry) = object : SpeechOut {
+        override fun say(id: Long, message: SpeechMessage) {
+            telemetry.event("speech_said", mapOf("key" to message.key, "priority" to message.priority.name.lowercase()))
+            feedback.sayMessage(id, message.key, message.args, object : AndroidFeedback.LineListener {
+                override fun progress(charOffset: Int) = Unit
+                override fun done() = post { it.speechDone(id) }
+                override fun failed(reason: String) = post { it.speechFailed(id, reason) }
+            })
+        }
+
+        // The watcher's earcon already played when the alert came in; a buzz says it is still waiting.
+        override fun tone(message: SpeechMessage) = feedback.cue(Effect.Haptic(HapticPattern.TWO))
+
+        override fun dropped(message: SpeechMessage, reason: String) =
+            telemetry.event("speech_dropped", mapOf("key" to message.key, "reason" to reason))
     }
 
     /** Runs [block] on the capture thread. */

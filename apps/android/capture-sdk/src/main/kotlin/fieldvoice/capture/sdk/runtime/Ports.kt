@@ -1,5 +1,6 @@
 package fieldvoice.capture.sdk.runtime
 
+import fieldvoice.capture.sdk.speech.SpeechMessage
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.Effect
 import fieldvoice.context.sensors.trail.LocationTrail
@@ -41,6 +42,22 @@ interface CaptureHost {
      * The service re-posts a compact one once, then leaves it and shows the home banner (08 §2.5 E13).
      */
     fun notificationDismissed() {}
+}
+
+/** Plays the [fieldvoice.capture.sdk.speech.SpeechScheduler]'s lines (Rscribe T7.8). Called on the capture thread. */
+interface SpeechOut {
+    /** Say [message]; report its end to `CaptureController.speechDone` / `speechFailed` with [id]. */
+    fun say(id: Long, message: SpeechMessage)
+    /** An urgent line waits for the recording to end: tell the scouter without sound in the evidence. */
+    fun tone(message: SpeechMessage)
+    /** Not said, and why (`expired`, `quiet_mode`, …): for the log. */
+    fun dropped(message: SpeechMessage, reason: String)
+
+    object None : SpeechOut {
+        override fun say(id: Long, message: SpeechMessage) {}
+        override fun tone(message: SpeechMessage) {}
+        override fun dropped(message: SpeechMessage, reason: String) {}
+    }
 }
 
 /** Audio signals raised since the last call (the capture thread's tap must never block). */

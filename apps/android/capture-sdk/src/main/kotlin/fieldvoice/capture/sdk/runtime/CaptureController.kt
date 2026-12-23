@@ -6,6 +6,10 @@ import fieldvoice.capture.sdk.kws.KeywordListener
 import fieldvoice.capture.sdk.kws.toCaptureEvent
 import fieldvoice.capture.sdk.review.ReviewCandidate
 import fieldvoice.capture.sdk.review.ReviewCoordinator
+import fieldvoice.capture.sdk.speech.BusyReason
+import fieldvoice.capture.sdk.speech.SpeechAction
+import fieldvoice.capture.sdk.speech.SpeechMessage
+import fieldvoice.capture.sdk.speech.SpeechScheduler
 import fieldvoice.capture.sdk.session.ChunkAudioFinalizer
 import fieldvoice.capture.sdk.session.LocationTrailSlices
 import fieldvoice.capture.sdk.session.PartRelease
@@ -145,6 +149,11 @@ class CaptureController(
     /** Free bytes on the volume that holds the Session packages; null when unknown. */
     private val freeBytes: () -> Long? = { null },
     private val storageEveryNs: Long = 5 * MonoNanos.PER_SECOND,
+    /** The phone's own lines (Rscribe T7.8): alerts, reminders, the briefing; null = none spoken. */
+    private val speech: SpeechScheduler? = null,
+    private val speechOut: SpeechOut = SpeechOut.None,
+    /** 04 §1.2 verbose mode: quiet mode drops the scheduler's `verboseOnly` lines. */
+    private val verbose: () -> Boolean = { true },
 ) {
     private var listener: KeywordListener? = listener
 
@@ -335,9 +344,48 @@ class CaptureController(
             if (now - lastHeartbeat >= heartbeatEveryNs) heartbeat(now)
         }
         dispatch(CaptureEvent.Tick(clock.mono(), capture.ring.writePos()))
+        // T7.8: messages first (an urgent one may cut in ahead of a review); review starts only when none plays.
+        speech?.let { sp ->
+            val t = sp.tick(clock.mono(), _model.value, verbose(), review?.busy == true)
+            if (t.preemptReview) review?.yieldTo(clock.mono())
+            speak(t.actions)
+        }
         review?.let {
             it.at(capture.ring.writePos())
-            it.tick(clock.mono(), _model.value)
+            it.tick(clock.mono(), _model.value, otherSpeech = speech?.speaking == true)
+        }
+    }
+
+    // ---- the phone's own lines (Rscribe T7.8) ----------------------------------------------------
+
+    /** Queue a line; it is said on a later [tick] when the channel is free. */
+    fun offerSpeech(message: SpeechMessage) {
+        speech?.let { speak(it.offer(clock.mono(), message)) }
+    }
+
+    /** Drop the waiting lines tagged [tag]. */
+    fun withdrawSpeech(tag: String) {
+        speech?.let { speak(it.withdraw(tag)) }
+    }
+
+    fun speechDone(id: Long) {
+        speech?.done(id)
+    }
+
+    fun speechFailed(id: Long, reason: String) {
+        speech?.let { speak(it.failed(id, reason)) }
+    }
+
+    /** Why the phone can't talk now (empty: free); the busy status for dispatch (T7.12). */
+    fun speechBusy(): Set<BusyReason> =
+        speech?.busy(clock.mono(), _model.value, review?.busy == true)
+            ?: fieldvoice.capture.sdk.speech.SpeechGate.busy(clock.mono(), _model.value, 2_000)
+
+    private fun speak(actions: List<SpeechAction>) = actions.forEach { a ->
+        when (a) {
+            is SpeechAction.Say -> speechOut.say(a.id, a.message)
+            is SpeechAction.Tone -> speechOut.tone(a.message)
+            is SpeechAction.Dropped -> speechOut.dropped(a.message, a.reason)
         }
     }
 
@@ -378,6 +426,7 @@ class CaptureController(
                 is Effect.OpenShift -> openShift(e)
                 is Effect.CloseShift -> {
                     review?.stop(clock.mono())
+                    speech?.let { speak(it.clear()) }
                     closeShift(e)
                 }
                 // The service entered the foreground in onStartCommand, before this thread ran (F11).

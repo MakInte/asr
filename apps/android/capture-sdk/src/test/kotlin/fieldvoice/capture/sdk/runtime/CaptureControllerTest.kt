@@ -1,5 +1,8 @@
 package fieldvoice.capture.sdk.runtime
 
+import fieldvoice.capture.sdk.speech.BusyReason
+import fieldvoice.capture.sdk.speech.SpeechMessage
+import fieldvoice.capture.sdk.speech.SpeechScheduler
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.networknt.schema.JsonSchema
 import com.networknt.schema.JsonSchemaFactory
@@ -156,6 +159,7 @@ class CaptureControllerTest {
     private fun controller(
         capture: AudioCapture, fixtureForSignals: FixtureAudioCapture, params: CaptureParams = CaptureParams(),
         index: SessionIndex = SessionIndex.None, uploads: UploadScheduler = UploadScheduler.None,
+        speech: SpeechScheduler? = null,
     ): CaptureController {
         cap = capture
         var drained = 0
@@ -172,7 +176,16 @@ class CaptureControllerTest {
             flacBackend = { JvmFlacEncoder() }, zoneId = { "America/Chicago" },
             onSealed = { id, r -> sealed[id] = r },
             index = index, uploads = uploads,
+            speech = speech, speechOut = speechLog,
         )
+    }
+
+    /** What the speech scheduler asked the player to do (T7.8). */
+    private val speechCalls = mutableListOf<String>()
+    private val speechLog = object : SpeechOut {
+        override fun say(id: Long, message: SpeechMessage) { speechCalls += "say:${message.key}#$id" }
+        override fun tone(message: SpeechMessage) { speechCalls += "tone:${message.key}" }
+        override fun dropped(message: SpeechMessage, reason: String) { speechCalls += "dropped:${message.key}:$reason" }
     }
 
     private fun rig(
@@ -614,6 +627,31 @@ class CaptureControllerTest {
         assertTrue(assertIs<CaptureState.Recording>(c.state).urgentHint)
         c.stopRecording(Trigger.APP_BUTTON)
         assertEquals(true, assertValidPackage(store.dir(rec.session).root).urgentHint, "the sealer reads the hint from the events")
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `a crew alert that comes in during a report is said after it, never over it (T7_8)`() {
+        fixture = FixtureAudioCapture(clock, TestAudio.sine(30_000, hz = 300.0), emptyList())
+        val c = controller(fixture, fixture, speech = SpeechScheduler())
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(3_000)
+        c.recordNow(Trigger.APP_BUTTON)
+        c.offerSpeech(SpeechScheduler.forWatcher("crew_alert", mapOf("line" to "road blocked")))
+        c.offerSpeech(SpeechScheduler.forWatcher("fault_ahead", mapOf("line" to "Downed wire, about 500 feet ahead")))
+        c.play(2_000)
+        assertEquals(listOf("tone:fault_ahead"), speechCalls, "an urgent line only buzzes during a report")
+        assertTrue(BusyReason.RECORDING in c.speechBusy())
+        c.stopRecording(Trigger.APP_BUTTON)
+        c.play(200)
+        assertEquals("say:fault_ahead#1", speechCalls.last(), "urgent: right after the report, no 2 s wait")
+        c.speechDone(1)
+        c.play(1_000)
+        assertEquals(2, speechCalls.size, "the crew alert waits 2 s after the report")
+        c.play(1_400)
+        assertEquals("say:crew_alert#2", speechCalls.last())
+        c.speechFailed(2, "focus_denied")
+        assertEquals("dropped:crew_alert:failed:focus_denied", speechCalls.last())
+        assertTrue(c.speechBusy().isEmpty())
         c.stopShift(Trigger.APP_BUTTON)
     }
 
