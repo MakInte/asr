@@ -262,6 +262,8 @@ async def extract(org_id: str, session_id: str) -> None:
             if await classify(conn, session, ids[0], ex.fields.get("hazard"), ex.severity) is None \
                     and ex.safety and fix is not None:
                 await file_safety_fault(conn, session, ex, ids[0], fix)
+            if checked == "verified" and bundle["reports"][0]["auto_accept_eligible"]:
+                await accept_checked(conn, session, ids[0])
         await _run(conn, org, sid, "extract", engine, started, tr["audio_ms"])
         await emit(conn, org, "device", "session_result", user_id=session["user_id"], device_id=session["device_id"],
                    high=True)
@@ -341,6 +343,26 @@ async def reextract(org_id: str, session_id: str, actor: str, cause: str) -> Non
         await _run(conn, org, sid, "extract", f"{engine} (rerun)", started, None)
         await emit(conn, org, "device", "report", user_id=session["user_id"], device_id=session["device_id"])
         await emit(conn, org, "dashboard", "report")
+
+
+async def accept_checked(conn, session: dict, report_id) -> None:
+    """Rscribe T7.8 (the plan's "Confirm is optional" after T7.6): the scouter checked the words and the
+    checks flagged nothing, so the report is accepted now, as the phone's implicit confirm would after its
+    undo window, and is not read back again. Recorded as the scouter's confirmation (`channel` =
+    `transcript_check`); a confirmed hazard files its fault. It stays open to revision and to an explicit
+    Confirm. Urgent and flagged reports are never eligible: they still need the scouter's Confirm."""
+    from .. import faults
+    from ..reports import save
+
+    row = await (await conn.execute("SELECT * FROM app.report WHERE id = %s FOR UPDATE", (report_id,))).fetchone()
+    if row is None or row["review_state"] != "machine_draft":
+        return
+    p = Principal(session["org_id"], session["user_id"], ("field_worker",), frozenset(), "")
+    key = f"checked:{session['id']}"[:64]
+    new, _ = await save(conn, p, row, kind="confirmation", raw={"action": "confirm", "channel": "transcript_check"},
+                        digest=hashlib.sha256(key.encode()).digest(), key=key, before=render(row),
+                        review_state="auto_accepted")
+    await faults.flag_from_report(conn, p, new, "")
 
 
 async def person_set(conn, report_id: str) -> set[str]:

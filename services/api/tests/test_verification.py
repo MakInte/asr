@@ -146,6 +146,33 @@ def test_a_check_with_edits_is_what_extraction_reads(pclient, pg, store, org_p, 
     assert any(m.get("code") == "XARM8" for m in rep["fields"].get("materials") or []), rep["fields"]
 
 
+def test_a_checked_report_with_nothing_flagged_needs_no_confirm(pclient, pg, store, org_p, superuser):  # noqa: F811
+    c = Caller(pclient, org="P")
+    sid = transcribed(c, pg, store, org_p)
+    assert submit(c, sid, HEARD).status_code == 202
+    extract(pg, store, org_p, sid)
+    (rep,) = result(c, sid)["reports"]
+    assert (rep["review_state"], rep["transcript_verification"]) == ("auto_accepted", "verified")
+    (kind, actor, request) = superuser.execute(
+        "SELECT kind, actor, request FROM app.report_revision WHERE report_id = %s ORDER BY version DESC LIMIT 1",
+        (rep["id"],)).fetchone()
+    assert (kind, actor, request["channel"]) == ("confirmation", user_id(superuser, sid), "transcript_check")
+    # Still the scouter's to confirm or change on the review screen.
+    r = c.client.post(f"/api/v1/reports/{rep['id']}/confirmations", headers={**c.read, "If-Match": f'"{rep["version"]}"'},
+                      json={"action": "confirm", "channel": "screen"})
+    assert r.status_code == 200 and r.json()["review_state"] == "confirmed", r.text
+
+
+def test_a_checked_report_the_checks_flag_still_needs_the_scouters_confirm(pclient, pg, store, org_p):  # noqa: F811
+    c = Caller(pclient, org="P")
+    heard = "pole p one zero zero seven is leaning"   # no P-1007 in the register
+    sid = transcribed(c, pg, store, org_p, heard=heard)
+    assert submit(c, sid, heard).status_code == 202
+    extract(pg, store, org_p, sid)
+    (rep,) = result(c, sid)["reports"]
+    assert (rep["review_state"], rep["auto_accept_eligible"]) == ("pending_review", False)
+
+
 def test_stray_spaces_in_what_was_heard_dont_make_a_clean_check_a_mismatch(pclient, pg, store, org_p):  # noqa: F811
     c = Caller(pclient, org="P")
     sid = transcribed(c, pg, store, org_p, heard="pole  p one zero zero one is leaning ")

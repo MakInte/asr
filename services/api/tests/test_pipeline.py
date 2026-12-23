@@ -130,7 +130,7 @@ def test_finishing_a_session_queues_speech_to_text(pclient, pg, superuser):
     superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE args->>'session_id' = %s", (sid,))
 
 
-def test_a_clean_report_is_extracted_verified_and_ready_for_a_quick_review(pclient, pg, store, org_p, superuser):
+def test_a_clean_checked_report_is_extracted_verified_and_accepted(pclient, pg, store, org_p, superuser):
     c = Caller(pclient, org="P")
     sid = finished_session(c, audio())
     said = ("Pole P one zero zero one is leaning toward the road. We need two crossarms and three insulators. "
@@ -147,8 +147,9 @@ def test_a_clean_report_is_extracted_verified_and_ready_for_a_quick_review(pclie
     assert (f["hazard"], f["asset_type"], f["asset_id"], f["customers_out"]) == ("leaning_pole", "pole", "P-1001", 120)
     assert f["asset_ref"].startswith("ast_") and f["verification"] == {"ok": True, "flags": []}
     assert [(m["code"], m["quantity"]) for m in f["materials"]] == [("XARM8", 2), ("INS-15", 3)]
+    # T7.8: the scouter checked the words and nothing is flagged, so it needs no Confirm.
     assert (rep["severity"], rep["urgent"], rep["review_state"], rep["auto_accept_eligible"]) == (
-        "medium", False, "machine_draft", True)
+        "medium", False, "auto_accepted", True)
     assert rep["review_policy"] == {"kind": "implicit", "undo_seconds": 5}
     assert rep["location"]["verdict"] == "pin"
     assert rep["spoken_summary"].startswith("Leaning pole at pole P-1001. Materials: 2 Crossarm, 8 ft")
