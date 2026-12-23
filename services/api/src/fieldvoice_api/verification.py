@@ -28,6 +28,7 @@ from .pipeline import accuracy
 from .pipeline.jobs import enqueue_reextract, start_extract
 from .problems import ApiError
 from .reports import IdemKey, parse, request_hash
+from .scouterstate import transcript_done
 from .sessions import ULID_RE, iso, load_session, read_json
 
 router = APIRouter(tags=["sessions"])
@@ -191,6 +192,7 @@ async def record_submission(conn, p: Principal, session, body: SubmitBody, diges
         await conn.execute("UPDATE app.session_result SET transcript = %s WHERE session_id = %s", (Jsonb(checked), sid))
         await enqueue_reextract(conn, p.org_id, sid, p.user_id, "verify")
     session = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
+    await transcript_done(conn, p.org_id, session["user_id"], sid, "verified")   # T7.11
     await audit.record(conn, p.org_id, str(p.user_id), "session.verified", sid,
                        {"mode": mode, "edits": len(body.word_edits), "errors": errors, "ref_words": ref_words,
                         "photos": len(body.photo_ids)}, request_id)

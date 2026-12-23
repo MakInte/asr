@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from . import audit
+from . import audit, scouterstate
 from .access import allows, permit
 from .db import Principal
 from .events import emit, emit_both
@@ -547,6 +547,12 @@ async def update_work_order(wo_id: WoId, request: Request, p: Principal = Depend
             await _assign_flags(conn, p, ids, sha)
         await audit.record(conn, p.org_id, str(p.user_id), "work_order.changed", wo_id, {"fields": sorted(changes)},
                            request.state.request_id)
+        # T7.11: the crew's scouters are on it, or free again (also the crew it was taken from)
+        old_crew = changes["crew_id"][0] if "crew_id" in changes else None
+        if "status" in changes or old_crew:
+            await scouterstate.work_order_moved(
+                conn, p.org_id, p.user_id, row["crew_id"] is not None and await _my_crew(conn, p) == row["crew_id"],
+                wo_id, row["status"], await _members(conn, row["crew_id"]), await _members(conn, old_crew))
         await _announce(conn, p.org_id, row["crew_id"], changes.get("crew_id", [None])[0])
         out = await wo_view(conn, row, history=True)
     return JSONResponse(out, headers={"ETag": etag(row["version"])})

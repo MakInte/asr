@@ -122,6 +122,9 @@ async def route_transcript(conn, session: dict, text: str, vocab: Vocabulary) ->
     await conn.execute("UPDATE app.session SET stage = 'verify' WHERE id = %s", (sid,))
     await jobqueue.enqueue(conn, "fv:verify_timeout", queue="ingest", at=due,
                            args={"org_id": str(org), "session_id": sid}, key=f"verify-timeout:{sid}")
+    from ..scouterstate import transcript_waiting
+
+    await transcript_waiting(conn, org, session["user_id"], sid)   # T7.11: an available scouter is now verifying
     await emit(conn, org, "device", "transcript_ready", user_id=session["user_id"], device_id=session["device_id"],
                high=True)
     return "verify"
@@ -221,6 +224,9 @@ async def verify_timeout(org_id: str, session_id: str) -> None:
         await conn.execute(
             "UPDATE app.session_verification SET mode = 'timeout', submitted_at = now() WHERE session_id = %s", (sid,))
         await start_extract(conn, org, sid)
+        from ..scouterstate import transcript_done
+
+        await transcript_done(conn, org, s["user_id"], sid, "verify_timed_out")
         await audit.record(conn, org, "system:pipeline", "session.verify_timed_out", sid,
                            {"due_at": v["due_at"].isoformat()}, "")
 
