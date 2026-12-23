@@ -1,11 +1,13 @@
 package fieldvoice.sync.map
 
+import fieldvoice.core.assets.AssetIds
 import fieldvoice.core.faults.FaultGeo
 import fieldvoice.core.map.Bounds
 import fieldvoice.core.map.OfflineStyle
 import fieldvoice.core.map.Pmtiles
 import fieldvoice.core.map.PmtilesInfo
 import fieldvoice.core.model.session.FieldVoiceJson
+import fieldvoice.core.voice.VoiceGrammar
 import fieldvoice.sync.api.ApiFailure
 import fieldvoice.sync.api.ApiResult
 import fieldvoice.sync.api.AssetPage
@@ -106,6 +108,9 @@ sealed interface OfflineMapSync {
 
 /** A register asset near the scouter ([OfflineMapRepository.assetsNear]): its register id and type. */
 data class NearAsset(val id: String, val type: String, val distanceM: Double)
+
+/** An asset the map search found ([OfflineMapRepository.findAssets]); [distanceM] null without a position. */
+data class AssetMatch(val id: String, val type: String, val lat: Double, val lon: Double, val distanceM: Double?)
 
 /**
  * The offline territory map (Rscribe T8.3 = T6.39, T6.24 on the phone): the appliance's PMTiles basemap, the
@@ -298,6 +303,43 @@ class OfflineMapRepository(
             }
         }
         return near.sortedBy { it.distanceM }.take(limit)
+    }
+
+    /**
+     * Rscribe T8.5: the map's asset search. [query] is an id as written or said, with or without its type word:
+     * "P-4417", "pole 4417", "pole four four one seven", "4417". Exact ids first, then ids holding it (three
+     * characters or more), each nearest first when [lat]/[lon] are given; at most [limit]. Reads
+     * `assets.points.tsv` like [assetsNear]; empty before the first asset download. Blocking.
+     */
+    fun findAssets(query: String, lat: Double?, lon: Double?, limit: Int = 5): List<AssetMatch> {
+        val f = pointsFile.takeIf { it.isFile } ?: return emptyList()
+        val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val rest = (if (words.size > 1 && (words[0] in VoiceGrammar.ASSET_WORDS || words[0] == "asset")) words.drop(1) else words).joinToString(" ")
+        val keys = (AssetIds.candidates(rest) + AssetIds.normalize(rest)).filter { it.isNotEmpty() }.toSet()
+        if (keys.isEmpty()) return emptyList()
+        val partial = keys.filter { it.length >= 3 }
+        val exact = mutableListOf<AssetMatch>()
+        val holding = mutableListOf<AssetMatch>()
+        runCatching {
+            f.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val p = line.split('\t')
+                    if (p.size < 4) continue
+                    val norm = AssetIds.normalize(p[2])
+                    val into = when {
+                        norm in keys -> exact
+                        partial.any { norm.contains(it) } -> holding
+                        else -> continue
+                    }
+                    val aLat = p[0].toDoubleOrNull() ?: continue
+                    val aLon = p[1].toDoubleOrNull() ?: continue
+                    val d = if (lat != null && lon != null) FaultGeo.distanceM(lat, lon, aLat, aLon) else null
+                    into += AssetMatch(p[2], p[3], aLat, aLon, d)
+                }
+            }
+        }
+        val byDistance = compareBy<AssetMatch, Double?>(nullsLast()) { it.distanceM }
+        return (exact.sortedWith(byDistance) + holding.sortedWith(byDistance)).take(limit)
     }
 
     /** Streams every page into `assets.geojson.part` (and its points into `assets.points.tsv.part`), then swaps them in; a failure keeps the old files. */

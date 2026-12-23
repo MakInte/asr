@@ -20,14 +20,24 @@ import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.SdCardAlert
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +51,9 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fieldvoice.core.map.Bounds
+import fieldvoice.core.map.MapMarker
+import fieldvoice.core.voice.VoiceGrammar
+import fieldvoice.ui.review.distanceText
 import fieldvoice.core.map.OfflineStyle
 import fieldvoice.ui.components.BannerTone
 import fieldvoice.ui.components.FieldBanner
@@ -77,6 +90,21 @@ data class TerritoryMapUi(
     val zoneNames: List<String>,
     val attribution: String?,
     val markers: TerritoryMarkers,
+    /** Where the camera goes: an asset the search found (T8.5); null leaves it where the scouter put it. */
+    val focus: MapMarker? = null,
+)
+
+/** An asset the map search found (Rscribe T8.5); [distanceM] null without a position. */
+data class AssetHit(val id: String, val type: String, val lat: Double, val lon: Double, val distanceM: Double?)
+
+/**
+ * The map's asset search (Rscribe T8.5): "pole 4417" as written or said. [results] null before a search, empty
+ * when nothing on the phone's map matched it.
+ */
+data class AssetSearchUi(
+    val results: List<AssetHit>?,
+    val onSearch: (String) -> Unit,
+    val onPick: (AssetHit) -> Unit,
 )
 
 object TerritoryMapTags {
@@ -85,6 +113,9 @@ object TerritoryMapTags {
     const val ZONES = "territory_map_zones"
     const val REFRESH = "territory_map_refresh"
     const val PIN_HINT = "territory_map_pin_hint"
+    const val SEARCH = "territory_map_search"
+    const val SEARCH_GO = "territory_map_search_go"
+    const val SEARCH_NONE = "territory_map_search_none"
 }
 
 /**
@@ -94,6 +125,9 @@ object TerritoryMapTags {
  *
  * T8.4: with [onLongPress], pressing and holding the map drops a pin there (the app puts it in `ui.markers.pin`),
  * and [pinPanel] (what to report at the pin) shows under the map until the app clears it.
+ *
+ * T8.5: with [assetSearch], a field above the map finds a register asset by its id ("pole 4417"); picking one
+ * moves the map to it (the app sets `ui.focus`).
  */
 @Composable
 fun TerritoryMapScreen(
@@ -103,6 +137,7 @@ fun TerritoryMapScreen(
     modifier: Modifier = Modifier,
     onLongPress: ((lat: Double, lon: Double) -> Unit)? = null,
     pinPanel: (@Composable () -> Unit)? = null,
+    assetSearch: AssetSearchUi? = null,
 ) {
     Column(modifier.fillMaxSize().padding(FieldSpacing.page), verticalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
         ScreenHeader(
@@ -122,6 +157,7 @@ fun TerritoryMapScreen(
         }
         Status(ui, Modifier.testTag(TerritoryMapTags.STATUS))
         val style = ui.style
+        if (style != null && assetSearch != null) AssetSearch(assetSearch)
         if (style != null) {
             val open = ui.markers.faults.count { it.icon == OfflineStyle.ICON_FAULT_OPEN }
             TerritoryMap(
@@ -130,6 +166,7 @@ fun TerritoryMapScreen(
                 modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).testTag(TerritoryMapTags.MAP),
                 onLongPress = onLongPress,
                 pinActionLabel = stringResource(R.string.map_pin_action),
+                focus = ui.focus,
             )
             if (pinPanel != null) {
                 pinPanel()
@@ -186,6 +223,46 @@ private fun Status(ui: TerritoryMapUi, modifier: Modifier) {
             body = stringResource(R.string.map_too_big_body), icon = Icons.Outlined.SdCardAlert, tone = BannerTone.Attention)
         MapAvailability.NO_SPACE -> FieldBanner(stringResource(R.string.map_no_space), modifier,
             body = stringResource(R.string.map_no_space_body), icon = Icons.Outlined.SdCardAlert, tone = BannerTone.Attention)
+    }
+}
+
+@Composable
+private fun AssetSearch(search: AssetSearchUi) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val go = { if (query.isNotBlank()) search.onSearch(query.trim()) }
+    Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.xs)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text(stringResource(R.string.map_search_label)) },
+                placeholder = { Text(stringResource(R.string.map_search_example)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { go() }),
+                modifier = Modifier.weight(1f).testTag(TerritoryMapTags.SEARCH),
+            )
+            OutlinedButton(onClick = go, modifier = Modifier.heightIn(min = 56.dp).testTag(TerritoryMapTags.SEARCH_GO)) {
+                Icon(Icons.Outlined.Search, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(FieldSpacing.xs))
+                Text(stringResource(R.string.map_search_go))
+            }
+        }
+        val results = search.results ?: return@Column
+        if (results.isEmpty()) {
+            Text(
+                stringResource(R.string.map_search_none),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag(TerritoryMapTags.SEARCH_NONE),
+            )
+        }
+        results.forEach { a ->
+            val name = VoiceGrammar.assetWord(a.type).replaceFirstChar { it.uppercase() } + " " + a.id
+            val far = a.distanceM?.let { distanceText(it) }
+            TextButton(onClick = { search.onPick(a) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(listOfNotNull(name, far).joinToString(" · "))
+            }
+        }
     }
 }
 

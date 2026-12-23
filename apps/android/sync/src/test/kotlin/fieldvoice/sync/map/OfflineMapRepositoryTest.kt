@@ -221,6 +221,23 @@ class OfflineMapRepositoryTest {
         assertEquals(listOf("P2"), repo().assetsNear(40.0, -105.0, 150.0, 1).map { it.id })
     }
 
+    @Test fun `the map search finds an asset as written or said, exact ids first, nearest first (T8_5)`() = runTest {
+        val m = 1.0 / 111_195.0
+        api.pages = listOf(
+            AssetPage(listOf(pole("P-4417", lat = 40.0 + 900 * m), pole("P-4417", lat = 40.0 + 100 * m), pole("P-44170")), next = "a2"),
+            AssetPage(listOf(pole("TX-404", type = "transformer"), pole("P-1001")), next = null),
+        )
+        val r = repo()
+        assertIs<OfflineMapSync.Synced>(r.sync())
+        fun find(q: String, lat: Double? = 40.0) = r.findAssets(q, lat, -105.0).map { it.id to it.distanceM?.let(Math::round) }
+        val pole = listOf("P-4417" to 100L, "P-4417" to 900L, "P-44170" to 0L)
+        assertEquals(pole, find("P-4417"))
+        assertEquals(pole, find("pole p four four one seven"))
+        assertEquals(listOf("P-4417", "P-4417", "P-44170"), find("4417", lat = null).map { it.first })
+        assertEquals(listOf("TX-404" to 0L), find("transformer t x four oh four"))
+        assertTrue(find("pole").isEmpty() && find("").isEmpty() && find("P-9999").isEmpty())
+    }
+
     companion object {
         /** A PMTiles v3 header for a box around Boulder, then [seed]-dependent tile bytes. */
         fun archive(seed: Int): ByteArray {

@@ -53,6 +53,8 @@ data class TerritoryMarkers(
  * [onLongPress] (T8.4): press and hold a spot to drop a pin there. A screen reader can't long-press a map, so the
  * same thing is offered as an accessibility action ([pinActionLabel]) that drops it at the map's centre.
  *
+ * [focus] (T8.5): when it changes, the camera flies to it (an asset the search found).
+ *
  * Under Robolectric ([LocalDrawBasemapTiles] false) MapLibre can't run: a plain box stands in.
  */
 @Composable
@@ -64,6 +66,7 @@ fun TerritoryMap(
     modifier: Modifier = Modifier,
     onLongPress: ((lat: Double, lon: Double) -> Unit)? = null,
     pinActionLabel: String? = null,
+    focus: MapMarker? = null,
 ) {
     val longPress by rememberUpdatedState(onLongPress)
     // The centre a screen reader's action pins: the camera's target, or the territory's middle before there is one.
@@ -139,6 +142,11 @@ fun TerritoryMap(
                 m.cameraPosition = CameraPosition.Builder().target(LatLng(center.lat, center.lon)).zoom(if (markers.me != null) 15.0 else 11.0).build()
             }
         }
+    }
+    LaunchedEffect(map, focus) {
+        val m = map ?: return@LaunchedEffect
+        val f = focus ?: return@LaunchedEffect
+        m.animateCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(LatLng(f.lat, f.lon), maxOf(m.cameraPosition.zoom, 17.0)))
     }
     LaunchedEffect(style, markers) {
         val s = style ?: return@LaunchedEffect

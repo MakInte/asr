@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureRoboImage
 import fieldvoice.core.map.Bounds
 import fieldvoice.core.map.MapMarker
@@ -63,10 +64,11 @@ class TerritoryMapScreenTest {
         onRefresh: () -> Unit = {},
         onLongPress: ((Double, Double) -> Unit)? = null,
         pinPanel: (@Composable () -> Unit)? = null,
+        assetSearch: AssetSearchUi? = null,
     ) = compose.setContent {
         FieldVoiceTheme(FieldVoiceContrast.LIGHT) {
             CompositionLocalProvider(LocalDrawBasemapTiles provides false) {
-                TerritoryMapScreen(ui, onBack = {}, onRefresh = onRefresh, onLongPress = onLongPress, pinPanel = pinPanel)
+                TerritoryMapScreen(ui, onBack = {}, onRefresh = onRefresh, onLongPress = onLongPress, pinPanel = pinPanel, assetSearch = assetSearch)
             }
         }
     }
@@ -134,6 +136,37 @@ class TerritoryMapScreenTest {
         compose.onNodeWithText("What is it?").assertIsDisplayed()
         compose.onNodeWithTag(TerritoryMapTags.PIN_HINT).assertDoesNotExist()
         compose.onNodeWithText("Your pin").assertIsDisplayed()
+    }
+
+    @Test fun `the asset search sends what was typed and lists what it found, nearest first (T8_5)`() {
+        val searched = mutableListOf<String>()
+        var picked: AssetHit? = null
+        val hits = listOf(AssetHit("P-4417", "wood_pole", 40.0, -105.0, 120.0), AssetHit("TX-404", "transformer", 40.1, -105.1, null))
+        val results = androidx.compose.runtime.mutableStateOf<List<AssetHit>?>(null)
+        compose.setContent {
+            FieldVoiceTheme(FieldVoiceContrast.LIGHT) {
+                CompositionLocalProvider(LocalDrawBasemapTiles provides false) {
+                    TerritoryMapScreen(TerritoryFixtures.READY, onBack = {}, onRefresh = {},
+                        assetSearch = AssetSearchUi(results.value, onSearch = { searched += it }, onPick = { picked = it }))
+                }
+            }
+        }
+        compose.onNodeWithTag(TerritoryMapTags.SEARCH_GO).performClick()
+        assertEquals(emptyList(), searched, "nothing typed")
+        compose.onNodeWithTag(TerritoryMapTags.SEARCH).performTextInput(" pole 4417 ")
+        compose.onNodeWithTag(TerritoryMapTags.SEARCH_GO).performClick()
+        assertEquals(listOf("pole 4417"), searched)
+        compose.runOnIdle { results.value = hits }
+        compose.onNodeWithText("Pole P-4417 · 390 ft").performClick()
+        compose.onNodeWithText("Transformer TX-404").assertIsDisplayed()
+        assertEquals(hits[0], picked)
+        compose.runOnIdle { results.value = emptyList() }
+        compose.onNodeWithTag(TerritoryMapTags.SEARCH_NONE).assertIsDisplayed()
+    }
+
+    @Test fun `without a search there is no field`() {
+        show(TerritoryFixtures.READY)
+        compose.onNodeWithTag(TerritoryMapTags.SEARCH).assertDoesNotExist()
     }
 }
 

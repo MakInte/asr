@@ -26,13 +26,17 @@ import fieldvoice.sync.faults.FileOutcome
 import fieldvoice.sync.faults.HazardKind
 import fieldvoice.sync.map.OfflineMap
 import fieldvoice.sync.map.Waiting
+import fieldvoice.ui.map.AssetHit
+import fieldvoice.ui.map.AssetSearchUi
 import fieldvoice.ui.map.MapAvailability
 import fieldvoice.ui.map.TerritoryMapScreen
 import fieldvoice.ui.map.TerritoryMapUi
 import fieldvoice.ui.map.TerritoryMarkers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The offline territory map (Rscribe T8.3): the basemap, the org's assets and the crew's patrol zone from the
@@ -42,6 +46,8 @@ import kotlinx.coroutines.launch
  *
  * T8.4: press and hold the map to drop a pin, pick what it is, and the fault is filed at the pin rather than where
  * the scouter stands (a downed wire seen across a field). The same duplicate check as the fault screen follows.
+ *
+ * T8.5: "pole 4417" typed or dictated in the search finds the asset in the phone's register and moves the map to it.
  */
 @Composable
 fun MapRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
@@ -54,6 +60,9 @@ fun MapRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
     var alerts by remember { mutableStateOf<List<CrewAlert>>(emptyList()) }
     var pin by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var asking by remember { mutableStateOf<Pair<HazardKind, List<HazardFlag>>?>(null) }
+    // T8.5: the asset search's results (null before one) and the asset the map moved to.
+    var found by remember { mutableStateOf<List<AssetHit>?>(null) }
+    var focus by remember { mutableStateOf<MapMarker?>(null) }
     val scope = rememberCoroutineScope()
     fun say(id: Int) = Toast.makeText(context, id, Toast.LENGTH_LONG).show()
 
@@ -82,7 +91,7 @@ fun MapRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
 
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     TerritoryMapScreen(
-        ui = territoryMapUi(map, dark, faults, alerts, here, pin),
+        ui = territoryMapUi(map, dark, faults, alerts, here, pin).copy(focus = focus),
         onBack = { go(Route.Home) },
         onRefresh = {
             CaptureSdk.syncOfflineMap()
@@ -90,6 +99,19 @@ fun MapRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
         },
         modifier = modifier,
         onLongPress = { lat, lon -> pin = lat to lon; asking = null },
+        assetSearch = AssetSearchUi(
+            results = found,
+            onSearch = { q ->
+                scope.launch {
+                    val at = here
+                    found = withContext(Dispatchers.IO) {
+                        CaptureSdk.offlineMap?.findAssets(q, at?.lat, at?.lon).orEmpty()
+                            .map { AssetHit(it.id, it.type, it.lat, it.lon, it.distanceM) }
+                    }
+                }
+            },
+            onPick = { a -> focus = MapMarker("asset:${a.id}", a.lat, a.lon) },
+        ),
         pinPanel = pin?.let {
             {
                 val dup = asking

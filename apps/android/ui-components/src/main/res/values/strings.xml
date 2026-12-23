@@ -208,6 +208,11 @@
     <string name="map_no_space_body">Free some space on the phone; the map downloads on Wi-Fi once there is room.</string>
     <string name="map_description">Map. %1$d open faults, %2$d fixed, %3$d crew alerts.</string>
     <string name="map_zones">Your patrol zone: %1$s</string>
+    <!-- Rscribe T8.5: the map's asset search. -->
+    <string name="map_search_label">Find an asset</string>
+    <string name="map_search_example">Pole 4417</string>
+    <string name="map_search_go">Find</string>
+    <string name="map_search_none">No asset by that number on this phone\'s map.</string>
     <string name="map_key_open">Open fault</string>
     <string name="map_key_fixed">Fixed</string>
     <string name="map_key_alert">Crew alert</string>
