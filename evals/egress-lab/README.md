@@ -13,7 +13,7 @@ Self-checks, so a quiet log can't hide a bypass:
 
 After the checks it soaks (default 600 s) so timers fire, then writes `evals/egress-lab/<date>-<id>.json`.
 
-Limits, also recorded in each result: the `ai` profile (GPU, vLLM, dcgm) is not run; connections to literal
+Limits, also recorded in each result: the `ai` profile (GPU, llama.cpp, dcgm) is not run; connections to literal
 addresses are blocked, not logged; timers longer than the soak don't fire; the environment is synthetic (generated
 secrets, self-signed certificate, no licence, no users).
 

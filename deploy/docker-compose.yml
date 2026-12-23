@@ -150,11 +150,13 @@ services:
       migrate: { condition: service_completed_successfully }
 
   # Speech to text and extraction (plan 2.1, 2.2), profile `ai`: Parakeet TDT through sherpa-onnx in this
-  # worker, Qwen3-8B on vLLM in `ai`. Weights are read from FV_MODELS_DIR (copied there from the install
-  # media); nothing is downloaded. Set FV_PIPELINE=true with the profile, or sessions wait in `queued`.
+  # worker, Qwen3-8B (GGUF) on llama.cpp in `ai`. Weights are read from FV_MODELS_DIR (copied there from the
+  # install media); nothing is downloaded. Set FV_PIPELINE=true with the profile, or sessions wait in `queued`.
+  # On a Mac (no GPU in Docker) use profile `ai-mac` instead: this worker without `ai`, calling the llama-server
+  # `birdseye ai install` runs natively (FV_LLM_URL=http://host.docker.internal:PORT/v1, T7.3).
   stt-worker:
     <<: *api
-    profiles: [ai]
+    profiles: [ai, ai-mac]
     command: ["fieldvoice-worker", "stt,extract"]
     environment:
       <<: *api-env
@@ -163,25 +165,24 @@ services:
       FV_STT_MODE: offline
       FV_STT_PROVIDER: ${FV_STT_PROVIDER:-cpu}   # cuda needs sherpa-onnx's CUDA build in the image
       FV_STT_THREADS: ${FV_STT_THREADS:-8}
-      FV_LLM_URL: http://ai:8000/v1
-      FV_LLM_MODEL: Qwen/Qwen3-8B
+      FV_LLM_URL: ${FV_LLM_URL:-http://ai:8080/v1}
+      FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-8b-q4_k_m}
     volumes: ["${FV_MODELS_DIR:-/srv/birdseye/models}:/models:ro"]
     networks: [default, ai]
     depends_on:
       pgbouncer: { condition: service_started }
       migrate: { condition: service_completed_successfully }
 
-  # The extraction model. On `ai` only, an internal network: no route out, even if something in the image
-  # tried. Usage statistics are off as well. The tag is the one to verify on the GPU box (plan 2.5).
+  # The extraction model: llama.cpp's llama-server, CUDA build, the release the eval set was measured on
+  # (evals/extract), pinned by digest. It serves a GGUF file from FV_MODELS_DIR; --offline and a local -m mean it
+  # fetches nothing. On `ai` only, an internal network: no route out, even if something in the image tried.
   ai:
     profiles: [ai]
-    image: vllm/vllm-openai:${FV_VLLM_VERSION:-v0.11.0}
-    command: ["--model", "/models/llm/Qwen3-8B", "--served-model-name", "Qwen/Qwen3-8B",
-              "--max-model-len", "8192", "--gpu-memory-utilization", "${FV_LLM_GPU_SHARE:-0.6}"]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b10964@sha256:6cdceb771b5ab1b15acab46e9a235e4df4a138bfe1ca1ec9e531f061303b72b3
+    command: ["-m", "/models/llm/${FV_LLM_GGUF:-Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gguf}",
+              "--alias", "${FV_LLM_MODEL:-qwen3-8b-q4_k_m}", "--jinja", "-c", "16384", "-np", "2", "-ngl", "99",
+              "--host", "0.0.0.0", "--port", "8080", "--no-webui", "--offline"]
     environment:
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
-      VLLM_NO_USAGE_STATS: "1"
       DO_NOT_TRACK: "1"
     volumes: ["${FV_MODELS_DIR:-/srv/birdseye/models}:/models:ro"]
     networks: [ai]

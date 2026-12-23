@@ -154,10 +154,11 @@ class Settings(BaseSettings):
     stt_threads: int = 4
     stt_provider: str = "cpu"            # "cuda" on the GPU appliance
     stt_hotwords_score: float = 2.0
-    # The extraction model: a vLLM OpenAI-compatible base URL on the appliance's own network
-    # (e.g. http://ai:8000/v1). Unset: the rule extractor alone.
+    # The extraction model: an OpenAI-compatible base URL on the appliance's own network, llama.cpp's
+    # llama-server (http://ai:8080/v1 in Compose; http://host.docker.internal:PORT/v1 for the native one on a
+    # Mac, T7.3). Unset: the rule extractor alone.
     llm_url: str | None = None
-    llm_model: str = "Qwen/Qwen3-8B"
+    llm_model: str = "qwen3-8b-q4_k_m"
     llm_timeout_s: float = 60.0
 
     # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent

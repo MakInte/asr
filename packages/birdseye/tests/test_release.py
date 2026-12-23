@@ -172,7 +172,7 @@ def test_models_are_a_separate_signed_artefact(keys, tmp_path):
 
 def test_the_appliance_compose_names_every_image_it_runs():
     refs = build.compose_images(REPO / "deploy" / "appliance" / "docker-compose.yml", "1.4.0")
-    assert "fieldvoice/api:1.4.0" in refs and "vllm/vllm-openai:v0.11.0" in refs
+    assert "fieldvoice/api:1.4.0" in refs and "ghcr.io/ggml-org/llama.cpp:server-cuda-b10964" in refs
     assert {"prom/prometheus:v3.5.0", "prom/alertmanager:v0.28.1", "grafana/loki:3.5.3", "grafana/alloy:v1.10.0",
             "grafana/grafana:12.1.0"} <= set(refs)
     assert not any("cloudflared" in r for r in refs)

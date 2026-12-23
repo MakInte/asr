@@ -108,12 +108,19 @@ Off by default: finished sessions wait in `queued` (or get stub results in devel
 copied from the install media into `FV_MODELS_DIR` (default `/srv/birdseye/models`):
 
     models/stt/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/   encoder, decoder, joiner .onnx + tokens.txt
-    models/llm/Qwen3-8B/                                     the Hugging Face checkpoint
+    models/llm/Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gguf          Qwen/Qwen3-8B-GGUF (Apache-2.0, ungated)
 
 set `FV_PIPELINE=true` and start with `--profile ai`. `stt-worker` runs the `stt` and `extract` queues
-(sherpa-onnx in process); `ai` serves Qwen3-8B with vLLM on an internal-only network with offline flags and
-usage statistics off. Nothing is downloaded at runtime. Without `ai`, extraction uses the rules alone
-(`FV_LLM_URL` unset). Accuracy and sizing: `evals/stt/README.md`; plan 2.5 for the GPU measurements.
+(sherpa-onnx in process); `ai` serves the GGUF file with llama.cpp's `llama-server` (CUDA image, pinned by
+digest) on an internal-only network, with `--offline` and no web UI. Nothing is downloaded at runtime. Another
+file: `FV_LLM_GGUF` (path under `models/llm/`) and `FV_LLM_MODEL` (the name it answers to). Without `ai`,
+extraction uses the rules alone (`FV_LLM_URL` unset). Accuracy: `evals/extract/README.md` (CI gates on it)
+and `evals/stt/README.md`.
+
+On a Mac, Docker has no GPU: `birdseye ai install` runs Homebrew's `llama-server` natively under launchd,
+listening on 127.0.0.1 only (containers reach it as `host.docker.internal`; Caddy never routes to it), and
+sets `COMPOSE_PROFILES=ai-mac` (the worker without the `ai` container) and `FV_LLM_URL`. `birdseye preflight`
+then checks it answers and that the GGUF file matches the models artefact's manifest.
 
 ## Photos, guides and storm guests (plan 3.4–3.7)
 

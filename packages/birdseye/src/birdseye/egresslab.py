@@ -19,7 +19,7 @@ self-checks keep a pass honest: a canary lookup from the api container must reac
 there), and a direct connection to a public IP address must fail (so traffic really can't leave). After
 --soak seconds the log is read: every lookup except the canary and the site's own address fails the run.
 
-Limits, written into the result: the `ai` profile (GPU, vLLM) isn't run; timers longer than the soak (daily
+Limits, written into the result: the `ai` profile (GPU, llama.cpp) isn't run; timers longer than the soak (daily
 anchors, Grafana's daily checks if they were on) don't fire; connections to literal IP addresses are blocked,
 not logged. The result goes to evals/egress-lab/<date>-<commit>.json.
 """
@@ -380,7 +380,7 @@ def main(argv: list[str] | None = None) -> int:
     result["pass"] = (checks_ok and result.get("canary_logged", False) and not result.get("outside_lookups")
                       and "error" not in result)
     result["finished_at"] = datetime.now(UTC).isoformat(timespec="seconds")
-    result["limits"] = ["the ai profile (GPU, vLLM, dcgm) was not run",
+    result["limits"] = ["the ai profile (GPU, llama.cpp, dcgm) was not run",
                         f"timers longer than the {a.soak} s soak did not fire",
                         "connections to literal IP addresses are blocked by the internal network, not logged",
                         "synthetic environment: generated secrets, self-signed certificate, no licence, no users"]

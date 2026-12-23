@@ -108,3 +108,24 @@ def test_the_console_is_served_with_the_requirements_csp():
         mounts = yaml.safe_load((root / f).read_text())["services"]["caddy"]["volumes"]
         assert any(m.endswith(":/srv/console:ro") for m in mounts), f
     assert (root / "deploy" / "appliance" / "console" / "index.html").is_file()
+
+
+# ---- the extraction model (T7.3): llama.cpp in Compose, natively on a Mac ----
+
+def test_the_model_runs_on_llama_cpp_pinned_by_digest_offline_on_a_network_with_no_way_out():
+    dev, app = COMPOSE["services"]["ai"], APPLIANCE["services"]["ai"]
+    ref, _, digest = dev["image"].partition("@")
+    assert ref.startswith("ghcr.io/ggml-org/llama.cpp:server-cuda-b") and len(digest) == len("sha256:") + 64
+    # The bundle carries the image; its manifest holds the id. Same release either way.
+    assert app["image"] == ref and app["pull_policy"] == "never"
+    for svc in (dev, app):
+        assert svc["networks"] == ["ai"] and "ports" not in svc and svc["profiles"] == ["ai"]
+        cmd = svc["command"]
+        assert "--offline" in cmd and "--no-webui" in cmd and cmd[cmd.index("-m") + 1].startswith("/models/llm/")
+        assert cmd[cmd.index("--port") + 1] == "8080"
+    for c in (COMPOSE, APPLIANCE):
+        worker = c["services"]["stt-worker"]
+        assert worker["profiles"] == ["ai", "ai-mac"]   # ai-mac: the worker alone, the model native on the Mac
+        assert worker["environment"]["FV_LLM_URL"] == "${FV_LLM_URL:-http://ai:8080/v1}"
+        assert c["networks"]["ai"] == {"internal": True}
+    assert not any("vllm" in str(svc.get("image")) for c in (COMPOSE, APPLIANCE) for svc in c["services"].values())

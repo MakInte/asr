@@ -211,7 +211,7 @@ services:
 
   stt-worker:
     <<: *api
-    profiles: [ai]
+    profiles: [ai, ai-mac]   # ai-mac: the model runs natively on the Mac (`birdseye ai install`), not in `ai`
     command: ["fieldvoice-worker", "stt,extract"]
     environment:
       <<: *api-env
@@ -220,8 +220,8 @@ services:
       FV_STT_MODE: offline
       FV_STT_PROVIDER: ${FV_STT_PROVIDER:-cuda}
       FV_STT_THREADS: ${FV_STT_THREADS:-8}
-      FV_LLM_URL: http://ai:8000/v1
-      FV_LLM_MODEL: Qwen/Qwen3-8B
+      FV_LLM_URL: ${FV_LLM_URL:-http://ai:8080/v1}
+      FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-8b-q4_k_m}
     volumes:
       - /etc/birdseye:/etc/birdseye:ro
       - /srv/birdseye/models:/models:ro
@@ -230,17 +230,17 @@ services:
       pgbouncer: { condition: service_started }
       migrate: { condition: service_completed_successfully }
 
+  # llama.cpp's llama-server (CUDA). By tag here: the bundle carries the image and the manifest its id; the
+  # development compose file pins the same tag by digest (tests/test_deploy.py checks they agree).
   ai:
     profiles: [ai]
-    image: vllm/vllm-openai:${FV_VLLM_VERSION:-v0.11.0}
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b10964
     pull_policy: never
     logging: *logging
-    command: ["--model", "/models/llm/Qwen3-8B", "--served-model-name", "Qwen/Qwen3-8B",
-              "--max-model-len", "8192", "--gpu-memory-utilization", "${FV_LLM_GPU_SHARE:-0.6}"]
+    command: ["-m", "/models/llm/${FV_LLM_GGUF:-Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gguf}",
+              "--alias", "${FV_LLM_MODEL:-qwen3-8b-q4_k_m}", "--jinja", "-c", "16384", "-np", "2", "-ngl", "99",
+              "--host", "0.0.0.0", "--port", "8080", "--no-webui", "--offline"]
     environment:
-      HF_HUB_OFFLINE: "1"
-      TRANSFORMERS_OFFLINE: "1"
-      VLLM_NO_USAGE_STATS: "1"
       DO_NOT_TRACK: "1"
     volumes: [/srv/birdseye/models:/models:ro]
     networks: [ai]
