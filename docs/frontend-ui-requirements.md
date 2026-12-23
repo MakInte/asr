@@ -1,7 +1,24 @@
-# Birdseye web console: frontend UI requirements
+# Rscribe web console: frontend UI requirements
 
-Status: draft for the frontend build, 2026-12-20. Written from the API as built on `android-app`
-(`schemas/openapi.yaml`, 148 operations). Terms follow [GLOSSARY.md](../GLOSSARY.md).
+Status: rewritten for the Rscribe build, 2026-12-23 (first draft 2026-12-20, as "Birdseye"). Written from
+the API as built on `android-app` (`schemas/openapi.yaml`, 194 operations). Terms follow
+[GLOSSARY.md](../GLOSSARY.md): field workers who patrol and report are **scouters**; a **dispatch message**
+is a short text read aloud on a scouter's phone; a **link** ties two faults (duplicate or related) and a
+**group** is the faults merged as one.
+
+**What changed in this rewrite** (plan `docs/rscribe-implementation-plan.md`, T7.36):
+- §8 is reversed for the ideas Rscribe built (decision D5): ask-the-worker is now dispatch messages,
+  duplicate suggestions and merging exist, scouter positions exist (behind the `live_positions` setting),
+  locations come as clouds, and the timeline is aggregated by the server.
+- New screens: the live feed (§7.22), the roster and its statistics (§7.23), recommendations and the
+  message composer (§7.24), the report analysis page (§7.25) and protocol questions (§7.26).
+- New map layers (§7.1): scouters, reports, report clouds, fault density, aerial imagery, public customer
+  estimates and outage history; weather pulled from NWS and IEM.
+- The backend gaps B1–B4 are built (§3, §9); B5 still needs a decision.
+- A fifth role, **dispatcher** (§2).
+
+Each new piece names the plan ticket that built it, as "(T7.n)". **Every ticket named here has landed**,
+so nothing in this document waits on the backend unless §9 says so.
 
 This document says what the web console must show and do, and which API operation backs each piece. It
 does not repeat request and response shapes: **`schemas/openapi.yaml` is the source of truth**, and every
@@ -10,9 +27,10 @@ it is listed in [§9 Backend gaps](#9-backend-gaps-to-close-before-or-during-the
 ideas from the 2026-12-10 research (`docs/android-research/04-ux-ui.md` §4, §7.6–7.7) that the API
 does **not** support: don't build them.
 
-Who uses the console: supervisors (dispatch, storm management), admins (setup, access, data) and auditors
-(read-only oversight, audit). Field workers use the Android app; the console is not for them, though a
-field worker who opens it may see the few things their role allows (§2).
+Who uses the console: dispatchers (the live feed, the roster, recommendations, messages to scouters),
+supervisors (dispatch and storm management), admins (setup, access, data) and auditors (read-only
+oversight, audit). Scouters and other field workers use the Android app (Rscribe on the phone). The console
+refuses them: a web key is only for the four console roles (§3.2).
 
 ---
 
@@ -27,23 +45,31 @@ These come from the appliance's rules and are not negotiable.
    - No analytics, error reporting (Sentry etc.), feature flags, A/B tools or "check for updates".
    - **MapLibre: set `glyphs` and `sprite` to files on the site.** The default demo styles fetch from
      the internet.
-   - No hosted map tiles: the basemap is the appliance's own PMTiles file (`getBasemap`), and the data
-     layers are the API's vector tiles (`getTile`).
-   - The CI egress check (`tools/check-egress.py`) will be pointed at the built bundle and fails on any
-     outside host.
+   - No hosted map tiles: the basemap is the appliance's own PMTiles file (`getBasemap`), aerial imagery
+     is the appliance's own raster PMTiles (`getImagery`, T7.31), and the data layers are the API's vector
+     tiles (`getTile`).
+   - Outside data (weather, public customer data, imagery) is fetched by the **server** and served from
+     the appliance. The console never calls NWS, Census, EIA or USGS itself.
+   - `birdseye-release build --console DIR` refuses a build that names a host outside the appliance, and
+     the CI egress check (`tools/check-egress.py`) scans it.
 2. **Content-Security-Policy** served with the console:
    `default-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:;
    worker-src 'self' blob:; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none';
-   form-action 'self'`. If the map library needs `'unsafe-eval'` or inline styles, say so and we'll decide
-   rather than loosen the policy silently.
+   form-action 'self'`. Caddy sends it on every `/console/` response (`deploy/caddy-routes.caddy`), with
+   `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()` and
+   `Cross-Origin-Opener-Policy: same-origin`. If the map library needs `'unsafe-eval'` or inline styles,
+   say so and we'll decide rather than loosen the policy silently. (Not checked here: whether the MapLibre
+   version you pick needs its separate CSP build and worker file.)
 3. **Keep personal data in memory only.**
    - Don't put API responses, audio, photos, transcripts or locations in `localStorage`, IndexedDB, the
      Cache API or a service worker cache.
    - Keep only what can't identify anyone: UI preferences such as column widths and the last selected
      storm event id.
    - Sign-out clears all of it.
-4. **Same origin.** The console is served by Caddy on the site address, next to `/api/v1/` and
-   `/auth/`; it never calls another origin (gap B3 says where it is served from).
+4. **Same origin.** Caddy serves the console at `/console/` on the site address, next to `/api/v1/` and
+   `/auth/`, and `/` redirects there (T7.35 B3). It never calls another origin. How the build must look
+   (base `/console/`, hashed files under `assets/`, `index.html` for every other path) is in
+   `deploy/appliance/console/README.md`. For development, point `FV_CONSOLE_DIR` at the build output.
 5. **Exercise data is always labelled.**
    - A storm event with `exercise: true` (a drill) and everything filed under it must carry a visible
      "EXERCISE" marker wherever it appears: lists, detail pages, KPI pages, map popups, exports.
@@ -67,37 +93,59 @@ These come from the appliance's rules and are not negotiable.
 
 ## 2. Roles and what each sees
 
-The four roles come from the Keycloak token. Permissions are in `services/api/src/fieldvoice_api/access.py`
+The five roles come from the Keycloak token. Permissions are in `services/api/src/fieldvoice_api/access.py`
 (`PERMISSIONS`). The table is **provisional** (the pilot utility hasn't confirmed its roles), so the
-console must not hard-code it: gap B2 adds `GET /me` with the caller's effective permissions, and the
-console shows or hides each action from that list.
+console must not hard-code it: build every menu and button from `getMe`'s `permissions` (T7.35 B2), and
+the table below is only a guide.
 
-| Area | field_worker | supervisor | admin | auditor |
-|---|---|---|---|---|
-| Map, faults, assets, critical loads, crew alerts, weather, patrol zones | read | read + manage | read + manage | read |
-| Fault queue with priority (`getQueue`) | – | yes | yes | yes |
-| Reports list and detail | own only (RLS) | all in territory | all in territory | all in territory |
-| Audio playback (audited) | – | yes | yes | yes |
-| Storm events, crews, work orders | read | manage | manage | read |
-| KPIs, materials, fleet health, summaries | – | yes | yes | yes |
-| Exports | rows by RLS, fewer columns | yes | yes | yes |
-| GIS keys | – | own | everyone's | own |
-| Mutual aid codes and guests, guides, drills | – | manage | manage | – (drills: read) |
-| Setup (lists, materials, templates, boost terms), data imports, accuracy run | – | – | manage | – |
-| Accuracy reports | – | read | read | read |
-| Audit (checkpoints, anchors, SIEM export) | – | – | yes | yes |
-| Break-glass | request | request | request + decide | request + see all |
-| Retention, legal holds | – | – | manage (step-up) | read |
-| Licence | read | read | read | read |
-| Live updates stream | – | yes | yes | yes |
+The **dispatcher** role (T7.35) sits between field_worker and supervisor: it watches the live feed and the
+roster, reads recommendations and sends dispatch messages, but doesn't manage storms, crews or work
+orders, play audio, or read KPIs. Break-glass can grant it.
+
+| Area | field_worker | dispatcher | supervisor | admin | auditor |
+|---|---|---|---|---|---|
+| Map, faults, assets, critical loads, crew alerts, weather, patrol zones, imagery, public data | read | read | read + manage | read + manage | read |
+| Fault queue with priority (`getQueue`) | – | yes | yes | yes | yes |
+| Fault links and groups (`fault.link`) | yes (phone) | yes | yes | yes | read |
+| Reports list and detail | own only (RLS) | all in territory | all in territory | all in territory | all in territory |
+| Audio playback (audited) | – | – | yes | yes | yes |
+| Storm events, crews, work orders | read | read | manage | manage | read |
+| KPIs, materials, fleet health, summaries | – | – | yes | yes | yes |
+| **Live feed** (`feed.read`, T7.14) | – | yes | yes | yes | yes |
+| Feed items' audio (`feed.audio`) | – | – | yes | yes | – |
+| **Roster, statistics, scouter layer** (`roster.read`, T7.13, T7.15) | – | yes | yes | yes | – |
+| **Recommendations** (`recommend.read`, T7.19) | – | yes | yes | yes | – |
+| **Send dispatch messages** (`message.send`, T7.16) | – | yes | yes | – | – |
+| Read dispatch messages (`message.read`) | – | yes | yes | yes | yes |
+| **Report analysis** (`analysis.read`, T7.23, T7.24) | – | yes | yes | yes | yes |
+| Protocol questions (`guide.read`, T7.26) | own work functions' guides | own work functions' guides | all guides | all guides | all guides |
+| Exports | rows by RLS, fewer columns | rows by RLS, columns by role | yes | yes | yes |
+| **Trail export** (`trail.export`, T7.34) | – | – | yes, if not territory-limited | yes, if not territory-limited | yes, if not territory-limited |
+| GIS keys | – | – | own | everyone's | own |
+| Web keys (§3.2) | – | own | own | everyone's | own |
+| Mutual aid codes and guests, guides, drills | – | – | manage | manage | – (drills: read) |
+| Weather upload and the weather pull's areas (`weather.import`) | – | – | yes | yes | – |
+| Setup (lists, materials, templates, boost terms), data imports (public data too), accuracy run | – | – | – | manage | – |
+| Accuracy reports | – | – | read | read | read |
+| Audit (checkpoints, anchors, SIEM export) | – | – | – | yes | yes |
+| Break-glass | request | request | request | request + decide | request + see all |
+| Retention, legal holds | – | – | – | manage (step-up) | read |
+| Licence | read | read | read | read | read |
+| Live updates stream | – | yes | yes | yes | yes |
+
+Admins read the roster and recommendations but don't send dispatch messages: messages come from the
+people dispatching.
 
 How the console must handle access:
 - **Territories.** Rows outside the user's territories never arrive: the server filters them by
   row-level security. The console doesn't filter by territory itself, and must never show "0 results"
-  as "nothing exists". Show "in your territories" when `GET /me` says the user is restricted.
+  as "nothing exists". Show "in your territories" when `getMe`'s `territories` is not null. The feed
+  also hides items with no place from a territory-limited user, and trail export refuses them (403).
+- **Break-glass.** `getMe` lists a live grant's extra actions apart (`break_glass_permissions`). Show
+  them, marked as temporary, and refetch `getMe` when the grant ends.
 - **Another org's ids** return 404, never 403. Treat 404 as "not found or not yours".
 - **A 403 `forbidden`** on an action the console offered means the permission list was stale. Refetch
-  `GET /me`, hide the action, and show "You no longer have permission to …".
+  `getMe`, hide the action, and show "You no longer have permission to …".
 
 ---
 
@@ -106,7 +154,9 @@ How the console must handle access:
 ### 3.1 Sign-in
 
 - OIDC Authorization Code with PKCE (S256) against Keycloak at `/auth/realms/fieldvoice`. Discovery:
-  `/auth/realms/fieldvoice/.well-known/openid-configuration`. The console's client is gap B1.
+  `/auth/realms/fieldvoice/.well-known/openid-configuration`. The console's client is `fieldvoice-web`
+  (T7.35 B1): public, standard flow only (no password grant), PKCE S256, DPoP-bound access tokens,
+  redirect and post-logout URIs under `/console/`.
 - Use the access token in memory only; refresh with the refresh token before expiry (access tokens last
   10 minutes; the SSO session idles out after 7 days).
 - Sign-out: end the Keycloak session (`end_session_endpoint`) and drop everything in memory.
@@ -118,7 +168,19 @@ off`). The console must therefore:
 
 - Make a P-256 key pair with WebCrypto, **non-extractable** (`extractable: false`), kept in memory, or in
   IndexedDB as a `CryptoKey` object (the one exception to §1.3: the key can't be read out of the
-  browser). Register it as the browser's key (gap B1).
+  browser).
+- **Register the key** with `registerWebKey` (`POST /web-keys`, T7.35 B1) right after the first sign-in
+  on this browser, with a `label` the user picks ("Chrome on desk 4"). The key registered is the one
+  that signed the request's DPoP proof. It needs:
+  - a DPoP-bound token (a bearer token gets 400 `dpop_required`);
+  - a sign-in within the step-up window (401 `step_up_required`: §3.3);
+  - one of the four console roles held for real, not through break-glass (403 `web_key_role`);
+  - fewer than 5 live keys (409 `too_many_keys`: offer the list to revoke one).
+  The same key again returns it (200). 409 `key_is_a_device`: the key belongs to an enrolled phone; make a
+  new one. Registration is audited.
+- **"This browser" settings:** `listWebKeys` (yours; an admin sees everyone's, newest first, revoked ones
+  too, `current` marking the key in use, `last_used_at` to within 5 minutes) and `revokeWebKey`. Revoking
+  the current key signs this browser out.
 - Ask Keycloak for DPoP-bound tokens: a `DPoP` header on the token request (RFC 9449).
 - Send every API call as `Authorization: DPoP <access token>` plus a `DPoP` header: a JWT with typ
   `dpop+jwt`, alg ES256, `jwk` (public key), and claims `htm`, `htu` (the URL without query or fragment),
@@ -135,12 +197,13 @@ off`). The console must therefore:
   - The live stream: `fetch` with a streaming body reader, not `EventSource` (§5).
 - `dpop_required`, `invalid_dpop_proof`, `device_key_unknown` and `device_revoked` (401/403) all mean
   the key or token is unusable: sign in again and register a new key. Show "Your sign-in on this browser
-  was withdrawn" for `device_revoked`.
+  was withdrawn" for `device_revoked` and `web_key_revoked` (403, the key was revoked from `listWebKeys`).
 
 ### 3.3 Step-up (a fresh sign-in for sensitive actions)
 
-Approving break-glass (`decideBreakGlass`), changing retention (`setRetentionRule`), and setting or
-releasing legal holds (`createLegalHold`, `releaseLegalHold`) need a sign-in within the last 5 minutes.
+Registering a web key (`registerWebKey`), approving break-glass (`decideBreakGlass`), changing
+retention (`setRetentionRule`), and setting or releasing legal holds (`createLegalHold`,
+`releaseLegalHold`) need a sign-in within the last 5 minutes.
 Otherwise the API answers:
 
 - **401** with `code: step_up_required` and
@@ -154,8 +217,8 @@ The console must:
 4. Retry the original request once with the new token. If it fails again with `step_up_required`, show
    the error; don't loop.
 
-Before the user opens a step-up action, the console may compare the token's `auth_time` with the max
-age and warn up front.
+Before the user opens a step-up action, the console may compare `getMe`'s `signed_in_at` (the token's
+`auth_time`) with the max age and warn up front.
 
 ---
 
