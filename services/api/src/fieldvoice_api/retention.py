@@ -6,6 +6,8 @@ Rules, per org and data type (`app.retention_rule`; with no rule `DEFAULT_DAYS` 
 * `audio`: a chunk's object (fv-audio) once it was received `days` ago. The `audio_chunk` row stays, with
   its SHA-256 and `deleted_at`, so receipts and the audit chain still say what was stored.
 * `photo`: the photo's file, by upload time. The row, hash and signed manifest stay (`content_deleted_at`).
+  Its machine-made caption (T7.28) describes what the file showed, so it goes too, with the feed items that
+  quote it.
 * `transcript`: machine transcripts and corrections, as rows. A report's own text is the record and stays.
 * `trail`: device trail points, as rows, by their UTC time; the scouter state history (Rscribe T7.11), which
   holds positions too, by the time of each change; and the live feed's scouter-state items (T7.14), by theirs.
@@ -153,6 +155,9 @@ async def _objects(conn, store, kind: str, params: dict, org_held: bool) -> tupl
             subject = f"{r['session_id']}/{r['seq']}"
         else:
             await conn.execute("UPDATE app.photo SET content_deleted_at = now() WHERE id = %s", (r["id"],))
+            await conn.execute("DELETE FROM app.photo_caption WHERE photo_id = %s", (r["id"],))   # T7.28
+            await conn.execute("DELETE FROM app.feed_item WHERE type = 'photo_captioned' AND refs->>'photo_id' = %s",
+                               (r["id"],))
             subject = r["id"]
         lines.append(f"{kind} {subject} {r['object_key']} {digest}")
         items.append({"subject": subject, "object_key": r["object_key"], "sha256": digest})

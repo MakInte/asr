@@ -24,7 +24,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import audit, photos, protocols
+from . import audit, captions, photos, protocols
 from .access import permit
 from .db import Principal
 from .problems import ApiError, not_found
@@ -121,6 +121,7 @@ async def get_report(rid: Rid, request: Request, p: Principal = Depends(permit("
         pics = await (await conn.execute(
             f"SELECT {photos.COLS} FROM app.photo WHERE session_id = %s ORDER BY taken_at, id",
             (r["session_id"],))).fetchall()
+        pics = await captions.attach(conn, pics)   # T7.28
         checked = await (await conn.execute(
             "SELECT photo_ids FROM app.session_verification WHERE session_id = %s AND submitted_at IS NOT NULL",
             (r["session_id"],))).fetchone()

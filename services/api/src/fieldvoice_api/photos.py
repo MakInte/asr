@@ -15,6 +15,9 @@ mismatch is recorded and shown, not refused.
 An after photo may pair with a before photo of the same fault (`pair_of`); a drawing is a PNG layer on
 top of a photo (`drawing_of`). Fault transitions to `remediated` need an after photo when the org's
 `after_photo_required` is on (faults.py).
+
+With the org's `photo_captions` on (T7.28, captions.py), a stored photo is queued for a machine-made caption.
+`caption` is null until the model has written one. `GET /photos/search` finds photos by their captions.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
-from . import audit, feed, sealed
+from . import audit, captions, feed, sealed
 from .access import permit
 from .auth import READ, UPLOAD
 from .db import Principal
@@ -83,7 +86,8 @@ def view(r) -> dict:
             "acc_m": r["acc_m"], "device_id": str(r["device_id"]), "uploaded_by": str(r["uploaded_by"]),
             "trail_check": r["trail_check"], "trail_distance_m": r["trail_distance_m"],
             "created_at": r["created_at"].isoformat(),
-            "content_deleted_at": r["content_deleted_at"].isoformat() if r["content_deleted_at"] else None}
+            "content_deleted_at": r["content_deleted_at"].isoformat() if r["content_deleted_at"] else None,
+            "caption": captions.view(r.get("caption"))}   # T7.28; rows read through captions.attach
 
 
 def _header_manifest(request: Request) -> tuple[dict, str]:
@@ -176,6 +180,7 @@ async def put_photo(photo_id: PhotoId, request: Request,
         if prev is not None:
             if prev["uploaded_by"] != p.user_id or prev["manifest"] != raw_manifest:   # ECDSA signatures vary
                 raise ApiError(409, "photo_exists", "a different photo already has this id")
+            (prev,) = await captions.attach(conn, [prev])
             return JSONResponse(view(prev), headers={"Idempotent-Replayed": "true"})
         dev = await (await conn.execute("SELECT user_id, public_key, revoked_at FROM app.device WHERE id = %s",
                                         (m.device_id,))).fetchone()
@@ -206,6 +211,8 @@ async def put_photo(photo_id: PhotoId, request: Request,
         if m.flag_id:
             await emit_both(conn, p.org_id, "hazard_flag")
         await feed.photo_added(conn, p.org_id, row, p.user_id)   # T7.14
+        if m.layer == "photo" and await captions.wanted(conn, p.org_id):   # T7.28
+            await captions.enqueue(conn, p.org_id, photo_id)
     return JSONResponse(view(row), status_code=201)
 
 
@@ -238,6 +245,7 @@ async def list_photos(request: Request, p: Principal = Depends(permit("photo.rea
         rows = await (await conn.execute(
             f"SELECT {COLS} FROM app.photo WHERE " + ("flag_id = %s" if flag_id else "session_id = %s")
             + " ORDER BY coalesce(drawing_of, id), layer DESC, taken_at", (flag_id or session_id,))).fetchall()
+        rows = await captions.attach(conn, rows)
     return {"photos": [view(r) for r in rows]}
 
 
@@ -248,11 +256,33 @@ async def list_session_photos(sid: Annotated[str, Path(pattern=ULID_RE)], reques
     return await list_photos(request, p, session_id=sid)
 
 
+SEARCH_SQL = f"""
+SELECT {COLS}, c.rank FROM app.photo ph
+JOIN (SELECT photo_id, ts_rank(search, q) AS rank FROM app.photo_caption, websearch_to_tsquery('english', %(q)s) q
+      WHERE search @@ q) c ON c.photo_id = ph.id
+WHERE ph.content_deleted_at IS NULL
+  AND (ph.flag_id IS NULL OR EXISTS (SELECT 1 FROM app.hazard_flag f WHERE f.id = ph.flag_id))
+  AND (ph.flag_id IS NOT NULL OR EXISTS (SELECT 1 FROM app.session s WHERE s.id = ph.session_id))
+ORDER BY rank DESC, ph.taken_at DESC LIMIT %(limit)s"""
+
+
+@router.get("/photos/search", operation_id="searchPhotos")
+async def search_photos(request: Request, q: Annotated[str, Query(min_length=2, max_length=200)],
+                        p: Principal = Depends(permit("photo.read")),
+                        limit: Annotated[int, Query(ge=1, le=100)] = 20):
+    """Photos whose machine-made caption or tags match `q` (T7.28; Postgres web-search syntax: words,
+    "a phrase", -not), best match first. Only photos the caller may see, with their files still stored."""
+    async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+        rows = await (await conn.execute(SEARCH_SQL, {"q": q, "limit": limit})).fetchall()
+        rows = await captions.attach(conn, rows)
+    return {"photos": [view(r) for r in rows]}
+
+
 @router.get("/photos/{photo_id}", operation_id="getPhoto")
 async def get_photo(photo_id: PhotoId, request: Request, p: Principal = Depends(permit("photo.read"))):
     """The photo's details, with the signed manifest it was stored under."""
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
-        row = await _visible(conn, photo_id)
+        (row,) = await captions.attach(conn, [await _visible(conn, photo_id)])
     return {**view(row), "manifest": row["manifest"], "manifest_jws": row["manifest_jws"]}
 
 
