@@ -6,7 +6,8 @@ Indexing (`fv:index_guide`, queued by each guide upload, guides.py):
 1. the text: a PDF's text layer (pypdf; a scanned PDF has none, and there is no OCR), Markdown as it is.
    Images and videos have no text and get no chunks;
 2. chunks: cut at headings (Markdown `#`, or numbered headings such as "4.2 Downed conductors" in a PDF),
-   the heading line itself left out (it is in the path; a heading with no text under it makes no chunk), then packed by paragraph to about 400 tokens (`MAX_WORDS`), a long paragraph cut by words with an
+   the heading line itself left out (it is in the path; a heading with no text under it makes no chunk),
+   then packed by paragraph to about 400 tokens (`MAX_WORDS`), a long paragraph cut by words with an
    overlap. Each chunk keeps its heading path ("4 Hazards > 4.2 Downed conductors") and its place in the
    text, and its `text` is exactly that slice, so a quote found in a chunk has a place in the document;
 3. one `fv:embed` job per chunk (embed.py), as a document.

@@ -119,6 +119,12 @@ def report_text(body: dict[str, Any]) -> str:
     return ". ".join(p for p in (title, summary) if p)
 
 
+def chunk_text(title: str, section_path: str, text: str) -> str:
+    """What a guide chunk's vector is made from: the guide's title and the chunk's heading path, then its text."""
+    head = f"{title}: {section_path}" if section_path else title
+    return f"{head}\n{text}"
+
+
 async def source_text(conn, kind: str, owner_id: str) -> str | None:
     """The text to embed for an owner, or None when there is nothing (gone, withdrawn, a placeholder)."""
     if kind == "report":
@@ -133,8 +139,7 @@ async def source_text(conn, kind: str, owner_id: str) -> str | None:
             "WHERE c.id = %s", (owner_id,))).fetchone()
         if row is None:
             return None
-        head = f"{row['title']}: {row['section_path']}" if row["section_path"] else row["title"]
-        return f"{head}\n{row['text']}"
+        return chunk_text(row["title"], row["section_path"], row["text"])
     raise ValueError(f"no text source for {kind!r}")
 
 

@@ -305,8 +305,9 @@ def test_a_filed_report_gets_checked_refs_and_reads_them_back(stub_client, pg, s
     assert stub_client.get(f"/api/v1/reports/{rpt['id']}/protocols", headers=w.read).status_code == 404
 
     citer = PickCiter("35 feet")
-    go = lambda: run(pg, store, lambda: protocols.report_refs(org_id=str(guide["org"]), report_id=rpt["id"]),  # noqa: E731
-                     embedder=guide["embedder"], citer=citer)
+    def go():
+        run(pg, store, lambda: protocols.report_refs(org_id=str(guide["org"]), report_id=rpt["id"]),
+            embedder=guide["embedder"], citer=citer)
     go()
     r = stub_client.get(f"/api/v1/reports/{rpt['id']}/protocols", headers=w.read)
     assert r.status_code == 200, r.text
