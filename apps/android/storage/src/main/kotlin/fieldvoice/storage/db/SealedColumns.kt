@@ -56,6 +56,8 @@ internal class SealedColumns(private val cipher: FieldCipher) {
 
         fun draftAad(sessionId: String, column: String) = aad("draft_transcript", sessionId, column)
 
+        fun checkAad(sessionId: String, column: String) = aad("submission_outbox", sessionId, column)
+
         /** A fix has no row id before it is inserted: its shift, boot and monotonic time name it. */
         fun trailAad(p: TrailPointEntity) = aad("trail_point", "${p.shiftId}|${p.bootCount}|${p.tMonoNs}", "fix")
     }

@@ -67,7 +67,7 @@ data class RecordedChunk(
  * [nowUtcMs] is the wall clock: leases and purge times are wall-clock times as in 08 §3.3.
  *
  * **Content columns** (red team, hardened mode): report payloads, the outbox's revision and conflict JSON,
- * the draft transcript and trail fixes are sealed with [fields] on the way in and opened on the way out,
+ * the draft transcript, the transcript check (T7.6) and trail fixes are sealed with [fields] on the way in and opened on the way out,
  * so the SQLCipher key alone (which opens on a locked phone) doesn't reveal them. Every write works while
  * the device is locked. A read of a value written by an earlier process needs the device unlocked: the
  * suspend getters ([report], [revision], [revisionsFor], [pendingRevisions], [draft], [trailSlice]) then
@@ -102,7 +102,7 @@ class SessionRepository(
     /** Upload-queue counts for "Report a problem" (T6.21): counts only, never which Session. */
     suspend fun queueCounts(): QueueCounts {
         val pending = sessions.pendingUpload()
-        return QueueCounts(pending.n, chunks.notUploaded(), db.revisions().pendingCount(), metrics.count(), pending.oldestUtcMs)
+        return QueueCounts(pending.n, chunks.notUploaded(), db.revisions().pendingCount() + db.submissions().pendingCount(), metrics.count(), pending.oldestUtcMs)
     }
 
     /** Inserts a RECORDING row. Returns false if the Session already exists (idempotent restart). */
@@ -318,6 +318,71 @@ class SessionRepository(
 
     /** A report's urgency, which is never sealed, so it reads on a locked device too. Null for no report. */
     suspend fun reportUrgent(reportId: String): Boolean? = db.reports().get(reportId)?.urgent
+
+    // ---- transcript check (Rscribe T7.6) ------------------------------------------------------------
+
+    /**
+     * The server's transcript of [sid], waiting for the scouter's check: a new row (returns true), or a
+     * fresher copy of one still AWAITING (returns false; a check already made is kept as it is).
+     */
+    suspend fun storeCheck(sid: String, transcriptJson: String, dueUtcMs: Long?): Boolean = db.withTransaction {
+        val now = nowUtcMs()
+        val json = if (cols.sealing()) cols.seal(transcriptJson, SealedColumns.checkAad(sid, "transcriptJson")) else transcriptJson
+        if (db.submissions().insert(SubmissionOutboxEntity(sid, json, dueUtcMs, now)) != -1L) {
+            true
+        } else {
+            db.submissions().refresh(sid, json, dueUtcMs, now)
+            false
+        }
+    }
+
+    suspend fun check(sid: String): SubmissionOutboxEntity? = db.submissions().get(sid)?.let { opened(it) }
+
+    fun observeCheck(sid: String): Flow<SubmissionOutboxEntity?> = db.submissions().observe(sid).opening { c -> c?.let { open(it) } }
+
+    /** Every check on the phone, oldest first (the queue's "check transcript" rows). */
+    fun observeChecks(): Flow<List<SubmissionOutboxEntity>> = db.submissions().observeAll().opening { rows -> rows.mapNotNull { open(it) } }
+
+    /**
+     * The scouter's check of [sid]: AWAITING → PENDING with its words ([editsJson], a `WordEdit` array),
+     * the photos kept and the Idempotency-Key [key]. False when it no longer waits (already submitted,
+     * or the server stopped waiting).
+     */
+    suspend fun submitCheck(sid: String, verifiedText: String, editsJson: String, photoIdsJson: String, key: String): Boolean {
+        val on = cols.sealing()
+        val text = if (on) cols.seal(verifiedText, SealedColumns.checkAad(sid, "verifiedText")) else verifiedText
+        val edits = if (on) cols.seal(editsJson, SealedColumns.checkAad(sid, "editsJson")) else editsJson
+        return db.submissions().submit(sid, text, edits, photoIdsJson, key, nowUtcMs()) == 1
+    }
+
+    /** Checks to send, oldest first. Throws [KeyLockedException] when a sealed one needs an unlock. */
+    suspend fun pendingChecks(): List<SubmissionOutboxEntity> = db.submissions().pending().map { opened(it) }
+
+    suspend fun checkSending(sid: String): Boolean = db.submissions().markSending(sid) == 1
+
+    suspend fun checkRetryLater(sid: String, error: String?): Boolean = db.submissions().retryLater(sid, error?.take(500)) == 1
+
+    /** A sent check's outcome ([CheckState.ACKED], [CheckState.EXPIRED] or [CheckState.FAILED]). */
+    suspend fun checkSettled(sid: String, state: CheckState, error: String? = null): Boolean {
+        require(state == CheckState.ACKED || state == CheckState.EXPIRED || state == CheckState.FAILED) { "not an outcome: $state" }
+        return db.submissions().settle(sid, state, error?.take(500)) == 1
+    }
+
+    /** The server stopped waiting for a check the scouter hadn't made. */
+    suspend fun checkExpired(sid: String, reason: String): Boolean = db.submissions().expire(sid, reason.take(500)) == 1
+
+    /** Checks the voice path may read out (T7.6 driving safety). */
+    fun observeCheckVoiceQueue(): Flow<List<SubmissionOutboxEntity>> =
+        db.submissions().observeVoiceQueue().opening { rows -> rows.mapNotNull { open(it) } }
+
+    /** A check is being read out: ANNOUNCED, one more attempt. */
+    suspend fun checkVoiced(sid: String): Boolean = db.submissions().voiced(sid, VoiceReviewState.ANNOUNCED) == 1
+
+    /** Left for later: voiced again ([voiceAgain]) or left for the screen. */
+    suspend fun checkVoiceDeferred(sid: String, voiceAgain: Boolean): Boolean =
+        db.submissions().setVoiceState(sid, if (voiceAgain) VoiceReviewState.QUEUED_VOICE else VoiceReviewState.DEFERRED) == 1
+
+    suspend fun deleteCheck(sid: String): Int = db.submissions().delete(sid)
 
     // ---- voice review (T4.4) -------------------------------------------------------------------------
 
@@ -561,6 +626,12 @@ class SessionRepository(
                     n++
                 }
             }
+            for (c in db.submissions().all()) {
+                if (listOfNotNull(c.transcriptJson, c.verifiedText, c.editsJson).any { !SealedColumns.isSealed(it) }) {
+                    val v = sealed(c)
+                    n += db.submissions().setContent(c.sessionId, v.transcriptJson, v.verifiedText, v.editsJson)
+                }
+            }
             for (p in db.trail().unsealed()) n += db.trail().update(sealed(p, true))
             n
         }
@@ -606,6 +677,18 @@ class SessionRepository(
         wordsJson = cols.open(d.wordsJson, SealedColumns.draftAad(d.sessionId, "wordsJson")),
     )
 
+    private fun sealed(c: SubmissionOutboxEntity) = c.copy(
+        transcriptJson = cols.seal(c.transcriptJson, SealedColumns.checkAad(c.sessionId, "transcriptJson")),
+        verifiedText = c.verifiedText?.let { cols.seal(it, SealedColumns.checkAad(c.sessionId, "verifiedText")) },
+        editsJson = c.editsJson?.let { cols.seal(it, SealedColumns.checkAad(c.sessionId, "editsJson")) },
+    )
+
+    private fun opened(c: SubmissionOutboxEntity) = c.copy(
+        transcriptJson = cols.open(c.transcriptJson, SealedColumns.checkAad(c.sessionId, "transcriptJson")),
+        verifiedText = c.verifiedText?.let { cols.open(it, SealedColumns.checkAad(c.sessionId, "verifiedText")) },
+        editsJson = c.editsJson?.let { cols.open(it, SealedColumns.checkAad(c.sessionId, "editsJson")) },
+    )
+
     private fun opened(p: TrailPointEntity) = p.sealed?.let { TrailFix.decode(p, cols.openBytes(it, SealedColumns.trailAad(p))) } ?: p
 
     /** One pass over a flow's rows: whether a row was left out because the device is locked. */
@@ -628,12 +711,15 @@ class SessionRepository(
 
         fun open(d: DraftTranscriptEntity): DraftTranscriptEntity? = open(d) { opened(it) }
 
+        fun open(c: SubmissionOutboxEntity): SubmissionOutboxEntity? = open(c) { opened(it) }
+
         @Suppress("UNCHECKED_CAST")
         private fun <T> blank(row: T): T = when (row) {
             is ReportEntity -> row.copy(payloadJson = "") as T
             is RevisionOutboxEntity -> row.copy(payloadJson = "", conflictJson = row.conflictJson?.let { "" }) as T
             is DraftTranscriptEntity -> row.copy(text = "", wordsJson = "") as T
             is DraftText -> row.copy(text = "") as T
+            is SubmissionOutboxEntity -> row.copy(transcriptJson = "", verifiedText = row.verifiedText?.let { "" }, editsJson = row.editsJson?.let { "" }) as T
             else -> throw IllegalArgumentException("no content columns in ${row!!::class.simpleName}")
         }
     }
@@ -684,6 +770,7 @@ data class QueueRows(
 data class QueueCounts(
     val sessions: Int,
     val chunks: Int,
+    /** Revisions and transcript checks (T7.6) waiting to be sent. */
     val revisions: Int,
     val metrics: Int,
     val oldestPendingUtcMs: Long?,

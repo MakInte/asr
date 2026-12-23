@@ -87,7 +87,7 @@ class Retention(
     }
 
     /**
-     * Key, then package, then the draft transcript. TRASHED and DONE rows end PURGED; an acked row still
+     * Key, then package, then the draft transcript and the transcript check. TRASHED and DONE rows end PURGED; an acked row still
      * in review is only marked shredded. Returns the id if the row changed.
      */
     private suspend fun shred(row: SessionEntity): String? {
@@ -97,6 +97,7 @@ class Retention(
             shredSession(id)
             if (!store.purge(id)) error("package still on disk")
             repo.deleteDraft(row.id)
+            repo.deleteCheck(row.id)
             val changed = when (row.status) {
                 SessionStatus.TRASHED, SessionStatus.DONE -> repo.transition(row.id, setOf(row.status), SessionStatus.PURGED)
                 else -> repo.markShredded(row.id)
