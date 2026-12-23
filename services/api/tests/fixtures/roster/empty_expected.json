@@ -12,7 +12,11 @@
    "p90_s": null,
    "shifts_without_report": 0
   },
-  "messages": null,
+  "messages": {
+   "acknowledged": 0,
+   "acknowledged_share": null,
+   "received": 0
+  },
   "on_shift_s": 0,
   "reports": 0,
   "reports_per_on_shift_hour": null,

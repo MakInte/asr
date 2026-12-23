@@ -25,7 +25,7 @@ the last 24 hours):
   submit; timeouts are counted, not timed;
 * faults found (filed by them) and faults resolved (moved by them to `remediated`); with `storm`, only that
   storm's faults;
-* messages acknowledged: `null` until dispatch messages exist (T7.16).
+* dispatch messages (T7.16) sent to them in the window, and how many they acknowledged (at any time).
 
 The arithmetic is `compute_stats()`, a pure function over plain rows, tested against golden files like
 `kpis.py`. Medians and the 90th percentile are nearest-rank (`kpis._rank`).
@@ -182,8 +182,14 @@ def _timing(values: list[float]) -> dict[str, Any]:
     return {"count": len(v), "median_s": _rank(v, 0.5) if v else None, "p90_s": _rank(v, 0.9) if v else None}
 
 
+def _messages(rows: list[dict]) -> dict[str, Any]:
+    acked = sum(1 for r in rows if r["acknowledged"])
+    return {"received": len(rows), "acknowledged": acked,
+            "acknowledged_share": round(acked / len(rows), 2) if rows else None}
+
+
 def _scouter(user: dict, events: list[dict], reports: list[datetime], checks: list[dict], found: int,
-             resolved: int, start: datetime, end: datetime) -> tuple[dict, dict]:
+             resolved: int, start: datetime, end: datetime, messages: list[dict]) -> tuple[dict, dict]:
     """One scouter's numbers, and the raw samples the totals pool."""
     spent = {s: 0.0 for s in STATES}
     on_shift: list[tuple[datetime, datetime]] = []
@@ -223,7 +229,7 @@ def _scouter(user: dict, events: list[dict], reports: list[datetime], checks: li
         "shifts": len(starts),
         "first_report_in_shift": {**_timing(first), "shifts_without_report": len(starts) - len(first)},
         "verify_turnaround": {**_timing(turnaround), "timed_out": timed_out},
-        "messages": None,
+        "messages": _messages(messages),
         "faults_found": found, "faults_resolved": resolved,
     }
     return out, {"spent": spent, "on_shift_s": on_shift_s, "reports_on_shift": reports_on_shift, "first": first,
@@ -231,23 +237,25 @@ def _scouter(user: dict, events: list[dict], reports: list[datetime], checks: li
 
 
 def compute_stats(window: dict, users: list[dict], events: list[dict], reports: list[dict], checks: list[dict],
-                  found: list[dict], resolved: list[dict]) -> dict:
+                  found: list[dict], resolved: list[dict], messages: list[dict]) -> dict:
     """Roster statistics from plain rows.
 
     window: from, to (the end of what has happened: never after now), storm_event_id.
     users: user_id, display_name. events: user_id, at, state, prev_state (the window's, and each scouter's
     last one before it). reports: user_id, created_at (in the window). checks: user_id, created_at,
     submitted_at, mode (submitted in the window). found, resolved: user_id (one row per fault).
+    messages: user_id, acknowledged (one row per dispatch message received in the window).
     """
     start, end = window["from"], window["to"]
     by_user = lambda rows: {u["user_id"]: [r for r in rows if r["user_id"] == u["user_id"]] for u in users}  # noqa: E731
-    ev, rp, ck = by_user(events), by_user(reports), by_user(checks)
+    ev, rp, ck, ms = by_user(events), by_user(reports), by_user(checks), by_user(messages)
     scouters, pooled = [], []
     for u in sorted(users, key=lambda u: (u["display_name"], u["user_id"])):
         one, raw = _scouter(u, sorted(ev[u["user_id"]], key=lambda e: e["at"]),
                             [r["created_at"] for r in rp[u["user_id"]]], ck[u["user_id"]],
                             sum(1 for f in found if f["user_id"] == u["user_id"]),
-                            sum(1 for f in resolved if f["user_id"] == u["user_id"]), start, end)
+                            sum(1 for f in resolved if f["user_id"] == u["user_id"]), start, end,
+                            ms[u["user_id"]])
         scouters.append(one)
         pooled.append(raw)
     on_shift_s = sum(r["on_shift_s"] for r in pooled)
@@ -265,7 +273,7 @@ def compute_stats(window: dict, users: list[dict], events: list[dict], reports: 
                                          for s in scouters)},
         "verify_turnaround": {**_timing([x for r in pooled for x in r["turnaround"]]),
                               "timed_out": sum(s["verify_turnaround"]["timed_out"] for s in scouters)},
-        "messages": None,
+        "messages": _messages([m for u in users for m in ms[u["user_id"]]]),
         "faults_found": sum(s["faults_found"] for s in scouters),
         "faults_resolved": sum(s["faults_resolved"] for s in scouters),
     }
@@ -322,6 +330,10 @@ async def roster_stats(request: Request, p: Principal = Depends(permit("roster.r
                JOIN app.hazard_flag f ON f.org_id = r.org_id AND f.id = r.flag_id
                WHERE r.to_status = 'remediated' AND r.created_at >= %(from)s AND r.created_at < %(to)s
                  AND (%(storm)s::text IS NULL OR f.storm_event_id = %(storm)s)""", args)).fetchall()
+        messages = await (await conn.execute(
+            """SELECT r.user_id::text, r.acknowledged_at IS NOT NULL AS acknowledged FROM app.message_receipt r
+               JOIN app.dispatch_message m ON m.org_id = r.org_id AND m.id = r.message_id
+               WHERE m.created_at >= %(from)s AND m.created_at < %(to)s""", args)).fetchall()
     return compute_stats({"from": start, "to": end, "storm_event_id": storm}, [dict(u) for u in users],
                          [dict(e) for e in [*prior, *events]], [dict(r) for r in reports], [dict(c) for c in checks],
-                         [dict(f) for f in found], [dict(r) for r in resolved])
+                         [dict(f) for f in found], [dict(r) for r in resolved], [dict(m) for m in messages])

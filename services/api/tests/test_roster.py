@@ -32,7 +32,7 @@ def _load(name: str) -> dict:
     rows = lambda xs: [{k: _when(v) if k in TIMES else v for k, v in x.items()} for x in xs]  # noqa: E731
     window = {k: _when(v) if k in TIMES else v for k, v in raw["window"].items()}
     return compute_stats(window, raw["users"], rows(raw["events"]), rows(raw["reports"]), rows(raw["checks"]),
-                         raw["found"], raw["resolved"])
+                         raw["found"], raw["resolved"], raw["messages"])
 
 
 @pytest.mark.parametrize("name", ["shifts", "empty"])
@@ -58,18 +58,23 @@ def test_the_shift_golden_numbers_are_the_hand_worked_ones():
     assert ana["first_report_in_shift"] == {"count": 1, "median_s": 2100, "p90_s": 2100,
                                             "shifts_without_report": 1}
     assert ana["verify_turnaround"] == {"count": 2, "median_s": 120, "p90_s": 720, "timed_out": 0}
-    assert (ana["faults_found"], ana["faults_resolved"], ana["messages"]) == (2, 0, None)
+    assert (ana["faults_found"], ana["faults_resolved"]) == (2, 0)
+    assert ana["messages"] == {"received": 3, "acknowledged": 2, "acknowledged_share": 0.67}
     # Ben: already on shift as the window opens, so no shift start is counted for him.
     assert ben["time_in_state_s"]["available"] == 21600 and ben["time_in_state_s"]["on_job"] == 12600
     assert (ben["on_shift_s"], ben["shifts"], ben["reports_per_on_shift_hour"]) == (36000, 0, 0.1)
     assert ben["verify_turnaround"] == {"count": 0, "median_s": None, "p90_s": None, "timed_out": 1}
     # Cy: no phone reports, no history: all zeros, no rate.
     assert cy["on_shift_s"] == 0 and cy["reports_per_on_shift_hour"] is None
+    assert cy["messages"] == {"received": 0, "acknowledged": 0, "acknowledged_share": None}
     t = s["totals"]
     assert (t["scouters"], t["on_shift_s"], t["reports"], t["shifts"]) == (3, 75600, 5, 2)
     assert t["reports_per_on_shift_hour"] == 0.19            # 4 on shift / 21 h
     assert t["verify_turnaround"] == {"count": 2, "median_s": 120, "p90_s": 720, "timed_out": 1}
     assert (t["faults_found"], t["faults_resolved"]) == (3, 1)
+    # Totals count the scouters listed only (the fifth message went to someone outside the window's list).
+    assert t["messages"] == {"received": 4, "acknowledged": 2, "acknowledged_share": 0.5}
+    assert ben["messages"] == {"received": 1, "acknowledged": 0, "acknowledged_share": 0.0}
 
 
 def test_an_empty_window_has_no_rates():
@@ -174,7 +179,7 @@ def test_stats_follow_the_state_history(client, org_s, superuser):
     me = next(s for s in body["scouters"] if s["user_id"] == uid)
     assert me["shifts"] == 1 and me["time_in_state_s"]["unavailable"] == 60
     assert me["time_in_state_s"]["available"] >= 60 and me["on_shift_s"] >= 120
-    assert me["reports"] == 0 and me["messages"] is None
+    assert me["reports"] == 0 and me["messages"] == {"received": 0, "acknowledged": 0, "acknowledged_share": None}
 
 
 def test_stats_refuse_a_bad_window(client, org_s):

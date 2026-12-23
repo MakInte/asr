@@ -11,7 +11,11 @@
     "p90_s": 2100.0,
     "shifts_without_report": 1
    },
-   "messages": null,
+   "messages": {
+    "acknowledged": 2,
+    "acknowledged_share": 0.67,
+    "received": 3
+   },
    "on_shift_s": 39600,
    "reports": 4,
    "reports_per_on_shift_hour": 0.27,
@@ -43,7 +47,11 @@
     "p90_s": null,
     "shifts_without_report": 0
    },
-   "messages": null,
+   "messages": {
+    "acknowledged": 0,
+    "acknowledged_share": 0.0,
+    "received": 1
+   },
    "on_shift_s": 36000,
    "reports": 1,
    "reports_per_on_shift_hour": 0.1,
@@ -75,7 +83,11 @@
     "p90_s": null,
     "shifts_without_report": 0
    },
-   "messages": null,
+   "messages": {
+    "acknowledged": 0,
+    "acknowledged_share": null,
+    "received": 0
+   },
    "on_shift_s": 0,
    "reports": 0,
    "reports_per_on_shift_hour": null,
@@ -109,7 +121,11 @@
    "p90_s": 2100.0,
    "shifts_without_report": 1
   },
-  "messages": null,
+  "messages": {
+   "acknowledged": 2,
+   "acknowledged_share": 0.5,
+   "received": 4
+  },
   "on_shift_s": 75600,
   "reports": 5,
   "reports_per_on_shift_hour": 0.19,
