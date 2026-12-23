@@ -46,7 +46,7 @@ Label = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
 Lon = Annotated[float, Field(ge=-180, le=180)]
 Lat = Annotated[float, Field(ge=-90, le=90)]
 Severity = Literal["low", "medium", "high", "critical"]
-EXPECT_KEYS = ("hazard", "severity", "asset_id", "fault")
+EXPECT_KEYS = ("hazard", "severity", "asset_id", "fault", "candidates", "notify")
 
 
 class Crew(_Closed):
@@ -66,6 +66,10 @@ class Expect(_Closed):
     severity: Severity | None = None
     asset_id: str | None = None
     fault: bool | None = None
+    #: T7.19: the parts the recommendation engine should rank first for this call's fault, best first (the
+    #: ranking's head must be exactly these), and the parts it should suggest telling (exactly these).
+    candidates: Annotated[list[Label], Field(min_length=1, max_length=20)] | None = None
+    notify: Annotated[list[Label], Field(max_length=50)] | None = None
 
 
 class Call(_Closed):
@@ -239,6 +243,7 @@ async def result(conn, d: dict[str, Any]) -> dict[str, Any]:
         calls_by_part.setdefault(c["part"], []).append(c)
     out: dict[str, dict[str, Any]] = {}
     extra = 0
+    parts_of = {u: part for part, u in d["cast_users"].items()}
     for part, calls in sorted(calls_by_part.items()):
         sessions = await (await conn.execute(
             """SELECT s.id FROM app.session s
@@ -250,9 +255,9 @@ async def result(conn, d: dict[str, Any]) -> dict[str, Any]:
         for i, c in enumerate(calls):
             got: dict[str, Any] = {"session": "missing"}
             if i < len(sessions):
-                got = await _outcome(conn, sessions[i]["id"], d["storm_event_id"])
+                got = await _outcome(conn, sessions[i]["id"], d["storm_event_id"], parts_of)
             want = {k: v for k, v in (c.get("expect") or {}).items() if v is not None}
-            checks = {k: got.get(k) == v for k, v in sorted(want.items())}
+            checks = {k: _matches(k, got.get(k), v) for k, v in sorted(want.items())}
             out[c["id"]] = {"part": part, "got": got, "expect": want, "checks": checks,
                             "ok": bool(checks) and all(checks.values()) if want else got.get("session") != "missing"}
     calls = [{"call_id": k, **v} for k, v in sorted(out.items())]
@@ -264,7 +269,29 @@ async def result(conn, d: dict[str, Any]) -> dict[str, Any]:
     return {**body, "result_sha256": hashlib.sha256(jcs(body)).hexdigest()}
 
 
-async def _outcome(conn, sid: str, storm_id: str) -> dict[str, Any]:
+def _matches(key: str, got: Any, want: Any) -> bool:
+    if key == "candidates":   # the ranking's head, in order
+        return isinstance(got, list) and got[:len(want)] == want
+    if key == "notify":       # the same people, in any order
+        return isinstance(got, list) and sorted(got) == sorted(want)
+    return got == want
+
+
+async def _suggested(conn, kind: str, subject: str, parts_of: dict[str, str]) -> list[str] | None:
+    """The parts in the first recommendation kept for [subject] (the one made when the fault was filed, if
+    any); a user outside the cast is `other`. None when there is none. Equal scores go by part, since the engine
+    breaks those ties by display name and a drill's cast is new people each run."""
+    rec = await (await conn.execute(
+        """SELECT body FROM app.recommendation WHERE kind = %s AND subject_id = %s
+           ORDER BY created_by IS NOT NULL, created_at, id LIMIT 1""", (kind, subject))).fetchone()
+    if rec is None:
+        return None
+    people = rec["body"].get("candidates" if kind == "candidates" else "recipients") or []
+    named = [(x.get("score", 0), parts_of.get(x["user_id"], "other")) for x in people]
+    return [part for _, part in (sorted(named) if kind == "candidates" else named)]
+
+
+async def _outcome(conn, sid: str, storm_id: str, parts_of: dict[str, str]) -> dict[str, Any]:
     s = await (await conn.execute("SELECT state, outcome FROM app.session WHERE id = %s", (sid,))).fetchone()
     rep = await (await conn.execute(
         """SELECT id, severity, body->'fields'->>'hazard' AS hazard, body->'fields'->>'asset_id' AS asset_id
@@ -274,12 +301,16 @@ async def _outcome(conn, sid: str, storm_id: str) -> dict[str, Any]:
         return got
     got.update(hazard=rep["hazard"], severity=rep["severity"], asset_id=rep["asset_id"])
     flag = await (await conn.execute(
-        "SELECT hazard_type, severity, storm_event_id FROM app.hazard_flag WHERE report_id = %s ORDER BY created_at "
+        "SELECT id, hazard_type, severity, storm_event_id FROM app.hazard_flag WHERE report_id = %s ORDER BY created_at "
         "LIMIT 1", (rep["id"],))).fetchone()
     got["fault"] = flag is not None
     if flag is not None:
         got.update(fault_hazard=flag["hazard_type"], fault_severity=flag["severity"],
                    fault_in_drill=flag["storm_event_id"] == storm_id)
+        if (cands := await _suggested(conn, "candidates", flag["id"], parts_of)) is not None:
+            got["candidates"] = cands
+        if (told := await _suggested(conn, "notify", rep["id"], parts_of)) is not None:
+            got["notify"] = sorted(told)
     return got
 
 

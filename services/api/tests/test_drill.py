@@ -11,13 +11,15 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from fieldvoice_api import admin
+from fieldvoice_api import admin, recommend
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import create_app
 from fieldvoice_api.pipeline.stt import ScriptedEngine
 
 from .conftest import ORG_CLAIMS, SCHEMAS, Caller, jwks, make_settings
+from .test_anchoring import run_jobs
 from .test_breakglass import err
+from .test_scouterstate import Clock, put
 from .test_pipeline import audio, finished_session, run_pipeline
 
 SCENARIO = json.loads((SCHEMAS / "examples" / "drill-scenario.json").read_text())
@@ -46,6 +48,18 @@ def user_id(pg, c: Caller) -> str:
         return str(su.execute("SELECT id FROM app.app_user WHERE kc_sub = %s", (c.sub,)).fetchone()[0])
 
 
+def suggest_for_new_faults(pg, store, org) -> None:
+    """Runs fv:recommend for each of the org's faults that has no suggestion yet and asked for one."""
+    with psycopg.connect(pg["super"]) as su:
+        todo = [r[0] for r in su.execute(
+            """SELECT args->>'flag_id' FROM jobs.procrastinate_jobs j WHERE task_name = 'fv:recommend'
+               AND args->>'org_id' = %s AND NOT EXISTS (SELECT 1 FROM app.recommendation r
+                                                         WHERE r.subject_id = j.args->>'flag_id')""",
+            (str(org),)).fetchall()]
+    for fid in todo:
+        run_jobs(pg, store, make_settings(pg), (recommend.recommend, {"org_id": str(org), "flag_id": fid}))
+
+
 def dry_run(client, pg, store, key: str) -> dict:
     """One full dry run in an org of its own: the drill's result."""
     org = fresh_org(pg, key)
@@ -67,9 +81,15 @@ def dry_run(client, pg, store, key: str) -> dict:
     everything = client.get(f"/api/v1/drills/{drill['id']}/script", headers=boss.read).json()
     assert len(everything["steps"]) == 5
 
+    # Every phone is on shift: a heartbeat after each call places each scouter at their latest report (D1
+    # off), then the T7.19 job makes its suggestions for the call's fault, as the worker would right away.
+    clock, phones = Clock(), {part: c.enrol() for part, c in players.items()}
     for _, _, c, step in sorted(steps, key=lambda t: (t[0], t[1])):
         sid = finished_session(c, audio(), where=tuple(step["point"]))
         run_pipeline(pg, store, org, sid, ScriptedEngine(step["say"]))
+        for part, p in players.items():
+            assert put(p, phones[part], "available", clock()).status_code == 200
+        suggest_for_new_faults(pg, store, org)
 
     r = client.get(f"/api/v1/drills/{drill['id']}/result", headers=boss.read)
     assert r.status_code == 200, r.text
@@ -85,6 +105,13 @@ def test_two_dry_runs_of_the_scenario_give_the_same_result(dclient, pg, store):
     assert all(c["checks"] and all(c["checks"].values()) for c in a["calls"]), a["calls"]
     wire = next(c for c in a["calls"] if c["call_id"] == "n1-wire")
     assert wire["got"]["fault_in_drill"] is True and wire["got"]["fault_hazard"] == "wire_down"
+    # T7.19: the engine's suggestions are part of the result. The wire down: only its finder has a place yet
+    # (the others rank after, as places unknown); north-2 patrols the zone it lies in.
+    assert wire["got"]["candidates"][0] == "north-1" and sorted(wire["got"]["candidates"]) == [
+        "north-1", "north-2", "south-1"]
+    assert wire["got"]["notify"] == ["north-2"] and wire["checks"]["candidates"] and wire["checks"]["notify"]
+    fire = next(c for c in a["calls"] if c["call_id"] == "n1-fire")
+    assert fire["got"]["candidates"] == ["north-1", "north-2", "south-1"] and fire["got"]["notify"] == ["north-2"]
     assert a["scenario_sha256"] == b["scenario_sha256"] == one["drill"]["scenario_sha256"]
     assert {k: v for k, v in a.items() if k != "drill_id"} == {k: v for k, v in b.items() if k != "drill_id"}
     assert a["result_sha256"] == b["result_sha256"]
