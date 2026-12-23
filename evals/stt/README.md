@@ -10,8 +10,13 @@ transcribed by people (the correction pairs of `PUT /sessions/{sid}/transcript-c
 
 From `services/api`, with a model directory on disk (models are not in git):
 
-    uv run fieldvoice-stt-eval --model DIR --mode online --set ../../evals/stt/set.jsonl \
-        --hotwords ../../evals/stt/hotwords.txt --out ../../evals/stt/result.json
+    uv run fieldvoice-stt-eval --model DIR --mode offline --set ../../evals/stt/set.jsonl \
+        --hotwords ../../evals/stt/hotwords.txt --threads 4 --out ../../evals/stt/result.json
+
+The baseline is Parakeet TDT 0.6B v2 int8, the appliance's engine (T7.4, `evals/models/README.md`).
+`set-snr10.jsonl` and `set-snr0.jsonl` are the same clips in brown noise (`make_noisy.py`, repeatable).
+An engine that doesn't run in process (whisper.cpp) is scored from its output: `whisper_cpp.py`, then
+`--hypotheses FILE --engine NAME`.
 
 `hotwords.txt` stands in for an org's lists (hazard types, materials, circuits), which the pipeline boosts.
 
@@ -20,7 +25,8 @@ From `services/api`, with a model directory on disk (models are not in git):
 CI runs `tools/wer-gate.py`: `result.json` must be on the same set, engine, mode and hotword count as
 `baseline.json`, and its WER at most 1 point worse. CI has no models, so whoever changes the engine,
 decoding or boosting re-runs the eval and commits `result.json`; moving `baseline.json` is a deliberate
-change with its reason in the commit message.
+change with its reason in the commit message. The gated figure is `wer_written`: word error rate with
+number formatting forgiven ("P-1001" for "p one zero zero one"), since Parakeet writes digits.
 
 ## Measured (2026-12-19, Apple M-series CPU, 2 threads, int8, synthetic set)
 
@@ -34,4 +40,5 @@ change with its reason in the commit message.
 Without one second of leading silence the 20M Zipformer dropped the first words of most clips (68.4%
 WER); `stt.py` pads it (`LEAD_PAD_S`). "o" and "oh" count as the same word.
 
-Not measured yet: Parakeet TDT 0.6B v2, the appliance's model (needs the GPU box; plan 2.5).
+Parakeet TDT v2/v3 and Whisper large-v3-turbo, clean and in noise: `evals/models/README.md` (2026-12-23).
+Parakeet v2 int8 on 4 CPU threads: 10.3% written WER clean, 17.9% at 0 dB, real-time factor 0.03.
