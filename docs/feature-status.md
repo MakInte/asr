@@ -28,7 +28,7 @@ Ticket numbers (T6.x, B6.x) refer to `docs/android-research/14-utility-gap-plan.
 | Requirement | Status | Notes |
 |---|---|---|
 | User login | Exists | Keycloak sign-in with DPoP-bound tokens. |
-| Biometric login | Partial | Fingerprint or device credential unlocks content screens. It doesn't sign the user in. T6.8. |
+| Biometric login | Done | Fingerprint or device credential unlocks content screens (T5.6). Signing in again can use a Keycloak passkey with the fingerprint (T6.8). The passkey is only an extra on top of the password: it needs a passkey manager on the phone, and it isn't offered where there can be none (T8.8). |
 | Login with no network | Partial | A signed-in user keeps working and uploads queue. A first sign-in needs a connection. T6.1. |
 
 ### Audio, transcription and location

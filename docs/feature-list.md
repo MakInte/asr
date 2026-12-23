@@ -189,7 +189,7 @@ Checked against the code on 2026-12-14. Every item is ticketed in [14-utility-ga
 | Feature | Where it stands | Status |
 |---|---|---|
 | iOS and the app stores | No iOS app and no store listing work. | 📋 T6.29 [EXT] [HW], T6.30 [EXT] |
-| Biometric login | None. The app lock (T5.6) accepts a fingerprint for content screens, but signing in doesn't. | 📋 T6.8 |
+| Biometric login | The app lock (T5.6) accepts a fingerprint for content screens. Signing in again can use a passkey with the fingerprint, on top of the password (T6.8, T8.8). | ✅ T6.8, T8.8 |
 | Noise cancellation | None. Capture uses `VOICE_RECOGNITION` (AEC only during the read-back, T4.4). | 📋 T6.9 |
 | Photos | No camera permission, annotation or before/after capture. | 📋 T6.10, T6.11 |
 | Fault workflow | No status flow (reported → assigned → in progress → remediated → verified), no red and green fault pins, no nearby-fault loading, no audible approach alert. The server enforces the status rules (section K, data model). | 📋 T6.12, T6.13, T6.14 |
