@@ -160,6 +160,26 @@ def test_the_realm_has_the_console_client():
     assert set(web["optionalClientScopes"]) == {"read", "organization"}   # no upload, no offline_access
 
 
+def test_the_realm_imports_into_a_fresh_keycloak():
+    """Keycloak keeps most realm strings (descriptions, names, redirect URIs) in varchar(255): a longer one
+    stops a fresh import ("value too long"), which an existing stack never notices."""
+    realm = json.loads((Path(__file__).parents[3] / "deploy" / "keycloak" / "realm-fieldvoice.json").read_text())
+    long = []
+
+    def walk(o, path):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                walk(v, f"{path}.{k}")
+        elif isinstance(o, list):
+            for i, v in enumerate(o):
+                walk(v, f"{path}[{i}]")
+        elif isinstance(o, str) and len(o) > 255 and "attributes" not in path:
+            long.append(path)
+
+    walk(realm, "realm")
+    assert long == []
+
+
 def test_a_dispatcher_signs_in_to_the_console(client):
     """T7.35: the dispatcher is a console role (auth.WEB_ROLES)."""
     b = Browser(client, ("dispatcher",))

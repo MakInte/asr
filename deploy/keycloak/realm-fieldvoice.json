@@ -121,7 +121,7 @@
     {
       "clientId": "fieldvoice-web",
       "name": "Rscribe console",
-      "description": "Browser console (Rscribe plan T7.35 B1): public client, authorization code + PKCE S256, DPoP-bound tokens from a non-extractable WebCrypto key that the console registers with POST /web-keys. Read slot only: no upload scope, no offline access. Redirects are relative to the site the browser reached.",
+      "description": "Browser console (T7.35 B1): public client, code + PKCE S256, DPoP from a non-extractable WebCrypto key registered with POST /web-keys. Read only: no upload scope or offline access. Redirects are relative to the site reached.",
       "enabled": true,
       "publicClient": true,
       "standardFlowEnabled": true,
