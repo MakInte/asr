@@ -379,9 +379,18 @@ class DriveEndToEndTest {
      * T7.6: the urgent report was made at once, so its transcript check comes after it (no due time). The
      * phone reads it out like a report ("Here's what I heard ...") once the truck is parked and the worker
      * says "yes confirm": the words as heard go to the server, which records the Session as verified.
+     * Skipped, and said so in the report, against the stub pipeline.
      */
     private fun checkByVoice(sid: String) {
         waitFor(60_000, "the truck parked for the drive detector") { !CaptureSdk.driving.value }
+        // The stub stack (FV_STUB_ROTATION) makes reports from canned bundles with no speech to text, so there
+        // is no transcript to check: only a stack with the pipeline on (deploy --profile ai) runs this step.
+        val first = clients.read.getSessionTranscript(sid)
+        if ((first as? ApiFailure.Http)?.problem?.code == "not_transcribed") {
+            report.put("transcript_check", JSONObject().put("skipped", "the server has no transcript (stub pipeline)"))
+            mark("check: skipped, the stub pipeline has no transcript")
+            return
+        }
         answerPrompts = true
         try {
             waitFor(180_000, "the after-report check confirmed by voice and acknowledged") {
