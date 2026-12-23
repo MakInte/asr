@@ -2,6 +2,8 @@ package fieldvoice.sync.api
 
 import fieldvoice.core.model.review.Report
 import fieldvoice.core.model.review.ReviewBundle
+import fieldvoice.core.model.review.SessionTranscript
+import fieldvoice.core.model.review.SubmitRequest
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -84,6 +86,32 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         { url(core.url("sessions", sid, "result")).get() },
         { it },
         { ApiResult.Ok(core.decode(it, ReviewBundle.serializer()), it.code) },
+    )
+
+    /**
+     * The machine transcript waiting for the scouter's check (Rscribe T7.6). 409 `not_transcribed` until
+     * speech recognition has run.
+     */
+    @ApiOperation("getSessionTranscript")
+    fun getSessionTranscript(sid: String): ApiResult<SessionTranscript> = core.exchange(
+        { url(core.url("sessions", sid, "transcript")).get() },
+        { it },
+        { ApiResult.Ok(core.decode(it, SessionTranscript.serializer()), it.code) },
+    )
+
+    /**
+     * The scouter's check (T7.6): 202 with the updated view. A replay with the same key and body is 202
+     * again (`Idempotent-Replayed`). 409 `already_verified` / `verify_timed_out` / `not_awaiting_verify`
+     * when the server no longer waits; 422 `verified_text_mismatch` or `unknown_photo` for a check it can't take.
+     */
+    @ApiOperation("submitSession")
+    fun submitSession(sid: String, request: SubmitRequest, idempotencyKey: String): ApiResult<SessionTranscript> = core.exchange(
+        {
+            url(core.url("sessions", sid, "submit")).post(core.json(request, SubmitRequest.serializer()))
+            header("Idempotency-Key", idempotencyKey)
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, SessionTranscript.serializer()), it.code) },
     )
 
     /** Unauthenticated (T5.3): fetched before the device key exists, so before sign-in. */
