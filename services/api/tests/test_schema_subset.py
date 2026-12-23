@@ -74,13 +74,20 @@ def test_the_validator_checks_what_the_subset_allows():
     s = fields_schema(VOCABS["the eval set's utility"])
     ok = {"hazard": "wire_down", "severity": "critical", "safety_hazard": True, "asset_type": "pole",
           "asset_id": "P-1043", "circuit": "F12", "energized": "yes", "customers_out": None,
-          "materials": [{"code": "XARM8", "quantity": 2}], "summary": "Wire down."}
+          "materials": [{"code": "XARM8", "quantity": 2}], "summary": "Wire down.",
+          "dispatcher_headline": "Wire down at P-1043", "location_phrases": ["Maple Street"],
+          "location_confidence": "exact", "road_access": "blocked", "crew_type_needed": "line",
+          "equipment_needed": ["bucket truck"], "related_mentions": [], "notes_for_others": None,
+          "photo_refs": [{"photo": 2, "about": "the broken crossarm"}]}
     assert validate(s, ok) == []
     assert Draft202012Validator(s).is_valid(ok)
     for bad in ({"hazard": "volcano"}, {"severity": None}, {"safety_hazard": 1}, {"asset_id": ""},
                 {"asset_id": "P" * 41}, {"customers_out": 2.5}, {"customers_out": False},
                 {"materials": [{"code": "XARM8"}]}, {"materials": [{"code": "XARM8", "quantity": 2, "x": 1}]},
-                {"materials": [{"code": "XARM8", "quantity": 1}] * 21}, {"summary": 7}):
+                {"materials": [{"code": "XARM8", "quantity": 1}] * 21}, {"summary": 7},
+                {"dispatcher_headline": "x" * 81}, {"road_access": "muddy"}, {"crew_type_needed": None},
+                {"equipment_needed": [""]}, {"photo_refs": [{"photo": 0, "about": ""}]},
+                {"photo_refs": [{"photo": 1}]}, {"notes_for_others": 3}, {"location_phrases": ["x" * 121]}):
         doc = ok | bad
         assert validate(s, doc), bad
         assert not Draft202012Validator(s).is_valid(doc), bad   # the same verdict as a full validator

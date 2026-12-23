@@ -55,7 +55,8 @@ def numeric_values(fields: dict[str, Any]) -> list[tuple[str, float]]:
             for i, x in enumerate(v):
                 walk(x, f"{path}/{i}")
 
-    walk({k: v for k, v in fields.items() if k not in ("verification",)}, "")
+    # A photo's number is an ordinal ("the second photo"), checked against the words by extract.ground.
+    walk({k: v for k, v in fields.items() if k not in ("verification", "photo_refs")}, "")
     return out
 
 

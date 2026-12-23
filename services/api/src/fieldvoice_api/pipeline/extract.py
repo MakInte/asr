@@ -77,6 +77,28 @@ ASSET_TYPES = {  # spoken → register asset_type (dataimport type_map targets)
 }
 SAFETY_WORDS = ("wire down", "line down", "arcing", "sparking", "fire", "smoke", "energized on the ground",
                 "hot wire", "live wire", "people nearby", "public nearby")
+#: Wider fields (Rscribe T7.27): the dashboard and the jobs read them; the model fills them, the rules some.
+ROAD_ACCESS = ["clear", "blocked", "flooded", "unknown"]
+CREW_TYPES = ["line", "tree", "pole", "transformer", "substation", "underground", "service", "none", "unknown"]
+LOCATION_CONFIDENCE = ["exact", "approximate", "vague", "none"]
+HEADLINE_MAX, NOTES_MAX = 80, 200
+#: (phrase, road_access), the first said wins: "the road is blocked", "water over the road".
+ROAD_WORDS = (("road is clear", "clear"), ("road's clear", "clear"), ("road is open", "clear"),
+              ("passable", "clear"), ("flooded", "flooded"), ("under water", "flooded"),
+              ("water over the road", "flooded"), ("water across the road", "flooded"),
+              ("road is blocked", "blocked"), ("road's blocked", "blocked"), ("blocking the road", "blocked"),
+              ("road blocked", "blocked"), ("road is closed", "blocked"), ("road closed", "blocked"),
+              ("across the road", "blocked"), ("impassable", "blocked"), ("can't get through", "blocked"),
+              ("cannot get through", "blocked"))
+EQUIPMENT_WORDS = ("bucket truck", "digger derrick", "chipper", "crane", "line truck", "pole trailer",
+                   "boom truck", "excavator", "generator", "track machine", "aerial lift")
+EARLIER_WORDS = ("reported earlier", "called in earlier", "the one i called in", "the one i reported",
+                 "same as before", "same one as", "like the last one", "earlier report")
+ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7,
+            "eighth": 8, "ninth": 9, "tenth": 10, "last": None}
+_PHOTO_RX = re.compile(r"\b(?:(first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)\s+"
+                       r"(?:photo|picture|pic|shot|image)|(?:photo|picture|pic|shot|image)\s+(?:number\s+)?"
+                       r"(one|two|three|four|five|six|seven|eight|nine|ten|\d{1,2}))\b")
 ENERGIZED = (("de-energized", "no"), ("de energized", "no"), ("deenergized", "no"), ("isolated", "no"),
              ("grounded", "no"), ("still energized", "yes"), ("energized", "yes"), ("live wire", "yes"),
              ("hot wire", "yes"))
@@ -243,7 +265,37 @@ class RuleExtractor:
             fields["materials"] = mats
         fields["safety_hazard"] = safety
         fields["summary"] = summary(text)
+        wider(t, fields, ev)
         return Extraction(fields, severity, safety, ev, "rules")
+
+
+def wider(t: str, fields: dict[str, Any], ev: dict[str, str]) -> None:
+    """The wider fields the words alone settle (T7.27), from the lower-cased text: road access, equipment
+    asked for, a tie to an earlier report, photos named by number. The model fills the rest."""
+    if (r := _find(t, [p for p, _ in ROAD_WORDS])) is not None:
+        fields["road_access"] = next(v for p, v in ROAD_WORDS if _phrase_rx(p).fullmatch(r[0]))
+        ev["road_access"] = r[0]
+    else:
+        fields["road_access"] = "unknown"
+    gear = sorted(((m.start(), m.group(0)) for w in EQUIPMENT_WORDS for m in [_phrase_rx(w).search(t)] if m))
+    if gear:
+        fields["equipment_needed"] = [g for _, g in gear]
+    if (e := _find(t, EARLIER_WORDS)) is not None:
+        fields["related_mentions"] = [e[0]]
+    refs = photo_mentions(t)
+    if refs:
+        fields["photo_refs"] = [{"photo": n, "about": ""} for n in refs]
+
+
+def photo_mentions(text: str) -> list[int]:
+    """Photos named by number, in order: "the second photo", "picture 3", "photo number two"."""
+    out = []
+    for m in _PHOTO_RX.finditer(text.lower()):
+        word = m.group(1) or m.group(2)
+        n = ORDINALS.get(word) or _UNIT_SAID.get(word) or (int(word) if word.isdigit() else None)
+        if n and n not in out:
+            out.append(n)
+    return out
 
 
 def summary(text: str, limit: int = 160) -> str:
@@ -293,6 +345,10 @@ def _material_names(name: str) -> tuple[str, ...]:
 ASSET_ID_PATTERN = r"^[A-Za-z]{0,4}[ -]?[0-9][0-9 -]{0,19}$"
 
 
+WIDE = ("dispatcher_headline", "location_phrases", "location_confidence", "road_access", "crew_type_needed",
+        "equipment_needed", "related_mentions", "notes_for_others", "photo_refs")
+
+
 def fields_schema(vocab: Vocabulary) -> dict[str, Any]:
     """What the model may answer: closed, with the org's own codes as enums, in the subset every runtime
     enforces (schema_subset.py: llama.cpp drops the rest without saying so). Every field is required, null
@@ -304,7 +360,7 @@ def fields_schema(vocab: Vocabulary) -> dict[str, Any]:
     return {
         "type": "object", "additionalProperties": False,
         "required": ["hazard", "severity", "safety_hazard", "asset_type", "asset_id", "circuit", "energized",
-                     "customers_out", "materials", "summary"],
+                     "customers_out", "materials", "summary", *WIDE],
         "properties": {
             "hazard": {"enum": [*hazards, None]},
             "severity": {"enum": SEVERITIES},
@@ -317,6 +373,20 @@ def fields_schema(vocab: Vocabulary) -> dict[str, Any]:
             # No catalogue: no materials to name (an unknown code would be dropped anyway).
             "materials": {"type": "array", "maxItems": 20, "items": material} if mats else {"type": "array", "maxItems": 0},
             "summary": {"type": "string", "maxLength": 300},
+            "dispatcher_headline": {"type": ["string", "null"], "maxLength": HEADLINE_MAX},
+            "location_phrases": {"type": "array", "maxItems": 5, "items": {"type": "string", "maxLength": 120}},
+            "location_confidence": {"enum": LOCATION_CONFIDENCE},
+            "road_access": {"enum": ROAD_ACCESS},
+            "crew_type_needed": {"enum": CREW_TYPES},
+            "equipment_needed": {"type": "array", "maxItems": 8,
+                                 "items": {"type": "string", "minLength": 1, "maxLength": 60}},
+            "related_mentions": {"type": "array", "maxItems": 5,
+                                 "items": {"type": "string", "minLength": 1, "maxLength": 60}},
+            "notes_for_others": {"type": ["string", "null"], "maxLength": NOTES_MAX},
+            "photo_refs": {"type": "array", "maxItems": 5, "items": {
+                "type": "object", "additionalProperties": False, "required": ["photo", "about"],
+                "properties": {"photo": {"type": "integer", "minimum": 1, "maximum": 20},
+                               "about": {"type": "string", "maxLength": 80}}}},
         },
     }
 
@@ -336,6 +406,24 @@ PROMPT = """You turn a utility scouter's spoken field report into fields. Use on
 - customers_out: a number of customers or homes without power, only if the scouter says one; otherwise null.
 - materials: only parts the scouter says are needed, with the number said; [] when none are asked for.
 - summary: one short sentence.
+- dispatcher_headline: at most 80 characters for the dispatcher's live feed: the hazard, the equipment and
+  where, e.g. "Wire down at P-1043 on Maple St, road blocked". Only what was said.
+- location_phrases: the scouter's own words that say where (a street, an intersection, "two spans east of
+  P-1043", a landmark), copied as said; [] when none.
+- location_confidence: exact (an address, an intersection or an asset id), approximate (a street, or near a
+  landmark), vague ("somewhere on the north side"), none (nothing said about where).
+- road_access: blocked if the road is blocked, closed or something lies across it; flooded if water covers
+  it; clear only if the scouter says it is passable; otherwise unknown.
+- crew_type_needed: line (wires, conductors, cutouts, fuses), tree (trees or limbs, no wire down), pole
+  (a pole to set or replace), transformer, substation, underground (padmounts, underground cable), service (one
+  customer's drop or meter), none (nothing to repair), unknown.
+- equipment_needed: vehicles or tools the scouter says are needed ("bucket truck", "chipper"); [] when none.
+- related_mentions: other assets, circuits or earlier reports the scouter ties this one to ("the one I
+  called in earlier", "same as T-5007"), as said; [] when none.
+- notes_for_others: a message the scouter wants passed on ("tell the crew the gate code is 4411"), at most
+  200 characters; null when there is none.
+- photo_refs: photos the scouter names by number ("in the second photo you can see the crossarm"): the
+  number and what it shows; [] when none.
 Hazard types: {hazards}
 Materials: {materials}
 Circuits: {circuits}
@@ -361,7 +449,7 @@ class LlmExtractor:
             hazards="; ".join(f"{h.code} ({h.name}, usually {h.severity})" for h in vocab.hazards) or "none",
             materials="; ".join(f"{m.code} ({m.name}, {m.unit})" for m in vocab.materials) or "none",
             circuits="; ".join(f"{c.code} ({c.name})" for c in vocab.circuits) or "none")
-        body = {"model": self.model, "temperature": 0, "max_tokens": 600,
+        body = {"model": self.model, "temperature": 0, "max_tokens": 1000,
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": "report_fields", "schema": fields_schema(vocab)}},
@@ -408,12 +496,52 @@ class LlmExtractor:
         f["safety_hazard"] = safety
         if isinstance(out.get("summary"), str) and out["summary"].strip():
             f["summary"] = summary(out["summary"], 300)
+        f.update(_wide(out))
         severity = out.get("severity") if out.get("severity") in SEVERITY_RANK else "low"
         # Never below the org's own rule for the hazard the model itself named: the T7.3 eval run had Qwen3-8B
         # call a wire down "high" where the org says critical. Raising is the model's call, lowering isn't.
         if (h := next((h for h in vocab.hazards if h.code == f.get("hazard")), None)) is not None:
             severity = max(severity, h.severity, key=SEVERITY_RANK.__getitem__)
         return Extraction(f, severity, safety, {}, self.name)
+
+
+def _wide(out: dict[str, Any]) -> dict[str, Any]:
+    """The wider fields of a schema-valid answer, trimmed; unknown and empty ones left out."""
+    f: dict[str, Any] = {}
+
+    def text(v: Any, limit: int) -> str | None:
+        return " ".join(v.split())[:limit] or None if isinstance(v, str) else None
+
+    def texts(v: Any, limit: int) -> list[str]:
+        seen: list[str] = []
+        for x in v or []:
+            if (t := text(x, limit)) and t.lower() not in {s.lower() for s in seen}:
+                seen.append(t)
+        return seen
+
+    if h := text(out.get("dispatcher_headline"), HEADLINE_MAX):
+        f["dispatcher_headline"] = h
+    if n := text(out.get("notes_for_others"), NOTES_MAX):
+        f["notes_for_others"] = n
+    for k, limit in (("location_phrases", 120), ("equipment_needed", 60), ("related_mentions", 60)):
+        if xs := texts(out.get(k), limit):
+            f[k] = xs
+    # "unknown", and a location "none", say nothing: left out, as an unsaid field is.
+    for k, allowed, nothing in (("location_confidence", LOCATION_CONFIDENCE, "none"),
+                                ("road_access", ROAD_ACCESS, "unknown"), ("crew_type_needed", CREW_TYPES, "unknown")):
+        if out.get(k) in allowed and out[k] != nothing:
+            f[k] = out[k]
+    refs = [{"photo": r["photo"], "about": text(r.get("about"), 80) or ""} for r in out.get("photo_refs") or []
+            if isinstance(r, dict) and isinstance(r.get("photo"), int) and not isinstance(r["photo"], bool)]
+    if refs:
+        f["photo_refs"] = list({r["photo"]: r for r in refs}.values())
+    return f
+
+
+def _said(phrase: str, text: str) -> bool:
+    """Whether the phrase is in the words, case and spacing aside."""
+    norm = lambda x: " ".join(re.findall(r"[a-z0-9']+", x.lower()))  # noqa: E731
+    return bool(norm(phrase)) and norm(phrase) in norm(text)
 
 
 _GENERIC = {"feeder", "circuit", "line", "main", "the", "no", "number"}
@@ -465,6 +593,25 @@ def ground(ex: Extraction, text: str, vocab: Vocabulary) -> Extraction:
     circ = next((c for c in vocab.circuits if c.code == f.get("circuit")), None)
     if circ is not None and not _circuit_said(text, circ):
         del f["circuit"]
+    # The scouter's own words, or nothing: a place, a tie to another report or a photo number never said
+    # would send a crew or a link the wrong way.
+    if "location_phrases" in f and not (kept := [p for p in f["location_phrases"] if _said(p, text)]):
+        del f["location_phrases"]
+    elif "location_phrases" in f:
+        f["location_phrases"] = kept
+    if "related_mentions" in f:
+        kept = [m for m in f["related_mentions"]
+                if _said(m, text) or ((d := re.sub(r"\D", "", m)) and _could_be_said(text, d))]
+        if kept:
+            f["related_mentions"] = kept
+        else:
+            del f["related_mentions"]
+    if "photo_refs" in f:
+        said = set(photo_mentions(text))
+        if kept := [r for r in f["photo_refs"] if r["photo"] in said]:
+            f["photo_refs"] = kept
+        else:
+            del f["photo_refs"]
     return Extraction(f, ex.severity, ex.safety, ex.evidence, ex.source)
 
 
@@ -473,14 +620,24 @@ class ExtractorUnavailable(Exception):
 
 
 def merge(rules: Extraction, model: Extraction | None) -> Extraction:
-    """The model's fields over the rules', except: severity only goes up, a safety hazard stays one, and a
-    material or id the rules found isn't dropped because the model left it out."""
+    """The model's fields over the rules', except: severity only goes up, a safety hazard stays one, a
+    material or id the rules found isn't dropped because the model left it out, an "unknown" doesn't
+    overwrite what the rules heard, and the rules' equipment, mentions and photos stay in the lists."""
     if model is None:
         return rules
     fields = dict(rules.fields)
     for k, v in model.fields.items():
-        if v is not None and not (k == "energized" and v == "unknown"):
+        if v is not None and not (k in ("energized", "road_access") and v == "unknown"):
             fields[k] = v
+    # Lists the rules found keep their items: the model adds, it doesn't drop (T7.27).
+    for k in ("equipment_needed", "related_mentions"):
+        if rules.fields.get(k) and model.fields.get(k):
+            fields[k] = model.fields[k] + [x for x in rules.fields[k]
+                                           if x.lower() not in {y.lower() for y in model.fields[k]}]
+    if rules.fields.get("photo_refs") and model.fields.get("photo_refs"):
+        have = {r["photo"] for r in model.fields["photo_refs"]}
+        fields["photo_refs"] = model.fields["photo_refs"] + [r for r in rules.fields["photo_refs"]
+                                                             if r["photo"] not in have]
     if "summary" in rules.fields and "summary" not in model.fields:
         fields["summary"] = rules.fields["summary"]
     severity = max(rules.severity, model.severity, key=SEVERITY_RANK.__getitem__)
