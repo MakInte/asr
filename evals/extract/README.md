@@ -55,7 +55,8 @@ and commits `result.json`; moving a baseline is a deliberate change with its rea
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Rules only | 59.0% | 66.7% | 85.9% | 64.1% | 59.0% | 92.3% | 88.5% | 85.9% | 88.5% | 12.8% | 22 | n/a |
 | Rules + Qwen3-8B Q4_K_M, T7.2 prompt (first baseline) | 73.1% | 52.6% | 74.4% | 64.1% | 57.7% | 93.6% | 67.9% | 83.3% | 35.9% | 1.3% | 11 | 2.6 s / 5.0 s |
-| Rules + Qwen3-8B Q4_K_M, T7.3 schema, prompt and grounding (the baseline now) | 76.9% | 79.5% | 83.3% | 80.8% | 80.8% | 100.0% | 92.3% | 96.2% | 88.5% | 29.5% | 3 | 2.8 s / 3.9 s |
+| Rules + Qwen3-8B Q4_K_M, T7.3 schema, prompt and grounding | 76.9% | 79.5% | 83.3% | 80.8% | 80.8% | 100.0% | 92.3% | 96.2% | 88.5% | 29.5% | 3 | 2.8 s / 3.9 s |
+| Rules + Qwen3-VL-30B-A3B-Instruct Q4_K_M, T7.4 (the baseline now) | 78.2% | 84.6% | 93.6% | 80.8% | 84.6% | 100.0% | 96.2% | 96.2% | 89.7% | 41.0% | 2 | 1.7 s / 2.6 s |
 
 Accuracies are normalised. Every model answer was valid JSON, and no final severity was below the
 rules' own. llama-server's resident memory was 6.2 GB. Two runs of the T7.3 row gave the same answer
@@ -70,4 +71,6 @@ digits the words can't spell, or that is a circuit's code, and a circuit none of
 and a model's severity is never below the org's rule for the hazard the model itself named.
 
 Still wrong most often: severity when the scouter downplays or the hazard is taken back ("scratch that,
-it's a phone line"), and hazard on reports of damage with no hazard word. T7.4 tries larger models.
+it's a phone line"), and hazard on reports of damage with no hazard word. The T7.4 bake-off
+(`evals/models/README.md`) moved the baseline to Qwen3-VL-30B-A3B: every field up or level, all-fields-exact
+29.5% → 41.0%, faster.
