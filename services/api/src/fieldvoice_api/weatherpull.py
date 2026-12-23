@@ -118,14 +118,14 @@ class _V4FirstHandler(urllib.request.HTTPSHandler):
         return self.do_open(_V4FirstHTTPS, req, context=self._context)
 
 
-_opener = urllib.request.build_opener(_V4FirstHandler())
+opener = urllib.request.build_opener(_V4FirstHandler())
 
 
 def fetch_json(url: str) -> Any:
     """GET a JSON document with the generic User-Agent; 404 → None. Runs in a thread (urllib)."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/geo+json"})
     try:
-        with _opener.open(req, timeout=TIMEOUT_S) as r:
+        with opener.open(req, timeout=TIMEOUT_S) as r:
             return json.loads(r.read(32 * 1024 * 1024))
     except urllib.error.HTTPError as e:
         if e.code == 404:

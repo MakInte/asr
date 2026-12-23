@@ -50,8 +50,10 @@ os.environ.setdefault("PROJ_NETWORK", "OFF")          # never fetch PROJ grids
 os.environ.setdefault("GDAL_HTTP_TIMEOUT", "1")
 os.environ.setdefault("CPL_VSIL_CURL_ALLOWED_EXTENSIONS", ".none")
 
-Kind = Literal["assets", "customer_counts", "critical_loads"]
-Format = Literal["geojson", "csv", "shapefile", "filegdb", "gpkg", "osm", "datapack"]
+Kind = Literal["assets", "customer_counts", "critical_loads",
+               # Rscribe T7.33: public files with fixed layouts (publicdata.py)
+               "census_counties", "census_blocks", "eia861", "eaglei_outages", "eaglei_customers"]
+Format = Literal["geojson", "csv", "shapefile", "filegdb", "gpkg", "osm", "datapack", "eia861"]
 CODE = re.compile(r"^[a-z][a-z0-9_]{0,47}$")
 MAX_REJECTS = 200
 
@@ -66,7 +68,7 @@ def detect_format(filename: str) -> str:
     name = filename.lower()
     if name.endswith((".geojson", ".json")):
         return "geojson"
-    if name.endswith(".csv"):
+    if name.endswith((".csv", ".csv.gz")):
         return "csv"
     if name.endswith(".gpkg"):
         return "gpkg"
@@ -74,6 +76,8 @@ def detect_format(filename: str) -> str:
         return "osm"
     if name.endswith(".fvpack.zip"):
         return "datapack"
+    if re.match(r"f861\d{4}", Path(name).name):
+        return "eia861"
     if name.endswith((".gdb", ".gdb.zip")):
         return "filegdb"
     if name.endswith((".shp", ".zip")):
@@ -230,7 +234,8 @@ class Mapping(BaseModel):
     """Which source columns feed which fields. Columns not mapped go to `attributes` (or only those named)."""
 
     model_config = ConfigDict(extra="forbid")
-    external_id: str = Field(description="column with the utility's id for the row")
+    external_id: str | None = Field(None, description="column with the utility's id for the row (required, "
+                                                      "except for the public kinds, whose files fix it)")
     # assets
     asset_type: str | None = Field(None, description="column with the asset type")
     asset_type_value: str | None = Field(None, description="one type for every row, when no column has it")
@@ -257,8 +262,26 @@ class Mapping(BaseModel):
     restricted_value: bool | None = None
     source_date: str | None = Field(None, description="critical loads: column with the date of the data")
     source_date_value: date | None = None
+    # the public kinds (T7.33): keep only these states' rows, and the data year when the file name lacks it
+    states: list[str] | None = Field(None, max_length=60, description="public kinds: USPS state codes to keep")
+    year: int | None = Field(None, ge=1990, le=2100, description="public kinds: the data year")
 
     def check(self, kind: str, fmt: str) -> None:
+        from . import publicdata
+
+        if kind in publicdata.KINDS:
+            source, formats, _id = publicdata.KINDS[kind]
+            if fmt not in formats:
+                raise MappingError(f"{kind} is read from a {' or '.join(formats)} file, not {fmt}")
+            extra = set(self.model_dump(exclude_none=True, exclude_defaults=True)) - {"external_id", "states", "year"}
+            if extra or self.external_id not in (None, _id):
+                raise MappingError(f"{kind} has a fixed layout: the mapping may give only `states` and `year`")
+            publicdata.state_prefixes(self.states)
+            return
+        if self.external_id is None:
+            raise MappingError("give the external_id column")
+        if self.states is not None or self.year is not None:
+            raise MappingError("states and year are for the public kinds")
         if fmt == "osm" and self.model_dump(exclude_none=True, exclude_defaults=True) != OSM_MAPPING:
             raise MappingError("an OSM extract has a fixed mapping: leave `mapping` out")
         if fmt == "datapack":
@@ -595,9 +618,12 @@ async def run_import(conn, org_id, imp: dict, path: Path, pack_keys: dict | None
     data pack is verified against `pack_keys` first, and always replaces its older version's rows."""
     from . import datapack
 
+    from . import publicdata
+
     m = Mapping.model_validate(imp["mapping"])
     m.check(imp["kind"], imp["format"])
-    loader = LOADERS[imp["kind"]]
+    public = imp["kind"] in publicdata.KINDS
+    loader = publicdata.LOADERS[imp["kind"]] if public else LOADERS[imp["kind"]]
     with tempfile.TemporaryDirectory(prefix="fv-pack-") as work:
         full, rows = imp["full_load"], None
         if imp["format"] == "datapack":
@@ -610,6 +636,8 @@ async def run_import(conn, org_id, imp: dict, path: Path, pack_keys: dict | None
                                (json.dumps({**pack.manifest, "kid": pack.kid}),
                                 m.model_dump_json(exclude_none=True, exclude_defaults=True), org_id, imp["id"]))
             rows = read_gdal(pack.data, "geojson")
+        elif public:
+            rows = publicdata.read(imp["kind"], path, m)
         async with conn.transaction(force_rollback=imp["dry_run"]):
             result = await loader(conn, org_id, imp["source"], imp["id"],
                                   rows if rows is not None else read_file(path, imp["format"], m), m, full=full)
@@ -681,7 +709,17 @@ class DataImportCreate(BaseModel):
 
 
 def default_mapping(kind: str, fmt: str, source: str, mapping: Mapping | None) -> Mapping:
-    """The mapping to record: an OSM extract's or a data pack's fixed one, else the caller's, checked."""
+    """The mapping to record: an OSM extract's, a data pack's or a public file's fixed one, else the
+    caller's, checked."""
+    from . import publicdata
+
+    if kind in publicdata.KINDS:
+        want = publicdata.KINDS[kind][0]
+        if source != want:
+            raise MappingError(f"{kind} imports with source `{want}`")
+        mapping = (mapping or Mapping()).model_copy(update={"external_id": publicdata.KINDS[kind][2]})
+        mapping.check(kind, fmt)
+        return mapping
     if fmt == "datapack":
         from .datapack import MAPPING as PACK_MAPPING
 
