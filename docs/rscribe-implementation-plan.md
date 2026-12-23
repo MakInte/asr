@@ -322,6 +322,18 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
   - Messages acknowledged and the share acknowledged.
   - Faults found, and faults resolved.
 - Use golden fixtures like `kpis.py` (`FV_UPDATE_GOLDEN=1`). Permission: `roster.read` = supervisor, dispatcher, admin.
+- **Done 2026-12-23** (commits 35415a1…c88fdb7). Tests: api 901 passed, 12 skipped (new `test_roster` 10, with golden files `shifts` and `empty`); schemas 111. Where the build differs from the text above:
+  - **New `dispatch` tag** for the Rscribe dispatch routes (T7.14–T7.17 use it too).
+  - **Who is a scouter:** an active user with the `field_worker` role, or anyone whose phone has reported a state. One whose phone never reported reads `off_shift` with `since: null`.
+  - **Filters:** `crew_id` (current members) and `off_shift=false`. The GeoJSON variant waits for T7.15.
+  - **D1 at read time.** The roster also checks the tenant's `live_positions`. A live fix stored before the setting was turned off shows as the latest report's place (or none) until the phone's next report replaces it. Lower config layers can only turn the setting off, and the phone's own report already obeys them.
+  - **The app version** is that of the phone that last reported, else the scouter's newest enrolled phone.
+  - **Stats window:** `from`..`to` with a UTC offset, at most 92 days. Without them it is the storm's span, else the last 24 h. It is clipped to now. The state as the window opens is the last change before it, so a shift already running is timed but not counted as a shift start.
+  - **`first_report_in_shift`, not "time to first report after shift start".** Contract rule 12 R10 keeps "start" out of property names. It gives count, median, p90 and `shifts_without_report`.
+  - **Rate:** only reports made while on shift count towards `reports_per_on_shift_hour`; `reports` counts all in the window.
+  - **Verify turnaround** runs from `session_verification.created_at` (transcript ready) to `submitted_at`. Timeouts are counted (`timed_out`), not timed.
+  - **Faults:** found = filed by them (`identified_by`); resolved = their moves to `remediated`. With `storm`, only that storm's faults count.
+  - **`messages` is null** until T7.16 adds dispatch messages; the shape (received, acknowledged, acknowledged_share) is already in the contract.
 
 ### T7.14 Live data feed with saved filters — M
 - **Migration 0039:**
