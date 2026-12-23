@@ -9,6 +9,7 @@ CREATE ROLE fv_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHER
                    PASSWORD :'pw_app';                          -- api; never an owner, always under RLS
 
 CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS vector;                          -- pgvector: embeddings (migration 0045)
 -- Under RLS, Postgres uses a qual as an index condition only if its function is LEAKPROOF; PostGIS doesn't mark
 -- `&&` so, and every bbox query (map tiles, ?bbox= lists) then reads the org's whole table. The overlap test only
 -- compares two boxes and the API, not the caller, writes the SQL, so it can't be used to probe hidden rows.

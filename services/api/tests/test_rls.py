@@ -222,6 +222,10 @@ def seed_core_entities(pg, org, kc_sub):
         q("INSERT INTO app.fault_link (org_id, a, b, kind, state) VALUES (%s, %s, %s, 'related', 'suggested') "
           "RETURNING 1", *sorted((flag, other)))
         q("INSERT INTO app.fault_group (org_id, primary_flag_id, state) VALUES (%s, %s, 'auto') ON CONFLICT DO NOTHING RETURNING 1", flag)
+        # Embeddings (0045): one report vector
+        q("INSERT INTO app.text_embedding (org_id, owner_kind, owner_id, model, dim, vec, content_sha256) "
+          "VALUES (%s, 'report', %s, 'seed', 1024, %s::vector, %s) RETURNING 1",
+          f"rpt_{uuid.uuid4().hex}", "[" + ",".join(["0.03125"] * 1024) + "]", bytes(32))
 
 
 @pytest.fixture
