@@ -85,7 +85,16 @@ import fieldvoice.sync.trust.ReceiptKeyPins
 import fieldvoice.sync.trust.UploadKeyPins
 import fieldvoice.sync.trust.UploadTrust
 import fieldvoice.sync.result.AndroidReviewNotifier
+import fieldvoice.sync.check.AndroidCheckNotifier
+import fieldvoice.sync.check.CheckFetcher
+import fieldvoice.sync.check.CheckWorkers
+import fieldvoice.sync.check.SubmissionScheduler
+import fieldvoice.sync.check.SubmissionSender
+import fieldvoice.capture.sdk.review.CheckSummary
+import fieldvoice.capture.sdk.review.CheckView
+import fieldvoice.capture.sdk.review.ScreenCheck
 import fieldvoice.core.model.drive.DriveDetector
+import fieldvoice.core.model.review.TranscriptCheck
 import fieldvoice.sync.result.ResultFetchScheduler
 import fieldvoice.sync.result.ResultFetcher
 import fieldvoice.sync.result.ResultWorkers
@@ -485,9 +494,20 @@ object CaptureSdk {
         // Results (T4.2): the read client stays on these workers and the event stream.
         val results: ResultFetchScheduler by lazy { ResultFetchScheduler.forContext(app, repo) }
         val fetcher: ResultFetcher by lazy {
-            ResultFetcher(repo, config.readClient, log = { config.telemetry.event("result_fetch", mapOf("detail" to it)) }, metrics = metrics)
+            ResultFetcher(repo, config.readClient, log = { config.telemetry.event("result_fetch", mapOf("detail" to it)) }, metrics = metrics, checks = checkFetcher)
         }
         val notifier = AndroidReviewNotifier(app) { _shift.value.phase != UiPhase.OFF }
+
+        // The transcript check (Rscribe T7.6): found by the result fetch, sent from its own outbox.
+        val checkFetcher: CheckFetcher by lazy { CheckFetcher(repo, config.readClient, log = { config.telemetry.event("transcript_check", mapOf("detail" to it)) }) }
+        val checkWork: SubmissionScheduler by lazy { SubmissionScheduler.forContext(app) { repo } }
+        val checkSender: SubmissionSender by lazy {
+            SubmissionSender(repo, config.readClient, log = { config.telemetry.event("transcript_check", mapOf("detail" to it)) })
+        }
+        val checkNotifier = AndroidCheckNotifier(app) { _driving.value }
+        val checkScreen: ScreenCheck by lazy {
+            ScreenCheck({ repo }, { checkWork.kick() }, newKey = { UlidGenerator(System::currentTimeMillis).next() })
+        }
 
         // The appliance's event stream (plan 0.4; replaces FCM): the read client, in this process only.
         val events: DeviceEventListener by lazy {
@@ -626,7 +646,8 @@ object CaptureSdk {
         runtime = rt
         // WorkManager's default factory creates SessionSyncWorker; it finds the uploader here (lazily, on its thread).
         SyncWorkers.graph = { SyncWorkers.Graph(uploads.uploader, uploads.work, uploads.canceller, uploads.discarder) }
-        ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier) }
+        ResultWorkers.graph = { ResultWorkers.Graph(uploads.fetcher, uploads.results, uploads.notifier, uploads.checkNotifier) }
+        CheckWorkers.graph = { CheckWorkers.Graph(uploads.checkSender, uploads.checkWork) }
         RevisionWorkers.graph = { RevisionWorkers.Graph(uploads.revisions, uploads.outbox, uploads.conflicts) }
         MetricsWorkers.exporter = { uploads.exporter }
         PhotoWorkers.outbox = { uploads.photos }
@@ -637,6 +658,8 @@ object CaptureSdk {
         streamScope.launch { _shift.map { it.phase != UiPhase.OFF }.distinctUntilChanged().collect(gate::shift) }
         // Revisions a killed process left unsent go now rather than at the next sweep.
         uploads.outbox.kickIfPending()
+        // Transcript checks (T7.6) a killed process left unsent.
+        uploads.checkWork.kickIfPending()
         // Measurements a killed process left (T5.18) go out once the phone is online.
         uploads.metricsWork.kick()
         // Photos still queued (T6.10) go once the phone is online; the worker finds none if the queue is empty.
@@ -732,6 +755,8 @@ object CaptureSdk {
         runCatching { rt.uploads.results.syncAll(expedited = false, includeReviewing = false) }.onFailure { rt.config.telemetry.error("sweep_fetch_failed", it) }
         // (e) unsent revisions (T4.5): a run that is waiting for sign-in or was never started.
         runCatching { rt.uploads.outbox.kickIfPending() }.onFailure { rt.config.telemetry.error("sweep_revisions_failed", it) }
+        // (e) and unsent transcript checks (T7.6).
+        runCatching { rt.uploads.checkWork.kickIfPending() }.onFailure { rt.config.telemetry.error("sweep_checks_failed", it) }
         return outcome
     }
 
@@ -922,6 +947,7 @@ object CaptureSdk {
             runCatching {
                 rt.uploads.results.syncAll(expedited = false, includeReviewing = false)
                 rt.uploads.outbox.kickIfPending(replace = true)
+                rt.uploads.checkWork.kickIfPending(replace = true)
             }.onFailure { rt.config.telemetry.error("result_kick_failed", it) }
         }
     }
@@ -1059,6 +1085,31 @@ object CaptureSdk {
     fun review(reportId: String): Flow<ReviewView?> {
         val rt = runtime ?: return flowOf(null)
         return flow { emitAll(rt.uploads.screen.observe(reportId)) }.flowOn(Dispatchers.IO)
+    }
+
+    /** Transcripts waiting for the scouter's check (Rscribe T7.6), soonest due first. Empty before [configure]. */
+    fun checks(): Flow<List<CheckSummary>> {
+        val rt = runtime ?: return flowOf(emptyList())
+        return flow { emitAll(rt.uploads.checkScreen.open()) }.flowOn(Dispatchers.IO)
+    }
+
+    /** One Session's transcript check for the "Check transcript" screen; null before [configure]. */
+    fun check(sessionId: String): Flow<CheckView?> {
+        val rt = runtime ?: return flowOf(null)
+        return flow { emitAll(rt.uploads.checkScreen.observe(sessionId)) }.flowOn(Dispatchers.IO)
+    }
+
+    /**
+     * The scouter's [check] of [sessionId] with the photos they kept into the outbox (T7.6); it goes once
+     * online. False when the check no longer waits (sent already, or the server stopped waiting).
+     */
+    suspend fun submitCheck(sessionId: String, check: TranscriptCheck, keepPhotos: List<String>): Boolean {
+        val rt = runtime ?: return false
+        return withContext(Dispatchers.IO) {
+            runCatching { rt.uploads.checkScreen.submit(sessionId, check, keepPhotos) }
+                .onFailure { rt.config.telemetry.error("check_submit_failed", it) }
+                .getOrDefault(false)
+        }
     }
 
     /** A revision from the review screen (08 §6.4) into the outbox; never blocks on the network. */

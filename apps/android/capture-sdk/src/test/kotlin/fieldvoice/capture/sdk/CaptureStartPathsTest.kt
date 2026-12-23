@@ -88,6 +88,8 @@ class CaptureStartPathsTest {
         // T4.5: POSTs review revisions with the read client and posts a content-free conflict notice
         // that opens the launcher activity. Never touches capture.
         "sync/src/main/kotlin/fieldvoice/sync/review/RevisionOutboxWorker.kt" to "revisions",
+        // Rscribe T7.6: POSTs the scouter's transcript checks with the read client. Never touches capture.
+        "sync/src/main/kotlin/fieldvoice/sync/check/SubmissionOutboxWorker.kt" to "checks",
         // T5.18: POSTs the stored, content-free metrics with the upload client and deletes them. Nothing else.
         "sync/src/main/kotlin/fieldvoice/sync/metrics/MetricsExporter.kt" to "metrics",
         // T6.10: PUTs the queued fault photos with the upload client, then shreds them. Never touches capture.
