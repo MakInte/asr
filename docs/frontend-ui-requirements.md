@@ -931,6 +931,207 @@ the fault panel with "More…" and "Message".
     contents and strips secrets and personal data. The console shows the command and what the bundle
     contains; there is no API for it.
 
+### 7.22 Live feed (dispatchers' home)
+
+Lands after T7.14 (built). Operations: `listFeed`, `streamDashboardEvents` with `feed=1` or
+`filter_id`, `createFeedFilter`, `listFeedFilters`, `getFeedFilter`, `updateFeedFilter`,
+`deleteFeedFilter`. Needs `feed.read` (every console role).
+
+- **What it is:** one item per thing a dispatcher should see go by, newest at the top. Item `type`s:
+  `report_submitted`, `transcript_verified`, `photo_added`, `photo_captioned`, `fault_filed`,
+  `fault_changed`, `scouter_state` (at most one per scouter per 10 s), `message_sent`,
+  `message_delivered`, `message_spoken`, `message_acknowledged`, `link_suggested`, `weather_alert`,
+  `break_glass`, `dispatch_suggested`. Unknown types: show the headline and nothing else.
+- **Each row:** time (`at`), a severity chip (`severity`, `info` up to `critical`; may be null), the
+  `headline`, the scouter (`user_name`), and buttons for what `refs` names (open the report, the
+  fault, the photo, the work order, the weather layer, the storm, the break-glass request, the
+  message, the recommendation). A `link_suggested` item names both faults (`refs.flag_id`,
+  `refs.other_flag_id`) and the link (`refs.link_id`): open the pair in §7.2's links panel. A
+  `dispatch_suggested` item opens the recommendation (`getRecommendation`, §7.24). Items with a
+  `geometry` get "Show on map".
+- **Headlines are machine-made** from the record (a template, or the report's `dispatcher_headline`).
+  Show the record itself one click away; never edit a headline.
+- **Audio:** `audio_session_id` is set only for supervisors and admins (`feed.audio`). Show a play
+  button for it, which uses the report's audio player (audited, say so first). Dispatchers and
+  auditors never get the field; don't show a disabled button.
+- **Loading and paging:** first page `listFeed?limit=50` (newest first). "Older" uses `next.before`.
+  Keep `head` (the newest seq in the answer).
+- **Live:** open the stream with `feed=1` (or `filter_id=<saved filter>`, which implies it). Each item
+  arrives whole as `event: feed` with `{"t":"feed","item":FeedItem}`; put it on top. Without
+  `feed=1` an item arrives only as a `sync` of type `feed`: fetch `listFeed?after=<head>` (oldest
+  first, page with `next.after`) and prepend. After a reconnect, `reset` or `end` (§5), always catch
+  up with `listFeed?after=<head>` before showing "live" again.
+- **Filters:** types (multi-select), least severity (items with no severity are then hidden), a map
+  box (`bbox` min_lon,min_lat,max_lon,max_lat; items with no place are then hidden, say so), a
+  scouter (`user`), and text in the headline (`q`, 1–200 characters). The page keeps the current
+  filter in the URL.
+- **Saved filters:** a user's own, nobody else sees them, at most 50, distinct names. Rule:
+  `{types, min_severity, bbox, user_ids, q}`. Save, rename and replace the rule
+  (`updateFeedFilter`), delete. 409 `filter_name_taken`: "You already have a filter with that name."
+  409 `too_many_filters`: "You have 50 saved filters; delete one first." A saved filter and the
+  page's own fields both apply. Switching filters reopens the stream with the new `filter_id`.
+- **What each user sees** (the server decides; don't filter on the client):
+  - territory-restricted users see their territories' items and any about themselves; an item with
+    no place is hidden from them;
+  - a guest sees only items about themself;
+  - `break_glass` items only reach admins and auditors (others see their own requests);
+  - everything else as above.
+- **Attention items:** `critical` and `high` items not yet opened by this user count towards the
+  header's attention counter (§6.1). Opening the item clears it on this browser only (kept in memory,
+  not stored; §10 privacy).
+- **Empty and error states:** an empty page says what filter is applied. A 422 on `bbox` or `types`
+  shows the server's `detail`.
+
+### 7.23 Roster and statistics
+
+Lands after T7.13 and T7.15 (built). Operations: `getRoster`, `getRosterStats`, `listCrews`. Needs
+`roster.read` (dispatchers, supervisors, admins; not auditors).
+
+**Roster** (`getRoster`, filters `crew_id` and `off_shift=false` to hide those off shift):
+- Header: `as_of`, a count per state from `summary.by_state`, and whether live positions are on
+  (`live_positions`).
+- One row per scouter: name, roles, work functions, crews, **state** and how long (`since`; null means
+  the phone never reported: show "no word yet"), `reason` when given, where the state came from
+  (`source`: `device` or `server`), battery, last heartbeat, app version, the session or work order
+  they are on (links).
+- States and their labels: `off_shift` "Off shift", `available` "Available", `reporting` "Recording a
+  report", `verifying` "Checking a transcript", `en_route` "On the way", `on_job` "On a job",
+  `unavailable` "Unavailable". Unknown states show the raw value.
+- **Stale:** `stale: true` means on shift with no word from the phone for `stale_after_s`. Grey the
+  row and say "No word for N min". Don't hide stale scouters.
+- **Positions (D1):** `position_source` is `live` only while the org's `live_positions` setting is on,
+  otherwise `last_report` (the place of their latest report) or `none`. Label it every time: "live",
+  "last report, 40 min ago" (`last_fix_at`) or "no place". Never show a `last_report` place as if it
+  were live.
+- Refresh on dashboard events of type `scouter_state` (the stream, §5); the page needs no polling.
+- "Show on map" opens §7.1 with the scouters layer, which uses `format=geojson` (age ring from
+  `age_s`).
+- "Message" opens the composer (§7.24) with the scouter, or with the crew when a crew filter is set.
+
+**Statistics** (`getRosterStats`):
+- Window: from/to with a UTC offset, at most 92 days, never past now; or a storm (`storm`, then
+  faults count only if they belong to it). Without either it is the last 24 hours. A window past
+  92 days is a 422: stop it in the picker.
+- Totals, then per scouter: time in each state (`time_in_state_s`), time on shift, reports, reports
+  per on-shift hour, shifts; **first report in a shift** (count, median, 90th percentile, and shifts
+  with no report); **verify turnaround** (from transcript ready to submit: count, median, 90th
+  percentile, and `timed_out`, which is counted, not timed); **messages** received, acknowledged and
+  the acknowledged share; faults found and resolved.
+- Medians and 90th percentiles are nearest-rank; show "–" when the count is 0 (the value is null).
+- Durations in hours and minutes. A table with sort on every column, and CSV download made in the
+  browser from the same answer (no extra request).
+- Wording: these are activity counts for planning, not performance ratings. Don't rank people by a
+  single score.
+
+### 7.24 Recommendations and the message composer
+
+Lands after T7.16 and T7.19 (built). Operations: `getFaultCandidates`, `suggestNotifications`,
+`getRecommendation`, `sendMessage`, `listMessages`, `getMessage`. Reading needs `recommend.read`
+(dispatchers, supervisors, admins) or `message.read` (every console role); sending needs
+`message.send` (**dispatchers and supervisors only**: admins and auditors read messages but get no
+send button).
+
+**Who could take it** (`getFaultCandidates`, from the fault panel or a `dispatch_suggested` item):
+- `limit` 1–50, default 5. The answer: `recommendation_id`, `routing` (`osrm` road times or
+  `estimate` straight-line), how many scouters were `considered`, and `candidates`, best first.
+- Each candidate: name, state, drive time (`eta_s`) and distance (`distance_m`), **"approximate"**
+  when `approximate` is true (straight-line estimate, or a place from their last report), whether
+  their work function is qualified (`qualified`; null when the org hasn't said), open work orders on
+  their crews, shift time left, stale, and the `score` in minutes (lower is better).
+- Show `reasons` (sentences, e.g. "on a job: +30") as the explanation, and `score_parts` in a details
+  disclosure. The score is a ranking aid; label it "estimated minutes to reach, with penalties".
+- 409 `fault_closed`: "This fault is no longer open."
+- **Nothing is sent or assigned automatically.** The server makes a recommendation by itself when a
+  fault is filed (`created_by` null, a `dispatch_suggested` feed item); it is still only a suggestion.
+- "Message" on a candidate opens the composer with them as recipient, the fault in `refs`, and
+  `source_recommendation_id` set to the answer's `recommendation_id`.
+
+**Who should be told** (`suggestNotifications`, from a report in §7.3):
+- `draft=auto` (default; uses the local model when configured) or `template`. The answer: the radius
+  used (`radius_m`), and `recipients`, each with distance, `reasons` (near it, patrolling a zone it
+  is in, working a job near it) and a draft `text`. `drafted_by` is `template` or `llm:<model>`;
+  label model drafts "drafted by the local model, check before sending".
+- `message` holds the `refs` and `priority` to send with. 409 `no_location`: "This report has no
+  place yet; recommendations need one."
+- The dispatcher may untick recipients and edit each text; each recipient whose text differs becomes
+  its own `sendMessage` call (all with the same `source_recommendation_id`).
+
+**Recommendation page** (`getRecommendation`): `kind` (`candidates` or `notify`), when, by whom
+("automatic" when `created_by` is null), the `body` exactly as it was answered, and the messages sent
+from it (`message_ids`, each opening `getMessage`).
+
+**Composer** (`sendMessage`):
+- Recipients: people (`to_user_ids`, active users) and/or a crew (`crew_id`, expanded to its active
+  members **when sent**: say so). At most 200 recipients.
+- Text 1–500 characters with a counter. **The phones read it aloud** (text-to-speech): show a
+  "Preview voice" note that plain words work best; no links or markdown.
+- Priority `normal` or `urgent`. An urgent message is read out ahead of other spoken lines, but never
+  over a recording: during one the phone buzzes and waits. Say so next to the choice.
+- Refs: a fault, report or work order (a work order's evidence pack then carries the message).
+- Expiry (optional): in the future, at most 7 days ahead. Phones drop it after; it stays in the record.
+- Send with an `Idempotency-Key` made when the composer opens; a retry after a network error reuses
+  it (200 with `Idempotent-Replayed: true` is success). Editing after a failure makes a new key.
+- Errors (422): `unknown_recipient` "One of the people is no longer active", `unknown_crew`,
+  `no_recipients` "The crew has no active members", `too_many_recipients`, `unknown_ref` "You can't see
+  that fault, report or work order", `bad_expiry`, `idempotency_key_reused` (a bug: make a new key).
+- A sent message is never changed or recalled; say so on the send button's confirm when urgent.
+
+**Messages list and receipts** (`listMessages`, `getMessage`; §6.3 "Messages"):
+- Filters: to (a recipient), from (the sender), crew, ref (a fault, report or work order). Paged by
+  `before`; `next` is the next page's query, or null.
+- Each message: when, from, crew, text, priority, refs, expiry (`expired`), the recommendation it came
+  from, and `counts`.
+- Per recipient: delivered, spoken, acknowledged (with `ack_via`: "by voice" or "by button"), and a
+  typed `reply` when there is one. Each step is a time or "not yet". There are no voice replies yet.
+- Live: dashboard `message` events and `message_*` feed items update the open message.
+
+### 7.25 Report analysis
+
+Lands after T7.21–T7.24 (built). Operations: `getHotspots`, `getFaultDensity`, `getFaultTimeline`,
+`listStormEvents`, and the tile layers `fault_density` and `report_clouds` for the map. Needs
+`analysis.read` (every console role). Territory restrictions apply on the server.
+
+- **Shared filters** for the whole page: window (`from`, `to`; default last 30 days), or a storm
+  (`storm`), and a hazard type (`hazard`). Faults that are cancelled or marked `duplicate` are never
+  counted; say so under the filters ("a group counts once").
+- **Hotspots** (`getHotspots`, `cell_m` 50–5000 m, default 500): a map of square cells. Colour by
+  `class`: `hot`, `cold`, and `ns` (not significant, drawn faint or not at all). Show `z` and `p` on
+  hover; the legend says "Getis-Ord Gi*, `permutations` permutations, significant at p ≤ `alpha`".
+  Counts: `faults`, `cells`, `hot`, `cold`. Cells are square in the projected `crs` (a UTM zone):
+  they look slightly skewed on a web map; that is expected. `crs` null means no faults in the window.
+  422 `too_many_cells`: "Too many cells for this area; use larger cells or a shorter window."
+- **Density** (`getFaultDensity`, `cell_m` default 250, `bandwidth_m` optional, default 3 cells):
+  faults per km² (`unit`), with `max` for the colour scale. The same 422. The map layer
+  `fault_density` is the same thing, unfiltered.
+- **Timeline** (`getFaultTimeline`, `bucket` `15m`, `1h` or `1d`): a bar chart, stacked by hazard type
+  or by severity (a toggle), every bucket listed (empty ones too). Buckets start on UTC boundaries:
+  label the axis "UTC" (there is no org time zone yet). 422 `too_many_buckets` (over 2000): suggest a
+  wider bucket. Brushing the chart sets `from`/`to` for the hotspots and density panels and filters the
+  map (§7.1, timeline brush).
+- **Groups and links:** a list of faults in the window with their link state (from §7.2's
+  `listFaultLinks` and `getFaultGroup`), with "suggested, waiting for a person" counted first. There
+  is no org-wide links listing; build this list from the faults shown.
+- Exports: the hotspot and density answers are GeoJSON; offer "Download GeoJSON" of the answer as
+  received (made in the browser).
+
+### 7.26 Protocol questions
+
+Lands after T7.26 (built). Operation: `askProtocols`. Needs `guide.read` (every role). Shown under
+Admin › Guides (§6.3) and as "Ask the guides" in report detail next to the procedures (§7.3).
+
+- A question box, 3–500 characters. The server searches the guides the caller can read (their work
+  functions', or every guide for supervisors, admins and auditors) and answers only from them.
+- **Answer:** `answer` with its `citations`: each a quote, the guide's `title`, `section_path` and
+  `version`. Clicking a citation opens the guide at that version with the quote highlighted
+  (`offset` and `length` in the guide's extracted text).
+- **Not covered:** `covered: false` (`answer` null): "The guides don't answer this." Never show a
+  model answer without quotes; the server already drops those. `dropped` (quotes that weren't the
+  guide's own words) can be shown as a small note for admins. `refused` is always false here today.
+- Label the answer "from your guides, checked against their text; confirm with the guide before
+  acting".
+- 503: "Protocol answers are not available: the local models are not running." No retry loop.
+- Questions are not stored by the console; don't keep a history in browser storage.
+
 ---
 
 ## 8. Not in the API: don't build these
