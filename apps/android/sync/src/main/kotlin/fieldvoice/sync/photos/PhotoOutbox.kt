@@ -47,6 +47,10 @@ sealed interface PhotoSend {
  * An after photo pairs with this phone's latest **sent** before photo of the same fault; that choice is
  * made once and stored, so every retry signs the same manifest. Photos go out oldest first and the queue
  * stops at the first one that must wait, so a before photo always reaches the server ahead of its after.
+ *
+ * A photo taken during a recording (Rscribe T7.7) names its Session, which the server must know first:
+ * until [sessionOpened] says the server accepted the Session's open, that photo (and any drawing on it) is
+ * held. A held photo is skipped, not waited on, so the fault photos behind it still go.
  */
 class PhotoOutbox(
     private val dao: () -> PhotoDao,
@@ -56,6 +60,8 @@ class PhotoOutbox(
     private val deviceId: () -> String?,
     private val newId: () -> String,
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
+    /** Whether the server has the Session (its open was accepted); a photo of it waits until then. */
+    private val sessionOpened: suspend (String) -> Boolean = { true },
     /** Called after a photo is queued; the app's schedules the worker. */
     private val onQueued: () -> Unit = {},
     private val log: (String) -> Unit = {},
@@ -115,6 +121,10 @@ class PhotoOutbox(
     /** Tries one photo now (the "Mark fixed" path). The earlier queue goes first, so a before photo is ahead of it. */
     suspend fun sendNow(id: String): PhotoSend = lock.withLock {
         for (row in dao().pending()) {
+            if (held(row)) {
+                if (row.id == id) return@withLock PhotoSend.Retry(SESSION_NOT_UPLOADED)
+                continue
+            }
             val r = sendOne(row)
             if (row.id == id) return@withLock r
             if (r is PhotoSend.Retry || r == PhotoSend.WaitForSignIn) return@withLock r
@@ -128,15 +138,20 @@ class PhotoOutbox(
 
     /** Sends everything queued, oldest first; stops at the first photo that must wait. */
     suspend fun sendPending(): PhotoSend = lock.withLock {
+        var held = false
         for (row in dao().pending()) {
+            if (held(row)) { held = true; continue }
             when (val r = sendOne(row)) {
                 is PhotoSend.Retry, PhotoSend.WaitForSignIn -> return@withLock r
                 else -> Unit
             }
         }
         dao().prune(nowUtcMs() - KEEP_ROWS_MS)
-        PhotoSend.Sent
+        // A held photo asks the worker to come back: the Session's upload is on its way.
+        if (held) PhotoSend.Retry(SESSION_NOT_UPLOADED) else PhotoSend.Sent
     }
+
+    private suspend fun held(row: PhotoEntity): Boolean = row.sessionId?.let { !sessionOpened(it) } ?: false
 
     /** Whether the server has an after photo of [flagId] from this phone, which "Mark fixed" needs. */
     suspend fun hasSentAfter(flagId: String): Boolean =
@@ -214,6 +229,9 @@ class PhotoOutbox(
 
         /** Sent and refused rows are kept a month so "Mark fixed" can see an after photo went out. */
         const val KEEP_ROWS_MS = 30L * 24 * 60 * 60 * 1000
+
+        /** Why a photo taken during a recording waits: the server doesn't have its Session yet (T7.7). */
+        const val SESSION_NOT_UPLOADED = "session_not_uploaded"
     }
 }
 

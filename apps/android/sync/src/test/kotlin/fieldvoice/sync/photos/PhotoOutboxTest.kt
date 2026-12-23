@@ -48,6 +48,8 @@ class PhotoOutboxTest {
     private val ids = UlidGenerator(phone.clock)
     private var queued = 0
     private var signedIn = true
+    /** Sessions whose open the server hasn't accepted yet (T7.7). */
+    private val unopened = mutableSetOf<String>()
 
     @After fun tearDown() {
         server.close()
@@ -58,7 +60,7 @@ class PhotoOutboxTest {
         { phone.repo.photos() }, files,
         client = { if (signedIn) UploadClient(server.base, FakeApi.defaultHttp) { "upload-token" } else null },
         trust = { TestTrust.phone() }, deviceId = { DEVICE }, newId = ids::next, nowUtcMs = phone.clock,
-        onQueued = { queued++ },
+        sessionOpened = { it !in unopened }, onQueued = { queued++ },
     )
 
     private fun take(kind: PhotoKind, flag: String? = FLAG, bytes: ByteArray = jpeg(kind.ordinal)) = runBlocking {
@@ -187,6 +189,31 @@ class PhotoOutboxTest {
         assertEquals(before, server.manifests.getValue(after)["pair_of"]!!.jsonPrimitive.content)
     }
 
+    @Test fun `a photo taken during a recording waits for the server to have the Session, without holding up the rest`() {
+        unopened += SID
+        val during = runBlocking {
+            outbox.add(jpeg(7), PhotoKind.DURING, null, SID, takenAtUtcMs = phone.clock(), lat = 41.9, lon = -87.6, accM = 3.0)
+        }.also { phone.clock.advance(1_000) }
+        val drawing = runBlocking { outbox.addDrawing(during, PNG)!! }
+        val fault = take(PhotoKind.BEFORE)
+
+        val r = runBlocking { outbox.sendPending() }
+        assertEquals(PhotoSend.Retry(PhotoOutbox.SESSION_NOT_UPLOADED), r, "the worker comes back for it")
+        assertEquals(listOf(fault), server.order, "the fault photo behind it went")
+        assertEquals(PhotoEntity.STATE_PENDING, row(during).state)
+        assertEquals(0, row(during).attempts, "held, not tried")
+        assertEquals(PhotoSend.Retry(PhotoOutbox.SESSION_NOT_UPLOADED), runBlocking { outbox.sendNow(during) })
+
+        unopened -= SID
+        assertEquals(PhotoSend.Sent, runBlocking { outbox.sendPending() })
+        assertEquals(listOf(fault, during, drawing), server.order)
+        val m = server.manifests.getValue(during)
+        assertEquals(SID, m["session_id"]!!.jsonPrimitive.content)
+        assertNull(m["flag_id"])
+        assertEquals("during", m["kind"]!!.jsonPrimitive.content)
+        assertEquals("41.9", m["lat"]!!.jsonPrimitive.content, "its own fix")
+    }
+
     @Test fun `a photo needs a fault or a Session and must fit the server's limit`() {
         runCatching { runBlocking { outbox.add(jpeg(0), PhotoKind.BEFORE, null, null, 1, 0.0, 0.0, null) } }
             .let { assertTrue(it.isFailure) }
@@ -257,6 +284,7 @@ class PhotoOutboxTest {
     companion object {
         val FLAG = "flt_" + "a".repeat(32)
         val UNKNOWN_FLAG = "flt_" + "f".repeat(32)
+        const val SID = "01J0000000000000000000SESS"
 
         val PNG = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10, 0, 0)
 
