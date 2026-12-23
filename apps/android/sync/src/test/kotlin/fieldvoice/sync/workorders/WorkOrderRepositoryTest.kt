@@ -95,6 +95,21 @@ class WorkOrderRepositoryTest {
         assertEquals(null, dao.rows.getValue("a").etrUtcMs)
     }
 
+    @Test fun `a status move sends the status with the version, and a closed order drops out of the cached list (T8_5)`(): Unit = runBlocking {
+        api.orders = listOf(wo("a", version = 2))
+        repo.mine()
+        api.updateAnswer = ApiResult.Ok(wo("a", version = 3, status = WorkOrderStatus.IN_PROGRESS), 200)
+        assertIs<EtrOutcome.Set>(repo.setStatus(wo("a", version = 2), WorkOrderStatus.IN_PROGRESS))
+        assertEquals(Triple("a", "\"2\"", WorkOrderPatch(status = WorkOrderStatus.IN_PROGRESS)), api.updates.single())
+        api.updateAnswer = ApiResult.Ok(wo("a", version = 4, status = WorkOrderStatus.COMPLETE), 200)
+        repo.setStatus(wo("a", version = 3), WorkOrderStatus.COMPLETE, reason = "voice")
+        assertEquals(WorkOrderPatch(status = WorkOrderStatus.COMPLETE, reason = "voice"), api.updates.last().third)
+        api.online = false
+        assertTrue(repo.mine().orders.isEmpty())
+        api.updateAnswer = ApiFailure.Http(409, Problem("t", "t", 409, "invalid_transition"))
+        assertEquals(EtrOutcome.Refused("invalid_transition"), repo.setStatus(wo("a"), WorkOrderStatus.COMPLETE))
+    }
+
     @Test fun `refusals and conflicts are told apart`(): Unit = runBlocking {
         api.updateAnswer = ApiFailure.Http(412, null)
         assertEquals(EtrOutcome.Changed, repo.setEtr(wo("a"), 1L))

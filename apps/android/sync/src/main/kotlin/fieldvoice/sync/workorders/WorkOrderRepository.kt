@@ -10,6 +10,7 @@ import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.api.WorkOrder
 import fieldvoice.sync.api.WorkOrderList
 import fieldvoice.sync.api.WorkOrderPatch
+import fieldvoice.sync.api.WorkOrderStatus
 import fieldvoice.sync.api.reportEtag
 import fieldvoice.sync.faults.FaultCatalog
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +35,7 @@ interface WorkOrderApi {
 /** The crew's open work orders, most urgent first. [fresh] false: the server couldn't be reached and these are the cached ones. */
 data class CrewWorkOrders(val orders: List<WorkOrder>, val fresh: Boolean, val fetchedUtcMs: Long?)
 
+/** What came of a work order change: its ETR ([WorkOrderRepository.setEtr]) or its status ([WorkOrderRepository.setStatus]). */
 sealed interface EtrOutcome {
     data class Set(val order: WorkOrder) : EtrOutcome
 
@@ -70,12 +72,23 @@ class WorkOrderRepository(
 
     /** Sets the ETR to [etrUtcMs] (to the minute), or clears it when null. */
     suspend fun setEtr(order: WorkOrder, etrUtcMs: Long?): EtrOutcome {
-        val client = api() ?: return EtrOutcome.Failed(ApiFailure.NoCredential)
         val patch = if (etrUtcMs == null) {
             WorkOrderPatch(clearEtr = true)
         } else {
             WorkOrderPatch(etr = Instant.ofEpochMilli(etrUtcMs).truncatedTo(ChronoUnit.MINUTES).toString())
         }
+        return update(order, patch)
+    }
+
+    /**
+     * Rscribe T8.5: moves the work order to [status] (the crew's moves: assigned → in progress → complete). A
+     * closed one stays in the cache, hidden, until the next list replaces it.
+     */
+    suspend fun setStatus(order: WorkOrder, status: WorkOrderStatus, reason: String? = null): EtrOutcome =
+        update(order, WorkOrderPatch(status = status, reason = reason))
+
+    private suspend fun update(order: WorkOrder, patch: WorkOrderPatch): EtrOutcome {
+        val client = api() ?: return EtrOutcome.Failed(ApiFailure.NoCredential)
         return when (val r = runInterruptible(Dispatchers.IO) { client.update(order.id, reportEtag(order.version), patch) }) {
             is ApiResult.Ok -> EtrOutcome.Set(r.value).also { dao().upsert(r.value.toRow(nowUtcMs())) }
             is ApiFailure.Http -> when (r.status) {
