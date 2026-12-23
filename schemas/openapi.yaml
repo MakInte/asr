@@ -3792,6 +3792,36 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
 
+  /analysis/timeline:
+    get:
+      operationId: getFaultTimeline
+      security:
+        - oidc: [read]
+      tags: [analysis]
+      summary: Faults filed per 15 minutes, hour or day, by hazard type and severity
+      description: |
+        Rscribe T7.24, for the histogram the map is brushed with. `analysis.read`. The same faults and
+        filters as `getHotspots`. Buckets start on the quarter hour, the hour or midnight UTC. Every bucket
+        from the window's start to its end is listed, empty ones too: from `from` (or 30 days ago when no
+        filter is given, or the first fault when only `storm` is) to `to` (or now). 422 `too_many_buckets`
+        past 2000.
+      parameters:
+        - { name: bucket, in: query, schema: { enum: ['15m', '1h', '1d'], default: '1h' } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: storm, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: hazard, in: query, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' } }
+      responses:
+        '200':
+          description: The buckets, oldest first
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultTimeline' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
   /hazard-flags/{fid}/candidates:
     parameters:
       - $ref: '#/components/parameters/Fid'
@@ -8069,6 +8099,37 @@ components:
         unit: { const: faults/km2 }
         max: { type: number, minimum: 0 }
         features: { type: array, items: { $ref: '#/components/schemas/AnalysisCell' } }
+    FaultTimeline:
+      type: object
+      additionalProperties: false
+      required: [bucket, bucket_s, filters, total, types, buckets]
+      properties:
+        bucket: { enum: ['15m', '1h', '1d'] }
+        bucket_s: { type: integer }
+        filters: { $ref: '#/components/schemas/AnalysisFilters' }
+        total: { type: integer, minimum: 0 }
+        types: { type: array, items: { type: string }, description: every hazard type counted, sorted }
+        buckets:
+          type: array
+          maxItems: 2000
+          items:
+            type: object
+            additionalProperties: false
+            required: [from, to, total, by_type, by_severity]
+            properties:
+              from: { type: string, format: date-time }
+              to: { type: string, format: date-time, description: 'the next bucket''s `from`' }
+              total: { type: integer, minimum: 0 }
+              by_type: { type: object, additionalProperties: { type: integer, minimum: 1 } }
+              by_severity:
+                type: object
+                additionalProperties: false
+                properties:
+                  info: { type: integer, minimum: 1 }
+                  low: { type: integer, minimum: 1 }
+                  medium: { type: integer, minimum: 1 }
+                  high: { type: integer, minimum: 1 }
+                  critical: { type: integer, minimum: 1 }
     Recommendation:
       type: object
       additionalProperties: false

@@ -169,6 +169,7 @@ EXPECTED = {
     ("get", "/tiles"): "listTileLayers",
     ("get", "/analysis/hotspots"): "getHotspots",
     ("get", "/analysis/density"): "getFaultDensity",
+    ("get", "/analysis/timeline"): "getFaultTimeline",
     ("get", "/tiles/{layer}/{z}/{x}/{y}.mvt"): "getTile",
     ("get", "/basemap.pmtiles"): "getBasemap",
     ("get", "/fault-summaries/areas"): "getFaultSummaryByArea",
