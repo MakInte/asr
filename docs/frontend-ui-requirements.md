@@ -728,11 +728,21 @@ the fault panel with "More…" and "Message".
 
 ### 7.11 Exports and GIS
 
-- **Exports** (`exportLayer`, audited): layer (faults, assets, critical_loads, patrol_zones), format
-  (csv, geojson, kml, shapefile), storm event, from/to, bbox (draw on a mini-map).
+- **Exports** (`exportLayer`, audited): layer (faults, assets, critical_loads, patrol_zones, and
+  **reports**, T7.34), format (csv, geojson, kml, **gpx**, shapefile), storm event, from/to, bbox (draw
+  on a mini-map).
+  - **GPX** is for handheld GPS units: points become waypoints, lines tracks, polygons tracks of their
+    rings; rows with no place are left out. Say "for a GPS unit" beside it.
+  - **Reports** are report pins (withdrawn ones left out); the author's name needs `user.read`.
   - Show `X-Export-Columns` after download ("Columns included: …"), and say that some columns are
     left out for the user's role.
   - 413 `export_too_large` (over 200 000 rows): say how to narrow it.
+- **Trails** (`exportTrails`, T7.34, audited; `trail.export`, oversight roles that aren't limited to some
+  territories): where scouters' phones were. Window `from`/`to` **required, at most 7 days**; narrow by
+  user, device or bbox. GPX gives one track per phone with time and altitude; the other formats one point
+  per fix. Before downloading say "Trails show where people were. This download is recorded." and that
+  a trail holds only the urgent lead-ins unless the org uploads whole shifts (`shift_trail_upload`).
+  403 for a territory-limited user: hide the option for them (`getMe` `territories` not null).
 - **GIS keys** (`createGisKey`, `listGisKeys`, `revokeGisKey`): for ArcGIS or QGIS to read the OGC API.
   - **The key is shown once**, in a dialog with copy buttons and "You won't see this again".
   - At most 10 live keys per user; expiry up to 365 days.
@@ -818,6 +828,16 @@ the fault panel with "More…" and "Message".
   downloadable as CSV built in the browser).
 - History (`listDataImports`): the last 100.
 - Asset coverage (`getAssetCoverage`): how much of the register each source supplies.
+- **Public data** (T7.33): kinds `census_counties`, `census_blocks` (source `census`, TIGER/Line zips),
+  `eia861` (source `eia`, the `f861YYYY.zip`), `eaglei_outages`, `eaglei_customers` (source `eaglei`,
+  CSV or `.csv.gz`). Their layouts are fixed: **no column mapping** step for them. Counties must be
+  loaded first; rows for counties not loaded are counted (`county_not_loaded`) and shown, not stored.
+  EAGLE-I's outage file is over 1 GB, past the upload limit: say "compress it (.csv.gz) or ask the
+  administrator to load it on the server". Census and EIA files can also be fetched on the server
+  (`fieldvoice-admin public-data-fetch`); show that command. `getPublicData` shows what is loaded.
+- **Imagery** (T7.31) is not imported here: it is built on the server (`birdseye imagery import` or
+  `fetch`). Show the installed layers (`listImagery`: capture dates, method, attribution, size) and the
+  commands.
 
 ### 7.17 Weather layers (supervisor, admin)
 
@@ -825,8 +845,20 @@ the fault panel with "More…" and "Message".
   and a GeoJSON file read in the browser.
 - Check it in the browser before sending: 1–5000 features, at most 500 000 positions, scalar properties,
   16 MiB. Show the server's 422 `invalid_features` (`features[i]`) against that feature.
-- The server never fetches weather: say "Weather comes only from files you upload."
 - Retire (`retireWeatherLayer`): takes it off the map; it stays readable.
+- **Weather pull** (T7.32; `getWeatherPull`, `putWeatherPull`; audited): the server can fetch NWS alerts
+  and observations and IEM storm reports every 5 minutes.
+  - On/off is the org setting `weather_pull` (`enabled`), set on the server, off by default. Show it
+    read-only with the server command.
+  - The form sets `nws_areas` (up to 20 two-letter state or marine area codes) and `stations` (up to
+    50 observation station ids, e.g. KICT).
+  - Show `hosts` (the outside hosts the pull reaches) and what leaves the appliance: "only the area
+    codes, station ids and zone ids, with no customer details".
+  - Per pull (`nws_alerts`, `nws_observations`, `iem_lsr`): last try, last success, last error. When a
+    pull fails the last copy stays on the map; the map says "weather as of" (§7.1).
+  - Pulled layers have no author and carry `pull`; their kinds are `nws_alert`, `observation` and
+    `storm_report`. New NWS alerts are also `weather_alert` feed items.
+  - Uploading files still works beside the pull.
 
 ### 7.18 Access: break-glass
 
