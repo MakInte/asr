@@ -255,9 +255,12 @@ services:
     logging: *logging
     command: ["-m", "/models/llm/${FV_LLM_GGUF:-Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf}",
               "--alias", "${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}", "--jinja", "-c", "16384", "-np", "2", "-ngl", "99",
-              "--host", "0.0.0.0", "--port", "8080", "--no-webui", "--offline"]
+              "--image-max-tokens", "1024", "--host", "0.0.0.0", "--port", "8080", "--no-webui", "--offline"]
     environment:
       DO_NOT_TRACK: "1"
+      # Photo captions (Rscribe T7.28): the vision projector shipped next to the model. Set FV_LLM_MMPROJ empty
+      # for a text-only model (llama-server then starts without one, and photos stay uncaptioned).
+      LLAMA_ARG_MMPROJ: ${FV_LLM_MMPROJ-/models/llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf}
     volumes: [/srv/birdseye/models:/models:ro]
     networks: [ai]
     deploy:

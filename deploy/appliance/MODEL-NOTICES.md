@@ -16,7 +16,8 @@ runtime. Chosen in the T7.4 bake-off (`evals/models/README.md`).
 ## Extraction and photo captions: `llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M`
 
 - Model: **Qwen3-VL-30B-A3B-Instruct** by the Qwen team, Alibaba Cloud, in the GGUF Q4_K_M build Qwen
-  publishes (<https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF>).
+  publishes (<https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF>), with its vision projector
+  `mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf` from the same repository (photo captions, Rscribe T7.28).
 - Licence: **Apache License 2.0**, <https://www.apache.org/licenses/LICENSE-2.0>.
 - Changes: none.
 

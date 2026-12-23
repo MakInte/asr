@@ -123,6 +123,10 @@ def test_the_model_runs_on_llama_cpp_pinned_by_digest_offline_on_a_network_with_
         cmd = svc["command"]
         assert "--offline" in cmd and "--no-webui" in cmd and cmd[cmd.index("-m") + 1].startswith("/models/llm/")
         assert cmd[cmd.index("--port") + 1] == "8080"
+        # T7.28: the vision projector from the same local models directory, empty to leave it out
+        proj = svc["environment"]["LLAMA_ARG_MMPROJ"]
+        assert proj.startswith("${FV_LLM_MMPROJ-/models/llm/") and proj.endswith("mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf}")
+        assert cmd[cmd.index("--image-max-tokens") + 1] == "1024"
     for c in (COMPOSE, APPLIANCE):
         worker = c["services"]["stt-worker"]
         assert worker["profiles"] == ["ai", "ai-mac"]   # ai-mac: the worker alone, the model native on the Mac

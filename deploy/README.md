@@ -110,6 +110,7 @@ copied from the install media into `FV_MODELS_DIR` (default `/srv/birdseye/model
 
     models/stt/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/   encoder, decoder, joiner .onnx + tokens.txt
     models/llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf
+    models/llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf   (vision, T7.28)
                                                               Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF (Apache-2.0, ungated)
     models/embed/Qwen3-Embedding-0.6B-Q8_0/Qwen3-Embedding-0.6B-Q8_0.gguf
                                                               Qwen/Qwen3-Embedding-0.6B-GGUF (Apache-2.0, ungated)
@@ -122,7 +123,11 @@ Parakeet). On a smaller card set `FV_LLM_GGUF=Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gg
 set `FV_GPU_METRICS=true` and start with `--profile ai` (`FV_PIPELINE` is on by default in the appliance). `stt-worker` runs the `stt` and `extract` queues
 (sherpa-onnx in process); `ai` serves the GGUF file with llama.cpp's `llama-server` (CUDA image, pinned by
 digest) on an internal-only network, with `--offline` and no web UI. Nothing is downloaded at runtime. Another
-file: `FV_LLM_GGUF` (path under `models/llm/`) and `FV_LLM_MODEL` (the name it answers to). Without `ai`,
+file: `FV_LLM_GGUF` (path under `models/llm/`) and `FV_LLM_MODEL` (the name it answers to). The same server
+reads photos for the optional captions (Rscribe T7.28, the org setting `photo_captions`, off by default) through
+the vision projector `FV_LLM_MMPROJ` (default: the `mmproj-…F16.gguf` above, about 1.1 GB more memory; set it
+empty for a text-only model such as Qwen3-8B, and photos stay uncaptioned). `--image-max-tokens 1024` caps what
+one photo costs. Without `ai`,
 extraction uses the rules alone (`FV_LLM_URL` unset). Accuracy: `evals/extract/README.md` (CI gates on it)
 and `evals/stt/README.md`.
 
