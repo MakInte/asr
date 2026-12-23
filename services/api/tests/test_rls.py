@@ -106,6 +106,7 @@ def seed_core_entities(pg, org, kc_sub):
         q = lambda sql, *a: su.execute(sql, (org, *a)).fetchone()  # noqa: E731
         user = su.execute("SELECT id FROM app.app_user WHERE org_id = %s AND kc_sub = %s", (org, kc_sub)).fetchone()[0]
         flag = su.execute("SELECT id FROM app.hazard_flag WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
+        report = su.execute("SELECT id FROM app.report WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
         storm = q("INSERT INTO app.storm_event (org_id, name) VALUES (%s, 'Ice storm') RETURNING id")[0]
         circuit = q("INSERT INTO app.asset (org_id, source, external_id, asset_type, geom) "
                     "VALUES (%s, 'gis', %s, 'circuit', 'SRID=4326;POINT(-90 40)') RETURNING id", f"C-{uuid.uuid4()}")[0]
@@ -226,6 +227,11 @@ def seed_core_entities(pg, org, kc_sub):
         q("INSERT INTO app.text_embedding (org_id, owner_kind, owner_id, model, dim, vec, content_sha256) "
           "VALUES (%s, 'report', %s, 'seed', 1024, %s::vector, %s) RETURNING 1",
           f"rpt_{uuid.uuid4().hex}", "[" + ",".join(["0.03125"] * 1024) + "]", bytes(32))
+        # Protocol retrieval (0046): a chunk of the seeded guide, and the confirmed report's procedure refs
+        q("INSERT INTO app.guide_chunk (org_id, guide_id, version, seq, text, char_start, char_end) "
+          "VALUES (%s, %s, 1, 0, 'Stay 35 feet back.', 0, 18) RETURNING 1", guide)
+        q("INSERT INTO app.report_protocol (org_id, report_id, query_sha256, model) VALUES (%s, %s, %s, 'seed') "
+          "RETURNING 1", report, bytes(32))
 
 
 @pytest.fixture
