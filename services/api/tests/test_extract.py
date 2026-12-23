@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 
 from fieldvoice_api.pipeline.extract import (Circuit, Extraction, ExtractorUnavailable, HazardType, LlmExtractor,
                                              Material, RuleExtractor, Vocabulary, _material_names, fields_schema,
-                                             merge)
+                                             ground, merge)
 from fieldvoice_api.pipeline.schema_subset import problems
 
 VOCAB = Vocabulary(materials=(Material("XARM8", "Crossarm, 8 ft", "each", _material_names("Crossarm, 8 ft")),
@@ -112,6 +112,40 @@ def test_the_model_raises_severity_but_never_lowers_it_nor_clears_a_safety_hazar
     assert m.source == "rules+llm:m" and m.fields["summary"] == "fine"
     up = merge(rules("pole is leaning"), Extraction({"hazard": "pole_down"}, "high", True, {}, "llm:m"))
     assert (up.severity, up.safety, up.fields["hazard"]) == ("high", True, "pole_down")
+
+
+def test_the_model_never_puts_a_hazard_below_the_orgs_own_rule_for_it():
+    """The T7.3 eval run had Qwen3-8B call a wire down "high"; the org's list says critical."""
+    llm = LlmExtractor("http://127.0.0.1:9/v1", "m")
+    assert llm.parse(json.dumps(answer(hazard="wire_down", severity="high")), VOCAB).severity == "critical"
+    assert llm.parse(json.dumps(answer(hazard="leaning_pole", severity="high")), VOCAB).severity == "high"
+    assert llm.parse(json.dumps(answer(severity="medium")), VOCAB).severity == "medium"
+
+
+@pytest.mark.parametrize(("text", "asset_id", "kept"), [
+    ("pole P-1043 on maple", "P1043", True),
+    ("poll p one oh four three", "P1043", True),
+    ("broken pull p fifty one fifty snapped", "P5150", True),
+    ("streetlight out at poll p sixty ten", "P6010", True),
+    ("pole p twenty three oh one leaning", "P2301", True),
+    ("wire down on maple street", "P1043", False),            # made up
+    ("customers out on circuit eleven, three hundred", "300", False),
+    ("trouble on circuit eleven, number eleven", "CKT11", False),  # the circuit, not an asset
+])
+def test_an_id_the_scouter_never_said_is_dropped_and_the_rules_one_stands(text, asset_id, kept):
+    ex = ground(Extraction({"asset_id": asset_id}, "low", False, {}, "llm:m"), text, VOCAB)
+    assert ("asset_id" in ex.fields) is kept
+
+
+def test_a_circuit_the_scouter_never_named_is_dropped():
+    """Qwen3-8B filled "NORTH" in as the circuit of reports naming none (T7.3 eval run)."""
+    vocab = Vocabulary(circuits=(Circuit("F7", "Feeder 7", ("feeder seven",)), Circuit("NORTH", "North Main")))
+    said = [ground(Extraction({"circuit": c}, "low", False, {}, "llm:m"), t, vocab).fields.get("circuit")
+            for t, c in [("everything fine on circus seven", "F7"),      # misheard, still named
+                         ("out on north main past the school", "NORTH"),
+                         ("pole on maple street, wire down", "NORTH"),
+                         ("pole on maple street, wire down", "F7")]]
+    assert said == ["F7", "NORTH", None, None]
 
 
 class _Vllm(BaseHTTPRequestHandler):

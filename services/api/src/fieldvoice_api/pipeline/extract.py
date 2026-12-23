@@ -354,7 +354,7 @@ class LlmExtractor:
 
     async def extract(self, text: str, vocab: Vocabulary) -> Extraction:
         raw = await asyncio.to_thread(self._call, text, vocab)
-        return self.parse(raw, vocab)
+        return ground(self.parse(raw, vocab), text, vocab)
 
     def _call(self, text: str, vocab: Vocabulary) -> str:
         system = PROMPT.format(
@@ -409,7 +409,63 @@ class LlmExtractor:
         if isinstance(out.get("summary"), str) and out["summary"].strip():
             f["summary"] = summary(out["summary"], 300)
         severity = out.get("severity") if out.get("severity") in SEVERITY_RANK else "low"
+        # Never below the org's own rule for the hazard the model itself named: the T7.3 eval run had Qwen3-8B
+        # call a wire down "high" where the org says critical. Raising is the model's call, lowering isn't.
+        if (h := next((h for h in vocab.hazards if h.code == f.get("hazard")), None)) is not None:
+            severity = max(severity, h.severity, key=SEVERITY_RANK.__getitem__)
         return Extraction(f, severity, safety, {}, self.name)
+
+
+_GENERIC = {"feeder", "circuit", "line", "main", "the", "no", "number"}
+
+
+def _could_be_said(text: str, digits: str) -> bool:
+    """Whether the words could spell these digits: written ("1043"), digit by digit ("one oh four three"), or in
+    pairs ("fifty one fifty", "sixty ten", "twenty three oh one")."""
+    forms = []
+    for tok in re.findall(r"[a-z]+|\d+", text.lower()):
+        f = {tok} if tok.isdigit() else set()
+        if tok in _DIGITS_SAID:
+            f.add(_DIGITS_SAID[tok])
+        if (n := _UNIT_SAID.get(tok)) is not None:
+            f |= {str(n)} | ({str(n // 10)} if n >= 20 and n % 10 == 0 else set())
+        forms.append(f)
+    reach = {0}   # ends of prefixes of `digits` spelled by the run of words ending here
+    for f in forms:
+        reach = {0} | {k + len(x) for k in reach for x in f if digits.startswith(x, k)}
+        if len(digits) in reach:
+            return True
+    return False
+
+
+_DIGITS_SAID = {"oh": "0", "o": "0", "zero": "0"}
+_UNIT_SAID = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve "
+                                         "thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split())}
+_UNIT_SAID |= {w: 10 * i for i, w in enumerate("_ _ twenty thirty forty fifty sixty seventy eighty ninety".split())
+               if w != "_"}
+
+
+def _circuit_said(text: str, c: Circuit) -> bool:
+    """Whether the words name the circuit at all: a word of its code, name or aliases beyond "feeder", "circuit"
+    and the like, a number counting as said in words or digits ("circus seven" names Feeder 7)."""
+    words = {w for p in (c.code, c.name, *c.aliases) for w in re.findall(r"[a-z]+|\d+", p.lower())} - _GENERIC
+    words |= {w for w, n in _UNIT_SAID.items() if str(n) in words} | {str(n) for w, n in _UNIT_SAID.items() if w in words}
+    said = set(re.findall(r"[a-z]+|\d+", text.lower()))
+    return bool(words & said) or normalize_id(c.code).lower() in normalize_id(text).lower().split()
+
+
+def ground(ex: Extraction, text: str, vocab: Vocabulary) -> Extraction:
+    """Drop an id or circuit the scouter never said, and an id that is a circuit's code. The schema keeps the model to the right shape and the org's
+    codes, not to the words: the T7.3 eval run had Qwen3-8B fill "NORTH" in as the circuit of reports that name
+    none. The rules' own id or circuit, if any, then stands (merge)."""
+    f = dict(ex.fields)
+    if "asset_id" in f and (not _could_be_said(text, re.sub(r"\D", "", f["asset_id"]))
+                            or f["asset_id"] in {normalize_id(c.code) for c in vocab.circuits}):
+        del f["asset_id"]   # a circuit's code is its circuit, not an asset id ("feeder twelve" isn't asset F12)
+    circ = next((c for c in vocab.circuits if c.code == f.get("circuit")), None)
+    if circ is not None and not _circuit_said(text, circ):
+        del f["circuit"]
+    return Extraction(f, ex.severity, ex.safety, ex.evidence, ex.source)
 
 
 class ExtractorUnavailable(Exception):
