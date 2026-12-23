@@ -32,6 +32,10 @@ tasks.withType<Test>().configureEach {
     inputs.files(fileTree(kwsAudioDir)).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("kwsAudio")
     inputs.files(files(vadModel).filter { it.isFile }).withPathSensitivity(PathSensitivity.NONE).withPropertyName("vadModel")
     outputs.file(repoRoot.file("evals/wakeword/report.json")).withPropertyName("kwsReport").optional()
+    // T7.10's wake-phrase tuning (WakePhraseEvalTest) writes beside it, and holds minutes of audio per candidate.
+    outputs.file(repoRoot.file("evals/wakeword/rscribe-report.json")).withPropertyName("rscribeReport").optional()
+    inputs.files(files(repoRoot.file("evals/wakeword/neg_confusable_lines.txt"))).withPathSensitivity(PathSensitivity.NONE).withPropertyName("confusableLines")
+    maxHeapSize = "2g"
 }
 
 // Draft STT eval (T5.16, DraftSttReplayTest): the candidate models from tools/fetch-models.sh, the same speech
