@@ -27,6 +27,7 @@ from fastapi.responses import JSONResponse
 from . import audit, captions, photos, protocols
 from .access import permit
 from .db import Principal
+from .geoformats import MEDIA, Field, Track, TrackPoint, segment_breaks, write_gpx
 from .problems import ApiError, not_found
 from .report_store import etag, render
 from .sessions import ULID_RE
@@ -50,6 +51,20 @@ def _uncursor(c: str) -> tuple[str, str]:
         return at, str(rid)
     except Exception:  # noqa: BLE001 - anything unreadable is the caller's mistake
         raise ApiError(422, "invalid_cursor", "the cursor is not one this server gave") from None
+
+
+async def session_trail(conn, s) -> list[dict]:
+    """The device's trail from `TRAIL_LEAD_MIN` before the session opened until it was complete (or now)."""
+    if s is None:
+        return []
+    return await (await conn.execute(
+        f"""SELECT t_utc, ST_X(geom::geometry) AS lon, ST_Y(geom::geometry) AS lat, accuracy_m, speed_mps, alt_m,
+                   boot
+            FROM app.device_trail WHERE device_id = %s AND t_utc IS NOT NULL
+              AND t_utc >= %s - interval '{TRAIL_LEAD_MIN} minutes'
+              AND t_utc <= coalesce(%s, %s, now())
+            ORDER BY t_utc LIMIT {TRAIL_MAX_POINTS}""",
+        (s["device_id"], s["t0_utc"], s["completed_at"], s["finalized_at"]))).fetchall()
 
 
 def summary(r) -> dict:
@@ -129,15 +144,7 @@ async def get_report(rid: Rid, request: Request, p: Principal = Depends(permit("
         chunks = await (await conn.execute(
             "SELECT seq, bytes, codec, offset_ms, dur_ms, encrypted FROM app.audio_chunk WHERE session_id = %s "
             "ORDER BY seq", (r["session_id"],))).fetchall()
-        trail = []
-        if s is not None:
-            trail = await (await conn.execute(
-                f"""SELECT t_utc, ST_X(geom::geometry) AS lon, ST_Y(geom::geometry) AS lat, accuracy_m, speed_mps
-                    FROM app.device_trail WHERE device_id = %s AND t_utc IS NOT NULL
-                      AND t_utc >= %s - interval '{TRAIL_LEAD_MIN} minutes'
-                      AND t_utc <= coalesce(%s, %s, now())
-                    ORDER BY t_utc LIMIT {TRAIL_MAX_POINTS}""",
-                (s["device_id"], s["t0_utc"], s["completed_at"], s["finalized_at"]))).fetchall()
+        trail = await session_trail(conn, s)
     report = render(r)
     fields = report.get("fields") or {}
     transcript = None
@@ -171,6 +178,49 @@ async def get_report(rid: Rid, request: Request, p: Principal = Depends(permit("
                        "at": v["created_at"].isoformat()} for v in revs],
     }
     return JSONResponse(body, headers={"ETag": etag(r["version"])})
+
+
+@router.get("/reports/{rid}/gpx", operation_id="getReportGpx")
+async def get_report_gpx(rid: Rid, request: Request, p: Principal = Depends(permit("report.read"))):
+    """T7.34: one report for a GPS: its pin as a waypoint (values in `desc`), each photo with a fix as a
+    waypoint, and the scouter's track around the session (the same window and points as `getReport`'s
+    `trail`) as a track. Who may read the report may have its GPX; every download is audited."""
+    async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+        r = await (await conn.execute(
+            "SELECT *, ST_X(geom::geometry) AS lon, ST_Y(geom::geometry) AS lat FROM app.report WHERE id = %s",
+            (rid,))).fetchone()
+        if r is None:
+            raise not_found("no such report")
+        s = await (await conn.execute(
+            "SELECT id, device_id, t0_utc, finalized_at, completed_at FROM app.session WHERE id = %s",
+            (r["session_id"],))).fetchone()
+        pics = await (await conn.execute(
+            f"SELECT {photos.COLS} FROM app.photo WHERE session_id = %s ORDER BY taken_at, id",
+            (r["session_id"],))).fetchall()
+        trail = await session_trail(conn, s)
+        await audit.record(conn, p.org_id, str(p.user_id), "report.gpx", rid,
+                           {"photos": len(pics), "trail_points": len(trail)}, request.state.request_id)
+    body = r["body"] or {}
+    point = None if r["lon"] is None else {"type": "Point", "coordinates": [r["lon"], r["lat"]]}
+    # one field list for the report and its photos: a value a waypoint doesn't have is simply not written
+    fields = [Field("title", "string"), Field("type", "string"), Field("severity", "string"),
+              Field("urgent", "boolean"), Field("review_state", "string"), Field("location", "string"),
+              Field("spoken_summary", "string"), Field("photo_of", "string"), Field("acc_m", "number")]
+    feats = [{"id": rid, "geometry": point, "time": r["created_at"], "title": body.get("title"),
+              "type": r["report_type"], "severity": r["severity"], "urgent": r["urgent"],
+              "review_state": r["review_state"], "location": (body.get("location") or {}).get("verdict"),
+              "spoken_summary": body.get("spoken_summary")}]
+    feats += [{"id": x["id"], "geometry": {"type": "Point", "coordinates": [x["lon"], x["lat"]]},
+               "time": x["taken_at"], "photo_of": rid, "acc_m": x["acc_m"]}
+              for x in pics if x["lon"] is not None and x["content_deleted_at"] is None]
+    breaks = segment_breaks([(t["t_utc"], t["boot"]) for t in trail])
+    track = Track(f"{rid} track", [TrackPoint(t["lon"], t["lat"], t["t_utc"], t["alt_m"]) for t in trail],
+                  f"the device trail from {TRAIL_LEAD_MIN} minutes before the session until it was complete"
+                  + ("; truncated" if len(trail) == TRAIL_MAX_POINTS else ""), breaks)
+    out, _ = write_gpx(f"Rscribe report {rid}", fields, feats, "Rscribe report export", [track] if trail else [],
+                       time_field="time")
+    return Response(out, media_type=MEDIA["gpx"], headers={
+        "Content-Disposition": f'attachment; filename="rscribe-{rid}.gpx"', "Cache-Control": "private, no-store"})
 
 
 def _missing(e: Exception) -> bool:
