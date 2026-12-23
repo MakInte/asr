@@ -7,7 +7,8 @@ Rules, per org and data type (`app.retention_rule`; with no rule `DEFAULT_DAYS` 
   its SHA-256 and `deleted_at`, so receipts and the audit chain still say what was stored.
 * `photo`: the photo's file, by upload time. The row, hash and signed manifest stay (`content_deleted_at`).
 * `transcript`: machine transcripts and corrections, as rows. A report's own text is the record and stays.
-* `trail`: device trail points, as rows, by their UTC time.
+* `trail`: device trail points, as rows, by their UTC time; and the scouter state history (Rscribe T7.11), which
+  holds positions too, by the time of each change.
 
 A legal hold (`app.legal_hold`) on the org, a user, a session or a work order keeps everything under it
 until an admin releases it: a work order holds its flags' reports' sessions and its flags' photos; a user
@@ -85,6 +86,8 @@ TRANSCRIPT = "FROM app.session_transcript t WHERE t.created_at < %(cutoff)s"
 TRANSCRIPT_HELD = f"t.session_id IN {HELD_SESSIONS}"
 CORRECTION = "FROM app.transcript_correction t WHERE t.updated_at < %(cutoff)s"
 TRAIL = "FROM app.device_trail t WHERE t.t_utc < %(cutoff)s"
+STATE_EVENTS = "FROM app.scouter_state_event t WHERE t.at < %(cutoff)s"
+STATE_EVENTS_HELD = f"t.user_id::text IN {HELD_USERS}"
 TRAIL_HELD = f"""(EXISTS (SELECT 1 FROM app.device d WHERE d.id = t.device_id AND d.user_id::text IN {HELD_USERS})
   OR EXISTS (SELECT 1 FROM app.session s WHERE s.id IN {HELD_SESSIONS} AND s.device_id = t.device_id
              AND t.t_utc BETWEEN s.t0_utc - interval '1 hour'
@@ -158,16 +161,18 @@ async def _rows(conn, kind: str, params: dict, org_held: bool) -> tuple[list[str
     """Transcripts or trail points: delete the rows, then check none of them is left."""
     if kind == "transcript":
         parts = [("transcript", TRANSCRIPT, "app.session_transcript", "t.session_id, t.engine",
-                  "t.session_id || ' ' || t.engine || ' ' || encode(sha256(convert_to(t.text, 'UTF8')), 'hex')"),
+                  "t.session_id || ' ' || t.engine || ' ' || encode(sha256(convert_to(t.text, 'UTF8')), 'hex')",
+                  TRANSCRIPT_HELD),
                  ("correction", CORRECTION, "app.transcript_correction", "t.session_id, t.engine",
-                  "t.session_id || ' ' || t.engine || ' ' || encode(sha256(convert_to(t.corrected, 'UTF8')), 'hex')")]
-        held_sql = TRANSCRIPT_HELD
+                  "t.session_id || ' ' || t.engine || ' ' || encode(sha256(convert_to(t.corrected, 'UTF8')), 'hex')",
+                  TRANSCRIPT_HELD)]
     else:
         parts = [("trail", TRAIL, "app.device_trail", "t.device_id, t.boot, t.t_mono_ns",
-                  "t.device_id::text || ' ' || t.boot || ' ' || t.t_mono_ns")]
-        held_sql = TRAIL_HELD
+                  "t.device_id::text || ' ' || t.boot || ' ' || t.t_mono_ns", TRAIL_HELD),
+                 ("scouter_state", STATE_EVENTS, "app.scouter_state_event", "t.id",
+                  "t.user_id::text || ' ' || t.id", STATE_EVENTS_HELD)]
     lines, held, failed, more = [], 0, 0, False
-    for label, base, table, key, line in parts:
+    for label, base, table, key, line, held_sql in parts:
         if org_held:
             held += await _count(conn, base, params)
             continue

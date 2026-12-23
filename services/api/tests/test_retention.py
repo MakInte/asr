@@ -225,3 +225,26 @@ def test_hold_checks(xclient, world):
     assert err(r) == (409, "released")
     assert h["id"] not in [x["id"] for x in xclient.get("/api/v1/legal-holds?active=true",
                                                         headers=auditor.read).json()["holds"]]
+
+
+def test_scouter_state_history_goes_with_the_trail_unless_its_user_is_held(xclient, pg, store, superuser, world,
+                                                                          org_x):  # noqa: F811
+    """Rscribe T7.11: the state history holds positions, so it follows the trail rule (30 days, set above)."""
+    boss, su = Caller(xclient, org="X", roles=("admin",)), superuser
+    kept_user, gone_user = world["users"][world["c"]], world["users"][world["b"]]
+    for u in (kept_user, gone_user):
+        su.execute("""INSERT INTO app.scouter_state_event (org_id, user_id, at, state, source, position, position_source)
+                      VALUES (%s, %s, now(), 'available', 'device', ST_SetSRID(ST_MakePoint(-87.6, 41.8), 4326),
+                              'live')""", (org_x, u))
+    h = hold(xclient, boss, "user", kept_user)
+    try:
+        runs = run(pg, store, org_x)
+    finally:
+        release(xclient, boss, h)
+    left = dict(su.execute("SELECT user_id::text, count(*) FROM app.scouter_state_event WHERE org_id = %s "
+                           "GROUP BY user_id", (org_x,)).fetchall())
+    assert left == {kept_user: 1}
+    trail = runs["trail"]
+    assert trail["verified"] and trail["failed"] == 0 and trail["deleted"] >= 1 and trail["held"] >= 1
+    run(pg, store, org_x)
+    assert su.execute("SELECT count(*) FROM app.scouter_state_event WHERE org_id = %s", (org_x,)).fetchone()[0] == 0
