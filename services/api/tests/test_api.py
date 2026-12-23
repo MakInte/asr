@@ -773,9 +773,9 @@ def test_urgent_hint_is_rate_limited_per_device_and_user_but_never_dropped(worke
     assert open_session(other, urgent=True)[2].json()["urgent_throttled"] is False
 
 
-def test_open_unfinished_sessions_and_part_numbers_are_bounded(pg, store, pushes):
+def test_open_unfinished_sessions_and_part_numbers_are_bounded(pg, store):
     app = create_app(make_settings(pg, max_open_sessions_per_user_per_day=2, max_parts_before_manifest=3),
-                     store=store, keys=StaticKeySource(jwks()), push=pushes)
+                     store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         w = Caller(c)
         device = w.enrol()

@@ -47,10 +47,10 @@ def org_p(pg, tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def pclient(pg, store, pushes, org_p):
+def pclient(pg, store, org_p):
     from fastapi.testclient import TestClient
 
-    app = create_app(make_settings(pg, pipeline=True), store=store, keys=StaticKeySource(jwks()), push=pushes)
+    app = create_app(make_settings(pg, pipeline=True), store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         yield c
 

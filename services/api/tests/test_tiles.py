@@ -302,11 +302,10 @@ def test_reports_layer_has_verification_fault_and_group(client, pg, store, org_w
     superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE args->>'session_id' = ANY(%s)", (sids,))
 
 
-def test_basemap_is_a_local_file_read_in_ranges(pg, store, pushes, org_w, tmp_path):
+def test_basemap_is_a_local_file_read_in_ranges(pg, store, org_w, tmp_path):
     path = tmp_path / "basemap.pmtiles"
     path.write_bytes(b"PMTiles" + bytes(range(256)) * 4)
-    app = create_app(make_settings(pg, basemap_path=str(path)), store=store, keys=StaticKeySource(jwks()),
-                     push=pushes)
+    app = create_app(make_settings(pg, basemap_path=str(path)), store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         worker = Caller(c, "W")
         assert c.get("/api/v1/tiles", headers=worker.read).json()["basemap"]["bytes"] == path.stat().st_size

@@ -23,7 +23,6 @@ from .db import Database
 from .dpop import DpopChecker
 from .observability import OtlpRelay, make_metrics
 from .problems import ApiError, problem
-from .push import PushSender, make_sender
 from .settings import Settings
 from .signing import ReceiptKeys
 from .store import FileStore, ObjectStore, S3Store
@@ -44,7 +43,7 @@ def make_store(s: Settings, *, evidence: bool = False) -> ObjectStore:
 
 
 def create_app(settings: Settings | None = None, *, store: ObjectStore | None = None,
-               keys: KeySource | None = None, push: PushSender | None = None,
+               keys: KeySource | None = None,
                attestor: Attestor | None = None, unwrapper: Unwrapper | None = None,
                metric_reader: MetricReader | None = None, relay: OtlpRelay | None = None,
                guests: GuestAccounts | None = None) -> FastAPI:
@@ -67,7 +66,6 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
     app.state.db = Database(settings.database_url, settings.db_pool_max)
     app.state.events = events.EventHub(app.state.db, settings.events_poll_s)
     app.state.store = store or make_store(settings)
-    app.state.push = push or make_sender(settings.push_sender)
     app.state.pipeline = settings.pipeline
     app.state.guests = guests or guest_accounts(settings)   # plan 3.7; None: guest enrolment answers 503
     app.state.fixtures = FixtureCatalog(find_fixtures_dir(settings.stub_fixtures_dir), settings.stub_rotation_names) if settings.stub_reports else None

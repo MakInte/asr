@@ -38,8 +38,8 @@ def unwrapper(pg, tmp_path_factory):
 
 
 @pytest.fixture(scope="module")
-def hclient(pg, store, pushes, unwrapper):
-    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()), push=pushes, unwrapper=unwrapper)
+def hclient(pg, store, unwrapper):
+    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()), unwrapper=unwrapper)
     with TestClient(app) as c:
         yield c
 
@@ -215,12 +215,12 @@ class FlakyUnwrapper:
         raise UnwrapUnavailable("the unwrap service is down")
 
 
-def test_an_unreachable_unwrap_service_is_503_and_keeps_the_session_open(pg, store, pushes, phone):
+def test_an_unreachable_unwrap_service_is_503_and_keeps_the_session_open(pg, store, phone):
     sid, plain, files, m = hardened_session(phone)
     for seq, f in enumerate(files, start=1):
         assert put_fve1(phone, sid, seq, f).status_code == 201
     assert put_events(phone, sid, 1, events_ndjson()).status_code == 201
-    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()), push=pushes,
+    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()),
                      unwrapper=FlakyUnwrapper())
     with TestClient(app) as down:
         r = down.post(f"/api/v1/sessions/{sid}/finalize", headers=phone.upload,

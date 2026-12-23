@@ -27,10 +27,8 @@ from .db import Database, Principal
 from .deps import db, require
 from .digest import jcs
 from .problems import ApiError, not_found
-from .push import session_device_token
 from .access import allows
 from .events import emit
-from .push import sync as push_sync
 from .report_store import SEVERITY_RANK, etag, render
 from .sessions import ULID_RE, read_json, validation_errors
 
@@ -279,11 +277,8 @@ async def revise_report(rid: Rid, request: Request, if_match: IfMatch = None, id
             await enqueue_reextract(conn, p.org_id, row["session_id"], p.user_id, rev_id)
         # Someone else changed the author's report: their phone refetches it (T4.2). Normal priority, since
         # nothing new needs their review now.
-        token = None
         if row["user_id"] != p.user_id:
             await emit(conn, p.org_id, "device", "report", user_id=row["user_id"])
-            token = await session_device_token(conn, row["session_id"])
-    await push_sync(request.app.state.push, token, high=False)
     return accepted(rev_id, new["version"], rerun)
 
 

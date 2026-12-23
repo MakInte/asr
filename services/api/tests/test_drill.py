@@ -34,8 +34,8 @@ def fresh_org(pg, key: str) -> uuid.UUID:
 
 
 @pytest.fixture(scope="module")
-def dclient(pg, store, pushes):
-    app = create_app(make_settings(pg, pipeline=True), store=store, keys=StaticKeySource(jwks()), push=pushes)
+def dclient(pg, store):
+    app = create_app(make_settings(pg, pipeline=True), store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         yield c
     for k in [k for k in ORG_CLAIMS if k.startswith("DR")]:

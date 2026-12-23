@@ -48,8 +48,8 @@ def relay():
 
 
 @pytest.fixture(scope="module")
-def mclient(pg, store, pushes, reader, relay):
-    app = create_app(make_settings(pg, stub_reports=True), store=store, keys=StaticKeySource(jwks()), push=pushes,
+def mclient(pg, store, reader, relay):
+    app = create_app(make_settings(pg, stub_reports=True), store=store, keys=StaticKeySource(jwks()),
                      metric_reader=reader, relay=relay)
     with TestClient(app) as c:
         yield c

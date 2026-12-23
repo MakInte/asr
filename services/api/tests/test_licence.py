@@ -96,11 +96,11 @@ def test_cli_signs_and_checks(vendor, tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)["state"] == "missing"
 
 
-def test_an_expired_licence_shows_a_banner_and_locks_nothing(pg, store, pushes, vendor, tmp_path):
+def test_an_expired_licence_shows_a_banner_and_locks_nothing(pg, store, vendor, tmp_path):
     lic = tmp_path / "licence.json"
     lic.write_bytes(signed(vendor, issued_at="2024-01-01", expires_at="2025-01-01"))
     settings = make_settings(pg, licence_file=str(lic), licence_keys_file=str(vendor[1]))
-    with TestClient(create_app(settings, store=store, keys=StaticKeySource(jwks()), push=pushes)) as client:
+    with TestClient(create_app(settings, store=store, keys=StaticKeySource(jwks()))) as client:
         worker = Caller(client)
         r = client.get("/api/v1/licence", headers=worker.read)
         assert r.status_code == 200, r.text

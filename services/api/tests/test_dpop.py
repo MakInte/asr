@@ -122,7 +122,7 @@ def test_first_call_without_a_nonce_is_challenged_then_works(client):
     assert r.headers["dpop-nonce"]  # every response carries the nonce for the next proof
 
 
-def test_replayed_proof_is_refused_by_any_worker(dw, pg, store, pushes):
+def test_replayed_proof_is_refused_by_any_worker(dw, pg, store):
     path = f"/api/v1/devices/{dw.device}/push-token"
     h = dw.headers("PUT", path)
     assert dw.client.put(path, json={"fcm_token": "t"}, headers=h).status_code == 204
@@ -131,7 +131,7 @@ def test_replayed_proof_is_refused_by_any_worker(dw, pg, store, pushes):
     assert "replayed" in r.json()["detail"]
     # A second API process (another uvicorn worker or replica) sharing the nonce secret refuses it too.
     other = create_app(make_settings(pg, dpop_nonce_secret=NONCE_SECRET), store=store,
-                       keys=StaticKeySource(jwks()), push=pushes)
+                       keys=StaticKeySource(jwks()))
     with TestClient(other) as c2:
         assert err(c2.put(path, json={"fcm_token": "t"}, headers=h)) == (401, "invalid_dpop_proof")
         # ... and accepts a fresh proof signed with the first process's nonce.

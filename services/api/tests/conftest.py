@@ -34,7 +34,6 @@ from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.digest import jcs
 from fieldvoice_api.dpop import ath, b64u, jwk_thumbprint
 from fieldvoice_api.main import create_app
-from fieldvoice_api.push import RecordingPushSender
 from fieldvoice_api.settings import Settings
 from fieldvoice_api.signing import MANIFEST_TYP, PHOTO_TYP, RECEIPT_TYP, public_key_of, sign_jws, verify_jws
 from fieldvoice_api.store import MemoryStore, S3Store, ensure_buckets, s3_client
@@ -518,22 +517,16 @@ def store(request):
 
 
 @pytest.fixture(scope="session")
-def pushes():
-    """Every push both apps send (T4.2). Tests tell theirs apart by the device's token."""
-    return RecordingPushSender()
-
-
-@pytest.fixture(scope="session")
-def client(pg, store, pushes):
-    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()), push=pushes)
+def client(pg, store):
+    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         yield c
 
 
 @pytest.fixture(scope="session")
-def stub_client(pg, store, pushes):
+def stub_client(pg, store):
     """The same database with the stub report endpoint on (plan 13 T4.1)."""
-    app = create_app(make_settings(pg, stub_reports=True), store=store, keys=StaticKeySource(jwks()), push=pushes)
+    app = create_app(make_settings(pg, stub_reports=True), store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         yield c
 

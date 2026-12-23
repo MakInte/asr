@@ -43,11 +43,11 @@ def org_x(pg):
 
 
 @pytest.fixture(scope="module")
-def xclient(pg, store, pushes, tmp_path_factory, org_x):
+def xclient(pg, store, tmp_path_factory, org_x):
     """The app with the stub report endpoint and a local TSA, so the pack's checkpoints are time-stamped."""
     key, cert = tsa.save(tsa.generate(), tmp_path_factory.mktemp("tsa"))
     app = create_app(make_settings(pg, stub_reports=True, tsa_key_file=str(key), tsa_cert_file=str(cert)),
-                     store=store, keys=StaticKeySource(jwks()), push=pushes)
+                     store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         yield c
 

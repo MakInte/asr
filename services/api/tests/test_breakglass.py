@@ -30,8 +30,8 @@ def org_b(pg):
 
 
 @pytest.fixture(scope="module")
-def bclient(pg, store, pushes, org_b):
-    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()), push=pushes)
+def bclient(pg, store, org_b):
+    app = create_app(make_settings(pg), store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         yield c
 

@@ -23,7 +23,6 @@ from psycopg.rows import dict_row
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.events import emit, prune
 from fieldvoice_api.main import create_app
-from fieldvoice_api.push import RecordingPushSender
 
 from .conftest import Caller, jwks, make_settings, mint
 
@@ -33,7 +32,7 @@ HEARTBEAT_S = 0.5
 @pytest.fixture(scope="module")
 def server(pg, store):
     app = create_app(make_settings(pg, events_poll_s=0.05, events_heartbeat_s=HEARTBEAT_S), store=store,
-                     keys=StaticKeySource(jwks()), push=RecordingPushSender())
+                     keys=StaticKeySource(jwks()))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

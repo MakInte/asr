@@ -22,9 +22,7 @@ from .deps import db, require, store
 from .digest import jcs, parse_repr_digest, repr_digest
 from .hardened import FVE1_MAGIC, DecryptError, StreamingKey, decrypt_fve1, file_aad, info
 from .problems import ApiError, not_found
-from .push import session_device_token
 from .events import emit
-from .push import sync as push_sync
 from .pipeline.jobs import enqueue_transcribe
 from .report_store import create_placeholder, create_stub_result, session_reports, stub_result
 from .signing import OrgKey, SignatureError, verify_manifest
@@ -262,21 +260,16 @@ def _b64u(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
-async def result_push_token(conn, request: Request, before, after) -> str | None:
-    """The device to tell "fetch your result" (T4.2), when this request completed the Session: queues the
-    `session_result` event for that device's stream (plan 0.4) and returns its FCM token for the legacy push.
-    Only the stub has results at completion; the pipeline tells the device itself, with `transcript_ready`
-    when the words wait for its check and `session_result` when the report is made (pipeline/jobs.py)."""
+async def announce_result(conn, request: Request, before, after) -> None:
+    """Tell the device "fetch your result" (T4.2) when this request completed the Session: the
+    `session_result` event on that device's stream (plan 0.4), high since there is something to review
+    (08 F9). Only the stub has results at completion; the pipeline tells the device itself, with
+    `transcript_ready` when the words wait for its check and `session_result` when the report is made
+    (pipeline/jobs.py). The FCM push that once went with it is gone (T8.9): the stream replaced it."""
     if request.app.state.fixtures is None or before["state"] != "receiving" or after["state"] != "queued":
-        return None
+        return
     await emit(conn, after["org_id"], "device", "session_result", user_id=after["user_id"],
                device_id=after["device_id"], high=True)
-    return await session_device_token(conn, after["id"])
-
-
-async def push_result_ready(request: Request, token: str | None) -> None:
-    # High priority: there is something to review (08 F9). Sent after the commit, best effort.
-    await push_sync(request.app.state.push, token, high=True)
 
 
 def session_view(row, chunks: dict[int, bytes], parts: set[int]) -> dict[str, Any]:
@@ -630,8 +623,7 @@ async def put_chunk(
             return chunk_dup_or_conflict(seq, bytes(dup["sha256"]), actual, dup["received_at"], dup["encrypted"])
         done = await mark_complete_if_done(conn, request, row, await stored_chunks(conn, sid),
                                            await stored_parts(conn, sid))
-        token = await result_push_token(conn, request, row, done)
-    await push_result_ready(request, token)
+        await announce_result(conn, request, row, done)
     return JSONResponse({"status": "stored", "seq": seq, "sha256": actual.hex(), "received_at": iso(ins["received_at"]),
                          "encrypted": encrypted}, status_code=201)
 
@@ -718,8 +710,7 @@ async def put_events(
             return part_dup_or_conflict(part, bytes(dup["sha256"]), actual, dup["received_at"])
         done = await mark_complete_if_done(conn, request, row, await stored_chunks(conn, sid),
                                            await stored_parts(conn, sid))
-        token = await result_push_token(conn, request, row, done)
-    await push_result_ready(request, token)
+        await announce_result(conn, request, row, done)
     return JSONResponse({"status": "stored", "part": part, "sha256": actual.hex(), "received_at": iso(ins["received_at"])},
                         status_code=201)
 
@@ -1012,14 +1003,13 @@ async def finalize_tx(request: Request, p: Principal, database: Database, sid: s
         if dropped_parts:
             row = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
         before, row = row, await mark_complete_if_done(conn, request, row, chunks, parts, strict=True, tested=tested)
-        token = await result_push_token(conn, request, before, row)
+        await announce_result(conn, request, before, row)
         view = session_view(row, chunks, parts)
         keys = request.app.state.receipt_keys
         key = await keys.current(conn, p.org_id) if row["completed_at"] else None
         rcpt = receipt(row, chunks, key, await keys.endorsements(conn) if key else [])
     for key_ in [*dropped.values(), *dropped_parts.values(), *dropped_draft]:  # after the commit; no ledger row points at them now
         await request.app.state.store.delete(key_)
-    await push_result_ready(request, token)
     return JSONResponse({"session": view, "receipt": rcpt}, status_code=200 if rcpt else 202)
 
 

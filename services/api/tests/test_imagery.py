@@ -33,7 +33,7 @@ def layer(root, name, captured, *, title=None, body=None, meta_id=None, tiles=12
         "sources": [{"name": "m_1_20220707.tif", "sha256": "0" * 64}]}))
 
 
-def test_imagery_layers_are_local_files_newest_capture_first(pg, store, pushes, org_w, tmp_path):  # noqa: F811
+def test_imagery_layers_are_local_files_newest_capture_first(pg, store, org_w, tmp_path):  # noqa: F811
     root = tmp_path / "imagery"
     layer(root, "img-20261201T000000Z", "2022-07-07", title="NAIP 2022")
     layer(root, "img-20261222T000000Z", "2026-12-21", title="After the storm")
@@ -44,7 +44,7 @@ def test_imagery_layers_are_local_files_newest_capture_first(pg, store, pushes, 
     (root / "img-20261226T000000Z").mkdir()
     (root / "img-20261226T000000Z" / "imagery.pmtiles").write_bytes(pmtiles())  # no meta.json yet
 
-    app = create_app(make_settings(pg, imagery_dir=str(root)), store=store, keys=StaticKeySource(jwks()), push=pushes)
+    app = create_app(make_settings(pg, imagery_dir=str(root)), store=store, keys=StaticKeySource(jwks()))
     with TestClient(app) as c:
         worker = Caller(c, "W")
         body = c.get("/api/v1/imagery", headers=worker.read).json()
@@ -76,9 +76,9 @@ def test_imagery_layers_are_local_files_newest_capture_first(pg, store, pushes, 
         assert storm["sources"] == [{"source": "import", "as_of": "2026-12-21", "count": 1203}]
 
 
-def test_no_imagery_is_an_empty_list_and_a_404(pg, store, pushes, org_w, tmp_path):  # noqa: F811
+def test_no_imagery_is_an_empty_list_and_a_404(pg, store, org_w, tmp_path):  # noqa: F811
     for root in (None, str(tmp_path / "missing")):
-        app = create_app(make_settings(pg, imagery_dir=root), store=store, keys=StaticKeySource(jwks()), push=pushes)
+        app = create_app(make_settings(pg, imagery_dir=root), store=store, keys=StaticKeySource(jwks()))
         with TestClient(app) as c:
             worker = Caller(c, "W")
             assert c.get("/api/v1/imagery", headers=worker.read).json() == {"layers": []}

@@ -21,7 +21,6 @@ from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.db import Database
 from fieldvoice_api.events import emit
 from fieldvoice_api.main import create_app
-from fieldvoice_api.push import RecordingPushSender
 
 from .conftest import Caller, jwks, make_settings
 
@@ -98,7 +97,7 @@ def test_a_session_level_setting_would_leak_which_is_why_the_api_never_uses_one(
 
 def test_the_api_through_pgbouncer_keeps_orgs_apart(pg, pgbouncer, store):
     app = create_app(make_settings({**pg, "app": pgbouncer}, db_pool_max=8), store=store,
-                     keys=StaticKeySource(jwks()), push=RecordingPushSender())
+                     keys=StaticKeySource(jwks()))
     with TestClient(app) as client:  # the startup check (not a superuser, no BYPASSRLS, no owner) passes too
         a, b = Caller(client, "A"), Caller(client, "B")
         lon = -80.0 - random.random()
