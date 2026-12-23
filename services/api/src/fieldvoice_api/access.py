@@ -99,6 +99,8 @@ PERMISSIONS: dict[str, Rule] = {
     "customer_count.read": Rule(OVERSIGHT),
     "gis_key.manage": Rule(OVERSIGHT),                   # plan 5.2: own keys for desktop GIS (OGC API)
     "gis_key.manage_all": Rule(frozenset({"admin"})),    # see and revoke anyone's
+    "web_key.register": Rule(OVERSIGHT),                 # T7.35 B1: the console's browser keys (auth.WEB_ROLES)
+    "web_key.manage_all": Rule(frozenset({"admin"})),    # see and revoke anyone's
     "audit.read": Rule(frozenset({"admin", "auditor"})),  # plan 5.4: checkpoints, anchor files, SIEM export
     "evidence.export": Rule(OVERSIGHT),                  # plan 5.3: a work order's evidence pack (audio included)
     "break_glass.request": Rule(ALL_ROLES),              # plan 5.5: ask for a role for a while; see own requests

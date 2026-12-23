@@ -57,6 +57,7 @@ tags:
   - name: gis
   - name: audit
   - name: access
+  - name: web
 
 paths:
   /sessions/{sid}:
@@ -3892,6 +3893,98 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /web-keys:
+    post:
+      operationId: registerWebKey
+      security:
+        - oidc: [read]
+      tags: [web]
+      summary: Register this browser's DPoP key for the console (supervisor, admin, auditor)
+      description: |
+        Rscribe plan T7.35 B1 (FUR §3.2). A browser can't enrol as a device (that needs Android key
+        attestation), so the console makes a non-extractable P-256 key with WebCrypto, gets DPoP-bound
+        tokens for it from Keycloak (client `fieldvoice-web`), and registers it here with a proof from that
+        key; the key registered is the proof's. From then on the API accepts that key like a device's, while
+        the user holds an oversight role (otherwise 403 `web_key_role`; revoked: 403 `web_key_revoked`).
+
+        Needs a DPoP-bound token (bearer: 400 `dpop_required`), a sign-in within the step-up window
+        (401 `step_up_required`), the caller's own role (not a break-glass one), and fewer than 5 live web
+        keys (409 `too_many_keys`). The proof's key may not be a device's (409 `key_is_a_device`) or a
+        revoked web key (403 `web_key_revoked`). Registering a key already registered to the caller
+        returns it (200). Audited as `web_key.registered`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                label: { type: string, minLength: 1, maxLength: 100, default: Browser,
+                         description: 'What the user calls this browser, e.g. "Chrome on desk 4"' }
+      responses:
+        '200':
+          description: Already registered to the caller
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebKey' }
+        '201':
+          description: Registered
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WebKey' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listWebKeys
+      security:
+        - oidc: [read]
+      tags: [web]
+      summary: The caller's web keys; an admin sees everyone's
+      description: Newest first, revoked ones too. `current` marks the key this request was signed with.
+      responses:
+        '200':
+          description: The keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys: { type: array, items: { $ref: '#/components/schemas/WebKey' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /web-keys/{web_key_id}:
+    parameters:
+      - { name: web_key_id, in: path, required: true, schema: { type: string, pattern: '^wk_[0-9a-f]{32}$' } }
+    delete:
+      operationId: revokeWebKey
+      security:
+        - oidc: [read]
+      tags: [web]
+      summary: Revoke a web key (its owner, or an admin)
+      description: |
+        The browser holding it is refused at once (403 `web_key_revoked`) and must make a new key after a
+        fresh sign-in. Revoking a revoked key changes nothing. Audited as `web_key.revoked`.
+      responses:
+        '204':
+          description: Revoked
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /ogc:
     get:
       operationId: getOgcLanding
@@ -5041,6 +5134,21 @@ components:
         revoked_at: { type: [string, 'null'], format: date-time }
         revoked_by: { type: [string, 'null'], format: uuid }
         last_used_at: { type: [string, 'null'], format: date-time, description: 'To within 5 minutes' }
+    WebKey:
+      type: object
+      additionalProperties: false
+      required: [id, user_id, jkt, label, user_agent, created_at, revoked_at, revoked_by, last_used_at, current]
+      properties:
+        id: { type: string, pattern: '^wk_[0-9a-f]{32}$' }
+        user_id: { type: string, format: uuid }
+        jkt: { type: string, pattern: '^[A-Za-z0-9_-]{43}$', description: "The key's RFC 7638 thumbprint" }
+        label: { type: string }
+        user_agent: { type: [string, 'null'], description: 'The browser that registered it, as it said' }
+        created_at: { type: string, format: date-time }
+        revoked_at: { type: [string, 'null'], format: date-time }
+        revoked_by: { type: [string, 'null'], format: uuid }
+        last_used_at: { type: [string, 'null'], format: date-time, description: 'To within 5 minutes' }
+        current: { type: boolean, description: 'The key this request was signed with' }
     Licence:
       type: object
       required: [state, locked, id, licensee, issued_at, expires_at, days_left, features, users, banner]

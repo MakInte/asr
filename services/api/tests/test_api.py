@@ -491,6 +491,8 @@ READ_BODIES["importWeatherLayer"] = lambda: {"name": "probe", "kind": "wind", "s
 READ_BODIES["retireWeatherLayer"] = lambda: None
 READ_BODIES["createGisKey"] = lambda: {"name": "probe"}
 READ_BODIES["revokeGisKey"] = lambda: None
+READ_BODIES["registerWebKey"] = lambda: {"label": "probe"}
+READ_BODIES["revokeWebKey"] = lambda: None
 READ_BODIES["requestBreakGlass"] = lambda: {"role": "auditor", "reason": "probe of the read slot"}
 READ_BODIES["decideBreakGlass"] = lambda: {"approve": False}
 READ_BODIES["revokeBreakGlass"] = lambda: None
@@ -513,7 +515,7 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "listGisKeys", "revokeGisKey", "listAuditCheckpoints", "listAuditAnchors", "getAuditAnchor",
               "exportAuditEvents", "getEvidencePack", "decideBreakGlass", "getRetention", "getRetentionRun",
               "setRetentionRule", "listLegalHolds", "createLegalHold", "releaseLegalHold",
-              "createDrill", "getDrillResult"}
+              "createDrill", "getDrillResult", "registerWebKey", "listWebKeys", "revokeWebKey"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -536,7 +538,8 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{layer}", "faults").replace("{z}", "1").replace("{x}", "0").replace("{y}", "0")
             .replace("{day}", "2026-01-01").replace("{grant_id}", "bg_" + "0" * 20)
             .replace("{run_id}", "rr_" + "0" * 20).replace("{hold_id}", "lh_" + "0" * 20)
-            .replace("{data_type}", "audio").replace("{drill_id}", "drl_" + "0" * 20))
+            .replace("{data_type}", "audio").replace("{drill_id}", "drl_" + "0" * 20)
+            .replace("{web_key_id}", "wk_" + "0" * 32))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -577,7 +580,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "decideBreakGlass", "revokeBreakGlass", "getRetention",
                                          "getRetentionRun", "setRetentionRule", "listLegalHolds",
                                          "createLegalHold", "releaseLegalHold", "createDrill", "listDrills",
-                                         "getDrill", "getDrillScript", "getDrillResult", "getLicence"}
+                                         "getDrill", "getDrillScript", "getDrillResult", "getLicence",
+                                         "registerWebKey", "listWebKeys", "revokeWebKey"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
