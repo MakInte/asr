@@ -72,6 +72,10 @@ import fieldvoice.ui.ShiftHomeLabels
 import fieldvoice.ui.onboarding.ConsentNoticeText
 import fieldvoice.ui.onboarding.OnboardingAction
 import fieldvoice.ui.security.SecureScreen
+import fieldvoice.ui.review.AssetChoice
+import fieldvoice.ui.review.AssetChoices
+import fieldvoice.ui.review.AssetFinder
+import fieldvoice.ui.review.LocalAssetFinder
 import fieldvoice.ui.onboarding.OnboardingScreen
 
 /**
@@ -136,7 +140,10 @@ class MainActivity : ComponentActivity() {
                 else -> FieldVoiceContrast.LIGHT
             }
             FieldVoiceTheme(contrast) {
-                CompositionLocalProvider(LocalMapStyleUrl provides BuildConfig.MAP_STYLE_URL.ifEmpty { null }) {
+                CompositionLocalProvider(
+                    LocalMapStyleUrl provides BuildConfig.MAP_STYLE_URL.ifEmpty { null },
+                    LocalAssetFinder provides ASSET_FINDER,
+                ) {
                     Scaffold { padding -> Root(Modifier.fillMaxSize().padding(padding)) }
                 }
             }
@@ -552,4 +559,14 @@ class MainActivity : ComponentActivity() {
             modifier = modifier,
         )
     }
+}
+
+/** The review screen's asset picker reads the register through the SDK (Rscribe T8.1). */
+private val ASSET_FINDER = AssetFinder { lat, lon, preferType ->
+    val near = CaptureSdk.assets?.nearby(lat, lon, preferType)
+    AssetChoices(
+        near?.assets.orEmpty().map { AssetChoice(it.externalId, it.assetType, it.name, it.distanceM) },
+        near?.attributions.orEmpty(),
+        fresh = near?.fresh ?: false,
+    )
 }

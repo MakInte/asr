@@ -173,6 +173,8 @@ import fieldvoice.sync.api.SupportTicketList
 import fieldvoice.sync.support.SupportBundle
 import fieldvoice.sync.faults.FaultRepository
 import fieldvoice.sync.faults.FaultApi
+import fieldvoice.sync.assets.AssetApi
+import fieldvoice.sync.assets.AssetRepository
 import fieldvoice.sync.crewalerts.CrewAlertApi
 import fieldvoice.sync.crewalerts.CrewAlertRepository
 import fieldvoice.sync.api.AckVia
@@ -373,6 +375,9 @@ object CaptureSdk {
         val faults: FaultRepository by lazy {
             FaultRepository({ uploads.repo.faultCache() }, { config.readClient()?.let(FaultApi::of) })
         }
+
+        /** Register assets near a report, for the review screen's asset picker (Rscribe T8.1); kept in memory only. */
+        val assets: AssetRepository by lazy { AssetRepository({ config.readClient()?.let(AssetApi::of) }) }
 
         /** The crew's work orders and ETRs, cached in Room for the countdown offline (T6.19). */
         val workOrders: WorkOrderRepository by lazy {
@@ -1126,6 +1131,9 @@ object CaptureSdk {
 
     /** Faults near the worker (plan 14 T6.12, T6.13): null before [configure]. */
     val faults: FaultRepository? get() = runtime?.faults
+
+    /** Assets near a report for the review screen's picker (Rscribe T8.1); null before [configure]. */
+    val assets: AssetRepository? get() = runtime?.assets
 
     /** Roadblocks and flooding other crews reported nearby (T6.15); null before [configure]. */
     val crewAlerts: CrewAlertRepository? get() = runtime?.crewAlerts
