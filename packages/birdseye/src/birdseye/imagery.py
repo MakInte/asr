@@ -28,8 +28,15 @@ credit. The cache stops at zoom 16 (about 2 m a pixel in the US; z17 and up answ
 the source files is sharper. Not for Alaska (its 10 m imagery has licence restrictions). No USGS page on
 rate limits was found: four requests at a time, retried with backoff, and an interrupted fetch resumes.
 
-Measured on an M5 Pro Mac, Docker VM 4 GB (2026-12-23), synthetic imagery only: two 4000 × 4000 px
-4-band UTM tiles (0.6 m, NAIP-shaped) → z12–18 WebP, 98 kB, in about 7 s. A state's NAIP is untested.
+Measured on an M5 Pro Mac, Docker VM 4 GB (2026-12-23), synthetic imagery only (flat colours, so the tiles
+are tiny and the times are GDAL's, not WebP's):
+    four 10 000 × 10 000 px 4-band UTM tiles at 0.6 m (a 12 km square) → z11–18, 13 553 tiles, 593 s:
+        about 0.7 Mpx a second, almost all in `gdal_translate` to MBTiles and `gdaladdo`;
+    two zones apart with a gap between them (65 698 × 6 463 px of mostly empty Web Mercator): 507 s, as
+        the empty part costs nearly as much as imagery.
+At that rate a county (2 000 km² at 0.6 m, 5.6 Gpx) takes about two and a half hours and a state's NAIP
+days: crop with --bbox, cap with --max-zoom 17 (a quarter of the pixels), or import a county at a time.
+Real NAIP (photographic content, larger WebP tiles) is untested.
 """
 
 from __future__ import annotations
