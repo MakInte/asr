@@ -74,6 +74,8 @@
     <string name="fv_say_etr_reminder">%1$s.</string>
     <!-- T6.35: one line of the day's briefing, already a sentence ("Storm: December ice storm."), built by BriefingSpeech. -->
     <string name="fv_say_briefing">%1$s</string>
+    <!-- Rscribe T8.5: what came of a voice command, already a sentence ("Work order complete: Broken pole."), built by VoiceCommandRunner. -->
+    <string name="fv_say_voice_command">%1$s</string>
     <string name="fv_say_paused_for">Listening paused for %1$s.</string>
     <string name="fv_say_paused_until_resume">Listening paused until you resume.</string>
     <string name="fv_say_paused">Listening is paused.</string>

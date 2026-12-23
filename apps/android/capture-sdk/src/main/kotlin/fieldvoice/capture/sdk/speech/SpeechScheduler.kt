@@ -228,6 +228,8 @@ class SpeechScheduler(private val quietMs: Long = 2_000) {
                 tag = args[ARG_MESSAGE_ID]?.let(::messageTag),
                 verboseOnly = false,
             )
+            // Rscribe T8.5: what came of a voice command; said in quiet mode too (the scouter asked for it).
+            VOICE_COMMAND -> SpeechMessage(key, args, SpeechPriority.HIGH, ttlMs = 2 * 60_000, verboseOnly = false)
             else -> SpeechMessage(key, args)
         }
 
@@ -235,6 +237,9 @@ class SpeechScheduler(private val quietMs: Long = 2_000) {
         const val DISPATCH_MESSAGE = "dispatch_message"
         const val ARG_MESSAGE_ID = "message_id"
         const val ARG_URGENT = "urgent"
+
+        /** What came of a voice command (Rscribe T8.5); arg `line`, a sentence built by VoiceCommandRunner. */
+        const val VOICE_COMMAND = "voice_command"
 
         fun messageTag(messageId: String) = "message:$messageId"
     }
