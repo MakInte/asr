@@ -28,6 +28,8 @@ sealed interface BrowserResult {
  * Keycloak's own passkey registration (an application-initiated action, `kc_action`) on the session the
  * sign-in just left in the browser. From then on, when the read grant runs out, Keycloak's sign-in page
  * offers the passkey and the phone asks for the fingerprint or screen lock instead of the password.
+ * It is only ever an extra (T8.8): the password always signs in, and a phone that can't keep a passkey (no
+ * passkey manager, which on most phones means no Google account) is told so and keeps the password.
  */
 class SignInFlow(private val auth: AuthManager, private val enrolment: DeviceEnrolment) {
 
@@ -39,8 +41,11 @@ class SignInFlow(private val auth: AuthManager, private val enrolment: DeviceEnr
 
         data class Failed(val message: String, val canRetry: Boolean) : Step
 
-        /** The passkey step came back; [registered] is false when the person cancelled it in the browser. */
-        data class PasskeyDone(val registered: Boolean) : Step
+        /**
+         * The passkey step came back; [registered] is false when the person cancelled it in the browser.
+         * [failed]: Keycloak reported an error (`kc_action_status=error`), e.g. the phone had nowhere to keep it.
+         */
+        data class PasskeyDone(val registered: Boolean, val failed: Boolean = false) : Step
     }
 
     /**
@@ -73,7 +78,7 @@ class SignInFlow(private val auth: AuthManager, private val enrolment: DeviceEnr
         is BrowserResult.Error -> Step.Failed("Fingerprint sign-in wasn't set up: ${result.description ?: result.error}", canRetry = true)
         is BrowserResult.Code -> when (val o = auth.completeSignIn(step.slot, result.code, result.codeVerifier, result.redirectUri)) {
             is SignInOutcome.Failed -> Step.Failed(o.reason, o.retryable)
-            is SignInOutcome.Stored -> Step.PasskeyDone(registered = result.actionStatus == "success")
+            is SignInOutcome.Stored -> Step.PasskeyDone(registered = result.actionStatus == "success", failed = result.actionStatus == "error")
         }
     }
 

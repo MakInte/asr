@@ -110,6 +110,12 @@ class SignInFlowTest {
         assertEquals(SignInFlow.Step.PasskeyDone(registered = false),
             flow.onBrowserResult(step, code("c").copy(actionStatus = "cancelled")))
         assertIs<SignInFlow.Step.Failed>(flow.onBrowserResult(step, BrowserResult.Error("invalid_request")))
+        // Keycloak's page couldn't make one (no passkey manager on the phone): signed in, and marked failed (T8.8).
+        h.idp.enqueue(json(200, tokenJson("user-1", READ_SCOPE, "rt-e")))
+        assertEquals(SignInFlow.Step.PasskeyDone(registered = false, failed = true),
+            flow.onBrowserResult(step, code("e").copy(actionStatus = "error")))
+        h.idp.enqueue(json(200, tokenJson("user-1", READ_SCOPE, "rt-c")))
+        flow.onBrowserResult(step, code("c2").copy(actionStatus = "cancelled"))
         // Another person in the browser can't take over the read slot.
         h.idp.enqueue(json(200, tokenJson("user-2", READ_SCOPE, "rt-x")))
         assertIs<SignInFlow.Step.Failed>(flow.onBrowserResult(step, code("x").copy(actionStatus = "success")))
