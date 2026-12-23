@@ -182,6 +182,33 @@ def test_an_asset_two_miles_away_goes_to_review(pclient, pg, store, org_p):
     assert "2.0 mi" in flag["detail"]
 
 
+def heard_asset(superuser, org, sid: str, value: str, t: int = 5) -> None:
+    """The phone heard an asset by keyword in the report (Rscribe T8.5): its `voice_command` event."""
+    superuser.execute(
+        "INSERT INTO app.context_event (org_id, session_id, kind, t_mono_ns, boot, seq, payload) "
+        "VALUES (%s, %s, 'voice_command', %s, 1, %s, %s)",
+        (org, sid, 10**12 + t, 900 + t, psycopg.types.json.Jsonb(
+            {"type": "voice_command", "command": "asset", "context": "recording", "value": value})))
+
+
+def test_an_asset_the_phone_heard_is_the_report_s_when_the_words_give_none(pclient, pg, store, org_p, superuser):
+    c = Caller(pclient, org="P")
+    sid = finished_session(c, audio())
+    heard_asset(superuser, org_p, sid, "P9999", t=1)   # not in the register
+    heard_asset(superuser, org_p, sid, "P1001", t=2)
+    run_pipeline(pg, store, org_p, sid, ScriptedEngine("this one is leaning badly"))
+    (rep,) = result(c, sid)["reports"]
+    assert (rep["fields"]["asset_id"], rep["fields"]["asset_type"]) == ("P-1001", "pole")
+    assert rep["fields"]["verification"]["flags"] == [], "heard by the phone, so it was said"
+
+    # What the words name stays: the transcript is the fuller hearing.
+    sid2 = finished_session(c, audio())
+    heard_asset(superuser, org_p, sid2, "P1001")
+    run_pipeline(pg, store, org_p, sid2, ScriptedEngine("pole p one zero zero two is leaning"))
+    (rep,) = result(c, sid2)["reports"]
+    assert rep["fields"]["asset_id"] == "P-1002"
+
+
 class Model:
     """A stand-in for the local LLM: answers what the test says, as LlmExtractor.parse would hand it on."""
     name = "llm:test"

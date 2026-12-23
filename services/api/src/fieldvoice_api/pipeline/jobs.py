@@ -242,6 +242,32 @@ def _json(v):
 # ---- stage 2: extraction, verification, the report ---------------------------------------------
 
 
+async def spoken_assets(conn, sid: str) -> list[str]:
+    """Rscribe T8.5: the asset ids the phone's keyword spotter heard in the report ("pole 4417", its
+    `voice_command` events), normalized, first said first. The phone listens only for register assets near
+    the scouter, so these are names the register knows."""
+    rows = await (await conn.execute(
+        "SELECT payload->>'value' AS v FROM app.context_event WHERE session_id = %s AND kind = 'voice_command' "
+        "AND payload->>'command' = 'asset' AND payload->>'value' IS NOT NULL ORDER BY t_mono_ns", (sid,))).fetchall()
+    return list(dict.fromkeys(verify.normalize_id(r["v"]) for r in rows if r["v"]))
+
+
+async def hint_asset(conn, org, fields: dict, heard: list[str], lon, lat) -> None:
+    """Rscribe T8.5: when the words gave no asset, the one the phone heard is the report's, preferring one
+    the register knows (its id as the register spells it, and its type when none was said). What the
+    extraction found stays: the transcript is the fuller hearing."""
+    if fields.get("asset_id") or not heard:
+        return
+    for h in heard:
+        found = (await verify.lookup(conn, org, h, lon, lat)).get(h)
+        if found is not None:
+            fields["asset_id"] = found.external_id
+            if not fields.get("asset_type"):
+                fields["asset_type"] = found.asset_type
+            return
+    fields["asset_id"] = heard[0]
+
+
 @jobqueue.tasks.task(name="extract", queue="extract")
 async def extract(org_id: str, session_id: str) -> None:
     res = jobqueue.resources()
@@ -264,8 +290,10 @@ async def extract(org_id: str, session_id: str) -> None:
             return
         session = await (await conn.execute("SELECT * FROM app.session WHERE id = %s FOR UPDATE", (sid,))).fetchone()
         lon, lat = (fix.lon, fix.lat) if fix else (None, None)
+        heard = await spoken_assets(conn, sid)
+        await hint_asset(conn, org, ex.fields, heard, lon, lat)
         known = await verify.lookup(conn, org, ex.fields.get("asset_id"), lon, lat)
-        flags = verify.check(ex.fields, text, id_formats=vocab.id_formats, known=known)
+        flags = verify.check(ex.fields, text, id_formats=vocab.id_formats, known=known, heard=set(heard))
         asset = known.get(verify.normalize_id(ex.fields["asset_id"])) if ex.fields.get("asset_id") else None
         # T7.29: the trail and what the scouter said about distance shape the location.
         location = clouds.resolve(track, opened.start.mono_ns, ex.fields.get("location_phrases") or ())
@@ -330,8 +358,11 @@ async def reextract(org_id: str, session_id: str, actor: str, cause: str) -> Non
             else:
                 ex.fields.pop(key, None)
         lon, lat = (fix.lon, fix.lat) if fix else (None, None)
+        heard = await spoken_assets(conn, sid)
+        if "asset_id" not in kept:
+            await hint_asset(conn, org, ex.fields, heard, lon, lat)
         known = await verify.lookup(conn, org, ex.fields.get("asset_id"), lon, lat)
-        flags = [f for f in verify.check(ex.fields, text, id_formats=vocab.id_formats, known=known)
+        flags = [f for f in verify.check(ex.fields, text, id_formats=vocab.id_formats, known=known, heard=set(heard))
                  if f.field.split("/")[1] not in kept]
         asset = known.get(verify.normalize_id(ex.fields["asset_id"])) if ex.fields.get("asset_id") else None
         checked = "verified" if v is not None and v["mode"] in ("scouter", "urgent_after") else (

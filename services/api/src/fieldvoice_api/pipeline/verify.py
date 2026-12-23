@@ -61,9 +61,11 @@ def numeric_values(fields: dict[str, Any]) -> list[tuple[str, float]]:
 
 
 def check(fields: dict[str, Any], transcript: str, *, id_formats: dict[str, str] | None = None,
-          known: dict[str, KnownAsset] | None = None, max_distance_m: float = MAX_ASSET_DISTANCE_M) -> list[Flag]:
+          known: dict[str, KnownAsset] | None = None, max_distance_m: float = MAX_ASSET_DISTANCE_M,
+          heard: frozenset[str] | set[str] = frozenset()) -> list[Flag]:
     """`known`: register assets by normalized external id (the candidates' lookup); `id_formats`: asset
-    type → regular expression from the setup tool (plan 1.6)."""
+    type → regular expression from the setup tool (plan 1.6); `heard`: normalized asset ids the phone's
+    keyword spotter heard in the report (Rscribe T8.5), said even when the transcript spells them otherwise."""
     flags: list[Flag] = []
     said = numbers(transcript)
     for pointer, value in numeric_values(fields):
@@ -72,7 +74,7 @@ def check(fields: dict[str, Any], transcript: str, *, id_formats: dict[str, str]
     asset_id = fields.get("asset_id")
     if asset_id:
         norm = normalize_id(str(asset_id))
-        if norm not in id_candidates(transcript):
+        if norm not in id_candidates(transcript) and norm not in heard:
             flags.append(Flag("/asset_id", "not_in_transcript", f"{asset_id} was not said"))
         found = (known or {}).get(norm)
         pattern = (id_formats or {}).get(fields.get("asset_type") or "")
