@@ -108,3 +108,26 @@ class SherpaJvmAsrBackend(files: SherpaAsrModelFiles, config: SherpaAsrConfig = 
 
     override fun close() = recognizer.release()
 }
+
+/**
+ * A sherpa-onnx Kitten TTS voice on the host (Rscribe T7.9's bundled-voice eval): the JVM jar's API, which the
+ * Android modules can't compile against (the AAR defines the same class names).
+ */
+class SherpaJvmKittenTts(model: java.io.File, voices: java.io.File, tokens: java.io.File, lexicons: String, threads: Int) : AutoCloseable {
+    private val tts = com.k2fsa.sherpa.onnx.OfflineTts(
+        com.k2fsa.sherpa.onnx.OfflineTtsConfig.builder().setModel(
+            com.k2fsa.sherpa.onnx.OfflineTtsModelConfig.builder().setNumThreads(threads).setDebug(false).setKitten(
+                com.k2fsa.sherpa.onnx.OfflineTtsKittenModelConfig.builder()
+                    .setModel(model.path).setVoices(voices.path).setTokens(tokens.path).setLexicon(lexicons).build(),
+            ).build(),
+        ).build(),
+    )
+
+    /** [text] said by [speaker]: the samples (−1…1) and their rate. */
+    fun generate(text: String, speaker: Int): Pair<FloatArray, Int> {
+        val g = tts.generate(text, speaker, 1.0f)
+        return g.samples to g.sampleRate
+    }
+
+    override fun close() = tts.release()
+}

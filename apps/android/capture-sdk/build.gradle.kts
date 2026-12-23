@@ -77,6 +77,10 @@ tasks.withType<Test>().configureEach {
     systemProperty("fieldvoice.replay.models", modelsDir.asFile.absolutePath)
     systemProperty("fieldvoice.replay.report", replayCases.file("report.json").asFile.absolutePath)
     systemProperty("fieldvoice.replay.required", providers.gradleProperty("fieldvoice.replay.required").orElse("false").get())
+    // The bundled voice's eval (T7.9, BundledVoiceEvalTest): same models dir; writes evals/tts/report.json.
+    systemProperty("fieldvoice.tts.report", repoRoot.file("evals/tts/report.json").asFile.absolutePath)
+    inputs.files(fileTree(modelsDir) { include("tts/**", "stt/**/*.onnx", "stt/**/tokens.txt") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("ttsModels")
+    outputs.file(repoRoot.file("evals/tts/report.json")).withPropertyName("ttsReport").optional()
     inputs.files(fileTree(replayCases) { include("**/*.yaml", "**/audio.wav", "tts_lines.txt") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayCases")
     inputs.files(fileTree(replayClips)).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayClips")
     inputs.files(fileTree(modelsDir) { include("kws/**/*.onnx", "kws/**/tokens.txt", "vad/*.onnx") }).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("replayModels")
