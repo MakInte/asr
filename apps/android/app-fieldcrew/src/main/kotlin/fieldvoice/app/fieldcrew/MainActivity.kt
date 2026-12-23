@@ -76,6 +76,8 @@ import fieldvoice.ui.review.AssetChoice
 import fieldvoice.ui.review.AssetChoices
 import fieldvoice.ui.review.AssetFinder
 import fieldvoice.ui.review.LocalAssetFinder
+import fieldvoice.ui.review.LocalCatalogue
+import kotlinx.coroutines.flow.MutableStateFlow
 import fieldvoice.ui.onboarding.OnboardingScreen
 
 /**
@@ -139,10 +141,13 @@ class MainActivity : ComponentActivity() {
                 isSystemInDarkTheme() -> FieldVoiceContrast.DARK
                 else -> FieldVoiceContrast.LIGHT
             }
+            // The damage assessment's catalogue (T8.2): null, and no assessment offered, until it has synced once.
+            val catalogue by remember { CaptureSdk.catalogue?.current ?: MutableStateFlow(null) }.collectAsState()
             FieldVoiceTheme(contrast) {
                 CompositionLocalProvider(
                     LocalMapStyleUrl provides BuildConfig.MAP_STYLE_URL.ifEmpty { null },
                     LocalAssetFinder provides ASSET_FINDER,
+                    LocalCatalogue provides catalogue,
                 ) {
                     Scaffold { padding -> Root(Modifier.fillMaxSize().padding(padding)) }
                 }
