@@ -108,6 +108,7 @@ PERMISSIONS: dict[str, Rule] = {
     "web_key.manage_all": Rule(frozenset({"admin"})),    # see and revoke anyone's
     "audit.read": Rule(frozenset({"admin", "auditor"})),  # plan 5.4: checkpoints, anchor files, SIEM export
     "evidence.export": Rule(OVERSIGHT),                  # plan 5.3: a work order's evidence pack (audio included)
+    "trail.export": Rule(OVERSIGHT),                     # T7.34: where people were; not for territory-limited users
     "break_glass.request": Rule(ALL_ROLES),              # plan 5.5: ask for a role for a while; see own requests
     "break_glass.read_all": Rule(frozenset({"admin", "auditor"})),
     "break_glass.decide": Rule(frozenset({"admin"})),    # never the requester; step-up (breakglass.py)

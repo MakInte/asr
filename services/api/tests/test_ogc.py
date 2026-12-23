@@ -103,7 +103,7 @@ def test_a_gis_key_reads_ogc_layers_and_nothing_else(client, people, superuser, 
     conf = client.get(rels["conformance"], headers=gis).json()["conformsTo"]
     assert "http://www.opengis.net/spec/ogcapi-features-1/1.0/conf/geojson" in conf
     cols = client.get(rels["data"], headers=gis).json()["collections"]
-    assert [c["id"] for c in cols] == ["faults", "assets", "critical_loads", "patrol_zones"]
+    assert [c["id"] for c in cols] == ["faults", "assets", "critical_loads", "patrol_zones", "reports"]
     faults = next(c for c in cols if c["id"] == "faults")
     assert faults["extent"]["spatial"]["crs"].endswith("CRS84") and "temporal" in faults["extent"]
     assert "temporal" not in next(c for c in cols if c["id"] == "assets")["extent"]

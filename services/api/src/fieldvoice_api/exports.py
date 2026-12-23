@@ -1,5 +1,5 @@
-"""Layer exports (plan 5.2, SRV-RPT-4): faults, assets, critical loads and patrol zones as CSV, GeoJSON, KML
-or a zipped Shapefile, for GIS staff and records.
+"""Layer exports (plan 5.2, SRV-RPT-4; T7.34): faults, assets, critical loads, patrol zones and reports as
+CSV, GeoJSON, KML, GPX or a zipped Shapefile, for GIS staff, records and handheld GPS units; and device trails.
 
 `GET /exports/{layer}?format=` returns the file as a download. What is in it:
 
@@ -12,6 +12,13 @@ or a zipped Shapefile, for GIS staff and records.
   `MAX_ROWS` rows; a bigger export is refused (413) so it can be narrowed.
 
 Every export is audited: layer, format, filters, row count and the columns written.
+
+`GET /exports/trails` (T7.34) writes device trails: in GPX one track per device, a new segment after a gap
+of five minutes or a phone restart; in the other formats one point per fix. Trails say where people were,
+so they are for oversight roles only (`trail.export`), always within a `from`/`to` window of at most
+`TRAIL_MAX_DAYS`, and not for a user limited to some territories: a trail isn't kept by territory, so
+such a user could see movements outside theirs. What is in the trail depends on the org: the urgent
+lead-in always, the whole shift only with `shift_trail_upload` (SEC-29).
 The same layer definitions serve the OGC API Features endpoints (ogc.py).
 """
 
@@ -30,7 +37,8 @@ from pydantic import AwareDatetime
 from . import audit
 from .access import allows, permit
 from .db import Principal
-from .geoformats import MEDIA, SUFFIX, Field, write_csv, write_geojson, write_kml, write_shapefile
+from .geoformats import (MEDIA, SUFFIX, Field, Track, TrackPoint, segment_breaks, write_csv, write_geojson,
+                         write_gpx, write_kml, write_shapefile)
 from .problems import ApiError, not_found
 from .summaries import CIRCUIT, STM
 
@@ -107,6 +115,19 @@ EXPORT_LAYERS: dict[str, ExportLayer] = {
          _c("updated_at", "datetime", "t.updated_at", "updated")),
         "FROM app.patrol_zone t WHERE true", "t.geom", False, time="t.created_at", storm="t.storm_event_id",
         null_family="polygons"),
+    # T7.34: the reports' pins (withdrawn ones left out, as on the map); field workers get their own (RLS)
+    "reports": ExportLayer(
+        "Reports", "report.read",
+        (_c("id", "string", "t.id"), _c("type", "string", "t.report_type"), _c("severity", "string", "t.severity"),
+         _c("urgent", "boolean", "t.urgent"), _c("review_state", "string", "t.review_state", "review"),
+         _c("title", "string", "t.body ->> 'title'"),
+         _c("location", "string", "t.body #>> '{location,verdict}'", "loc_kind"),
+         _c("spoken_summary", "string", "t.body ->> 'spoken_summary'", "summary"),
+         _c("session_id", "string", "t.session_id", "session"),
+         _c("author", "string", USER.format("t.user_id"), "author", "user.read"),
+         _c("created_at", "datetime", "t.created_at", "created"),
+         _c("updated_at", "datetime", "t.updated_at", "updated")),
+        "FROM app.report t WHERE t.review_state <> 'withdrawn'", "t.geom", True, time="t.created_at"),
 }
 
 BBOX = re.compile(r"^-?\d+(\.\d+)?(,-?\d+(\.\d+)?){3}$")
@@ -197,16 +218,99 @@ def render(fmt: str, layer: str, spec: ExportLayer, fields: list[Field], rows: l
         return write_geojson(fields, rows)
     if fmt == "kml":
         return write_kml(spec.title, fields, rows, about)
+    if fmt == "gpx":
+        return write_gpx(spec.title, fields, rows, about, time_field="created_at" if spec.time else None)[0]
     return write_shapefile(layer, fields, rows, spec.null_family)
 
 
-LayerName = Literal["faults", "assets", "critical_loads", "patrol_zones"]
+LayerName = Literal["faults", "assets", "critical_loads", "patrol_zones", "reports"]
+Format = Literal["csv", "geojson", "kml", "gpx", "shapefile"]
+
+
+TRAIL_MAX_DAYS = 7
+TRAIL_FIELDS = [Field("device_id", "string", "device"), Field("user", "string"),
+                Field("t_utc", "datetime", "time"), Field("accuracy_m", "number", "acc_m"),
+                Field("speed_mps", "number", "speed"), Field("bearing_deg", "number", "bearing"),
+                Field("alt_m", "number"), Field("boot", "integer"), Field("tier", "string")]
+TRAIL_SQL = """SELECT t.device_id::text AS device_id, u.display_name AS "user", t.t_utc, t.accuracy_m, t.speed_mps,
+                      t.bearing_deg, t.alt_m, t.boot, t.tier, ST_X(t.geom::geometry) AS lon, ST_Y(t.geom::geometry) AS lat
+               FROM app.device_trail t JOIN app.device d ON d.id = t.device_id
+               LEFT JOIN app.app_user u ON u.id = d.user_id
+               WHERE t.t_utc >= %(start)s AND t.t_utc < %(end)s
+                 AND (%(device)s::uuid IS NULL OR t.device_id = %(device)s::uuid)
+                 AND (%(uid)s::uuid IS NULL OR d.user_id = %(uid)s::uuid)
+                 AND (%(x0)s::float8 IS NULL OR ST_Intersects(t.geom,
+                      ST_MakeEnvelope(%(x0)s, %(y0)s, %(x1)s, %(y1)s, 4326)::geography))
+               ORDER BY t.device_id, t.t_utc, t.boot, t.t_mono_ns LIMIT %(limit)s"""
+
+
+def trail_tracks(rows: list[dict]) -> list[Track]:
+    """One GPX track per device, named for its user where known."""
+    by_device: dict[str, list[dict]] = {}
+    for r in rows:
+        by_device.setdefault(r["device_id"], []).append(r)
+    out = []
+    for device, pts in by_device.items():
+        who = pts[0]["user"] or "device"
+        out.append(Track(f"{who} ({device[:8]})", [TrackPoint(p["lon"], p["lat"], p["t_utc"], p["alt_m"]) for p in pts],
+                         f"device {device}, {len(pts)} fixes", segment_breaks([(p["t_utc"], p["boot"]) for p in pts])))
+    return out
+
+
+@router.get("/exports/trails", operation_id="exportTrails")
+async def export_trails(request: Request, format: Format,
+                        start: Annotated[AwareDatetime, Query(alias="from")],
+                        end: Annotated[AwareDatetime, Query(alias="to")],
+                        p: Principal = Depends(permit("trail.export")),
+                        device_id: Annotated[str | None, Query(pattern=r"^[0-9a-f-]{36}$")] = None,
+                        user_id: Annotated[str | None, Query(pattern=r"^[0-9a-f-]{36}$")] = None,
+                        bbox: str | None = None):
+    """Device trails within a window (module doc). In GPX, one track per device; otherwise one point per fix."""
+    access = request.state.access
+    if access.territory_ids is not None:
+        raise ApiError(403, "forbidden", "trails aren't kept by territory, so a user limited to some territories "
+                                         "can't export them")
+    if end <= start:
+        raise ApiError(400, "invalid_request", "`to` must be after `from`")
+    if (end - start).total_seconds() > TRAIL_MAX_DAYS * 86400:
+        raise ApiError(400, "invalid_request", f"a trail export covers at most {TRAIL_MAX_DAYS} days")
+    box = parse_bbox(bbox)
+    fields = [f for f in TRAIL_FIELDS if f.name != "user" or allows(p.roles, "user.read", access.work_functions)]
+    async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+        rows = await (await conn.execute(TRAIL_SQL, {
+            "start": start, "end": end, "device": device_id, "uid": user_id, "limit": MAX_ROWS + 1,
+            **dict(zip(("x0", "y0", "x1", "y1"), box or (None,) * 4, strict=True))})).fetchall()
+        if len(rows) > MAX_ROWS:
+            raise ApiError(413, "export_too_large", f"more than {MAX_ROWS} fixes: narrow it with from/to, "
+                                                    "device_id, user_id or bbox")
+        made = (await (await conn.execute("SELECT now() AS t")).fetchone())["t"].astimezone(timezone.utc)
+        await audit.record(conn, p.org_id, str(p.user_id), "export.download", "trails",
+                           {"format": format, "rows": len(rows), "columns": [f.name for f in fields],
+                            "devices": len({r["device_id"] for r in rows}), "device_id": device_id,
+                            "user_id": user_id, "from": start.isoformat(), "to": end.isoformat(), "bbox": bbox},
+                           request.state.request_id)
+    if "user" not in {f.name for f in fields}:
+        for r in rows:
+            r["user"] = None
+    about = (f"Rscribe trail export, {len(rows)} fixes from {start.isoformat()} to {end.isoformat()}, "
+             f"made {made.isoformat()}")
+    if format == "gpx":
+        body = (await anyio.to_thread.run_sync(lambda: write_gpx("Trails", [], [], about, trail_tracks(rows))))[0]
+    else:
+        for r in rows:
+            r["geometry"] = {"type": "Point", "coordinates": [r["lon"], r["lat"]]}
+            r["id"] = f"{r['device_id'][:8]} {r['t_utc'].astimezone(timezone.utc):%Y-%m-%dT%H:%M:%SZ}"
+        spec = ExportLayer("Trails", "trail.export", (), "", "", True, null_family="points")
+        body = await anyio.to_thread.run_sync(render, format, "trails", spec, fields, rows, about)
+    name = f"rscribe-trails-{made.strftime('%Y%m%dT%H%M%SZ')}.{SUFFIX[format]}"
+    return Response(body, media_type=MEDIA[format], headers={
+        "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "private, no-store",
+        "X-Export-Rows": str(len(rows)), "X-Export-Columns": ",".join(f.name for f in fields)})
 
 
 @router.get("/exports/{layer}", operation_id="exportLayer")
 async def export_layer(request: Request, layer: Annotated[LayerName, Path()],
-                       format: Literal["csv", "geojson", "kml", "shapefile"],
-                       p: Principal = Depends(permit("export.read")),
+                       format: Format, p: Principal = Depends(permit("export.read")),
                        storm_event_id: Annotated[str | None, Query(pattern=STM)] = None,
                        start: Annotated[AwareDatetime | None, Query(alias="from")] = None,
                        end: Annotated[AwareDatetime | None, Query(alias="to")] = None,
