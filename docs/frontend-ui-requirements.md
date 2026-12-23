@@ -237,14 +237,19 @@ Before the user opens a step-up action, the console may compare `getMe`'s `signe
   - 412 `version_conflict`: someone else changed it. The body carries the current object. Show what
     changed, and let the user reapply their change on the new version or drop it. Never retry silently.
 - **Idempotency.** Creates that take `Idempotency-Key` (faults, crew alerts, report confirmations and
-  revisions): send a fresh UUID per user action, and the same one on a retry after a network failure.
-  409 `idempotency_key_reused` means the same key carried a different body.
+  revisions, dispatch messages): send a fresh UUID per user action, and the same one on a retry after a
+  network failure. 422 `idempotency_key_reused` means the same key carried a different body (an earlier
+  draft of this document said 409; the API has always answered 422). A replayed `sendMessage` answers 200 with `Idempotent-Replayed: true`: show
+  the message as sent, once.
 - **Retries.**
   - 503 `dependency_unavailable`: retry after `Retry-After`.
   - 429 `rate_limited`: back off as `Retry-After` says.
   - Never retry 4xx otherwise.
 - **Pagination** differs by operation; follow each one's contract:
   - `listReports`: `cursor` / `next_cursor`;
+  - `listFeed`: `before` (older) or `after` (newer), with `next` holding the next page's query and `head`
+    the stream position (§7.22);
+  - `listMessages`: `before` (a message id), `next`;
   - assets, critical loads, customer counts: `after`;
   - audit export: `after_seq`;
   - OGC items: `offset`.
@@ -259,8 +264,12 @@ Before the user opens a step-up action, the console may compare `getMe`'s `signe
 | `step_up_required` | 401 | §3.3 |
 | `forbidden` | 403 | §2 |
 | `access_expired` | 403 | "Your access has ended" (storm guests) and sign out |
+| `web_key_revoked`, `web_key_role` | 403 | §3.2: sign in again; or "The console is for dispatch and oversight roles" |
 | `not_found` | 404 | "Not found, or not visible to you" |
 | `invalid_transition` | 409 | explain the allowed moves (§7.2) |
+| `different_groups`, `group_primary`, `link_merged`, `group_dissolved` | 409 | explain in words (§7.2, links) |
+| `fault_closed`, `no_location` | 409 | "This fault is closed" / "This report has no place yet" (§7.24) |
+| `too_many_cells`, `too_many_buckets` | 422 | "Too fine for this window": suggest a larger cell or bucket (§7.25) |
 | `version_conflict` | 412 | the 412 flow above |
 | `payload_too_large`, `export_too_large` | 413 | say the limit and how to narrow it |
 | `dependency_unavailable` | 503 | banner "The server is busy, retrying…" with a countdown |
@@ -269,20 +278,28 @@ Before the user opens a step-up action, the console may compare `getMe`'s `signe
 
 ## 5. Live updates
 
-`streamDashboardEvents` (`GET /api/v1/events/dashboard`) is a Server-Sent Events stream for supervisors,
-admins and auditors.
+`streamDashboardEvents` (`GET /api/v1/events/dashboard`) is a Server-Sent Events stream for the four
+console roles (`events.dashboard`). It has two modes:
+
+- **Fetch notices** (the default): every frame is a nudge to refetch, as below.
+- **Feed mode** (`feed=1`, or `filter_id=` for a saved filter; needs `feed.read`, T7.14): each live-feed
+  item comes whole as `event: feed` with `{"t": "feed", "item": FeedItem}`, already filtered to what the
+  caller may see and, with `filter_id`, to that filter (read once, when the stream opens; reopen it when
+  the user changes filter). The other types still come as fetch notices. Use feed mode on the live feed
+  screen (§7.22); one stream per browser tab is enough for both.
 
 - **Read it with `fetch`** (DPoP headers) and parse `text/event-stream` frames yourself: `EventSource`
   can't send `Authorization`.
-- Frames carry **no ids, names, places or text**: `data` is `{"t": "sync", "type": <kind>}`, with
-  `"high": true` when something needs review now. The console then refetches over the API.
+- Fetch notices carry **no ids, names, places or text**: `data` is `{"t": "sync", "type": <kind>}`, with
+  `"high": true` when something needs review now. The console then refetches over the API. Feed items
+  are the one exception, and only in feed mode.
 - **Start:** connect first, then do the screen's full fetch (the first frame, `event: ready`, carries the
   current head id). Remember the last `id:` seen.
 - **Reconnect:** with `Last-Event-ID: <last id>`, exponential backoff from 1 s to 30 s, and fresh DPoP
   headers each time. A heartbeat comment arrives every 30 s; treat 75 s of silence as a dead connection.
 - **`event: reset`:** the server can't replay. Do a full refetch of the open screen.
-- **`event: end`:** the token expired or the key was revoked. Refresh, then reconnect with
-  `Last-Event-ID`.
+- **`event: end`:** `reason` says why. `token_expired`: refresh, then reconnect with `Last-Event-ID`.
+  `web_key_revoked` or `device_revoked`: this browser's key was revoked; sign in again (§3.2).
 - **What to refetch per `type`** (debounce about 1 s, and refetch only what is on screen):
 
 | `type` | Refetch |
@@ -292,6 +309,12 @@ admins and auditors.
 | `crew_alert` | crew alerts list, map alert layer |
 | `work_order` | work orders list/detail, queue (work order column) |
 | `session_result` | report detail if it is the one open (the transcript or extraction arrived) |
+| `transcript_verified` (T7.5) | reports list/detail: a scouter checked a transcript, so a report follows |
+| `scouter_state` (T7.11) | roster, the `scouters` map layer (bump the tile source); at most one per scouter per 10 s |
+| `message` (T7.16) | open message threads and the message list (receipts arrived) |
+| `feed` (T7.14) | without feed mode: `listFeed?after=<last seq>` |
+| `break_glass` (T7.35 B4) | `listBreakGlass` and the nav badge; `high` when a request waits for a decision |
+| `guide` | guides list |
 
 - **`high: true`:** show a non-modal attention indicator ("New urgent report") that opens the queue
   filtered to urgent. Play no sound by default (a setting may enable one).
