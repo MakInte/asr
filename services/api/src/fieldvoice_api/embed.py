@@ -8,15 +8,15 @@ on, and normalises the vector; `fit` cuts a larger model's vector to 1024 (Matry
 What is embedded:
 
 * a **report**: its title and summary (`report_text`), as a document, with no instruction. Fault linking
-  compares two reports' vectors (`similarity`), and protocol retrieval (T7.26) will search guide chunks
-  with a report as the query;
-* a **guide chunk** (T7.26), as a document.
+  compares two reports' vectors (`similarity`);
+* a **guide chunk** (T7.26, protocols.py): its guide's title, its heading path and its text, as a document.
 
-A query (T7.26) is embedded with Qwen3-Embedding's instruction prefix (`query_text`); documents never are.
+A query (protocols.py: a report's summary, or a question) is embedded with Qwen3-Embedding's instruction
+prefix (`query_text`); documents never are.
 
 The job runs on the `extract` queue, where the worker that talks to the models is. It is queued when a
-report's fields are extracted (`fv:extract`, `fv:reextract`), and by `fieldvoice-admin reembed` after a
-model change. A text whose sha256 and model match the stored row is not embedded again. With no
+report's fields are extracted (`fv:extract`, `fv:reextract`), when a guide version is indexed, and by
+`fieldvoice-admin reembed` after a model change. A text whose sha256 and model match the stored row is not embedded again. With no
 `FV_EMBED_URL` the job does nothing, and everything that reads embeddings works without them.
 """
 
@@ -127,7 +127,15 @@ async def source_text(conn, kind: str, owner_id: str) -> str | None:
         if row is None or row["placeholder"] or row["review_state"] == "withdrawn":
             return None
         return report_text(row["body"]) or None
-    raise ValueError(f"no text source for {kind!r} yet")     # guide_chunk: T7.26
+    if kind == "guide_chunk":
+        row = await (await conn.execute(
+            "SELECT c.section_path, c.text, g.title FROM app.guide_chunk c JOIN app.guide g ON g.id = c.guide_id "
+            "WHERE c.id = %s", (owner_id,))).fetchone()
+        if row is None:
+            return None
+        head = f"{row['title']}: {row['section_path']}" if row["section_path"] else row["title"]
+        return f"{head}\n{row['text']}"
+    raise ValueError(f"no text source for {kind!r}")
 
 
 async def store(conn, org_id: Any, kind: str, owner_id: str, model: str, text: str, vec: Sequence[float]) -> None:
@@ -222,19 +230,25 @@ async def embed(org_id: str, kind: str, owner_id: str) -> None:
 
 
 REEMBED_SQL = """
-SELECT r.id FROM app.report r
+SELECT 'report' AS kind, r.id, r.created_at FROM app.report r
 WHERE NOT r.placeholder AND r.review_state <> 'withdrawn'
   AND NOT EXISTS (SELECT 1 FROM app.text_embedding e WHERE e.owner_kind = 'report' AND e.owner_id = r.id
-                  AND e.model = %s)
-ORDER BY r.created_at DESC"""
+                  AND e.model = %(m)s)
+UNION ALL
+SELECT 'guide_chunk', c.id, c.created_at FROM app.guide_chunk c
+JOIN app.guide g ON g.id = c.guide_id AND g.current_version = c.version AND g.retired_at IS NULL
+WHERE NOT EXISTS (SELECT 1 FROM app.text_embedding e WHERE e.owner_kind = 'guide_chunk' AND e.owner_id = c.id
+                  AND e.model = %(m)s)
+ORDER BY kind, created_at DESC  -- guide_chunk sorts before report
+"""
 
 
 @jobqueue.tasks.task(name="reembed", queue="maint")
 async def reembed(org_id: str, model: str) -> None:
-    """`fieldvoice-admin reembed`: an `fv:embed` job for each of the org's reports with no vector from
-    [model], newest first."""
+    """`fieldvoice-admin reembed`: an `fv:embed` job for each of the org's reports, and each chunk of its live
+    guides, with no vector from [model]: guides first (retrieval needs them all), then reports, newest first."""
     res = jobqueue.resources()
     org = UUID(org_id)
     async with res.db.tx(org) as conn:
-        for row in await (await conn.execute(REEMBED_SQL, (model,))).fetchall():
-            await enqueue(conn, org, "report", row["id"])
+        for row in await (await conn.execute(REEMBED_SQL, {"m": model})).fetchall():
+            await enqueue(conn, org, row["kind"], row["id"])
