@@ -2,8 +2,8 @@
 
 * `RuleExtractor`: deterministic, from the org's own lists (hazard types with their spoken names, materials,
   circuits, asset id formats). Always runs: it is the floor the model can't go under.
-* `LlmExtractor`: Qwen3-8B (or any model) on a local vLLM, constrained to `FIELDS_SCHEMA` (JSON-schema
-  guided decoding). The URL must be on the appliance's own network; the egress check (tools/check-egress.py)
+* `LlmExtractor`: Qwen3-8B (or any model) on a local llama.cpp server (or vLLM), constrained to
+  `fields_schema` (JSON-schema guided decoding) and checked against it again here. The URL must be on the appliance's own network; the egress check (tools/check-egress.py)
   fails on any outside host in config. It never sees the register or anyone's position, only the words.
 
 `merge(rules, model)`: the model fills and refines fields, but may raise severity and never lower it, and
@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from .numbers import id_candidates, matches_format, normalize_id, numbers
+from .schema_subset import validate
 
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 SEVERITIES = list(SEVERITY_RANK)
@@ -286,33 +287,55 @@ def _material_names(name: str) -> tuple[str, ...]:
 # ---- the model ---------------------------------------------------------------------------------
 
 
+#: An id written down: a short letter prefix, then digits ("P-1043", "T 2210", "1047"). Anchored, as llama.cpp
+#: needs (schema_subset.py). Requiring a digit keeps the model from copying words ("NORTH", "ONEOHFOUR") into
+#: the id, which the T7.3 eval run caught.
+ASSET_ID_PATTERN = r"^[A-Za-z]{0,4}[ -]?[0-9][0-9 -]{0,19}$"
+
+
 def fields_schema(vocab: Vocabulary) -> dict[str, Any]:
-    """What the model may answer: closed, with the org's own codes as enums."""
+    """What the model may answer: closed, with the org's own codes as enums, in the subset every runtime
+    enforces (schema_subset.py: llama.cpp drops the rest without saying so). Every field is required, null
+    when not said, so the grammar never lets the model skip one or make up another."""
     hazards = [h.code for h in vocab.hazards] or ["other"]
     mats = [m.code for m in vocab.materials]
     material = {"type": "object", "additionalProperties": False, "required": ["code", "quantity"],
-                "properties": {"code": {"enum": mats} if mats else {"type": "string"},
-                               "quantity": {"type": "number", "minimum": 0}}}
+                "properties": {"code": {"enum": mats}, "quantity": {"type": "integer", "minimum": 1, "maximum": 100000}}}
     return {
         "type": "object", "additionalProperties": False,
-        "required": ["hazard", "severity", "safety_hazard", "energized", "summary"],
+        "required": ["hazard", "severity", "safety_hazard", "asset_type", "asset_id", "circuit", "energized",
+                     "customers_out", "materials", "summary"],
         "properties": {
             "hazard": {"enum": [*hazards, None]},
             "severity": {"enum": SEVERITIES},
             "safety_hazard": {"type": "boolean"},
             "asset_type": {"enum": [*sorted(set(ASSET_TYPES.values())), None]},
-            "asset_id": {"type": ["string", "null"], "maxLength": 40},
+            "asset_id": {"anyOf": [{"type": "string", "pattern": ASSET_ID_PATTERN}, {"type": "null"}]},
             "circuit": {"enum": [*[c.code for c in vocab.circuits], None]},
             "energized": {"enum": ["yes", "no", "unknown"]},
-            "customers_out": {"type": ["integer", "null"], "minimum": 0},
-            "materials": {"type": "array", "maxItems": 20, "items": material},
+            "customers_out": {"anyOf": [{"type": "integer", "minimum": 0, "maximum": 10000000}, {"type": "null"}]},
+            # No catalogue: no materials to name (an unknown code would be dropped anyway).
+            "materials": {"type": "array", "maxItems": 20, "items": material} if mats else {"type": "array", "maxItems": 0},
             "summary": {"type": "string", "maxLength": 300},
         },
     }
 
 
-PROMPT = """You turn a utility field worker's spoken report into fields. Use only what the worker said.
-Never guess an asset id or a number the worker didn't say; leave it null. Copy asset ids exactly as said.
+PROMPT = """You turn a utility scouter's spoken field report into fields. Use only what the scouter said.
+- hazard: the hazard the scouter reports, from the list below, or null. A hazard the scouter takes back
+  ("scratch that", "not ours") or says is absent ("no outage") is not reported.
+- severity: the hazard's usual severity (in the list); higher only if the scouter's words make it worse.
+  With no hazard, low unless the words say otherwise.
+- safety_hazard: true only for a danger to people now (a live wire down, fire, arcing, a pole falling).
+- asset_type and asset_id: the equipment the report is about and its id, written with digits ("pole p one oh
+  four three" is P-1043, "t twenty two ten" is T-2210): the corrected one after a correction, the first one
+  when two are said. null when no id is said. Never make up an id. A feeder or circuit number is the circuit,
+  not an asset_id; an address or a count of customers is not an asset_id.
+- circuit: from the list, only if the scouter says that circuit's name or number; otherwise null.
+- energized: "yes" or "no" only if the scouter says the line is live or dead; otherwise "unknown".
+- customers_out: a number of customers or homes without power, only if the scouter says one; otherwise null.
+- materials: only parts the scouter says are needed, with the number said; [] when none are asked for.
+- summary: one short sentence.
 Hazard types: {hazards}
 Materials: {materials}
 Circuits: {circuits}
@@ -320,7 +343,9 @@ Answer with JSON only."""
 
 
 class LlmExtractor:
-    """A local vLLM's OpenAI-compatible chat endpoint with JSON-schema guided output."""
+    """A local OpenAI-compatible chat endpoint (llama.cpp's llama-server, vLLM, Ollama) with JSON-schema
+    guided output. The answer is checked against the schema here as well: a runtime that can't enforce
+    part of a schema drops it silently (schema_subset.py)."""
 
     def __init__(self, url: str, model: str, timeout_s: float = 60.0) -> None:
         self.url = url.rstrip("/") + "/chat/completions"
@@ -333,7 +358,7 @@ class LlmExtractor:
 
     def _call(self, text: str, vocab: Vocabulary) -> str:
         system = PROMPT.format(
-            hazards="; ".join(f"{h.code} ({h.name})" for h in vocab.hazards) or "none",
+            hazards="; ".join(f"{h.code} ({h.name}, usually {h.severity})" for h in vocab.hazards) or "none",
             materials="; ".join(f"{m.code} ({m.name}, {m.unit})" for m in vocab.materials) or "none",
             circuits="; ".join(f"{c.code} ({c.name})" for c in vocab.circuits) or "none")
         body = {"model": self.model, "temperature": 0, "max_tokens": 600,
@@ -356,6 +381,8 @@ class LlmExtractor:
             raise ExtractorUnavailable(f"the extraction model answered something that isn't JSON: {e}") from e
         if not isinstance(out, dict):
             raise ExtractorUnavailable("the extraction model's answer is not an object")
+        if wrong := validate(fields_schema(vocab), out):
+            raise ExtractorUnavailable(f"the extraction model's answer doesn't fit the schema: {'; '.join(wrong[:5])}")
         known_h = {h.code for h in vocab.hazards}
         known_m = {m.code: m for m in vocab.materials}
         f: dict[str, Any] = {}

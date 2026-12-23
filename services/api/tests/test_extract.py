@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 from fieldvoice_api.pipeline.extract import (Circuit, Extraction, ExtractorUnavailable, HazardType, LlmExtractor,
                                              Material, RuleExtractor, Vocabulary, _material_names, fields_schema,
                                              merge)
+from fieldvoice_api.pipeline.schema_subset import problems
 
 VOCAB = Vocabulary(materials=(Material("XARM8", "Crossarm, 8 ft", "each", _material_names("Crossarm, 8 ft")),
                               Material("INS-15", "Insulator, 15 kV", "each", _material_names("Insulator, 15 kV"))),
@@ -60,20 +61,47 @@ def test_an_orgs_own_hazard_types_replace_the_defaults():
     assert "hazard" not in rules("pole is leaning", vocab).fields
 
 
-def test_the_model_answers_inside_a_closed_schema_and_unknown_codes_are_dropped():
+def answer(**over) -> dict:
+    """A model answer inside the schema: every field, null when not said."""
+    return {"hazard": None, "severity": "low", "safety_hazard": False, "asset_type": None, "asset_id": None,
+            "circuit": None, "energized": "unknown", "customers_out": None, "materials": [], "summary": "ok"} | over
+
+
+def test_the_model_answers_inside_a_closed_schema_in_the_subset_every_runtime_enforces():
     schema = fields_schema(VOCAB)
     Draft202012Validator.check_schema(schema)
+    assert problems(schema) == []
     assert schema["properties"]["materials"]["items"]["properties"]["code"] == {"enum": ["XARM8", "INS-15"]}
-    out = LlmExtractor("http://127.0.0.1:9/v1", "m").parse(json.dumps({
-        "hazard": "alien_invasion", "severity": "high", "safety_hazard": False, "energized": "maybe",
-        "asset_type": "pole", "asset_id": "p-1001", "materials": [{"code": "XARM8", "quantity": 2},
-                                                                   {"code": "GOLD", "quantity": 9}],
-        "customers_out": True, "summary": "Leaning pole."}), VOCAB)
+    assert set(schema["required"]) == set(schema["properties"])
+    out = LlmExtractor("http://127.0.0.1:9/v1", "m").parse(json.dumps(answer(
+        asset_type="pole", asset_id="p-1001", materials=[{"code": "XARM8", "quantity": 2}], summary="Leaning pole.")),
+        VOCAB)
     assert out.fields == {"asset_type": "pole", "asset_id": "P1001", "energized": "unknown", "safety_hazard": False,
                           "materials": [{"code": "XARM8", "name": "Crossarm, 8 ft", "quantity": 2, "unit": "each"}],
                           "summary": "Leaning pole."}
-    with pytest.raises(ExtractorUnavailable):
+    with pytest.raises(ExtractorUnavailable, match="isn't JSON"):
         LlmExtractor("http://127.0.0.1:9/v1", "m").parse("not json", VOCAB)
+
+
+@pytest.mark.parametrize("bad", [
+    {"hazard": "alien_invasion"}, {"energized": "maybe"}, {"customers_out": True}, {"customers_out": -3},
+    {"materials": [{"code": "GOLD", "quantity": 9}]}, {"materials": [{"code": "XARM8", "quantity": 0}]},
+    {"materials": [{"code": "XARM8", "quantity": 1.5}]}, {"asset_id": "P-1001; DROP"}, {"asset_id": "NORTH"},
+    {"asset_id": "ONEOHFOURSEVEN"}, {"extra": 1},
+    {"summary": "x" * 301}])
+def test_an_answer_outside_the_schema_is_refused_whole_and_the_rules_stand(bad):
+    """A runtime that can't enforce part of a schema drops it silently (schema_subset.py): the server checks."""
+    with pytest.raises(ExtractorUnavailable, match="doesn't fit the schema"):
+        LlmExtractor("http://127.0.0.1:9/v1", "m").parse(json.dumps(answer(**bad)), VOCAB)
+    missing = answer()
+    del missing["circuit"]
+    with pytest.raises(ExtractorUnavailable, match="missing circuit"):
+        LlmExtractor("http://127.0.0.1:9/v1", "m").parse(json.dumps(missing), VOCAB)
+
+
+def test_without_a_catalogue_the_model_can_name_no_materials():
+    schema = fields_schema(Vocabulary())
+    assert schema["properties"]["materials"] == {"type": "array", "maxItems": 0} and problems(schema) == []
 
 
 def test_the_model_raises_severity_but_never_lowers_it_nor_clears_a_safety_hazard():
@@ -114,14 +142,15 @@ def vllm():
 
 
 def test_the_local_model_is_asked_for_schema_guided_json(vllm):
-    _Vllm.answer = json.dumps({"hazard": "tree_on_line", "severity": "high", "safety_hazard": False,
-                               "energized": "no", "summary": "Tree on line, de-energized."})
+    _Vllm.answer = json.dumps(answer(hazard="tree_on_line", severity="high", energized="no",
+                                     summary="Tree on line, de-energized."))
     out = asyncio.run(LlmExtractor(vllm, "Qwen/Qwen3-8B").extract("tree on the line, it's dead", VOCAB))
     (path, body), = _Vllm.seen
     assert path == "/v1/chat/completions" and body["model"] == "Qwen/Qwen3-8B" and body["temperature"] == 0
     assert body["response_format"]["type"] == "json_schema"
     assert body["response_format"]["json_schema"]["schema"] == fields_schema(VOCAB)
     assert "XARM8 (Crossarm, 8 ft, each)" in body["messages"][0]["content"]
+    assert "wire_down (Wire down, usually critical)" in body["messages"][0]["content"]
     assert body["messages"][1]["content"] == "tree on the line, it's dead"
     assert (out.fields["hazard"], out.severity, out.fields["energized"], out.source) == (
         "tree_on_line", "high", "no", "llm:Qwen/Qwen3-8B")
