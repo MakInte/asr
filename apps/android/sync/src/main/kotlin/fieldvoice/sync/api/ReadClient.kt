@@ -231,6 +231,33 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
             { ApiResult.Ok(core.decode(it, HazardFlag.serializer()), it.code, it.header("ETag")) },
         )
 
+    /**
+     * Dispatch messages to this scouter (Rscribe T7.17), oldest first: those after the message [after], else the
+     * last 24 hours. Expired ones are left out. Only the device's own user; another's device is 404.
+     */
+    @ApiOperation("listDeviceMessages")
+    fun listDeviceMessages(deviceId: String, after: String? = null, limit: Int? = null): ApiResult<InboxPage> = core.exchange(
+        {
+            val u = core.url("devices", deviceId, "messages").newBuilder()
+            after?.let { u.addQueryParameter("after", it) }
+            limit?.let { u.addQueryParameter("limit", it.toString()) }
+            url(u.build()).get()
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, InboxPage.serializer()), it.code) },
+    )
+
+    /**
+     * Notes that a message reached the phone, was said, or was acknowledged (with an optional reply). Safe to repeat:
+     * each step is kept once. 404 when this scouter isn't a recipient; 409 `already_replied` for a second reply.
+     */
+    @ApiOperation("postMessageReceipt")
+    fun postMessageReceipt(messageId: String, request: MessageReceiptPost): ApiResult<MessageReceiptResult> = core.exchange(
+        { url(core.url("messages", messageId, "receipts")).post(core.json(request, MessageReceiptPost.serializer())) },
+        { it },
+        { ApiResult.Ok(core.decode(it, MessageReceiptResult.serializer()), it.code) },
+    )
+
     /** Reports a roadblock or flooding (T6.15); the server tells the crews near it. Retried with the same [idempotencyKey]. */
     @ApiOperation("createCrewAlert")
     fun createCrewAlert(request: CrewAlertCreate, idempotencyKey: String? = null): ApiResult<CrewAlert> = core.exchange(

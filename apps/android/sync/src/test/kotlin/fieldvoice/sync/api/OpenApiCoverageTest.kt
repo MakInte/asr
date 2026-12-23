@@ -76,6 +76,8 @@ class OpenApiCoverageTest {
             "getSessionTranscript", "submitSession",
             // The scouter's state for the dashboard (Rscribe T7.12).
             "putScouterState",
+            // Dispatch messages: the inbox and its receipts (Rscribe T7.17).
+            "listDeviceMessages", "postMessageReceipt",
         )
 
         /** Upload-scope operations the phone doesn't call yet. */

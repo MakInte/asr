@@ -582,3 +582,69 @@ data class BriefingLoad(val id: String, val category: String, val name: String, 
 
 @Serializable
 data class BriefingAlert(val id: String, val alertType: String, val expiresAt: String, val point: GeoPoint, val distanceM: Double)
+
+// ---- dispatch messages (Rscribe T7.16 server, T7.17 phone) ------------------------------------------------
+
+/** `DispatchMessage.priority`: an urgent one may be said between reports ahead of other lines. */
+@Serializable
+enum class MessagePriority {
+    @SerialName("normal") NORMAL,
+    @SerialName("urgent") URGENT,
+}
+
+/** How a scouter acknowledged a message. */
+@Serializable
+enum class AckVia(val wire: String) {
+    @SerialName("voice") VOICE("voice"),
+    @SerialName("button") BUTTON("button"),
+}
+
+/** `MessageRefs`: what a message is about. */
+@Serializable
+data class MessageRefs(val flagId: String? = null, val reportId: String? = null, val workOrderId: String? = null)
+
+/** `MessageReceiptTimes`: this scouter's receipt as the server holds it. */
+@Serializable
+data class MessageReceiptTimes(
+    val deliveredAt: String? = null,
+    val spokenAt: String? = null,
+    val acknowledgedAt: String? = null,
+    val ackVia: AckVia? = null,
+    val reply: String? = null,
+)
+
+/** `InboxMessage`: a message to this scouter, with their own receipt. */
+@Serializable
+data class InboxMessage(
+    val id: String,
+    val createdAt: String,
+    val fromName: String? = null,
+    val crewName: String? = null,
+    val text: String,
+    val priority: MessagePriority = MessagePriority.NORMAL,
+    val refs: MessageRefs = MessageRefs(),
+    val expiresAt: String? = null,
+    val receipt: MessageReceiptTimes? = null,
+)
+
+@Serializable
+data class InboxCursor(val after: String)
+
+/** `InboxPage`: oldest first; [next] names the cursor for the rest. */
+@Serializable
+data class InboxPage(val messages: List<InboxMessage>, val next: InboxCursor? = null)
+
+/** `MessageReceiptPost`: each step is set once; a reply needs the acknowledgment (in this post or before). */
+@Serializable
+data class MessageReceiptPost(
+    val deviceId: String,
+    val deliveredAt: String? = null,
+    val spokenAt: String? = null,
+    val acknowledgedAt: String? = null,
+    val ackVia: AckVia? = null,
+    val reply: String? = null,
+)
+
+/** `MessageReceiptResult`: [applied] false when nothing new was noted (a retry). */
+@Serializable
+data class MessageReceiptResult(val messageId: String, val applied: Boolean, val receipt: MessageReceiptTimes)

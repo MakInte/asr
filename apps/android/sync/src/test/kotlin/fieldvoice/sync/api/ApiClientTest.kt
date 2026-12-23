@@ -659,4 +659,39 @@ class ApiClientTest {
         assertIs<ApiFailure.Http>(limited)
         assertEquals(429, limited.status)
     }
+    @Test fun `the inbox and its receipts`() {
+        val device = "11111111-2222-3333-4444-555555555555"
+        val mid = "msg_" + "a".repeat(32)
+        respond(200, """{"messages":[{"id":"$mid","created_at":"2026-12-23T12:00:00+00:00","from_name":"Dana","crew_name":null,""" +
+            """"text":"Check the feeder on Elm","priority":"urgent","refs":{"flag_id":"flt_${"b".repeat(32)}"},"expires_at":null,""" +
+            """"receipt":{"delivered_at":null,"spoken_at":null,"acknowledged_at":null,"ack_via":null,"reply":null}}],""" +
+            """"next":{"after":"$mid"}}""")
+        val page = read.listDeviceMessages(device, after = "msg_" + "0".repeat(32), limit = 50)
+        assertIs<ApiResult.Ok<InboxPage>>(page)
+        val m = page.value.messages.single()
+        assertEquals(MessagePriority.URGENT, m.priority)
+        assertEquals("flt_" + "b".repeat(32), m.refs.flagId)
+        assertEquals(mid, page.value.next?.after)
+        taken().let {
+            assertEquals("GET", it.method)
+            assertEquals("/api/v1/devices/$device/messages", it.url.encodedPath)
+            assertEquals("msg_" + "0".repeat(32), it.url.queryParameter("after"))
+            assertEquals("50", it.url.queryParameter("limit"))
+            assertEquals("Bearer read-token", it.headers["Authorization"])
+        }
+        respond(200, """{"message_id":"$mid","applied":true,"receipt":{"delivered_at":"2026-12-23T12:00:01+00:00",""" +
+            """"spoken_at":null,"acknowledged_at":"2026-12-23T12:00:05+00:00","ack_via":"voice","reply":null}}""")
+        val r = read.postMessageReceipt(mid, MessageReceiptPost(device, acknowledgedAt = "2026-12-23T12:00:05Z", ackVia = AckVia.VOICE))
+        assertIs<ApiResult.Ok<MessageReceiptResult>>(r)
+        assertEquals(AckVia.VOICE, r.value.receipt.ackVia)
+        taken().let {
+            assertEquals("POST", it.method)
+            assertEquals("/api/v1/messages/$mid/receipts", it.url.encodedPath)
+            assertEquals("""{"device_id":"$device","acknowledged_at":"2026-12-23T12:00:05Z","ack_via":"voice"}""", it.body!!.utf8())
+        }
+        respond(409, problem(409, "already_replied"), "application/problem+json")
+        val again = read.postMessageReceipt(mid, MessageReceiptPost(device, reply = "on it"))
+        assertIs<ApiFailure.Http>(again)
+        assertEquals("already_replied", again.problem?.code)
+    }
 }
