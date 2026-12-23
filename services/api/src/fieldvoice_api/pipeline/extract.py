@@ -149,6 +149,14 @@ def _quantity_before(text: str, pos: int) -> tuple[float, str] | None:
     return None
 
 
+def _said_at(text: str, normalized_id: str) -> int:
+    """Where a written id first appears in the text, separators ignored ("p-1043" for P1043); spoken ids, which
+    don't appear letter for letter, count as said last."""
+    rx = r"[^a-z0-9]*".join(map(re.escape, normalized_id.lower()))
+    m = re.search(rx, text.lower())
+    return m.start() if m else len(text)
+
+
 class RuleExtractor:
     name = "rules"
 
@@ -185,9 +193,11 @@ class RuleExtractor:
             ids = [c for c in id_candidates(after) if len(c) >= 3]
             fmt = vocab.id_formats.get(fields["asset_type"])
             if ids:
-                # One in the org's format beats a letter-prefixed id, which beats a bare number; then the longest.
+                # One in the org's format beats a letter-prefixed id, which beats a bare number; then the longest;
+                # then the one said first ("T-5001 and T-5003"). `ids` is a set: without the last two keys a tie
+                # went to whichever the process's hash seed put first (found by the T7.2 eval set).
                 def rank(c):
-                    return (bool(fmt and matches_format(fmt, c)), not c.isdigit(), len(c))
+                    return (bool(fmt and matches_format(fmt, c)), not c.isdigit(), len(c), -_said_at(after, c), c)
                 fields["asset_id"] = max(ids, key=rank)
                 said_id = _ID_WORDS.match(after)
                 ev["asset_id"] = (said_id.group(1) if said_id else after).strip()[:40]

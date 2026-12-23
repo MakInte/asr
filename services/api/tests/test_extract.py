@@ -130,3 +130,16 @@ def test_the_local_model_is_asked_for_schema_guided_json(vllm):
 def test_an_unreachable_model_is_reported_not_fatal():
     with pytest.raises(ExtractorUnavailable, match="didn't answer"):
         asyncio.run(LlmExtractor("http://127.0.0.1:9/v1", "m", timeout_s=2).extract("pole down", VOCAB))
+
+
+def test_two_ids_of_the_same_kind_go_to_the_one_said_first_in_every_process():
+    """Candidates are a set: a tie used to go to whichever the hash seed put first (found by the T7.2 eval)."""
+    import subprocess
+    import sys
+
+    code = ("from fieldvoice_api.pipeline.extract import RuleExtractor, Vocabulary;"
+            "v = Vocabulary(id_formats={'transformer': 'T-\\\\d{4}'});"
+            "print(RuleExtractor().run('Two transformers blown, T-5003 and T-5001.', v).fields['asset_id'])")
+    seen = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                           env={"PYTHONHASHSEED": str(seed)}).stdout.strip() for seed in range(6)}
+    assert seen == {"T5003"}
