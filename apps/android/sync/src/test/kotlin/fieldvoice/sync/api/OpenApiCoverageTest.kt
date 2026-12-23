@@ -74,6 +74,8 @@ class OpenApiCoverageTest {
             "listWorkOrders", "updateWorkOrder", "getGuideManifest", "getGuideContent", "getBriefing", "enrolGuest",
             // The scouter's transcript check (Rscribe T7.6).
             "getSessionTranscript", "submitSession",
+            // The scouter's state for the dashboard (Rscribe T7.12).
+            "putScouterState",
         )
 
         /** Upload-scope operations the phone doesn't call yet. */

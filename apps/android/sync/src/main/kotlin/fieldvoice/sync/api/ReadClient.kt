@@ -73,6 +73,17 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         { ApiResult.Ok(core.decode(it, EffectiveConfig.serializer()), it.code) },
     )
 
+    /**
+     * Where the scouter stands (Rscribe T7.12): on every change and every minute during a shift. 404 for a device
+     * that isn't the caller's; 429 (`Retry-After`) past 30 a minute; 422 `at_in_future` for a clock far ahead.
+     */
+    @ApiOperation("putScouterState")
+    fun putScouterState(deviceId: String, report: ScouterStateReport): ApiResult<ScouterState> = core.exchange(
+        { url(core.url("devices", deviceId, "state")).put(core.json(report, ScouterStateReport.serializer())) },
+        { it },
+        { ApiResult.Ok(core.decode(it, ScouterState.serializer()), it.code) },
+    )
+
     @ApiOperation("getSession")
     fun getSession(sid: String): ApiResult<ServerSession> = core.exchange(
         { url(core.url("sessions", sid)).get() },

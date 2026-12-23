@@ -442,6 +442,55 @@ data class WorkOrderPatch(
     val reason: String? = null,
 )
 
+// ---- the scouter's state (Rscribe T7.11, T7.12) -------------------------------------------------
+
+/** `ScouterStateName`. [wire] is the API's spelling. `reporting`: a Session is open (the plan's "recording"). */
+@Serializable
+enum class ScouterStateName(val wire: String) {
+    @SerialName("off_shift") OFF_SHIFT("off_shift"),
+    @SerialName("available") AVAILABLE("available"),
+    @SerialName("reporting") REPORTING("reporting"),
+    @SerialName("verifying") VERIFYING("verifying"),
+    @SerialName("en_route") EN_ROUTE("en_route"),
+    @SerialName("on_job") ON_JOB("on_job"),
+    @SerialName("unavailable") UNAVAILABLE("unavailable"),
+}
+
+/** A coarse fix, sent only when the org's verified `live_positions` is on (D1). */
+@Serializable
+data class StatePosition(val lat: Double, val lon: Double, val accM: Double? = null, val fixAt: String? = null)
+
+/** `ScouterStateReport`: `PUT /devices/{id}/state`. Idempotent by [at]: an older or equal one changes nothing. */
+@Serializable
+data class ScouterStateReport(
+    val state: ScouterStateName,
+    val at: String,
+    val reason: String? = null,
+    val position: StatePosition? = null,
+    val battery: Int? = null,
+    val shiftId: String? = null,
+    val sessionId: String? = null,
+    val workOrderId: String? = null,
+)
+
+/**
+ * `ScouterState`: where the server has the scouter now. [state] may differ from what was sent: the server keeps
+ * a waiting check (`verifying`) or a job it set (`on_job`) over a phone's `available`. [applied] false: the
+ * report's `at` was not newer than the last one stored.
+ */
+@Serializable
+data class ScouterState(
+    val state: ScouterStateName,
+    val since: String,
+    val applied: Boolean,
+    val positionSource: String,
+    val position: StatePosition? = null,
+    val lastFixAt: String? = null,
+    val battery: Int? = null,
+    val sessionId: String? = null,
+    val workOrderId: String? = null,
+)
+
 // ---- photos (plan 3.4, 14 T6.10) ----------------------------------------------------------------
 
 /** `Photo`: what the server stored. [trailCheck]: whether the place matched this device's trail (`match`, `mismatch`, `no_trail`). */

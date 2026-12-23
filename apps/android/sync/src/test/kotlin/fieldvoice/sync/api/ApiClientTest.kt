@@ -637,4 +637,26 @@ class ApiClientTest {
         respond(404, """{"type":"about:blank","title":"Not found","status":404,"code":"not_found"}""", "application/problem+json")
         assertIs<ApiFailure.Http>(read.getGuideContent(gid, 3) { error("no body for a 404") })
     }
+
+    @Test fun `the scouter's state is put on the device with the read token and the server's answer read (T7_12)`() {
+        val device = "0b0c6a1e-3a3c-4c55-9b55-1a2b3c4d5e6f"
+        respond(200, """{"state":"verifying","since":"2026-12-23T12:00:00+00:00","applied":true,""" +
+            """"position_source":"last_report","position":{"lat":41.8,"lon":-87.6},"last_fix_at":"2026-12-23T11:00:00+00:00",""" +
+            """"battery":80,"session_id":"$sid","work_order_id":null}""")
+        val r = read.putScouterState(device, ScouterStateReport(ScouterStateName.AVAILABLE, "2026-12-23T12:00:01Z", battery = 80, shiftId = "shift-1"))
+        assertIs<ApiResult.Ok<ScouterState>>(r)
+        assertEquals(ScouterStateName.VERIFYING, r.value.state)
+        assertEquals(StatePosition(41.8, -87.6), r.value.position)
+        assertEquals(sid, r.value.sessionId)
+        taken().let {
+            assertEquals("PUT", it.method)
+            assertEquals("/api/v1/devices/$device/state", it.url.encodedPath)
+            assertEquals("Bearer read-token", it.headers["Authorization"])
+            assertEquals("""{"state":"available","at":"2026-12-23T12:00:01Z","battery":80,"shift_id":"shift-1"}""", it.body!!.utf8())
+        }
+        respond(429, problem(429, "rate_limited"), "application/problem+json", "Retry-After" to "12")
+        val limited = read.putScouterState(device, ScouterStateReport(ScouterStateName.AVAILABLE, "2026-12-23T12:00:02Z"))
+        assertIs<ApiFailure.Http>(limited)
+        assertEquals(429, limited.status)
+    }
 }
