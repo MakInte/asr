@@ -7222,7 +7222,6 @@ components:
         app_version: { type: [string, 'null'] }
     ScouterTiming:
       type: object
-      additionalProperties: false
       required: [count, median_s, p90_s]
       properties:
         count: { type: integer, minimum: 0 }
