@@ -3514,15 +3514,22 @@ paths:
         reads `off_shift` with `since: null`. `stale`: on shift and no word from the phone for
         `stale_after_s`. Positions follow D1: `live` only while the org's `live_positions` is on, otherwise
         the place of the scouter's latest report (`last_report`), or none.
+
+        T7.15: `format=geojson` gives the same scouters as a GeoJSON FeatureCollection (`application/geo+json`):
+        only those with a place, as Points, each with the roster row (less `position`) and `age_s`, the
+        fix's age in seconds, for the map's age ring. No trails: a report's own trail stays in the report view.
       parameters:
         - { name: crew_id, in: query, schema: { type: string, pattern: '^crw_[0-9a-f]{32}$' }, description: Only that crew's current members }
         - { name: off_shift, in: query, schema: { type: boolean, default: true }, description: false leaves out scouters who are off shift }
+        - { name: format, in: query, schema: { enum: [json, geojson], default: json } }
       responses:
         '200':
           description: The roster
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Roster' }
+            application/geo+json:
+              schema: { $ref: '#/components/schemas/RosterFeatures' }
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
@@ -3924,7 +3931,7 @@ paths:
       - name: layer
         in: path
         required: true
-        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather] }
+        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters] }
       - { name: z, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 22 } }
       - { name: x, in: path, required: true, schema: { type: integer, minimum: 0 } }
       - { name: y, in: path, required: true, schema: { type: integer, minimum: 0 } }
@@ -3939,7 +3946,10 @@ paths:
         rows are what the caller's own queries would return (restricted critical loads, own reports,
         guest territories), so tiles are `Cache-Control: private` and vary by token. An `ETag` allows
         `If-None-Match` revalidation (304). Empty below the layer's `minzoom`. At most 50 000 features.
-        `customer_counts` is for supervisors, admins and auditors (403 otherwise). 400 `invalid_tile`
+        `customer_counts` is for supervisors, admins and auditors (403 otherwise). `scouters` (Rscribe
+        T7.15) is for `roster.read` (dispatchers, supervisors, admins): scouters on shift, at a live fix only
+        while the org's `live_positions` is on, otherwise at their latest report; `age_s` is the fix's age
+        for an age ring. 400 `invalid_tile`
         when x or y is outside 0..2^z - 1.
       parameters:
         - { name: If-None-Match, in: header, schema: { type: string } }
@@ -7341,6 +7351,45 @@ components:
                 on_job: { type: integer, minimum: 0 }
                 unavailable: { type: integer, minimum: 0 }
         scouters: { type: array, items: { $ref: '#/components/schemas/RosterScouter' } }
+    RosterFeatures:
+      type: object
+      additionalProperties: false
+      required: [type, as_of, stale_after_s, live_positions, features]
+      description: Rscribe T7.15. The roster as GeoJSON; only scouters with a place.
+      properties:
+        type: { const: FeatureCollection }
+        as_of: { type: string, format: date-time }
+        stale_after_s: { type: integer, minimum: 1 }
+        live_positions: { type: boolean }
+        features:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [type, id, geometry, properties]
+            properties:
+              type: { const: Feature }
+              id: { type: string, format: uuid }
+              geometry:
+                type: object
+                additionalProperties: false
+                required: [type, coordinates]
+                properties:
+                  type: { const: Point }
+                  coordinates: { type: array, items: { type: number }, minItems: 2, maxItems: 2 }
+              properties: { $ref: '#/components/schemas/RosterScouterProperties' }
+    RosterScouterProperties:
+      type: object
+      required: [user_id, display_name, state, stale, position_source, last_fix_at, age_s]
+      description: A RosterScouter less `position`, plus `age_s` (the other RosterScouter fields are there too).
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: string }
+        state: { $ref: '#/components/schemas/ScouterStateName' }
+        stale: { type: boolean }
+        position_source: { enum: [live, last_report] }
+        last_fix_at: { type: [string, 'null'], format: date-time }
+        age_s: { type: [integer, 'null'], minimum: 0, description: Seconds since the fix; null when its time is unknown }
     RosterScouter:
       type: object
       additionalProperties: false
