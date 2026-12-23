@@ -521,6 +521,7 @@ READ_BODIES["setRetentionRule"] = lambda: {"days": 90}
 READ_BODIES["createLegalHold"] = lambda: {"scope": "session", "subject": "probe", "reason": "probe"}
 READ_BODIES["releaseLegalHold"] = lambda: {"reason": "probe"}
 READ_BODIES["createDrill"] = lambda: {"scenario": {}, "cast": {}}
+READ_BODIES["putWeatherPull"] = lambda: {"nws_areas": ["KS"], "stations": []}
 READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body": {
     "items": [{"id": "ok", "text": "OK", "kind": "check"}]}}
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
@@ -540,7 +541,7 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "getRoster", "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters", "getFeedFilter",
               "updateFeedFilter", "deleteFeedFilter", "sendMessage", "listMessages", "getMessage",
               "getFaultCandidates", "suggestNotifications", "getRecommendation", "getHotspots", "getFaultDensity",
-              "getFaultTimeline"}
+              "getFaultTimeline", "putWeatherPull", "exportTrails"}
 # Console operations an admin may not use: probed with this role's token instead.
 PROBE_ROLE = {"sendMessage": "supervisor"}
 
@@ -619,7 +620,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getRecommendation", "listFaultLinks", "createFaultLink", "getFaultLink",
                                          "confirmFaultLink", "rejectFaultLink", "getFaultGroup", "splitFaultGroup",
                                          "getHotspots", "getFaultDensity", "getFaultTimeline", "askProtocols",
-                                         "getReportProtocols"}
+                                         "getReportProtocols", "getWeatherPull", "putWeatherPull",
+                                         "getPublicData", "getReportGpx", "exportTrails"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
