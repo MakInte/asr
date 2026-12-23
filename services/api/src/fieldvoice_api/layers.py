@@ -112,15 +112,15 @@ def _iso(v):
 
 
 LAYER_COLS = """id, name, kind, source, issued_at, valid_from, valid_to, storm_event_id, feature_count, created_by,
-                created_at, retired_at"""
+                created_at, retired_at, pull"""
 
 
 def layer_view(r) -> dict:
     return {"id": r["id"], "name": r["name"], "kind": r["kind"], "source": r["source"],
             "issued_at": _iso(r["issued_at"]), "valid_from": _iso(r["valid_from"]), "valid_to": _iso(r["valid_to"]),
             "storm_event_id": r["storm_event_id"], "feature_count": r["feature_count"],
-            "created_by": str(r["created_by"]), "created_at": _iso(r["created_at"]),
-            "retired_at": _iso(r["retired_at"]), "href": f"/api/v1/weather-layers/{r['id']}"}
+            "created_by": str(r["created_by"]) if r["created_by"] else None, "created_at": _iso(r["created_at"]),
+            "retired_at": _iso(r["retired_at"]), "pull": r.get("pull"), "href": f"/api/v1/weather-layers/{r['id']}"}
 
 
 # ---- weather -------------------------------------------------------------------------------------------------

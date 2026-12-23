@@ -4644,6 +4644,56 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
 
+  /weather-pull:
+    get:
+      operationId: getWeatherPull
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: What the weather pull fetches, whether it is on, and how each pull last went
+      description: |
+        Rscribe T7.32. With the org setting `weather_pull` on, every 5 minutes: NWS active alerts for
+        `nws_areas` (`api.weather.gov`), the latest observation of each of `stations`, and the Iowa
+        Environmental Mesonet's Local Storm Reports for those areas over the last 24 hours. Each writes a
+        weather layer (`pull`), a new version only when its content changed; the old one is retired and
+        kept. When a pull fails its last copy stays: `status.*.ok_at` says how old it is.
+      responses:
+        '200':
+          description: The configuration and status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherPull' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+    put:
+      operationId: putWeatherPull
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: Set the NWS areas and observation stations to pull (supervisors and admins)
+      description: |
+        Rscribe T7.32. Two-letter NWS area codes (states, territories, marine areas) and station ids (KICT).
+        Audited. Pulling also needs the org setting `weather_pull`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                nws_areas: { type: array, items: { type: string, pattern: '^[A-Z]{2}$' }, maxItems: 20 }
+                stations: { type: array, items: { type: string, pattern: '^[A-Z0-9]{3,5}$' }, maxItems: 50 }
+      responses:
+        '200':
+          description: The configuration and status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WeatherPull' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
   /imagery:
     get:
       operationId: listImagery
@@ -8884,10 +8934,42 @@ components:
         valid_to: { type: [string, 'null'], format: date-time }
         storm_event_id: { type: [string, 'null'] }
         feature_count: { type: integer, minimum: 1 }
-        created_by: { type: string, format: uuid }
+        created_by: { type: [string, 'null'], format: uuid, description: who uploaded it; null for a pulled layer }
         created_at: { type: string, format: date-time }
         retired_at: { type: [string, 'null'], format: date-time }
+        pull:
+          enum: [nws_alerts, nws_observations, iem_lsr, null]
+          description: 'Rscribe T7.32: which weather pull wrote it; null for an upload'
         href: { type: string }
+    WeatherPullStatus:
+      type: [object, 'null']
+      description: The last attempt of one pull; null before the first
+      properties:
+        attempt_at: { type: string, format: date-time }
+        ok_at: { type: [string, 'null'], format: date-time, description: the last attempt that succeeded }
+        error: { type: [string, 'null'], description: why the last attempt failed; the last copy is still served }
+        features: { type: integer, minimum: 0 }
+        changed: { type: boolean, description: whether it wrote a new version }
+        announced: { type: integer, minimum: 0, description: 'nws_alerts: new alerts put in the feed' }
+        zones_fetched: { type: integer, minimum: 0 }
+        left_out: { type: integer, minimum: 0, description: 'nws_alerts: alerts whose zone outlines are not here yet' }
+    WeatherPull:
+      type: object
+      required: [enabled, nws_areas, stations, status, updated_by, updated_at, hosts]
+      properties:
+        enabled: { type: boolean, description: the org setting `weather_pull` }
+        nws_areas: { type: array, items: { type: string, pattern: '^[A-Z]{2}$' }, maxItems: 20 }
+        stations: { type: array, items: { type: string, pattern: '^[A-Z0-9]{3,5}$' }, maxItems: 50 }
+        status:
+          type: object
+          required: [nws_alerts, nws_observations, iem_lsr]
+          properties:
+            nws_alerts: { $ref: '#/components/schemas/WeatherPullStatus' }
+            nws_observations: { $ref: '#/components/schemas/WeatherPullStatus' }
+            iem_lsr: { $ref: '#/components/schemas/WeatherPullStatus' }
+        updated_by: { type: [string, 'null'], format: uuid }
+        updated_at: { type: [string, 'null'], format: date-time }
+        hosts: { type: array, items: { type: string }, description: the outside hosts the pull reaches }
     LayerCatalogue:
       type: object
       required: [layers]

@@ -176,6 +176,8 @@ EXPECTED = {
     ("get", "/tiles/{layer}/{z}/{x}/{y}.mvt"): "getTile",
     ("get", "/basemap.pmtiles"): "getBasemap",
     ("get", "/imagery"): "listImagery",
+    ("get", "/weather-pull"): "getWeatherPull",
+    ("put", "/weather-pull"): "putWeatherPull",
     ("get", "/imagery.pmtiles"): "getNewestImagery",
     ("get", "/imagery/{layer_id}.pmtiles"): "getImagery",
     ("get", "/fault-summaries/areas"): "getFaultSummaryByArea",
