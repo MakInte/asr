@@ -1,6 +1,7 @@
 package fieldvoice.core.voice
 
 import fieldvoice.core.assets.AssetIds
+import fieldvoice.core.model.session.VoiceCommandName
 import java.util.Locale
 
 /**
@@ -38,6 +39,17 @@ sealed interface VoiceCommand {
         init { require(id.isNotEmpty() && id == AssetIds.normalize(id)) { "asset id '$id' is not normalized" } }
         override val wire get() = "asset"
     }
+
+    /** The `voice_command` event's `command`. */
+    val eventName: VoiceCommandName
+        get() = when (this) {
+            MarkInProgress -> VoiceCommandName.MARK_IN_PROGRESS
+            MarkFixed -> VoiceCommandName.MARK_FIXED
+            is Etr -> VoiceCommandName.ETR
+            TakePhoto -> VoiceCommandName.TAKE_PHOTO
+            is Alert -> if (type == VoiceGrammar.ROADBLOCK) VoiceCommandName.ROAD_BLOCKED else VoiceCommandName.FLOODING
+            is Asset -> VoiceCommandName.ASSET
+        }
 
     /** It acts on the job, so the report the wake phrase opened held only the command. */
     val endsReport: Boolean get() = this is MarkInProgress || this is MarkFixed || this is Etr
