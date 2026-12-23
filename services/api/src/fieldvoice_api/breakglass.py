@@ -25,7 +25,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from . import audit, jobqueue
+from . import audit, events, jobqueue
 from .access import allows, permit
 from .auth import KNOWN_ROLES
 from .db import Principal
@@ -113,6 +113,8 @@ async def request_grant(request: Request, p: Principal = Depends(permit("break_g
                            {"role": body.role, "minutes": body.minutes, "reason": body.reason.strip()},
                            request.state.request_id)
         row = await _one(conn, gid)
+        # T7.35 B4: admins' consoles hear of it now, without polling (the event carries no detail).
+        await events.emit(conn, p.org_id, "dashboard", "break_glass", high=True)
     return JSONResponse(render(row), status_code=201, headers={"Cache-Control": "no-store"})
 
 
@@ -151,6 +153,7 @@ async def decide(grant_id: Annotated[str, Path(pattern=ID_RE)], request: Request
                            {"requested_by": str(row["requested_by"]), "role": row["role"], "minutes": row["minutes"],
                             "expires_at": render(row)["expires_at"], "note": body.note},
                            request.state.request_id)
+        await events.emit(conn, p.org_id, "dashboard", "break_glass")
     return JSONResponse(render(row), headers={"Cache-Control": "no-store"})
 
 
@@ -171,6 +174,7 @@ async def revoke(grant_id: Annotated[str, Path(pattern=ID_RE)], request: Request
         await audit.record(conn, p.org_id, str(p.user_id), action, grant_id,
                            {"requested_by": str(row["requested_by"]), "role": row["role"]}, request.state.request_id)
         row = await _one(conn, grant_id)
+        await events.emit(conn, p.org_id, "dashboard", "break_glass")
     return JSONResponse(render(row), headers={"Cache-Control": "no-store"})
 
 
@@ -184,6 +188,8 @@ async def close_lapsed(conn, org_id: UUID | str) -> int:
         await audit.record(conn, UUID(str(org_id)), "system", f"break_glass.{r['state']}", r["id"],
                            {"requested_by": str(r["requested_by"]), "role": r["role"],
                             "expires_at": r["expires_at"].isoformat() if r["expires_at"] else None})
+    if rows:
+        await events.emit(conn, org_id, "dashboard", "break_glass")
     return len(rows)
 
 

@@ -1017,7 +1017,9 @@ paths:
       description: |
         Plan phase 0.4. As `streamDeviceEvents`, for the web dashboard: supervisors, admins and auditors
         only (403 otherwise). A browser's `EventSource` can't send an Authorization header, so the
-        dashboard reads the stream with `fetch` and parses the frames itself.
+        dashboard reads the stream with `fetch` and parses the frames itself. Besides the device stream's
+        types it carries `break_glass` (high when a request waits for a decision; Rscribe T7.35 B4). Signed
+        with a web key, it ends (`reason: web_key_revoked`) once that key is revoked.
       parameters:
         - $ref: '#/components/parameters/LastEventId'
       responses:
@@ -5701,9 +5703,13 @@ components:
       additionalProperties: false
       properties:
         t: { enum: [sync, ready, reset, end] }
-        type: { enum: [session_result, report, hazard_flag, crew_alert, work_order, guide] }
+        type:
+          enum: [session_result, report, hazard_flag, crew_alert, work_order, guide, break_glass]
+          description: '`break_glass` comes on the dashboard stream only (Rscribe T7.35 B4): fetch `listBreakGlass`'
         high: { const: true }
-        reason: { enum: [token_expired, device_revoked] }
+        reason:
+          enum: [token_expired, device_revoked, web_key_revoked]
+          description: "`web_key_revoked`: the console browser's key was revoked (T7.35 B1); sign in again"
 
     TrailReceipt:
       type: object
