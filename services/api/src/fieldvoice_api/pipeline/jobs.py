@@ -32,11 +32,11 @@ from uuid import UUID
 
 from fieldvoice_core.session import SessionOpen
 
-from .. import audit, config, jobqueue
+from .. import audit, clouds, config, jobqueue
 from ..db import Principal
 from ..events import emit
 from ..fastpath import classify
-from ..report_store import SEVERITY_RANK, create_result, latest_fix, placeholder_location, render
+from ..report_store import SEVERITY_RANK, create_result, render
 from . import verify
 from .extract import ExtractorUnavailable, Extraction, RuleExtractor, Vocabulary, load_vocabulary, merge
 from .stt import AudioError, Transcript, decode_flac
@@ -255,26 +255,29 @@ async def extract(org_id: str, session_id: str) -> None:
                                       (sid,))).fetchone()
         vocab = await load_vocabulary(conn, org)
         opened = SessionOpen.model_validate(row["open_body"])
-        fix = await latest_fix(conn, row["device_id"], opened.boot, opened.start.mono_ns)
+        track = await clouds.trail(conn, row["device_id"], opened.boot, opened.start.mono_ns)
+    fix = clouds.frame(track, opened.start.mono_ns)
     text, body, checked = checked_transcript(tr, v)
     ex, engine = await run_extractors(res, sid, text, vocab)
     async with res.db.tx(org) as conn:
         if not await jobqueue.step(conn, org, sid, "extract"):
             return
         session = await (await conn.execute("SELECT * FROM app.session WHERE id = %s FOR UPDATE", (sid,))).fetchone()
-        lon, lat = (fix["lon"], fix["lat"]) if fix else (None, None)
+        lon, lat = (fix.lon, fix.lat) if fix else (None, None)
         known = await verify.lookup(conn, org, ex.fields.get("asset_id"), lon, lat)
         flags = verify.check(ex.fields, text, id_formats=vocab.id_formats, known=known)
         asset = known.get(verify.normalize_id(ex.fields["asset_id"])) if ex.fields.get("asset_id") else None
-        bundle = build_bundle(session, body, ex, flags, asset, placeholder_location(fix), vocab, checked)
+        # T7.29: the trail and what the scouter said about distance shape the location.
+        location = clouds.resolve(track, opened.start.mono_ns, ex.fields.get("location_phrases") or ())
+        bundle = build_bundle(session, body, ex, flags, asset, location, vocab, checked)
         ids = await create_result(conn, session, f"pipeline:{tr['engine']}|{engine}", bundle)
         await conn.execute("UPDATE app.session SET state = 'processed', stage = NULL, outcome = %s WHERE id = %s",
                            (bundle["session"]["outcome"], sid))
         if ids:
             # The fast path's fault (plan 3.2) gets the hazard type; a safety hazard without one gets filed.
             if await classify(conn, session, ids[0], ex.fields.get("hazard"), ex.severity) is None \
-                    and ex.safety and fix is not None:
-                await file_safety_fault(conn, session, ex, ids[0], fix)
+                    and ex.safety and location.get("point") is not None:
+                await file_safety_fault(conn, session, ex, ids[0], location["point"]["coordinates"])
             if checked == "verified" and bundle["reports"][0]["auto_accept_eligible"]:
                 await accept_checked(conn, session, ids[0])
         await _run(conn, org, sid, "extract", engine, started, tr["audio_ms"])
@@ -306,7 +309,8 @@ async def reextract(org_id: str, session_id: str, actor: str, cause: str) -> Non
                                       (sid,))).fetchone()
         vocab = await load_vocabulary(conn, org)
         opened = SessionOpen.model_validate(session["open_body"])
-        fix = await latest_fix(conn, session["device_id"], opened.boot, opened.start.mono_ns)
+        track = await clouds.trail(conn, session["device_id"], opened.boot, opened.start.mono_ns)
+    fix = clouds.frame(track, opened.start.mono_ns)
     transcript = result["transcript"]
     text = " ".join(s_["text"] for s_ in transcript["segments"] if s_["text"]).strip()
     ex, engine = await run_extractors(res, sid, text, vocab)
@@ -325,14 +329,17 @@ async def reextract(org_id: str, session_id: str, actor: str, cause: str) -> Non
                 ex.fields[key] = current["fields"][key]
             else:
                 ex.fields.pop(key, None)
-        lon, lat = (fix["lon"], fix["lat"]) if fix else (None, None)
+        lon, lat = (fix.lon, fix.lat) if fix else (None, None)
         known = await verify.lookup(conn, org, ex.fields.get("asset_id"), lon, lat)
         flags = [f for f in verify.check(ex.fields, text, id_formats=vocab.id_formats, known=known)
                  if f.field.split("/")[1] not in kept]
         asset = known.get(verify.normalize_id(ex.fields["asset_id"])) if ex.fields.get("asset_id") else None
         checked = "verified" if v is not None and v["mode"] in ("scouter", "urgent_after") else (
             current.get("transcript_verification"))
-        new = build_bundle(session, transcript, ex, flags, asset, current["location"], vocab, checked)["reports"]
+        # T7.29: new words may say a new distance; a place the scouter or a reviewer set stays.
+        location = current["location"] if row["location_review"] == "user_set" else clouds.resolve(
+            track, opened.start.mono_ns, ex.fields.get("location_phrases") or ())
+        new = build_bundle(session, transcript, ex, flags, asset, location, vocab, checked)["reports"]
         if not new:
             return
         fresh = new[0]
@@ -399,13 +406,14 @@ async def person_set(conn, report_id: str) -> set[str]:
     return out
 
 
-async def file_safety_fault(conn, session: dict, ex: Extraction, report_id: str, fix: dict) -> None:
-    """Plan 2.2: a safety hazard goes on every map now, as `reported` (unconfirmed), linked to its report."""
+async def file_safety_fault(conn, session: dict, ex: Extraction, report_id: str, at: list[float]) -> None:
+    """Plan 2.2: a safety hazard goes on every map now, as `reported` (unconfirmed), linked to its report; at
+    the report's location point (T7.29: where the cloud is likeliest, "two spans behind me" included)."""
     from ..faults import file_flag
 
     p = Principal(session["org_id"], session["user_id"], ("field_worker",), frozenset(), "")
     await file_flag(conn, p, hazard_type=ex.fields.get("hazard") or "unclassified_hazard",
-                    severity=ex.severity, lon=fix["lon"], lat=fix["lat"],
+                    severity=ex.severity, lon=at[0], lat=at[1],
                     note=f"From a voice report, not yet reviewed: {ex.fields.get('summary', '')}"[:1000],
                     report_id=report_id, key=f"pipeline:{session['id']}",
                     request_sha256=hashlib.sha256(f"pipeline:{session['id']}".encode()).digest(), request_id="")

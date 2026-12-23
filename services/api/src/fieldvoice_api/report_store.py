@@ -6,18 +6,16 @@ review state) are authoritative and overwrite the same keys of `body` when rende
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import feed
+from . import clouds, feed
+from .clouds import AFTER_START_NS, FIX_MAX_AGE_NS
 
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 PLACEHOLDER_TYPE = "generic.hazard@1.0.0"
-PIN_MAX_ACCURACY_M = 25.0          # a better fix is shown as a pin, a worse one as a cloud (04 §3.3 rule 3)
-FIX_MAX_AGE_NS = 10 * 60 * 10**9   # only a fix from the last 10 minutes of the same boot places the placeholder
 
 
 def render(row: dict[str, Any]) -> dict[str, Any]:
@@ -107,50 +105,24 @@ async def stub_result(conn, sid: str) -> dict[str, Any] | None:
 # ---- urgent placeholder (09 §4.7, 12 R7) ------------------------------------------------------
 
 
-def circle(lon: float, lat: float, radius_m: float, n: int = 16) -> dict[str, Any]:
-    """A closed GeoJSON polygon approximating a circle ([lon, lat], WGS84)."""
-    ring = []
-    for i in range(n):
-        a = 2 * math.pi * i / n
-        dlat = radius_m * math.cos(a) / 111_320
-        dlon = radius_m * math.sin(a) / (111_320 * max(math.cos(math.radians(lat)), 1e-6))
-        ring.append([round(lon + dlon, 6), round(lat + dlat, 6)])
-    ring.append(ring[0])
-    return {"type": "Polygon", "coordinates": [ring]}
-
-
-def placeholder_location(fix: dict[str, Any] | None) -> dict[str, Any]:
-    if fix is None:
-        return {"verdict": "unresolved", "explanation": "No recent location from your phone yet."}
-    lon, lat, acc = fix["lon"], fix["lat"], fix["accuracy_m"]
-    point = {"type": "Point", "coordinates": [lon, lat]}
-    if acc is not None and acc <= PIN_MAX_ACCURACY_M:
-        return {"verdict": "pin", "point": point, "radius68_m": float(acc), "radius95_m": float(2 * acc),
-                "explanation": "Your last position before you spoke."}
-    r68 = float(acc) if acc is not None else 100.0
-    return {"verdict": "cloud", "point": point, "radius68_m": r68, "radius95_m": 2 * r68,
-            "region68": circle(lon, lat, r68), "region95": circle(lon, lat, 2 * r68),
-            "explanation": "Your last position before you spoke; the fix was not precise."}
-
-
 async def latest_fix(conn, device_id, boot: int, mono_ns: int) -> dict[str, Any] | None:
     return await (await conn.execute(
         """SELECT ST_X(geom::geometry) AS lon, ST_Y(geom::geometry) AS lat, accuracy_m FROM app.device_trail
            WHERE device_id = %s AND boot = %s AND t_mono_ns BETWEEN %s AND %s
            ORDER BY t_mono_ns DESC LIMIT 1""",
-        (device_id, boot, mono_ns - FIX_MAX_AGE_NS, mono_ns + 60 * 10**9))).fetchone()
+        (device_id, boot, mono_ns - FIX_MAX_AGE_NS, mono_ns + AFTER_START_NS))).fetchone()
 
 
 async def create_placeholder(conn, session: dict[str, Any], opened, *, throttled: bool) -> None:
     """An unconfirmed urgent report, visible at once (09 §4.7). A throttled hint still gets one: a hazard is
     never dropped, only the notification is suppressed (12 R7)."""
-    fix = await latest_fix(conn, session["device_id"], opened.boot, opened.start.mono_ns)
+    location = await clouds.locate(conn, session["device_id"], opened.boot, opened.start.mono_ns)   # T7.29
     body = {
         "auto_accept_eligible": False,
         "title": "Urgent hazard (unconfirmed)",
         "fields": {"source": "urgent_hint", "trigger": opened.start.trigger},
         "slots": [],
-        "location": placeholder_location(fix),
+        "location": location,
         "confidence": {"overall": 0.0},
         "review_policy": {"kind": "explicit", "offer_escalation": True},
         "spoken_summary": "Urgent hazard flagged. Supervisors can see it as unconfirmed until your report is processed.",

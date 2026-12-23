@@ -23,10 +23,9 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
-from . import audit, feed, jobqueue
+from . import audit, clouds, feed, jobqueue
 from .db import Principal
 from .events import emit_both
-from .report_store import latest_fix, placeholder_location
 
 UNCLASSIFIED = "unclassified_hazard"
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -57,12 +56,12 @@ async def place_late(conn, device_id: UUID) -> int:
         start = row["open_body"].get("start") or {}
         if "mono_ns" not in start or "boot" not in row["open_body"]:
             continue
-        fix = await latest_fix(conn, device_id, row["open_body"]["boot"], start["mono_ns"])
-        if fix is None:
+        location = await clouds.locate(conn, device_id, row["open_body"]["boot"], start["mono_ns"])   # T7.29
+        if location["verdict"] == "unresolved":
             continue
         await conn.execute(
             "UPDATE app.report SET body = %s, version = version + 1, updated_at = now() WHERE id = %s",
-            (Jsonb({**row["body"], "location": placeholder_location(fix)}), row["report_id"]))
+            (Jsonb({**row["body"], "location": location}), row["report_id"]))
         await enqueue(conn, row, row["urgent_throttled"], late=True)
         placed += 1
     return placed
