@@ -277,6 +277,35 @@ def test_a_checked_transcript_and_its_report_are_items(pclient, pg, store, org_p
     assert rep[2]["report_id"] and ": " in rep[1]
 
 
+
+def test_a_reports_own_dispatcher_headline_is_its_feed_line(pclient, pg, store, org_p, superuser):  # noqa: F811
+    """T7.27: the model's one line for the dispatcher, under the report's fields, heads its feed item."""
+    import asyncio
+
+    from psycopg.rows import dict_row
+
+    from fieldvoice_api import feed as feed_mod
+    c = Caller(pclient, org="P")
+    sid = transcribed(c, pg, store, org_p)
+    assert submit(c, sid, HEARD).status_code == 202
+    extract(pg, store, org_p, sid)
+    rid = superuser.execute("SELECT id FROM app.report WHERE session_id = %s LIMIT 1", (sid,)).fetchone()[0]
+    line = f"Wire down on Maple, road blocked {uuid.uuid4().hex[:6]}"
+    superuser.execute("UPDATE app.report SET body = jsonb_set(body, '{fields,dispatcher_headline}', to_jsonb(%s::text)) "
+                      "WHERE id = %s", (line, rid))
+
+    async def go():
+        async with await psycopg.AsyncConnection.connect(pg["app"], row_factory=dict_row) as a:
+            async with a.transaction():
+                await a.execute("SELECT set_config('app.org_id', %s, true)", (str(org_p),))
+                await feed_mod.report_submitted(a, org_p, [rid])
+
+    asyncio.run(go())
+    heads = [r[0] for r in superuser.execute("SELECT headline FROM app.feed_item WHERE org_id = %s "
+                                             "AND type = 'report_submitted' AND refs->>'report_id' = %s ORDER BY seq",
+                                             (org_p, rid)).fetchall()]
+    assert heads[-1] == line and ": " in heads[0]   # the first, written before, kept its template
+
 # ---- the stream ------------------------------------------------------------------------------------------
 
 

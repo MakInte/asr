@@ -14,7 +14,7 @@ from jsonschema import Draft202012Validator
 
 from fieldvoice_api.pipeline.extract import (Circuit, Extraction, ExtractorUnavailable, HazardType, LlmExtractor,
                                              Material, RuleExtractor, Vocabulary, _material_names, fields_schema,
-                                             ground, merge)
+                                             ground, merge, photo_mentions)
 from fieldvoice_api.pipeline.schema_subset import problems
 
 VOCAB = Vocabulary(materials=(Material("XARM8", "Crossarm, 8 ft", "each", _material_names("Crossarm, 8 ft")),
@@ -64,7 +64,10 @@ def test_an_orgs_own_hazard_types_replace_the_defaults():
 def answer(**over) -> dict:
     """A model answer inside the schema: every field, null when not said."""
     return {"hazard": None, "severity": "low", "safety_hazard": False, "asset_type": None, "asset_id": None,
-            "circuit": None, "energized": "unknown", "customers_out": None, "materials": [], "summary": "ok"} | over
+            "circuit": None, "energized": "unknown", "customers_out": None, "materials": [], "summary": "ok",
+            "dispatcher_headline": None, "location_phrases": [], "location_confidence": "none", "road_access": "unknown",
+            "crew_type_needed": "unknown", "equipment_needed": [], "related_mentions": [], "notes_for_others": None,
+            "photo_refs": []} | over
 
 
 def test_the_model_answers_inside_a_closed_schema_in_the_subset_every_runtime_enforces():
@@ -206,3 +209,118 @@ def test_two_ids_of_the_same_kind_go_to_the_one_said_first_in_every_process():
     seen = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                            env={"PYTHONHASHSEED": str(seed)}).stdout.strip() for seed in range(6)}
     assert seen == {"T5003"}
+
+
+# ---- the wider fields (Rscribe T7.27) --------------------------------------------------------------------
+
+@pytest.mark.parametrize(("text", "road"), [
+    ("tree across the road on county road nine", "blocked"),
+    ("water over the road at the creek crossing, pole leaning", "flooded"),
+    ("road is clear, pole leaning toward the ditch", "clear"),
+    ("pole leaning toward the ditch", "unknown"),
+])
+def test_rules_hear_road_access(text, road):
+    e = rules(text)
+    assert e.fields["road_access"] == road
+    assert ("road_access" in e.evidence) is (road != "unknown")
+
+
+def test_rules_hear_equipment_an_earlier_report_and_photos_by_number():
+    e = rules("same one as this morning on maple, we need a bucket truck and a chipper. "
+              "the second photo shows the break and picture four the tree")
+    f = e.fields
+    assert f["equipment_needed"] == ["bucket truck", "chipper"]
+    assert f["related_mentions"] == ["same one as"]
+    assert f["photo_refs"] == [{"photo": 2, "about": ""}, {"photo": 4, "about": ""}]
+    quiet = rules("pole leaning on maple").fields
+    assert not {"equipment_needed", "related_mentions", "photo_refs"} & set(quiet)
+
+
+def test_photos_are_named_in_every_way_a_scouter_says_them_and_once():
+    assert photo_mentions("first photo, photo number two, picture 3, the third picture again") == [1, 2, 3]
+    assert photo_mentions("we took photos of the pole") == []
+
+
+def test_the_models_wider_fields_are_trimmed_and_unknowns_left_out():
+    llm = LlmExtractor("http://127.0.0.1:9/v1", "m")
+    f = llm.parse(json.dumps(answer(
+        dispatcher_headline="  Wire down   on Maple ", notes_for_others="Dog in the yard at 12.",
+        location_phrases=["Maple and 5th", "maple  and 5th"], location_confidence="approximate",
+        road_access="blocked", crew_type_needed="line", equipment_needed=["bucket truck", "Bucket Truck"],
+        related_mentions=["the one I called in"], photo_refs=[{"photo": 2, "about": "the break"},
+                                                              {"photo": 2, "about": "again"}])), VOCAB).fields
+    assert f["dispatcher_headline"] == "Wire down on Maple" and f["notes_for_others"] == "Dog in the yard at 12."
+    assert f["location_phrases"] == ["Maple and 5th"] and f["equipment_needed"] == ["bucket truck"]
+    assert (f["location_confidence"], f["road_access"], f["crew_type_needed"]) == ("approximate", "blocked", "line")
+    assert f["photo_refs"] == [{"photo": 2, "about": "again"}]
+    empty = llm.parse(json.dumps(answer(dispatcher_headline="   ")), VOCAB).fields
+    assert not {"dispatcher_headline", "location_confidence", "road_access", "crew_type_needed", "photo_refs",
+                "equipment_needed"} & set(empty)
+
+
+@pytest.mark.parametrize("bad", [
+    {"dispatcher_headline": "x" * 81}, {"notes_for_others": "x" * 201}, {"road_access": "muddy"},
+    {"crew_type_needed": "astronaut"}, {"location_confidence": "certain"}, {"equipment_needed": [""]},
+    {"equipment_needed": ["x"] * 9}, {"photo_refs": [{"photo": 0, "about": ""}]},
+    {"photo_refs": [{"photo": 21, "about": ""}]}, {"photo_refs": [{"photo": 1}]},
+    {"location_phrases": ["x" * 121]}])
+def test_wider_fields_outside_the_schema_refuse_the_answer(bad):
+    with pytest.raises(ExtractorUnavailable, match="doesn't fit the schema"):
+        LlmExtractor("http://127.0.0.1:9/v1", "m").parse(json.dumps(answer(**bad)), VOCAB)
+
+
+def test_places_ties_and_photos_the_scouter_never_said_are_dropped():
+    text = "pole down at maple and fifth, same as the one i called in at pole one oh four three, see the second photo"
+    ex = ground(Extraction({"location_phrases": ["maple and fifth", "elm street"],
+                            "related_mentions": ["the one i called in", "report 1043", "report 7777", "the oak"],
+                            "photo_refs": [{"photo": 2, "about": "pole"}, {"photo": 5, "about": "made up"}]},
+                           "low", False, {}, "llm:m"), text, VOCAB)
+    f = ex.fields
+    assert f["location_phrases"] == ["maple and fifth"]
+    assert f["related_mentions"] == ["the one i called in", "report 1043"]
+    assert f["photo_refs"] == [{"photo": 2, "about": "pole"}]
+    none = ground(Extraction({"location_phrases": ["elm"], "related_mentions": ["the oak"],
+                              "photo_refs": [{"photo": 1, "about": ""}]}, "low", False, {}, "llm:m"), "pole down", VOCAB)
+    assert not {"location_phrases", "related_mentions", "photo_refs"} & set(none.fields)
+
+
+def test_the_model_adds_to_the_rules_lists_and_its_unknown_road_keeps_theirs():
+    base = rules("tree across the road, need a chipper, it's the one i reported, second photo shows it")
+    model = Extraction({"road_access": "unknown", "equipment_needed": ["bucket truck", "Chipper"],
+                        "related_mentions": ["report 12"], "photo_refs": [{"photo": 2, "about": "the tree"}],
+                        "crew_type_needed": "tree"}, "low", False, {}, "llm:m")
+    f = merge(base, model).fields
+    assert f["road_access"] == "blocked" and f["crew_type_needed"] == "tree"
+    assert f["equipment_needed"] == ["bucket truck", "Chipper"]
+    assert f["related_mentions"] == ["report 12", "the one i reported"]
+    assert f["photo_refs"] == [{"photo": 2, "about": "the tree"}]
+    clear = merge(base, Extraction({"road_access": "clear"}, "low", False, {}, "llm:m")).fields
+    assert clear["road_access"] == "clear"   # a said road is the model's call to make
+
+
+def test_the_review_bundle_shows_the_crew_what_they_will_be_told():
+    from fieldvoice_api.pipeline.jobs import build_bundle
+    from jsonschema import Draft202012Validator as V
+    from referencing import Registry, Resource
+
+    from .conftest import SCHEMAS
+
+    text = "tree across the road on maple, need a bucket truck"
+    ex = merge(rules(text), Extraction({"crew_type_needed": "tree", "notes_for_others": "Dog in the yard.",
+                                        "dispatcher_headline": "Tree on line, Maple, road blocked"},
+                                       "low", False, {}, "llm:m"))
+    transcript = {"segments": [{"text": text, "start_ms": 0, "end_ms": 4000}]}
+    b = build_bundle({"id": "s1", "urgent_hint": False}, transcript, ex, [], None, {}, VOCAB)
+    slots = {s["key"]: s for s in b["reports"][0]["slots"]}
+    assert slots["road_access"]["display"] == "blocked" and slots["road_access"]["evidence"]["text"] == "across the road"
+    assert slots["crew_type_needed"]["display"] == "tree"
+    assert slots["equipment_needed"]["display"] == "bucket truck"
+    assert slots["notes_for_others"]["display"] == "Dog in the yard."
+    schema = json.loads((SCHEMAS / "review-bundle.schema.json").read_text())
+    V({"$ref": f"{schema['$id']}#/$defs/fields"},
+      registry=Registry().with_resource(schema["$id"], Resource.from_contents(schema))).validate(b["reports"][0]["fields"])
+    quiet = build_bundle({"id": "s1", "urgent_hint": False}, {"segments": [{"text": "pole leaning", "start_ms": 0,
+                                                                            "end_ms": 900}]},
+                         rules("pole leaning"), [], None, {}, VOCAB)
+    assert not {"road_access", "crew_type_needed", "equipment_needed", "notes_for_others"} & {
+        s["key"] for s in quiet["reports"][0]["slots"]}
