@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -21,8 +22,10 @@ import fieldvoice.capture.sdk.review.ReportPhase
 import fieldvoice.core.model.ReportId
 import fieldvoice.core.model.SessionId
 import fieldvoice.core.model.review.Revision
+import kotlinx.coroutines.launch
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.ui.review.NetworkKind
+import fieldvoice.ui.review.CheckTranscriptScreen
 import fieldvoice.ui.review.PlaybackCommand
 import fieldvoice.ui.review.QueueScreen
 import fieldvoice.ui.review.ReviewScreen
@@ -36,6 +39,8 @@ sealed interface Route {
     data object Guides : Route
     data object Briefing : Route
     data class Review(val reportId: String, val next: List<String> = emptyList()) : Route
+    /** Rscribe T7.6: a Session's transcript to check before its report is made. */
+    data class Check(val sessionId: String) : Route
 
     companion object {
         /** A saveable form (rememberSaveable keeps strings). */
@@ -47,6 +52,7 @@ sealed interface Route {
             Guides -> "guides"
             Briefing -> "briefing"
             is Review -> "review:" + (listOf(r.reportId) + r.next).joinToString(",")
+            is Check -> "check:" + r.sessionId
         }
 
         fun decode(s: String): Route = when {
@@ -57,6 +63,7 @@ sealed interface Route {
             s == "briefing" -> Briefing
             s.startsWith("review:") -> s.removePrefix("review:").split(',').filter { it.isNotEmpty() }
                 .let { ids -> if (ids.isEmpty()) Home else Review(ids.first(), ids.drop(1)) }
+            s.startsWith("check:") -> s.removePrefix("check:").takeIf { it.isNotEmpty() }?.let(::Check) ?: Home
             else -> Home
         }
     }
@@ -131,6 +138,26 @@ fun ReviewRoute(route: Route.Review, go: (Route) -> Unit, modifier: Modifier = M
             }
         },
         onClose = { go(Route.Queue) },
+        modifier = modifier,
+    )
+}
+
+/**
+ * "Check transcript" (Rscribe T7.6). The check goes into the outbox; the screen then says it is on its
+ * way, and the report it makes shows in Reports. Back goes home, where the checks card is.
+ */
+@Composable
+fun CheckRoute(route: Route.Check, go: (Route) -> Unit, modifier: Modifier = Modifier) {
+    val view by remember(route.sessionId) { CaptureSdk.check(route.sessionId) }.collectAsState(null)
+    val driving by CaptureSdk.driving.collectAsState()
+    val scope = rememberCoroutineScope()
+    BackHandler { go(Route.Home) }
+    val v = view ?: return
+    CheckTranscriptScreen(
+        view = v,
+        driving = driving,
+        onSubmit = { check, keep -> scope.launch { CaptureSdk.submitCheck(route.sessionId, check, keep) } },
+        onClose = { go(Route.Home) },
         modifier = modifier,
     )
 }
