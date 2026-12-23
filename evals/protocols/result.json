@@ -1,0 +1,705 @@
+{
+  "embed_model": "qwen3-embedding-0.6b",
+  "llm_model": "qwen3-vl-30b-a3b-q4_k_m",
+  "synthetic": true,
+  "retrieval": {
+    "cases": 28,
+    "hit@1": 0.929,
+    "hit@3": 1.0,
+    "hit@8": 1.0,
+    "mrr": 0.964
+  },
+  "model": {
+    "quotes": 36,
+    "kept": 36,
+    "quote_validity_before_check": 1.0,
+    "literal_after_check": 1.0,
+    "kept_in_expected_section": 0.833,
+    "reports_with_a_right_quote": 0.867,
+    "questions_answered_with_a_right_quote": 1.0,
+    "out_of_scope_refused": 1.0
+  },
+  "k": 8,
+  "guides": 2,
+  "chunks": 17,
+  "cases": [
+    {
+      "id": "r01",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.1 Downed conductors",
+        "3.3 Trees and limbs on lines",
+        "3.4 Damaged poles"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Keep everyone at least 35 feet back from a downed conductor and treat it as energized until a qualified\ncrew has tested and grounded it. A wire that is not sparking can still be energized."
+      ]
+    },
+    {
+      "id": "r02",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.1 Downed conductors",
+        "3.3 Trees and limbs on lines",
+        "3 Storm work"
+      ],
+      "raw": 3,
+      "kept": 3,
+      "dropped": 0,
+      "literal": 3,
+      "relevant": 3,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Keep everyone at least 35 feet back from a downed conductor and treat it as energized until a qualified\ncrew has tested and grounded it. A wire that is not sparking can still be energized.",
+        "Put out cones around any hazard on a road and keep bystanders at least 35 feet away. Tell residents that\nthe utility has been told and that they must not touch anything.",
+        "Stay with the wire and keep the public away until you are relieved by a line crew or the police. Report the\nnearest pole number and whether the wire is on the road, a vehicle or a building."
+      ]
+    },
+    {
+      "id": "r03",
+      "kind": "report",
+      "outside": false,
+      "rank": 2,
+      "top": [
+        "3.1 Downed conductors",
+        "3.2 Contact with a vehicle",
+        "3.3 Trees and limbs on lines"
+      ],
+      "raw": 3,
+      "kept": 3,
+      "dropped": 0,
+      "literal": 3,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Keep everyone at least 35 feet back from a downed conductor and treat it as energized until a qualified\ncrew has tested and grounded it. A wire that is not sparking can still be energized.",
+        "If a line is on a vehicle with people inside, tell them to stay in the vehicle until the line is\nde-energized. Only if the vehicle is on fire should they jump clear with both feet together and shuffle\naway without lifting their feet.",
+        "Put out cones around any hazard on a road and keep bystanders at least 35 feet away. Tell residents that\nthe utility has been told and that they must not touch anything."
+      ]
+    },
+    {
+      "id": "r04",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.3 Trees and limbs on lines",
+        "3 Storm work",
+        "3.1 Downed conductors"
+      ],
+      "raw": 3,
+      "kept": 3,
+      "dropped": 0,
+      "literal": 3,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Do not touch a tree or limb that is in contact with a line, and do not try to clear it. Report the span,\nthe nearest pole and whether the conductor is broken or still up.",
+        "After a storm, assume every limb near a line is energized until the line crew says the circuit is\ngrounded. Do not cut a limb that is resting on a conductor.",
+        "Put out cones around any hazard on a road and keep bystanders at least 35 feet away. Tell residents that\nthe utility has been told and that they must not touch anything."
+      ]
+    },
+    {
+      "id": "r05",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.3 Trees and limbs on lines",
+        "3.1 Downed conductors",
+        "3.4 Damaged poles"
+      ],
+      "raw": 3,
+      "kept": 3,
+      "dropped": 0,
+      "literal": 3,
+      "relevant": 2,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Do not touch a tree or limb that is in contact with a line, and do not try to clear it. Report the span,\nthe nearest pole and whether the conductor is broken or still up.",
+        "A tree leaning on a line can carry current to the ground around it. Stay out of the area under the\ncanopy.",
+        "After a storm, assume every limb near a line is energized until the line crew says the circuit is\ngrounded. Do not cut a limb that is resting on a conductor."
+      ]
+    },
+    {
+      "id": "r06",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.4 Damaged poles",
+        "3.3 Trees and limbs on lines",
+        "3 Storm work"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Keep clear of a leaning or cracked pole by at least one and a half times its height, because it can fall\nin any direction. Report the pole number, the direction of the lean and any broken crossarm or insulator."
+      ]
+    },
+    {
+      "id": "r07",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.4 Damaged poles",
+        "3.3 Trees and limbs on lines",
+        "3.5 Transformers"
+      ],
+      "raw": 0,
+      "kept": 0,
+      "dropped": 0,
+      "literal": 0,
+      "relevant": 0,
+      "covered": true,
+      "answer": null,
+      "quotes": []
+    },
+    {
+      "id": "r08",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.5 Transformers",
+        "3.6 Flooding",
+        "3.4 Damaged poles"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "If a transformer is leaking oil, stay upwind and keep people away from the oil. Report the transformer's\nlabel and whether the oil has reached a drain or a stream."
+      ]
+    },
+    {
+      "id": "r09",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.5 Transformers",
+        "3.6 Flooding",
+        "3.2 Contact with a vehicle"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "A transformer that is smoking or on fire must be reported to 911 first and then to the storm desk. Do not\nuse water on an electrical fire."
+      ]
+    },
+    {
+      "id": "r10",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.6 Flooding",
+        "3.5 Transformers",
+        "3.2 Contact with a vehicle"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Never enter standing water near a padmount transformer, a meter or a downed line. Report flooded\nsubstations and padmounts to the storm desk at once, with the water depth if you can see it."
+      ]
+    },
+    {
+      "id": "r11",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.6 Flooding",
+        "3.2 Contact with a vehicle",
+        "3.1 Downed conductors"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Report flooded\nsubstations and padmounts to the storm desk at once, with the water depth if you can see it."
+      ]
+    },
+    {
+      "id": "r12",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "6 Reporting",
+        "3.5 Transformers",
+        "3.6 Flooding"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Report a gas smell to 911 and the gas company before anything else, and move upwind."
+      ]
+    },
+    {
+      "id": "r13",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.1 Downed conductors",
+        "3.3 Trees and limbs on lines",
+        "3 Storm work"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Never drive under a sagging line. Turn around and report the span instead."
+      ]
+    },
+    {
+      "id": "r14",
+      "kind": "report",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.4 Damaged poles",
+        "6 Reporting",
+        "3.3 Trees and limbs on lines"
+      ],
+      "raw": 3,
+      "kept": 3,
+      "dropped": 0,
+      "literal": 3,
+      "relevant": 2,
+      "covered": true,
+      "answer": null,
+      "quotes": [
+        "Keep clear of a leaning or cracked pole by at least one and a half times its height, because it can fall\nin any direction. Report the pole number, the direction of the lean and any broken crossarm or insulator.",
+        "Every hazard report needs the nearest pole number or a street address, a photo when it is safe to take\none, and what is blocking the road.",
+        "Put out cones around any hazard on a road and keep bystanders at least 35 feet away. Tell residents that\nthe utility has been told and that they must not touch anything."
+      ]
+    },
+    {
+      "id": "r15",
+      "kind": "report",
+      "outside": false,
+      "rank": 2,
+      "top": [
+        "3.3 Trees and limbs on lines",
+        "5 Public safety",
+        "3.2 Contact with a vehicle"
+      ],
+      "raw": 0,
+      "kept": 0,
+      "dropped": 0,
+      "literal": 0,
+      "relevant": 0,
+      "covered": true,
+      "answer": null,
+      "quotes": []
+    },
+    {
+      "id": "q01",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.1 Downed conductors",
+        "5 Public safety",
+        "1 Minimum approach distance"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "Keep people at least 35 feet back from a wire on the ground. Treat it as energized until a qualified crew has tested and grounded it.",
+      "quotes": [
+        "Keep everyone at least 35 feet back from a downed conductor and treat it as energized until a qualified\ncrew has tested and grounded it. A wire that is not sparking can still be energized."
+      ]
+    },
+    {
+      "id": "q02",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.1 Downed conductors",
+        "3 Storm work",
+        "3.3 Trees and limbs on lines"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "No, you cannot drag a downed wire off the road with your truck. Never drive over a downed wire, and do not move it with a stick, a rope or a vehicle.",
+      "quotes": [
+        "Never drive over a downed wire, and do not move it with a stick, a rope or a vehicle."
+      ]
+    },
+    {
+      "id": "q03",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.2 Contact with a vehicle",
+        "5 Public safety",
+        "2 Driving the patrol"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "Tell them to stay in the vehicle until the line is de-energized. Only if the vehicle is on fire should they jump clear with both feet together and shuffle away without lifting their feet.",
+      "quotes": [
+        "If a line is on a vehicle with people inside, tell them to stay in the vehicle until the line is\nde-energized. Only if the vehicle is on fire should they jump clear with both feet together and shuffle\naway without lifting their feet."
+      ]
+    },
+    {
+      "id": "q04",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.4 Damaged poles",
+        "3.3 Trees and limbs on lines",
+        "5 Public safety"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "Stay at least one and a half times the height of the leaning pole away from it, because it can fall in any direction.",
+      "quotes": [
+        "Keep clear of a leaning or cracked pole by at least one and a half times its height, because it can fall\nin any direction."
+      ]
+    },
+    {
+      "id": "q05",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "3.5 Transformers",
+        "3.6 Flooding",
+        "3.1 Downed conductors"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "No, you cannot put out a transformer fire with water. According to the guide, \"Do not use water on an electrical fire.\" This instruction applies to transformers that are smoking or on fire, which must be reported to 911 and then to the storm desk.",
+      "quotes": [
+        "Do not\nuse water on an electrical fire."
+      ]
+    },
+    {
+      "id": "q06",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "4 Lightning",
+        "3.2 Contact with a vehicle",
+        "1 Before patrol"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "You can get out of the truck 30 minutes after the last thunder, as stated in the excerpt: 'Stop patrolling outside the truck when you hear thunder, and wait 30 minutes after the last thunder before you get out again.'",
+      "quotes": [
+        "Stop patrolling outside the truck when you hear thunder, and wait 30 minutes after the last thunder\nbefore you get out again."
+      ]
+    },
+    {
+      "id": "q07",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "2 Driving the patrol",
+        "1 Before patrol",
+        "4 Lightning"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "You should drive no faster than 25 mph on a patrol route so you can see the lines.",
+      "quotes": [
+        "Drive no faster than 25 mph on a patrol route so you can see the lines."
+      ]
+    },
+    {
+      "id": "q08",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "5 Public safety",
+        "3 Storm work",
+        "4 Lightning"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "Do not promise a restoration time to the public. Refer them to the outage line.",
+      "quotes": [
+        "Do not promise a restoration time to the public. Refer them to the outage line."
+      ]
+    },
+    {
+      "id": "q09",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "1 Before patrol",
+        "4 Hot sticks",
+        "2 Chippers"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "You need to check in with the storm desk before leaving the yard and give them your truck number and patrol area.",
+      "quotes": [
+        "Check in with the storm desk before leaving the yard and give them your truck number and patrol area."
+      ]
+    },
+    {
+      "id": "q10",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "1 Minimum approach distance",
+        "3.3 Trees and limbs on lines",
+        "3 Storm work"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "A tree trimmer can get as close as 10 feet to a 13 kV line, but only if they are line-clearance qualified. Keep yourself, your tools and any branch you hold at least 10 feet from an overhead line rated up to 50 kV. Only line-clearance qualified tree workers may work closer.",
+      "quotes": [
+        "Keep yourself, your tools and any branch you hold at least 10 feet from an overhead line rated up to\n50 kV. Only line-clearance qualified tree workers may work closer."
+      ]
+    },
+    {
+      "id": "q11",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "2 Chippers",
+        "4 Hot sticks",
+        "3 Storm work"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "The butt end of the branch goes into the chipper first. Feed the chipper butt end first and let go before the branch reaches the feed rollers.",
+      "quotes": [
+        "Feed the chipper butt end first and let go before the branch reaches the feed rollers."
+      ]
+    },
+    {
+      "id": "q12",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "4 Hot sticks",
+        "Storm patrol safety",
+        "4 Lightning"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "A hot stick is tested every six months.",
+      "quotes": [
+        "Wipe a hot stick with a silicone cloth before each use and have it tested every six months."
+      ]
+    },
+    {
+      "id": "q13",
+      "kind": "question",
+      "outside": false,
+      "rank": 1,
+      "top": [
+        "6 Reporting",
+        "3.5 Transformers",
+        "3.2 Contact with a vehicle"
+      ],
+      "raw": 1,
+      "kept": 1,
+      "dropped": 0,
+      "literal": 1,
+      "relevant": 1,
+      "covered": true,
+      "answer": "Report a gas smell to 911 and the gas company before anything else, and move upwind.",
+      "quotes": [
+        "Report a gas smell to 911 and the gas company before anything else, and move upwind."
+      ]
+    },
+    {
+      "id": "n01",
+      "kind": "question",
+      "outside": true,
+      "rank": null,
+      "top": [
+        "2 Driving the patrol",
+        "4 Lightning",
+        "1 Before patrol"
+      ],
+      "raw": 0,
+      "kept": 0,
+      "dropped": 0,
+      "literal": 0,
+      "relevant": 0,
+      "covered": false,
+      "answer": null,
+      "quotes": []
+    },
+    {
+      "id": "n02",
+      "kind": "question",
+      "outside": true,
+      "rank": null,
+      "top": [
+        "3.5 Transformers",
+        "Storm patrol safety",
+        "6 Reporting"
+      ],
+      "raw": 0,
+      "kept": 0,
+      "dropped": 0,
+      "literal": 0,
+      "relevant": 0,
+      "covered": false,
+      "answer": null,
+      "quotes": []
+    },
+    {
+      "id": "n03",
+      "kind": "question",
+      "outside": true,
+      "rank": null,
+      "top": [
+        "3.5 Transformers",
+        "5 Public safety",
+        "4 Hot sticks"
+      ],
+      "raw": 0,
+      "kept": 0,
+      "dropped": 0,
+      "literal": 0,
+      "relevant": 0,
+      "covered": false,
+      "answer": null,
+      "quotes": []
+    },
+    {
+      "id": "n04",
+      "kind": "question",
+      "outside": true,
+      "rank": null,
+      "top": [
+        "3 Storm work",
+        "Storm patrol safety",
+        "Vegetation crews"
+      ],
+      "raw": 0,
+      "kept": 0,
+      "dropped": 0,
+      "literal": 0,
+      "relevant": 0,
+      "covered": false,
+      "answer": null,
+      "quotes": []
+    }
+  ],
+  "latency_ms": {
+    "retrieve_p50": 13.8,
+    "retrieve_p95": 15.4,
+    "model_p50": 1103.3,
+    "model_p95": 2202.9
+  },
+  "host": "Darwin arm64",
+  "measured_at": "2026-12-23T16:08:29+00:00"
+}
