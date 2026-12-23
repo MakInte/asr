@@ -137,6 +137,8 @@ EXPECTED = {
     ("get", "/storm-events/{storm_id}/kpis"): "getStormKpis",
     ("get", "/storm-events/{storm_id}/materials"): "getMaterialRollup",
     ("get", "/fleet"): "getFleetHealth",
+    ("get", "/roster"): "getRoster",            # Rscribe T7.13
+    ("get", "/roster/stats"): "getRosterStats",
     ("get", "/layers"): "listLayers",
     ("post", "/weather-layers"): "importWeatherLayer",
     ("get", "/weather-layers"): "listWeatherLayers",

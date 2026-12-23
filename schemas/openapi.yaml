@@ -58,6 +58,7 @@ tags:
   - name: audit
   - name: access
   - name: web
+  - name: dispatch
 
 paths:
   /sessions/{sid}:
@@ -3491,6 +3492,66 @@ paths:
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /roster:
+    get:
+      operationId: getRoster
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Every scouter with their state, place, crew, battery and app version
+      description: |
+        Rscribe T7.13. Dispatchers, supervisors and admins (`roster.read`). A scouter is an active user with
+        the `field_worker` role, or anyone whose phone has reported a state. One whose phone never reported
+        reads `off_shift` with `since: null`. `stale`: on shift and no word from the phone for
+        `stale_after_s`. Positions follow D1: `live` only while the org's `live_positions` is on, otherwise
+        the place of the scouter's latest report (`last_report`), or none.
+      parameters:
+        - { name: crew_id, in: query, schema: { type: string, pattern: '^crw_[0-9a-f]{32}$' }, description: Only that crew's current members }
+        - { name: off_shift, in: query, schema: { type: boolean, default: true }, description: false leaves out scouters who are off shift }
+      responses:
+        '200':
+          description: The roster
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Roster' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /roster/stats:
+    get:
+      operationId: getRosterStats
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Per-scouter and total statistics over a window or a storm
+      description: |
+        Rscribe T7.13. `roster.read`. The window is `from`..`to` (with a UTC offset, at most 92 days); without
+        them, the storm's span when `storm` is given, else the last 24 hours. It never runs past now. With
+        `storm`, faults count only if they belong to it. Time in each state comes from the state history; the
+        state as the window opens is the last change before it. Only reports made while on shift count
+        towards `reports_per_on_shift_hour`. Verify turnaround runs from the transcript being ready to the
+        scouter's submit; timeouts are counted, not timed. `messages` is null until dispatch messages exist
+        (T7.16). Medians and 90th percentiles are nearest-rank.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: storm, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+      responses:
+        '200':
+          description: The statistics
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RosterStats' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
   /layers:
@@ -7089,6 +7150,153 @@ components:
                   app_version: { type: string }
                   devices: { type: integer, minimum: 1 }
         devices: { type: array, items: { $ref: '#/components/schemas/FleetDevice' } }
+    Roster:
+      type: object
+      additionalProperties: false
+      required: [as_of, stale_after_s, live_positions, summary, scouters]
+      properties:
+        as_of: { type: string, format: date-time }
+        stale_after_s: { type: integer, minimum: 1 }
+        live_positions: { type: boolean, description: The org's `live_positions` setting (D1) }
+        summary:
+          type: object
+          additionalProperties: false
+          required: [scouters, on_shift, stale, by_state]
+          properties:
+            scouters: { type: integer, minimum: 0 }
+            on_shift: { type: integer, minimum: 0 }
+            stale: { type: integer, minimum: 0 }
+            by_state:
+              type: object
+              additionalProperties: false
+              required: [off_shift, available, reporting, verifying, en_route, on_job, unavailable]
+              properties:
+                off_shift: { type: integer, minimum: 0 }
+                available: { type: integer, minimum: 0 }
+                reporting: { type: integer, minimum: 0 }
+                verifying: { type: integer, minimum: 0 }
+                en_route: { type: integer, minimum: 0 }
+                on_job: { type: integer, minimum: 0 }
+                unavailable: { type: integer, minimum: 0 }
+        scouters: { type: array, items: { $ref: '#/components/schemas/RosterScouter' } }
+    RosterScouter:
+      type: object
+      additionalProperties: false
+      required: [user_id, display_name, roles, work_functions, crews, state, since, reason, source, stale,
+                 position_source, position, last_fix_at, battery, heartbeat_at, session_id, work_order_id,
+                 device_id, app_version]
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: string }
+        roles: { type: array, items: { type: string } }
+        work_functions: { type: array, items: { type: string } }
+        crews:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, lead]
+            properties:
+              id: { type: string, pattern: '^crw_[0-9a-f]{32}$' }
+              name: { type: string }
+              lead: { type: boolean }
+        state: { $ref: '#/components/schemas/ScouterStateName' }
+        since: { type: [string, 'null'], format: date-time, description: null when the phone never reported }
+        reason: { type: [string, 'null'] }
+        source: { type: [string, 'null'], enum: [device, server, null] }
+        stale: { type: boolean }
+        position_source: { enum: [live, last_report, none] }
+        position:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [lat, lon]
+          properties:
+            lat: { type: number }
+            lon: { type: number }
+        last_fix_at: { type: [string, 'null'], format: date-time }
+        battery: { type: [integer, 'null'], minimum: 0, maximum: 100 }
+        heartbeat_at: { type: [string, 'null'], format: date-time }
+        session_id: { type: [string, 'null'] }
+        work_order_id: { type: [string, 'null'] }
+        device_id: { type: [string, 'null'], format: uuid }
+        app_version: { type: [string, 'null'] }
+    ScouterTiming:
+      type: object
+      additionalProperties: false
+      required: [count, median_s, p90_s]
+      properties:
+        count: { type: integer, minimum: 0 }
+        median_s: { type: [number, 'null'], minimum: 0 }
+        p90_s: { type: [number, 'null'], minimum: 0 }
+    ScouterStats:
+      type: object
+      required: [time_in_state_s, on_shift_s, reports, reports_per_on_shift_hour, shifts,
+                 first_report_in_shift, verify_turnaround, messages, faults_found, faults_resolved]
+      properties:
+        time_in_state_s:
+          type: object
+          additionalProperties: false
+          required: [off_shift, available, reporting, verifying, en_route, on_job, unavailable]
+          properties:
+            off_shift: { type: integer, minimum: 0 }
+            available: { type: integer, minimum: 0 }
+            reporting: { type: integer, minimum: 0 }
+            verifying: { type: integer, minimum: 0 }
+            en_route: { type: integer, minimum: 0 }
+            on_job: { type: integer, minimum: 0 }
+            unavailable: { type: integer, minimum: 0 }
+        on_shift_s: { type: integer, minimum: 0 }
+        reports: { type: integer, minimum: 0 }
+        reports_per_on_shift_hour: { type: [number, 'null'], minimum: 0 }
+        shifts: { type: integer, minimum: 0, description: Shift starts inside the window }
+        first_report_in_shift:
+          allOf:
+            - { $ref: '#/components/schemas/ScouterTiming' }
+            - type: object
+              required: [shifts_without_report]
+              properties:
+                shifts_without_report: { type: integer, minimum: 0 }
+        verify_turnaround:
+          allOf:
+            - { $ref: '#/components/schemas/ScouterTiming' }
+            - type: object
+              required: [timed_out]
+              properties:
+                timed_out: { type: integer, minimum: 0 }
+        messages:
+          type: [object, 'null']
+          description: null until dispatch messages exist (T7.16)
+          properties:
+            received: { type: integer, minimum: 0 }
+            acknowledged: { type: integer, minimum: 0 }
+            acknowledged_share: { type: [number, 'null'], minimum: 0, maximum: 1 }
+        faults_found: { type: integer, minimum: 0 }
+        faults_resolved: { type: integer, minimum: 0 }
+    RosterStats:
+      type: object
+      additionalProperties: false
+      required: [from, to, storm_event_id, totals, scouters]
+      properties:
+        from: { type: string, format: date-time }
+        to: { type: string, format: date-time }
+        storm_event_id: { type: [string, 'null'] }
+        totals:
+          allOf:
+            - { $ref: '#/components/schemas/ScouterStats' }
+            - type: object
+              required: [scouters]
+              properties:
+                scouters: { type: integer, minimum: 0 }
+        scouters:
+          type: array
+          items:
+            allOf:
+              - { $ref: '#/components/schemas/ScouterStats' }
+              - type: object
+                required: [user_id, display_name]
+                properties:
+                  user_id: { type: string, format: uuid }
+                  display_name: { type: string }
     WeatherLayerUpload:
       type: object
       additionalProperties: false
