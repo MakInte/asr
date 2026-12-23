@@ -802,6 +802,12 @@ Mark each with the ticket that must land first. The user builds the frontend fro
 | T8.19 | Remote wipe; reproducible builds and SBOM gates for the APK | M | — |
 | T8.20 (= T6.27 rest) | covered by T7.34 | — | — |
 
+**Done notes**
+- **T8.9 — Done (2026-12-23).** Commits 47514fd (api), adafc3d (openapi), 66bddd0 (phone).
+  - **API:** `push.py` and the `FV_PUSH_SENDER` setting are gone, along with `app.state.push`. A result now announces itself only through the device event stream: `announce_result` sends one high-priority `session_result` event when a session moves from receiving to queued in stub mode. A revision by another user still sends a `report` event to the author. `tests/test_push.py` became `tests/test_result_notice.py`, which checks the `app.event` rows. The full API suite passed after the change.
+  - **Kept on purpose:** `putPushToken` and the `device.push_token` column. Older phones still call the endpoint, so the server accepts it and stores the token but sends nothing. The operation is marked `deprecated: true`, as are `DeviceRegistration.fcm_token` and `PushMessage`.
+  - **Phone:** Room went to v14, not v12, because v12 and v13 were used by tickets that landed in between. An auto-migration with `@DeleteTable("push_token")` drops the table. The spec is a top-level class because a nested one breaks KSP. `PushTokenEntity`, `PushTokenDao`, the repository methods and the sync model's `fcmToken` were removed.
+
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.
 - **[EXT]:** T6.28 webhooks/ERP, T6.33 OMS bridge, T6.42 AD/LDAP/SCIM, T6.29 iOS.
