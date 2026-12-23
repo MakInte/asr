@@ -15,7 +15,8 @@
   "calls": [
     { "id": "n1-wire", "part": "north-1", "at_s": 300, "point": [-89.6621, 39.8121],
       "say": "Wire down across Elm Street, still energized, people nearby.",
-      "expect": { "hazard": "wire_down", "severity": "critical", "fault": true } },
+      "expect": { "hazard": "wire_down", "severity": "critical", "fault": true,
+                  "candidates": ["north-1"], "notify": ["north-2"] } },
     { "id": "n2-tree", "part": "north-2", "at_s": 600, "point": [-89.6800, 39.8300],
       "say": "Tree on the line behind the school, no wire on the ground.",
       "expect": { "hazard": "tree_on_line", "severity": "high" } },
@@ -24,7 +25,8 @@
       "expect": { "hazard": "leaning_pole", "severity": "medium" } },
     { "id": "n1-fire", "part": "north-1", "at_s": 1500, "point": [-89.6650, 39.8150],
       "say": "Smoke coming from the transformer on Oak, it is on fire.",
-      "expect": { "hazard": "fire", "severity": "critical", "fault": true } },
+      "expect": { "hazard": "fire", "severity": "critical", "fault": true,
+                  "candidates": ["north-1", "north-2", "south-1"], "notify": ["north-2"] } },
     { "id": "s1-outage", "part": "south-1", "at_s": 1800, "point": [-89.6750, 39.7550],
       "say": "No power on the whole block, about forty customers out.",
       "expect": { "hazard": "outage", "severity": "medium" } }

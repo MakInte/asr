@@ -58,7 +58,15 @@
               "hazard": { "type": "string" },
               "severity": { "enum": ["low", "medium", "high", "critical"] },
               "asset_id": { "type": "string" },
-              "fault": { "type": "boolean", "description": "Whether a fault should be on the map without a review" }
+              "fault": { "type": "boolean", "description": "Whether a fault should be on the map without a review" },
+              "candidates": {
+                "type": "array", "minItems": 1, "maxItems": 20, "items": { "$ref": "#/$defs/label" },
+                "description": "Rscribe T7.19: the parts the recommendation engine should rank first for this call's fault, best first"
+              },
+              "notify": {
+                "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/label" },
+                "description": "Rscribe T7.19: exactly the parts it should suggest telling about this call's report"
+              }
             }
           }
         }

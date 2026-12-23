@@ -5486,6 +5486,14 @@ paths:
                             fault_hazard: { type: string }
                             fault_severity: { type: string }
                             fault_in_drill: { type: boolean }
+                            candidates:
+                              type: array
+                              items: { type: string }
+                              description: "T7.19: the parts in the first candidate list kept for the fault, best first (`other` for anyone outside the cast)"
+                            notify:
+                              type: array
+                              items: { type: string }
+                              description: T7.19, the parts the first notify suggestion for the report named, sorted
                         expect: { type: object }
                         checks: { type: object, additionalProperties: { type: boolean } }
                         ok: { type: boolean }
