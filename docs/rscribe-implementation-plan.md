@@ -391,6 +391,18 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
   - Device side: `GET /devices/{id}/messages?after` and `POST /messages/{id}/receipts`.
 - **Delivery:** device SSE event `message` (high), which already exists as a stream. The phone fetches the full message by id. The dashboard gets feed items for sent, delivered, spoken and acknowledged.
 - **Audit:** messages are evidence (who told whom what, and when), so they are included in the audit chain and in evidence packs for the linked work order.
+- **Done 2026-12-23** (commits 0225923…01b33dc). Tests: api 935 passed, 12 skipped (new `test_messages` 16, an evidence-pack case, RLS seed rows); schemas 111. Where the build differs from the text above:
+  - **Migration 0042**, not 0040 (migrations shifted by two). Refs are `ref_flag_id`, `ref_report_id` and `ref_work_order_id`. Receipts also keep `device_id` and `ack_via` (`voice|button`). Messages and receipts are append-only in effect: a message never changes, and each receipt step is set once.
+  - **Recipients are fixed at send.** A crew is expanded to its members at that moment and stored in `to_users` (1–200 people); `crew_id` is kept for display. Errors: `unknown_recipient`, `unknown_crew`, `no_recipients`, `too_many_recipients`, `unknown_ref`, `bad_expiry` (future, at most 7 days).
+  - **Who may:** `message.send` = dispatcher and supervisor; admins don't send. `message.read` = dispatcher, supervisor, admin and auditor. RLS lets a field worker see only messages sent to them and their own receipts.
+  - **Idempotency-Key** on `POST /messages`: a replay returns 200 with `Idempotent-Replayed: true`; the same key with another body is 422 `idempotency_key_reused`.
+  - **No fetch by id on the phone.** The device `message` event is `high` and carries no content; the phone reads `GET /devices/{id}/messages?after=` (its inbox: unexpired messages to it, oldest first, the last 24 h without a cursor). Expired messages leave the inbox but still take receipts.
+  - **Receipts:** an acknowledgment also marks delivered. A reply needs an acknowledgment (`reply_needs_ack`); a second, different reply is 409 `already_replied`. Times more than 5 minutes ahead are refused.
+  - **Feed:** `message_sent` (high when urgent), `message_delivered`, `message_spoken`, `message_acknowledged`; a reply shows as `message_acknowledged` with "X replied: …".
+  - **Audit:** `message.sent`, `message.delivered`, `message.spoken`, `message.acknowledged`, `message.replied`; text and reply are recorded by SHA-256.
+  - **Evidence pack:** `messages/<id>.json` (the message and its receipts) for messages that refer to the work order, its faults or its reports.
+  - **Roster stats** `messages` is now filled in: received, acknowledged and `acknowledged_share` for messages sent in the window.
+  - Not built: a send rate limit, and a retention rule for messages (they are evidence and kept).
 
 ### T7.17 Phone: messages inbox and speech — M
 - Room v12 (same migration as T7.6): `message(id, text, priority, received_at, spoken_at, acked_at)`.
