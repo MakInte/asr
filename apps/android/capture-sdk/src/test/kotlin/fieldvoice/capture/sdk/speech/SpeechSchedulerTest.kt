@@ -147,4 +147,22 @@ class SpeechSchedulerTest {
         assertEquals(SpeechPriority.LOW, SpeechScheduler.forWatcher("briefing", emptyMap()).priority)
         assertTrue(SpeechScheduler.forWatcher("fault_ahead", emptyMap()).ttlMs!! < 60_000)
     }
+
+    @Test fun `a dispatch message is said in quiet mode, urgent when sent urgent, and done names it (T7_17)`() {
+        fun m(id: String, urgent: Boolean) = SpeechScheduler.forWatcher(
+            SpeechScheduler.DISPATCH_MESSAGE,
+            mapOf(SpeechScheduler.ARG_MESSAGE_ID to id, SpeechScheduler.ARG_URGENT to urgent.toString(), "text" to "Check Elm"),
+        )
+        assertEquals(SpeechPriority.URGENT, m("msg_1", true).priority)
+        assertEquals(SpeechPriority.HIGH, m("msg_2", false).priority)
+        assertEquals("message:msg_2", m("msg_2", false).tag)
+        s.offer(at(0), m("msg_2", false))
+        s.offer(at(0), msg("crew_alert", SpeechPriority.HIGH))
+        val t = tick(0, verbose = false)
+        assertEquals(listOf(SpeechScheduler.DISPATCH_MESSAGE), said(t), "quiet mode keeps it, drops the alert")
+        val id = t.actions.filterIsInstance<SpeechAction.Say>().single().id
+        assertEquals(null, s.done(id + 1), "not the line playing")
+        assertEquals("msg_2", s.done(id)?.args?.get(SpeechScheduler.ARG_MESSAGE_ID))
+        assertFalse(s.speaking)
+    }
 }

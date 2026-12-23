@@ -60,6 +60,20 @@ interface SpeechOut {
     }
 }
 
+/**
+ * A dispatch message's steps on this phone (Rscribe T7.17): said in full, then acknowledged by voice in the
+ * window after it. Called on the capture thread: hand the Room write to another one.
+ */
+interface DispatchAcks {
+    fun spoken(messageId: String)
+    fun acknowledged(messageId: String)
+
+    object None : DispatchAcks {
+        override fun spoken(messageId: String) {}
+        override fun acknowledged(messageId: String) {}
+    }
+}
+
 /** Audio signals raised since the last call (the capture thread's tap must never block). */
 fun interface SignalSource {
     fun drain(): List<AudioSignal>

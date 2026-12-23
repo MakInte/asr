@@ -17,6 +17,7 @@ import fieldvoice.capture.sdk.state.CaptureEvent
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureReducer
 import fieldvoice.capture.sdk.state.CaptureState
+import fieldvoice.capture.sdk.state.EarconKind
 import fieldvoice.capture.sdk.state.Effect
 import fieldvoice.capture.sdk.state.KeywordSetName
 import fieldvoice.capture.sdk.state.NotifyKind
@@ -64,6 +65,7 @@ import fieldvoice.storage.SealResult
 import fieldvoice.storage.Sealer
 import fieldvoice.storage.SessionFileStore
 import fieldvoice.sync.upload.UploadScheduler
+import fieldvoice.wakeword.api.KeywordRole
 import fieldvoice.wakeword.api.ListenEvent
 import fieldvoice.wakeword.api.VadTransition
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -154,6 +156,9 @@ class CaptureController(
     private val speechOut: SpeechOut = SpeechOut.None,
     /** 04 §1.2 verbose mode: quiet mode drops the scheduler's `verboseOnly` lines. */
     private val verbose: () -> Boolean = { true },
+    /** Dispatch messages said and acknowledged by voice (Rscribe T7.17). */
+    private val acks: DispatchAcks = DispatchAcks.None,
+    private val ackWindowNs: Long = ACK_WINDOW_MS * MonoNanos.PER_MS,
 ) {
     private var listener: KeywordListener? = listener
 
@@ -169,9 +174,26 @@ class CaptureController(
     var keywordSet: KeywordSetName = KeywordSetName.NONE
         private set
 
-    /** What the listener runs now: the review dialog's set while one runs in Idle, else the reducer's. */
+    /**
+     * What the listener runs now: the review dialog's set while one runs in Idle, else ACK in the window after a
+     * dispatch message was said (T7.17), else the reducer's.
+     */
     val listeningSet: KeywordSetName
-        get() = if (keywordSet == KeywordSetName.IDLE) review?.keywordSet ?: keywordSet else keywordSet
+        get() = if (keywordSet == KeywordSetName.IDLE) {
+            review?.keywordSet ?: if (ackOpen(clock.mono())) KeywordSetName.ACK else keywordSet
+        } else {
+            keywordSet
+        }
+
+    /** The message said last and until when "got it" acknowledges it (T7.17); null when no window is open. */
+    private var ackWindow: Pair<String, MonoNanos>? = null
+
+    private fun ackOpen(now: MonoNanos): Boolean {
+        val w = ackWindow ?: return false
+        if (now < w.second) return true
+        ackWindow = null
+        return false
+    }
 
     @Volatile private var router: EventRouter? = null
     private var shiftLog: JsonlEventLog? = null
@@ -369,7 +391,12 @@ class CaptureController(
     }
 
     fun speechDone(id: Long) {
-        speech?.done(id)
+        val m = speech?.done(id) ?: return
+        if (m.key != SpeechScheduler.DISPATCH_MESSAGE) return
+        val mid = m.args[SpeechScheduler.ARG_MESSAGE_ID] ?: return
+        acks.spoken(mid)
+        // "Got it" now acknowledges this one; a wake phrase still starts a report (the ACK set holds it too).
+        if (keywordSet == KeywordSetName.IDLE) ackWindow = mid to (clock.mono() + ackWindowNs)
     }
 
     fun speechFailed(id: Long, reason: String) {
@@ -773,12 +800,25 @@ class CaptureController(
         val head = capture.ring.writePos()
         review?.at(head)
         heard.forEach { ev ->
+            // An acknowledgment is the controller's own (T7.17); the reducer never sees one.
+            if (ev is ListenEvent.Keyword && ev.detection.keyword.role == KeywordRole.ACK) {
+                acknowledge(now)
+                return@forEach
+            }
             // Review commands go to the dialog while one runs; everything else (a wake, the VAD) to the reducer.
             if (ev is ListenEvent.Keyword && review?.active == true && review.heard(now, ev.detection)) return@forEach
             if (ev is ListenEvent.Vad && ev.transition is VadTransition.SpeechStart) review?.vadSpeechStart(now)
             pending.addLast(ev.toCaptureEvent(now, head))
         }
         if (!dispatching && pending.isNotEmpty()) dispatch(pending.removeFirst())
+    }
+
+    /** "Got it" in the window after a dispatch message: acknowledged, with the ack earcon. Late ones are dropped. */
+    private fun acknowledge(now: MonoNanos) {
+        val (mid, _) = ackWindow?.takeIf { ackOpen(now) } ?: return
+        ackWindow = null
+        acks.acknowledged(mid)
+        host.cue(Effect.Earcon(EarconKind.ACK))
     }
 
     /** Releases the listener's engines (the service's onDestroy). */
@@ -809,9 +849,12 @@ class CaptureController(
         p.lost.forEach { emit(EventBody.Gap(it.epoch, it.fromFrame, GapCause.OVERRUN, endFrame = it.fromFrame + it.frames)) }
     }
 
-    private companion object {
+    companion object {
         /** `AudioFailed.code` when the recorder ran but its audio could not be written. */
-        const val WRITE_FAILED = -2
+        private const val WRITE_FAILED = -2
+
+        /** How long after a dispatch message is said "got it" acknowledges it (T7.17). */
+        const val ACK_WINDOW_MS = 10_000L
     }
 
     private fun encode(r: OpenRecording, part: ClosedPart) {

@@ -180,9 +180,11 @@ class SpeechScheduler(private val quietMs: Long = 2_000) {
         return SpeechAction.Say(id, q.message)
     }
 
-    /** The player finished line [id]. */
-    fun done(id: Long) {
-        if (playing?.first == id) playing = null
+    /** The player finished line [id]: the line, or null when [id] isn't the one playing. */
+    fun done(id: Long): SpeechMessage? {
+        val p = playing?.takeIf { it.first == id } ?: return null
+        playing = null
+        return p.second
     }
 
     /** Line [id] couldn't be said ([reason] from the player): it is dropped, not tried again. */
@@ -218,7 +220,20 @@ class SpeechScheduler(private val quietMs: Long = 2_000) {
             "crew_alert" -> SpeechMessage(key, args, SpeechPriority.HIGH, ttlMs = 5 * 60_000)
             "etr_reminder" -> SpeechMessage(key, args, SpeechPriority.NORMAL, ttlMs = 5 * 60_000)
             "briefing" -> SpeechMessage(key, args, SpeechPriority.LOW, ttlMs = 30 * 60_000)
+            // T7.17: said in quiet mode too (someone wrote to this scouter); an unsaid one waits in the inbox.
+            DISPATCH_MESSAGE -> SpeechMessage(
+                key, args,
+                if (args[ARG_URGENT] == "true") SpeechPriority.URGENT else SpeechPriority.HIGH,
+                ttlMs = if (args[ARG_URGENT] == "true") 15 * 60_000 else 30 * 60_000,
+                tag = args[ARG_MESSAGE_ID]?.let { "message:$it" },
+                verboseOnly = false,
+            )
             else -> SpeechMessage(key, args)
         }
+
+        /** A dispatch message (T7.17); args [ARG_MESSAGE_ID], [ARG_URGENT], `from` and `text`. */
+        const val DISPATCH_MESSAGE = "dispatch_message"
+        const val ARG_MESSAGE_ID = "message_id"
+        const val ARG_URGENT = "urgent"
     }
 }

@@ -348,8 +348,9 @@ sealed interface Effect {
 /**
  * The keyword set the listener runs. The reducer asks for IDLE, RECORDING, CLOSING or NONE; the review
  * coordinator (T4.4) puts REVIEW over IDLE while a review dialog runs, and REVIEW_TTS while its read-back plays.
+ * ACK goes over IDLE for the 10 s after the phone said a dispatch message (Rscribe T7.17).
  */
-enum class KeywordSetName { IDLE, RECORDING, CLOSING, REVIEW, REVIEW_TTS, NONE }
+enum class KeywordSetName { IDLE, RECORDING, CLOSING, REVIEW, REVIEW_TTS, ACK, NONE }
 enum class SensingMode { OFF, IDLE, RECORDING, PAUSED }
 enum class NotifyKind { STARTING, LISTENING, RECORDING, PAUSED, STOPPING, COMPACT }
 enum class EarconKind {

@@ -376,7 +376,8 @@ class ReviewCoordinator(
             KeywordRole.REPEAT -> CommandRole.REPEAT
             KeywordRole.LATER -> CommandRole.LATER
             KeywordRole.DETAILS -> CommandRole.DETAILS
-            KeywordRole.START, KeywordRole.END, KeywordRole.CONTINUE, KeywordRole.URGENT_HINT, KeywordRole.PAUSE -> null
+            KeywordRole.START, KeywordRole.END, KeywordRole.CONTINUE, KeywordRole.URGENT_HINT, KeywordRole.PAUSE,
+            KeywordRole.ACK -> null
         }
 
         /** The earcons of 04 §1.2 the dialog's sounds map to. */

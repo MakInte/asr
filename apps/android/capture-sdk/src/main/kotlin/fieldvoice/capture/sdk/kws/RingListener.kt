@@ -137,5 +137,6 @@ val KeywordSetName.setName: String
         KeywordSetName.CLOSING -> PilotKeywordSets.CLOSING.name
         KeywordSetName.REVIEW -> PilotKeywordSets.REVIEW.name
         KeywordSetName.REVIEW_TTS -> PilotKeywordSets.REVIEW_PLAYBACK
+        KeywordSetName.ACK -> PilotKeywordSets.ACK.name
         KeywordSetName.NONE -> error("NONE is not a keyword set")
     }

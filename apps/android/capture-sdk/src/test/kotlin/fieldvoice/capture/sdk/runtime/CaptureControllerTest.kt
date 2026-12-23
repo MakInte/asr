@@ -1,6 +1,13 @@
 package fieldvoice.capture.sdk.runtime
 
+import fieldvoice.capture.sdk.kws.KeywordListener
 import fieldvoice.capture.sdk.speech.BusyReason
+import fieldvoice.capture.sdk.state.KeywordSetName
+import fieldvoice.core.audio.PcmRing
+import fieldvoice.core.model.FramePos
+import fieldvoice.wakeword.api.Detection
+import fieldvoice.wakeword.api.ListenEvent
+import fieldvoice.wakeword.api.PilotKeywordSets
 import fieldvoice.capture.sdk.speech.SpeechMessage
 import fieldvoice.capture.sdk.speech.SpeechScheduler
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -159,7 +166,7 @@ class CaptureControllerTest {
     private fun controller(
         capture: AudioCapture, fixtureForSignals: FixtureAudioCapture, params: CaptureParams = CaptureParams(),
         index: SessionIndex = SessionIndex.None, uploads: UploadScheduler = UploadScheduler.None,
-        speech: SpeechScheduler? = null,
+        speech: SpeechScheduler? = null, listener: KeywordListener? = null, acks: DispatchAcks = DispatchAcks.None,
     ): CaptureController {
         cap = capture
         var drained = 0
@@ -176,7 +183,7 @@ class CaptureControllerTest {
             flacBackend = { JvmFlacEncoder() }, zoneId = { "America/Chicago" },
             onSealed = { id, r -> sealed[id] = r },
             index = index, uploads = uploads,
-            speech = speech, speechOut = speechLog,
+            speech = speech, speechOut = speechLog, listener = listener, acks = acks,
         )
     }
 
@@ -652,6 +659,101 @@ class CaptureControllerTest {
         c.speechFailed(2, "focus_denied")
         assertEquals("dropped:crew_alert:failed:focus_denied", speechCalls.last())
         assertTrue(c.speechBusy().isEmpty())
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    /** Hears what each test queues on its next pump, and notes the set it was asked to listen with. */
+    private class ScriptedListener : KeywordListener {
+        override val engineId = "scripted"; override val modelId = "scripted"
+        val sets = mutableListOf<KeywordSetName>()
+        val next = ArrayDeque<ListenEvent>()
+        override fun pump(ring: PcmRing, set: KeywordSetName): List<ListenEvent> {
+            if (sets.lastOrNull() != set) sets += set
+            return next.toList().also { next.clear() }
+        }
+        override fun close() {}
+    }
+
+    private class AckLog : DispatchAcks {
+        val calls = mutableListOf<String>()
+        override fun spoken(messageId: String) { calls += "spoken:$messageId" }
+        override fun acknowledged(messageId: String) { calls += "acked:$messageId" }
+    }
+
+    private fun heard(kw: fieldvoice.wakeword.api.Keyword) =
+        ListenEvent.Keyword(Detection(kw, null, "scripted", "scripted", 0, FramePos(0), FramePos(1)))
+
+    private fun dispatch(id: String, urgent: Boolean = false) = SpeechScheduler.forWatcher(
+        SpeechScheduler.DISPATCH_MESSAGE,
+        mapOf(SpeechScheduler.ARG_MESSAGE_ID to id, SpeechScheduler.ARG_URGENT to urgent.toString(), "from" to "Dana", "text" to "Check Elm"),
+    )
+
+    @Test fun `got it in the 10 s after a dispatch message is said acknowledges it (T7_17)`() {
+        fixture = FixtureAudioCapture(clock, TestAudio.sine(30_000, hz = 300.0), emptyList())
+        val listener = ScriptedListener()
+        val acks = AckLog()
+        val c = controller(fixture, fixture, speech = SpeechScheduler(), listener = listener, acks = acks)
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(3_000)
+        c.offerSpeech(dispatch("msg_1"))
+        c.play(200)
+        assertEquals("say:dispatch_message#1", speechCalls.last())
+        assertEquals(KeywordSetName.IDLE, c.listeningSet, "no window while it plays")
+        c.speechDone(1)
+        assertEquals(listOf("spoken:msg_1"), acks.calls)
+        assertEquals(KeywordSetName.ACK, c.listeningSet)
+        c.play(400)
+        assertEquals(KeywordSetName.ACK, listener.sets.last())
+        listener.next += heard(PilotKeywordSets.COPY_THAT)
+        c.play(200)
+        assertEquals(listOf("spoken:msg_1", "acked:msg_1"), acks.calls)
+        assertEquals(Effect.Earcon(EarconKind.ACK), host.cues.last())
+        assertEquals(KeywordSetName.IDLE, c.listeningSet, "one ack closes the window")
+        assertIs<CaptureState.Idle>(c.state, "the reducer never saw it")
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `an ack after the window, or after a line that isn't a message, does nothing`() {
+        fixture = FixtureAudioCapture(clock, TestAudio.sine(40_000, hz = 300.0), emptyList())
+        val listener = ScriptedListener()
+        val acks = AckLog()
+        val c = controller(fixture, fixture, speech = SpeechScheduler(), listener = listener, acks = acks)
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(3_000)
+        c.offerSpeech(SpeechScheduler.forWatcher("crew_alert", mapOf("line" to "road blocked")))
+        c.play(200)
+        c.speechDone(1)
+        assertEquals(KeywordSetName.IDLE, c.listeningSet)
+        c.play(2_200)
+        c.offerSpeech(dispatch("msg_2", urgent = true))
+        c.play(200)
+        assertEquals("say:dispatch_message#2", speechCalls.last())
+        c.speechDone(2)
+        c.play((CaptureController.ACK_WINDOW_MS + 200).toInt())
+        assertEquals(KeywordSetName.IDLE, c.listeningSet, "the window closed")
+        listener.next += heard(PilotKeywordSets.GOT_IT)
+        c.play(200)
+        assertEquals(listOf("spoken:msg_2"), acks.calls)
+        c.stopShift(Trigger.APP_BUTTON)
+    }
+
+    @Test fun `a wake phrase in the window still starts a report`() {
+        fixture = FixtureAudioCapture(clock, TestAudio.sine(30_000, hz = 300.0), emptyList())
+        val listener = ScriptedListener()
+        val acks = AckLog()
+        val c = controller(fixture, fixture, speech = SpeechScheduler(), listener = listener, acks = acks)
+        c.startShift(Trigger.APP_BUTTON)
+        c.play(3_000)
+        c.offerSpeech(dispatch("msg_3"))
+        c.play(200)
+        c.speechDone(1)
+        c.play(200)
+        listener.next += heard(PilotKeywordSets.START)
+        c.play(400)
+        assertIs<CaptureState.Recording>(c.state)
+        assertEquals(KeywordSetName.RECORDING, c.listeningSet)
+        assertEquals(listOf("spoken:msg_3"), acks.calls)
+        c.stopRecording(Trigger.APP_BUTTON)
         c.stopShift(Trigger.APP_BUTTON)
     }
 
