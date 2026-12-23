@@ -34,7 +34,9 @@ x-api: &api
     FV_DPOP_NONCE_SECRET: ${FV_DPOP_NONCE_SECRET:?}
     FV_ATTESTATION_APPS: ${FV_ATTESTATION_APPS:?}
     FV_ATTESTATION_ALLOW_SOFTWARE: "false"
-    FV_ATTESTATION_STATUS_FILE: ${FV_ATTESTATION_STATUS_FILE:-}
+    # Google's attestation revocation list as `birdseye attestation import` installs it (Rscribe T8.12); until
+    # the first import, revocation checking is off and each enrolment's verdict says so.
+    FV_ATTESTATION_STATUS_FILE: ${FV_ATTESTATION_STATUS_FILE:-/etc/birdseye/attestation-status.json}
     FV_RECEIPT_KEY_SECRET: ${FV_RECEIPT_KEY_SECRET:?}
     FV_CONTENT_KEY_SECRET: ${FV_CONTENT_KEY_SECRET:?}
     FV_KC_ADMIN_URL: http://idp:8080/auth
