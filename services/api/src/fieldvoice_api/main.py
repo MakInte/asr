@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import (accuracy_api, assets, audit_api, breakglass, config, crewalerts, dataimport, devices, drill, events, feed,
                evidence, exports, faults, fleet, giskeys, guides, kpis, layers, licence, materialuse, messages,
-               mutualaid, ogc, operations, patrol, photos, reports, reportview, retention, roster, scouterstate, sessions, setup, signoffs,
+               mutualaid, ogc, operations, patrol, photos, recommend, reports, reportview, retention, roster, scouterstate, sessions, setup, signoffs,
                stormpdf, summaries, support, telemetry, tiles, triage, verification, webkeys, me)
 from .guests import GuestAccounts
 from .guests import from_settings as guest_accounts
@@ -133,7 +133,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
                    accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid, triage, patrol,
                    reportview, kpis, materialuse, fleet, layers, tiles, summaries, exports,
                    stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention, drill, licence, webkeys, me,
-                   verification, scouterstate, roster, feed, messages):
+                   verification, scouterstate, roster, feed, messages, recommend):
         app.include_router(module.router, prefix=API_PREFIX)
     return app
 

@@ -1,0 +1,157 @@
+[
+ {
+  "approximate": false,
+  "crews": [],
+  "display_name": "Ana",
+  "distance_m": 4023,
+  "eta_s": 360,
+  "open_orders": 0,
+  "position": {
+   "lat": 45.0,
+   "lon": -100.01
+  },
+  "position_source": "live",
+  "qualified": true,
+  "reasons": [
+   "6 min drive (2.5 mi)",
+   "qualified: Line patrol",
+   "on shift 2 h of 12 h"
+  ],
+  "score": 6.0,
+  "score_parts": {
+   "drive": 6.0
+  },
+  "shift_left_s": 36000,
+  "stale": false,
+  "state": "available",
+  "user_id": "u-ana",
+  "work_functions": [
+   "line"
+  ]
+ },
+ {
+  "approximate": false,
+  "crews": [],
+  "display_name": "Dee",
+  "distance_m": 3000,
+  "eta_s": 240,
+  "open_orders": 1,
+  "position": {
+   "lat": 45.0,
+   "lon": -100.01
+  },
+  "position_source": "live",
+  "qualified": true,
+  "reasons": [
+   "4 min drive (1.9 mi)",
+   "finishing a report",
+   "qualified: Line patrol",
+   "1 open work order"
+  ],
+  "score": 19.0,
+  "score_parts": {
+   "drive": 4.0,
+   "load": 10,
+   "state": 5
+  },
+  "shift_left_s": null,
+  "stale": false,
+  "state": "reporting",
+  "user_id": "u-dee",
+  "work_functions": [
+   "line"
+  ]
+ },
+ {
+  "approximate": true,
+  "crews": [],
+  "display_name": "Ben",
+  "distance_m": 6920,
+  "eta_s": 600,
+  "open_orders": 0,
+  "position": {
+   "lat": 45.0,
+   "lon": -100.01
+  },
+  "position_source": "live",
+  "qualified": false,
+  "reasons": [
+   "about 10 min drive (4.3 mi)",
+   "not qualified for wire down"
+  ],
+  "score": 30.0,
+  "score_parts": {
+   "drive": 10.0,
+   "skill": 20
+  },
+  "shift_left_s": null,
+  "stale": false,
+  "state": "available",
+  "user_id": "u-ben",
+  "work_functions": [
+   "patrol"
+  ]
+ },
+ {
+  "approximate": false,
+  "crews": [],
+  "display_name": "Cy",
+  "distance_m": 2000,
+  "eta_s": 180,
+  "open_orders": 0,
+  "position": {
+   "lat": 45.0,
+   "lon": -100.01
+  },
+  "position_source": "live",
+  "qualified": true,
+  "reasons": [
+   "3 min drive (1.2 mi)",
+   "busy on a job",
+   "qualified: Line patrol",
+   "on shift 11 h of 12 h",
+   "shift nearly over"
+  ],
+  "score": 48.0,
+  "score_parts": {
+   "drive": 3.0,
+   "shift": 15,
+   "state": 30
+  },
+  "shift_left_s": 1800,
+  "stale": false,
+  "state": "on_job",
+  "user_id": "u-cy",
+  "work_functions": [
+   "line"
+  ]
+ },
+ {
+  "approximate": null,
+  "crews": [],
+  "display_name": "Eli",
+  "distance_m": null,
+  "eta_s": null,
+  "open_orders": 0,
+  "position": null,
+  "position_source": "none",
+  "qualified": true,
+  "reasons": [
+   "place unknown",
+   "qualified: Line patrol",
+   "phone not heard from lately"
+  ],
+  "score": 75,
+  "score_parts": {
+   "drive": 60,
+   "stale": 15
+  },
+  "shift_left_s": null,
+  "stale": true,
+  "state": "available",
+  "user_id": "u-eli",
+  "work_functions": [
+   "line"
+  ]
+ }
+]

@@ -1,0 +1,189 @@
+{
+ "now": "2026-12-23T18:00:00+00:00",
+ "limit": 10,
+ "shift_length_h": 12,
+ "fault": {
+  "id": "flt_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "hazard_type": "wire_down",
+  "severity": "critical",
+  "lon": -100.0,
+  "lat": 45.0
+ },
+ "scouters": [
+  {
+   "user_id": "u-ana",
+   "display_name": "Ana",
+   "state": "available",
+   "crews": [],
+   "work_functions": [
+    "line"
+   ],
+   "position": {
+    "lon": -100.01,
+    "lat": 45.0
+   },
+   "position_source": "live",
+   "last_fix_at": "2026-12-23T17:59:00+00:00",
+   "stale": false
+  },
+  {
+   "user_id": "u-ben",
+   "display_name": "Ben",
+   "state": "available",
+   "crews": [],
+   "work_functions": [
+    "patrol"
+   ],
+   "position": {
+    "lon": -100.01,
+    "lat": 45.0
+   },
+   "position_source": "live",
+   "last_fix_at": "2026-12-23T17:59:00+00:00",
+   "stale": false
+  },
+  {
+   "user_id": "u-cy",
+   "display_name": "Cy",
+   "state": "on_job",
+   "crews": [],
+   "work_functions": [
+    "line"
+   ],
+   "position": {
+    "lon": -100.01,
+    "lat": 45.0
+   },
+   "position_source": "live",
+   "last_fix_at": "2026-12-23T17:59:00+00:00",
+   "stale": false
+  },
+  {
+   "user_id": "u-dee",
+   "display_name": "Dee",
+   "state": "reporting",
+   "crews": [],
+   "work_functions": [
+    "line"
+   ],
+   "position": {
+    "lon": -100.01,
+    "lat": 45.0
+   },
+   "position_source": "live",
+   "last_fix_at": "2026-12-23T17:59:00+00:00",
+   "stale": false
+  },
+  {
+   "user_id": "u-eli",
+   "display_name": "Eli",
+   "state": "available",
+   "crews": [],
+   "work_functions": [
+    "line"
+   ],
+   "position": null,
+   "position_source": "none",
+   "last_fix_at": null,
+   "stale": true
+  },
+  {
+   "user_id": "u-fay",
+   "display_name": "Fay",
+   "state": "off_shift",
+   "crews": [],
+   "work_functions": [
+    "line"
+   ],
+   "position": {
+    "lon": -100.01,
+    "lat": 45.0
+   },
+   "position_source": "live",
+   "last_fix_at": "2026-12-23T17:59:00+00:00",
+   "stale": false
+  },
+  {
+   "user_id": "u-gus",
+   "display_name": "Gus",
+   "state": "en_route",
+   "crews": [],
+   "work_functions": [
+    "line"
+   ],
+   "position": {
+    "lon": -100.01,
+    "lat": 45.0
+   },
+   "position_source": "live",
+   "last_fix_at": "2026-12-23T17:59:00+00:00",
+   "stale": false
+  },
+  {
+   "user_id": "u-hal",
+   "display_name": "Hal",
+   "state": "unavailable",
+   "crews": [],
+   "work_functions": [
+    "line"
+   ],
+   "position": {
+    "lon": -100.01,
+    "lat": 45.0
+   },
+   "position_source": "live",
+   "last_fix_at": "2026-12-23T17:59:00+00:00",
+   "stale": false
+  }
+ ],
+ "legs": {
+  "u-ana": {
+   "seconds": 360,
+   "meters": 4023,
+   "approximate": false
+  },
+  "u-ben": {
+   "seconds": 600,
+   "meters": 6920,
+   "approximate": true
+  },
+  "u-cy": {
+   "seconds": 180,
+   "meters": 2000,
+   "approximate": false
+  },
+  "u-dee": {
+   "seconds": 240,
+   "meters": 3000,
+   "approximate": false
+  },
+  "u-fay": {
+   "seconds": 60,
+   "meters": 500,
+   "approximate": false
+  },
+  "u-gus": {
+   "seconds": 60,
+   "meters": 500,
+   "approximate": false
+  }
+ },
+ "skills": {
+  "line": [
+   "wire_down",
+   "pole_down"
+  ],
+  "patrol": []
+ },
+ "function_names": {
+  "line": "Line patrol",
+  "patrol": "Patrol"
+ },
+ "loads": {
+  "u-dee": 1
+ },
+ "shift_starts": {
+  "u-ana": "2026-12-23T16:00:00+00:00",
+  "u-cy": "2026-12-23T06:30:00+00:00"
+ }
+}
