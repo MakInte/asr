@@ -185,6 +185,13 @@ class FetchResultWorkerTest {
         assertTrue(infos(sealed).isEmpty(), "a Session not uploaded yet has nothing to fetch")
     }
 
+    @Test fun `a transcript waiting for its check fetches like a result, T7_6`() {
+        val waiting = phone.uploaded()
+        events.changed("transcript_ready", high = true)
+        awaitTrue("a fetch for the waiting Session") { infos(waiting).isNotEmpty() }
+        assertEquals(listOf("transcript_ready"), changes)
+    }
+
     @Test fun `requests are expedited only without a delay, and polls back off to 15 minutes`() {
         assertTrue(ResultFetchScheduler.request("s", expedited = true).workSpec.expedited)
         assertFalse(ResultFetchScheduler.request("s", delayMs = 1, expedited = true).workSpec.expedited)

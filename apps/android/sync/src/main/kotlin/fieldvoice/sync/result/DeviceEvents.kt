@@ -20,7 +20,8 @@ interface DeviceEventSink {
 
 /**
  * What the phone does with the stream: results are fetched (expedited when the server says a review waits)
- * for a fresh stream, a reset, and `session_result` or `report`; every kind goes to [changes] for screens
+ * for a fresh stream, a reset, and `session_result`, `report` or `transcript_ready` (whose fetch stores the
+ * transcript to check, T7.6); every kind goes to [changes] for screens
  * that list faults, alerts or orders ([RESYNC] for "anything"). Nothing here can start capture (10 §0 item 2).
  */
 class ResultEventSink(
@@ -33,7 +34,8 @@ class ResultEventSink(
     }
 
     override fun changed(type: String, high: Boolean) {
-        if (type == "session_result" || type == "report") results()?.syncAll(expedited = high, includeReviewing = true)
+        // transcript_ready (Rscribe T7.6): a transcript waits for its scouter's check; the fetch stores it.
+        if (type == "session_result" || type == "report" || type == "transcript_ready") results()?.syncAll(expedited = high, includeReviewing = true)
         changes(type)
     }
 
