@@ -180,6 +180,9 @@ async def file_flag(conn, p: Principal, *, hazard_type: str, severity: str, lon:
                        {"hazard_type": hazard_type, "report_id": report_id}, request_id)
     flag = await load(conn, row["id"])
     await feed.fault_filed(conn, p.org_id, row["id"])   # T7.14
+    from .recommend import enqueue as suggest   # T7.19: who could take it (recommend imports this module)
+
+    await suggest(conn, p.org_id, row["id"], severity)
     await emit_both(conn, p.org_id, "hazard_flag")  # every map refetches (plan 0.4); last write
     return flag
 

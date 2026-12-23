@@ -316,3 +316,22 @@ def test_notify_suggestions_name_who_is_near_with_a_draft(stub_client, client, o
     assert author.client.post(f"/api/v1/reports/{rpt['id']}/notify-suggestions",
                               headers=author.read).status_code == 403
 
+
+def test_a_safety_fault_gets_a_suggestion_in_the_feed(client, org_r, scene, superuser, pg, store):
+    disp = Caller(client, org="R", roles=("dispatcher",))
+    f = flag(disp, scene["lon"], scene["lat"])
+    jobs = superuser.execute("SELECT count(*) FROM jobs.procrastinate_jobs WHERE task_name = 'fv:recommend' "
+                             "AND args->>'flag_id' = %s", (f["id"],)).fetchone()[0]
+    assert jobs == 1
+    low = flag(disp, scene["lon"], scene["lat"], hazard="leaning_pole", severity="medium")
+    assert superuser.execute("SELECT count(*) FROM jobs.procrastinate_jobs WHERE task_name = 'fv:recommend' "
+                             "AND args->>'flag_id' = %s", (low["id"],)).fetchone()[0] == 0
+    run_job(pg, store, make_settings(pg), f["id"], org_r["id"])
+    items = disp.client.get("/api/v1/feed", headers=disp.read, params={"types": "dispatch_suggested"}).json()["items"]
+    item = next(i for i in items if i["refs"]["flag_id"] == f["id"])
+    assert item["headline"].startswith("3 scouters could take this wire down: ")
+    assert item["severity"] == "critical" and item["links"]["recommendation"].startswith("/api/v1/recommendations/rec_")
+    assert len(item["body"]["candidates"]) == 3 and item["body"]["notify_recommendation_id"] is None
+    # Nothing was sent.
+    assert superuser.execute("SELECT count(*) FROM app.dispatch_message WHERE ref_flag_id = %s",
+                             (f["id"],)).fetchone()[0] == 0
