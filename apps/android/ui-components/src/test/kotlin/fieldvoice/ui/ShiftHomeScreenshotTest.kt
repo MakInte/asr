@@ -7,6 +7,7 @@ import fieldvoice.ui.components.NavCard
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -42,6 +43,7 @@ class ShiftHomeScreenshotTest {
     @get:Rule val compose = createComposeRule()
 
     private var stopped = 0
+    private var photos = 0
     private var highContrastSet: Boolean? = null
 
     @Before fun fixedClock() {
@@ -65,6 +67,7 @@ class ShiftHomeScreenshotTest {
                     highContrast = contrast == FieldVoiceContrast.HIGH,
                     onHighContrast = { highContrastSet = it },
                     onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = { stopped++ },
+                    onPhoto = { photos++ },
                     urgentSessions = setOf(HomeFixtures.SESSIONS.first().id),
                     // The app's way to its reports, under "Navigate".
                     afterActions = {
@@ -120,6 +123,17 @@ class ShiftHomeScreenshotTest {
         assertEquals("Started by the app", ShiftHomeText.howItWent(odd, HomeFixtures.LABELS))
     }
 
+    @Test fun `a photo can be taken while recording, and only then (T7_7)`() {
+        show(ShiftUiState(UiPhase.RECORDING, shiftId = "sh1", sessionId = "s9", recordingSinceElapsedMs = 0L))
+        compose.onNodeWithTag(ShiftHomeTags.PHOTO).assertTextEquals("Take a photo").performClick()
+        assertEquals(1, photos)
+    }
+
+    @Test fun `no photo button while only listening`() {
+        show(ShiftUiState(UiPhase.LISTENING, shiftId = "sh1"))
+        compose.onNodeWithTag(ShiftHomeTags.PHOTO).assertDoesNotExist()
+    }
+
     @Test fun `stop shift asks first, and keep listening keeps it on`() {
         show(ShiftUiState(UiPhase.RECORDING, shiftId = "sh1", sessionId = "s9", recordingSinceElapsedMs = 0L))
         compose.onNodeWithTag(ShiftHomeTags.STOP_SHIFT).performScrollTo().performClick()
@@ -163,6 +177,7 @@ object HomeFixtures {
         sessionsTitle = "Waiting to send", noSessions = "Nothing waiting. Your reports are under Reports.",
         pause = "Pause 15 min", resume = "Resume",
         hazard = "Hazard", markUrgent = "Mark urgent", urgent = "Urgent. Sending while you record.",
+        photo = "Take a photo",
         wifiOnly = "Upload on Wi-Fi only (urgent reports always send)",
         startedBy = mapOf("app_button" to "You pressed Record", "wake_word" to "Wake word"),
         startedOther = "Started by the app",

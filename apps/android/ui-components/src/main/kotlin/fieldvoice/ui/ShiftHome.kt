@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.LocationOff
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NotificationsOff
 import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
@@ -95,6 +96,8 @@ data class ShiftHomeLabels(
     val markUrgent: String = "",
     val urgent: String = "",
     val wifiOnly: String = "",
+    /** Rscribe T7.7: take a photo for the report being recorded. Empty hides it. */
+    val photo: String = "",
     /**
      * A recording's row in words: how it started (keyed by `SessionSummary.trigger`, [startedOther] for
      * any other) and how it ended (keyed by `endReason`; none shown for an unknown one), its length from
@@ -172,6 +175,8 @@ fun ShiftHome(
     onPause: () -> Unit = {},
     onResume: () -> Unit = {},
     onHazard: () -> Unit = {},
+    /** Rscribe T7.7: the camera, for a photo that goes with the report being recorded. */
+    onPhoto: () -> Unit = {},
     wifiOnly: Boolean = false,
     onWifiOnly: (Boolean) -> Unit = {},
     /** T4.5: review revisions the server's changes stopped; the worker picks a side. Hidden without labels. */
@@ -195,7 +200,7 @@ fun ShiftHome(
         verticalArrangement = Arrangement.spacedBy(FieldSpacing.section),
     ) {
         Header(state, labels)
-        ShiftCard(state, preflight, labels, elapsedRealtimeMs, onGrantPermissions, onStartShift, onRecord, onStopRecording, askStop, onPause, onResume, onHazard)
+        ShiftCard(state, preflight, labels, elapsedRealtimeMs, onGrantPermissions, onStartShift, onRecord, onStopRecording, askStop, onPause, onResume, onHazard, onPhoto)
         Warnings(state, preflight, labels, onGrantPermissions)
         if (conflictLabels != null && conflicts.isNotEmpty()) {
             Section {
@@ -305,6 +310,7 @@ private fun ShiftCard(
     onPause: () -> Unit,
     onResume: () -> Unit,
     onHazard: () -> Unit,
+    onPhoto: () -> Unit,
 ) {
     val cs = MaterialTheme.colorScheme
     FieldCard(verticalSpacing = FieldSpacing.lg) {
@@ -362,6 +368,13 @@ private fun ShiftCard(
                     if (!state.urgent && labels.markUrgent.isNotEmpty()) {
                         ActionButton(labels.markUrgent, Icons.Outlined.PriorityHigh, onHazard, attentionColors, big = true)
                     }
+                }
+                // T7.7: recording goes on while the camera is open; the photo carries its own time and place.
+                if (labels.photo.isNotEmpty()) {
+                    ActionButton(
+                        labels.photo, Icons.Outlined.PhotoCamera, onPhoto, tonalColors(), big = false,
+                        modifier = Modifier.testTag(ShiftHomeTags.PHOTO),
+                    )
                 }
                 if (state.urgent && labels.urgent.isNotEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
@@ -454,6 +467,7 @@ object ShiftHomeTags {
     const val STOP_SHIFT = "home_stop_shift"
     const val STOP_SHIFT_CONFIRM = "home_stop_shift_confirm"
     const val STOP_RECORDING = "home_stop_recording"
+    const val PHOTO = "home_photo"
 }
 
 @Composable
