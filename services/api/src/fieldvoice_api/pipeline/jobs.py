@@ -45,7 +45,9 @@ log = logging.getLogger(__name__)
 
 REPORT_TYPE = "utility.field_report@1.0.0"
 LABELS = {"hazard": "Hazard", "asset_type": "Asset type", "asset_id": "Asset", "circuit": "Circuit",
-          "energized": "Energized", "customers_out": "Customers out", "materials": "Material"}
+          "energized": "Energized", "customers_out": "Customers out", "materials": "Material",
+          "road_access": "Road", "crew_type_needed": "Crew needed", "equipment_needed": "Equipment",
+          "notes_for_others": "Note for the crew"}
 
 
 class StageFailed(Exception):
@@ -455,6 +457,19 @@ def build_bundle(session: dict, transcript: dict, ex: Extraction, flags: list[ve
             continue
         display = hazard.name if key == "hazard" and hazard else str(fields[key])
         slots.append(_slot(key, LABELS[key], display, key in flagged, ex.evidence.get(key), transcript))
+    # The wider fields a scouter should see before confirming (T7.27): what the crew is told and sent.
+    if fields.get("road_access") not in (None, "unknown"):
+        slots.append(_slot("road_access", LABELS["road_access"], fields["road_access"], False,
+                           ex.evidence.get("road_access"), transcript))
+    if fields.get("crew_type_needed") not in (None, "unknown"):
+        slots.append(_slot("crew_type_needed", LABELS["crew_type_needed"], fields["crew_type_needed"], False,
+                           None, transcript))
+    if fields.get("equipment_needed"):
+        slots.append(_slot("equipment_needed", LABELS["equipment_needed"], ", ".join(fields["equipment_needed"]),
+                           False, None, transcript))
+    if fields.get("notes_for_others"):
+        slots.append(_slot("notes_for_others", LABELS["notes_for_others"], fields["notes_for_others"], False, None,
+                           transcript))
     for i, m in enumerate(fields.get("materials") or []):
         qty = f"{m['quantity']:g} " if "quantity" in m else ""
         slots.append(_slot(f"materials/{i}", LABELS["materials"], f"{qty}{m['name']}".strip(), "materials" in flagged,

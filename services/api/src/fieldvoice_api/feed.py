@@ -108,7 +108,7 @@ async def _name(conn, user_id: UUID | str | None) -> str:
 
 REPORTS_SQL = """
 SELECT r.id, r.session_id, r.user_id, r.severity, r.urgent, r.placeholder, r.report_type,
-       r.body ->> 'title' AS title, r.body ->> 'dispatcher_headline' AS dispatcher_headline,
+       r.body ->> 'title' AS title, r.body #>> '{fields,dispatcher_headline}' AS dispatcher_headline,
        ST_X(r.geom::geometry) AS lon, ST_Y(r.geom::geometry) AS lat, u.display_name,
        (SELECT f.id FROM app.hazard_flag f WHERE f.report_id = r.id ORDER BY f.created_at LIMIT 1) AS flag_id
 FROM app.report r LEFT JOIN app.app_user u ON u.id = r.user_id
