@@ -98,9 +98,13 @@ TILE_LAYERS: dict[str, Layer] = {
                                        "parent_id": "string"},
                     """SELECT a.id, a.asset_type, a.name, a.source, a.parent_id, a.geom FROM app.asset a
                        WHERE a.retired_at IS NULL AND a.geom IS NOT NULL AND {box:a.geom}"""),
+    # `created_at` (when it was filed, UTC) lets the console's timeline brush filter faults (FUR §7.1, T7.24).
     "faults": Layer("fault.read", 0, {"id": "string", "status": "string", "severity": "string",
-                                      "hazard_type": "string", "storm_event_id": "string", "asset_id": "string"},
-                    f"""SELECT f.id, f.status, f.severity, f.hazard_type, f.storm_event_id, f.asset_id, f.geom
+                                      "hazard_type": "string", "storm_event_id": "string", "asset_id": "string",
+                                      "created_at": "string"},
+                    f"""SELECT f.id, f.status, f.severity, f.hazard_type, f.storm_event_id, f.asset_id,
+                               to_char(f.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at,
+                               f.geom
                         FROM app.hazard_flag f
                         WHERE f.status IN ({', '.join(repr(s) for s in OPEN)}, 'remediated') AND {{box:f.geom}}"""),
     "critical_loads": Layer("critical_load.read", 6, {"id": "string", "category": "string", "name": "string",

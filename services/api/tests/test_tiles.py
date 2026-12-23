@@ -178,6 +178,14 @@ def test_faults_alerts_and_weather_tiles(client, org_w, superuser, tag):
     client.delete(f"/api/v1/weather-layers/{wx['id']}", headers=sup.read)
     assert wx["id"] not in [f["layer_id"] for f in decode(get(client, sup, "weather", 4).content).get("weather", [])]
 
+    # A fault carries when it was filed, for the console's timeline brush (T7.36).
+    fault = client.post("/api/v1/hazard-flags", headers={**sup.read, "Idempotency-Key": str(uuid.uuid4())},
+                        json={"hazard_type": "wire_down", "severity": "high", "confirm_new": True,
+                              "point": {"type": "Point", "coordinates": [LON, LAT]}})
+    assert fault.status_code == 201, fault.text
+    feature = next(f for f in decode(get(client, sup, "faults", 13).content)["faults"] if f["id"] == fault.json()["id"])
+    assert feature["created_at"] == fault.json()["created_at"].replace("+00:00", "Z")[:19] + "Z"
+
     # Tiles on the edges of the world (the margin crosses ±180° and the poles' cut-off) still render.
     for z, x, y in ((5, 0, 0), (5, 31, 31), (3, 0, 7)):
         assert client.get(f"/api/v1/tiles/faults/{z}/{x}/{y}.mvt", headers=sup.read).status_code == 200
