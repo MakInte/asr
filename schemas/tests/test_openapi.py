@@ -76,6 +76,7 @@ EXPECTED = {
     ("get", "/sessions/{sid}/photos"): "listSessionPhotos",
     ("get", "/sessions/{sid}/transcript"): "getSessionTranscript",
     ("post", "/sessions/{sid}/submit"): "submitSession",
+    ("put", "/devices/{id}/state"): "putScouterState",
     ("put", "/sessions/{sid}/transcript-correction"): "putTranscriptCorrection",
     ("get", "/sessions/{sid}/transcript-correction"): "getTranscriptCorrection",
     ("get", "/accuracy/reports"): "listAccuracyReports",

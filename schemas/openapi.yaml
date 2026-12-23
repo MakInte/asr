@@ -742,6 +742,50 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
 
+  /devices/{id}/state:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    put:
+      operationId: putScouterState
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: The scouter's current state, from their phone (heartbeat)
+      description: |
+        Rscribe T7.11. The phone sends its scouter's state on every change and every minute during a shift
+        (T7.12): `off_shift`, `available`, `reporting` (giving a report), `verifying`, `en_route`, `on_job`, `unavailable`.
+        Only the device's own user, on an enrolled, unrevoked device. Idempotent by `at`: a report with the
+        same `at` as the last one stored answers as that one did; an older one changes nothing (both 200,
+        `applied: false`). `at` more than 5 minutes in the future is 422 `at_in_future`. At most 30 a minute
+        per scouter (429 `rate_limited`).
+
+        `position` is stored only when the org's `live_positions` setting is on (D1). Otherwise it is
+        dropped unread, and the state's position is the location of the scouter's latest report
+        (`position_source: last_report`), or none.
+
+        The server also moves a scouter's state itself: a transcript waiting for their check makes an
+        `available` scouter `verifying` until it is checked or its wait runs out; moving their crew's work
+        order to `in_progress` makes them `on_job`, and `complete` or `cancelled` makes them `available`
+        again. A scouter on shift with no report for 5 minutes reads as `stale` on the roster (T7.13).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScouterStateReport' }
+      responses:
+        '200':
+          description: The scouter's state as stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScouterState' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /reports/{rid}/confirmations:
     parameters:
       - $ref: '#/components/parameters/Rid'
@@ -5755,6 +5799,53 @@ components:
         x: { type: string }
         y: { type: string }
 
+    ScouterStateName:
+      enum: [off_shift, available, reporting, verifying, en_route, on_job, unavailable]
+      description: |
+        Rscribe T7.11. `reporting`: the scouter is giving a report (a Session is open on the phone). `verifying`: a transcript waits for the scouter's check. `en_route`: driving to a work
+        order or a dispatch. `on_job`: working one. `unavailable`: on shift but not to be dispatched (a break).
+
+    ScouterStateReport:
+      type: object
+      required: [state, at]
+      additionalProperties: false
+      properties:
+        state: { $ref: '#/components/schemas/ScouterStateName' }
+        at: { type: string, format: date-time, description: When the phone's state changed or was last checked }
+        reason: { type: string, maxLength: 200 }
+        position:
+          type: object
+          description: The latest coarse fix; dropped unless the org's `live_positions` is on (D1)
+          required: [lat, lon]
+          additionalProperties: false
+          properties:
+            lat: { type: number, minimum: -90, maximum: 90 }
+            lon: { type: number, minimum: -180, maximum: 180 }
+            acc_m: { type: number, minimum: 0 }
+            fix_at: { type: string, format: date-time }
+        battery: { type: integer, minimum: 0, maximum: 100 }
+        shift_id: { type: string, minLength: 1, maxLength: 64 }
+        session_id: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }
+        work_order_id: { type: string, pattern: '^wo_[0-9a-f]{32}$' }
+
+    ScouterState:
+      type: object
+      required: [state, since, applied, position_source]
+      properties:
+        state: { $ref: '#/components/schemas/ScouterStateName' }
+        since: { type: string, format: date-time }
+        applied: { type: boolean, description: false when the report was a replay or older than the stored one }
+        position_source: { enum: [live, last_report, none] }
+        position:
+          type: [object, 'null']
+          properties:
+            lat: { type: number }
+            lon: { type: number }
+        last_fix_at: { type: [string, 'null'], format: date-time }
+        battery: { type: [integer, 'null'] }
+        session_id: { type: [string, 'null'] }
+        work_order_id: { type: [string, 'null'] }
+
     PushTokenRequest:
       type: object
       required: [fcm_token]
@@ -5807,12 +5898,13 @@ components:
         t: { enum: [sync, ready, reset, end] }
         type:
           enum: [session_result, report, hazard_flag, crew_alert, work_order, guide, break_glass,
-                 transcript_ready, transcript_verified]
+                 transcript_ready, transcript_verified, scouter_state]
           description: |
             `break_glass` comes on the dashboard stream only (Rscribe T7.35 B4): fetch `listBreakGlass`.
             `transcript_ready` on the device stream only (T7.5): a transcript waits for its scouter's check
             (fetch `getSessionTranscript` for the sessions waiting). `transcript_verified` on the dashboard
-            stream only: a scouter checked one.
+            stream only: a scouter checked one. `scouter_state` on the dashboard stream only (T7.11): a
+            scouter's state changed (at most one per scouter per 10 s; fetch the roster).
         high: { const: true }
         reason:
           enum: [token_expired, device_revoked, web_key_revoked]
