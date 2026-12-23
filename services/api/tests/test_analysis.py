@@ -191,3 +191,35 @@ def test_the_density_tile_layer(scene, client):
     assert r.status_code == 200 and len(r.content) > 0
     assert client.get(f"/api/v1/tiles/fault_density/12/{x}/{y}.mvt", headers=w.read).status_code == 403
     assert client.get(f"/api/v1/tiles/fault_density/4/{x >> 8}/{y >> 8}.mvt", headers=d.read).content == b""
+
+
+# ---- the timeline (T7.24) ------------------------------------------------------------------------------
+
+
+def test_the_timeline_counts_by_type_and_severity_with_no_gaps(scene, client):
+    d = scene["disp"]
+    r = get(d, "timeline")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    conforms(body, "FaultTimeline")
+    assert body["bucket"] == "1h" and body["bucket_s"] == 3600 and body["filters"]["days"] == 30
+    n = body["total"]
+    assert n >= 20 and sum(b["total"] for b in body["buckets"]) == n
+    assert body["types"] == ["tree_on_line", "wire_down"]
+    assert sum(sum(b["by_type"].values()) for b in body["buckets"]) == n
+    assert sum(b["by_severity"].get("medium", 0) for b in body["buckets"]) == n
+    assert 30 * 24 <= len(body["buckets"]) <= 30 * 24 + 1
+    starts = [datetime.fromisoformat(b["from"]) for b in body["buckets"]]
+    assert all(b - a == timedelta(hours=1) for a, b in zip(starts, starts[1:])) and starts[0].minute == 0
+    assert body["buckets"][-1]["total"] + body["buckets"][-2]["total"] == n     # all filed just now
+
+    since = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    r = get(d, "timeline", bucket="15m", **{"from": since}).json()
+    assert 4 <= len(r["buckets"]) <= 6 and r["total"] == n and r["filters"]["days"] is None
+    assert get(d, "timeline", bucket="1d", hazard="tree_on_line").json()["total"] == 1
+    empty = get(d, "timeline", storm="stm_" + "0" * 32).json()
+    assert empty["total"] == 0 and empty["buckets"] == []
+    r = get(d, "timeline", bucket="15m")
+    assert r.status_code == 422 and r.json()["code"] == "too_many_buckets"
+    assert get(d, "timeline", bucket="5m").status_code == 400
+    assert get(scene["worker"], "timeline").status_code == 403
