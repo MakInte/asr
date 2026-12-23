@@ -17,7 +17,7 @@ A stream:
   * sends `event: reset` when it can't replay (the id is older than the kept events, or newer than the head
     after a restore): the client does a full fetch;
   * sends a comment line every `events_heartbeat_s` (30 s) so proxies and phones keep the connection;
-  * ends with `event: end` when the caller's token expires or their device is revoked: the client
+  * ends with `event: end` when the caller's token expires or their device or web key is revoked: the client
     reconnects with a fresh token and its `Last-Event-ID`.
 """
 
@@ -186,7 +186,7 @@ class Stream:
 
     async def page(self, after: int) -> tuple[list[dict], int, bool]:
         """(this caller's events after `after`, up to the head read in the same snapshot; the head; whether the
-        caller's device is still enrolled). A device stream of a DPoP caller follows that key's device."""
+        caller's device or web key is still live). A device stream of a DPoP caller follows that key's device."""
         async with self.db.as_principal(self.p, self.request.state.request_id) as conn:
             head = await (await conn.execute("SELECT seq FROM app.event_head")).fetchone()
             head = head["seq"] if head else 0
@@ -196,6 +196,11 @@ class Stream:
                     """SELECT id FROM app.device WHERE user_id = %s AND revoked_at IS NULL
                        AND (%s::text IS NULL OR jkt = %s)""", (self.p.user_id, self.p.jkt, self.p.jkt))).fetchall()]
                 if self.p.jkt is not None and not devices:
+                    return [], head, False
+            if self.p.web_key_id is not None:   # a console's stream ends when its browser key is revoked (T7.35)
+                live = await (await conn.execute("SELECT revoked_at IS NULL AS live FROM app.web_key WHERE id = %s",
+                                                 (self.p.web_key_id,))).fetchone()
+                if live is None or not live["live"]:
                     return [], head, False
             rows = await (await conn.execute(
                 """SELECT seq, type, high FROM app.event
@@ -223,7 +228,8 @@ class Stream:
         while not self.hub.closed:
             rows, head, enrolled = await self.page(cursor)
             if not enrolled:
-                yield frame({"t": "end", "reason": "device_revoked"}, event="end")
+                reason = "web_key_revoked" if self.p.web_key_id is not None else "device_revoked"
+                yield frame({"t": "end", "reason": reason}, event="end")
                 return
             for r in rows:
                 yield frame({"t": "sync", "type": r["type"], **({"high": True} if r["high"] else {})}, seq=r["seq"])
