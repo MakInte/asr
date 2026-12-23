@@ -17,6 +17,7 @@ import fieldvoice.sync.api.GuestAccount
 import fieldvoice.sync.auth.AppAuthBrowser
 import fieldvoice.sync.auth.AuthState
 import fieldvoice.sync.auth.BrowserResult
+import fieldvoice.sync.auth.PasskeySupport
 import fieldvoice.sync.auth.SignInFlow
 import fieldvoice.sync.auth.TokenSlot
 import fieldvoice.sync.connect.CurrentConnection
@@ -90,6 +91,10 @@ class SignInActivity : ComponentActivity() {
                         onSetUp = { flow?.let { f -> run { f.passkeySetup() } } },
                         onNotNow = {
                             subject()?.let(passkeys::declined)
+                            finish()
+                        },
+                        onKeepPassword = {
+                            subject()?.let(passkeys::unavailable)
                             finish()
                         },
                     )
@@ -207,7 +212,9 @@ class SignInActivity : ComponentActivity() {
     /** Runs one blocking flow call off the main thread, then acts on the step it returns. */
     /** [offering]: the call belongs to the fingerprint offer, so its errors show there. */
     private fun run(offering: Boolean = ui.value is SignInUi.OfferPasskey, call: () -> SignInFlow.Step) {
-        ui.value = if (offering) SignInUi.OfferPasskey(working = true) else SignInUi.Working
+        ui.value = if (offering) {
+            (ui.value as? SignInUi.OfferPasskey)?.copy(working = true, error = null) ?: SignInUi.OfferPasskey(working = true)
+        } else SignInUi.Working
         lifecycleScope.launch {
             val step = withContext(Dispatchers.IO) { call() }
             when (step) {
@@ -224,22 +231,26 @@ class SignInActivity : ComponentActivity() {
                     val wasGuest = guest.account != null
                     guest.account = null
                     // Then offer fingerprint sign-in (T6.8), once per person until they choose; not to a
-                    // storm guest, whose account ends within days.
-                    if (!wasGuest && passkeys.shouldOffer(step.subject)) {
+                    // storm guest, whose account ends within days, nor where the phone has nowhere to keep a
+                    // passkey (T8.8: the password is the sign-in, a passkey only an extra).
+                    if (!wasGuest && passkeys.shouldOffer(step.subject) && PasskeySupport.maybe(this@SignInActivity)) {
                         ui.value = SignInUi.OfferPasskey()
                     } else {
                         ui.value = SignInUi.Done
                         finish()
                     }
                 }
-                is SignInFlow.Step.PasskeyDone -> {
-                    // A browser closed half-way is asked again at the next sign-in.
-                    if (step.registered) subject()?.let(passkeys::setUp)
+                is SignInFlow.Step.PasskeyDone -> if (step.registered) {
+                    subject()?.let(passkeys::setUp)
                     ui.value = SignInUi.Done
                     finish()
+                } else {
+                    // Cancelled, or the phone had nowhere to keep it (T8.8): say so, and let the person try
+                    // again or keep the password. Leaving the screen asks again at the next sign-in.
+                    ui.value = SignInUi.OfferPasskey(didNotKeep = true)
                 }
                 is SignInFlow.Step.Failed -> ui.value = when {
-                    offering -> SignInUi.OfferPasskey(error = step.message)
+                    offering -> SignInUi.OfferPasskey(error = step.message, didNotKeep = (ui.value as? SignInUi.OfferPasskey)?.didNotKeep == true)
                     guest.account != null -> SignInUi.GuestReady(error = step.message)
                     else -> SignInUi.Failed(step.message, step.canRetry)
                 }

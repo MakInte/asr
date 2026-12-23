@@ -49,7 +49,8 @@ sealed interface SignInUi {
     data class Failed(val message: String, val canRetry: Boolean) : SignInUi
 
     /** Signed in; offering fingerprint sign-in (T6.8). [working]: the browser is open; [error]: the last try failed. */
-    data class OfferPasskey(val working: Boolean = false, val error: String? = null) : SignInUi
+    /** [didNotKeep]: the last setup came back without a passkey (cancelled, or the phone couldn't keep one). */
+    data class OfferPasskey(val working: Boolean = false, val error: String? = null, val didNotKeep: Boolean = false) : SignInUi
 
     /** A visiting worker's code form (T6.35). [error]: why the last try was refused. */
     data class GuestCode(val working: Boolean = false, val error: GuestEnrolment.Reason? = null) : SignInUi
@@ -142,20 +143,30 @@ fun SignInScreen(
  * opens once more on the session it just made; Keycloak's page and Android's passkey sheet do the rest.
  */
 @Composable
-fun PasskeyOfferScreen(state: SignInUi.OfferPasskey, onSetUp: () -> Unit, onNotNow: () -> Unit, modifier: Modifier = Modifier) {
+fun PasskeyOfferScreen(
+    state: SignInUi.OfferPasskey,
+    onSetUp: () -> Unit,
+    onNotNow: () -> Unit,
+    modifier: Modifier = Modifier,
+    onKeepPassword: () -> Unit = onNotNow,
+) {
     val button = Modifier.fillMaxWidth().heightIn(min = 56.dp)
     SetupPage(
         step = stringResource(R.string.passkey_step),
-        title = stringResource(R.string.passkey_title),
-        explainer = stringResource(R.string.passkey_explainer),
+        title = stringResource(if (state.didNotKeep) R.string.passkey_not_kept_title else R.string.passkey_title),
+        explainer = stringResource(if (state.didNotKeep) R.string.passkey_not_kept_text else R.string.passkey_explainer),
         modifier = modifier,
         actions = {
             Button(onClick = onSetUp, enabled = !state.working, modifier = button) {
                 Icon(Icons.Outlined.Fingerprint, null, Modifier.size(20.dp))
                 Spacer(Modifier.width(FieldSpacing.sm))
-                Text(stringResource(R.string.passkey_set_up))
+                Text(stringResource(if (state.didNotKeep) R.string.passkey_try_again else R.string.passkey_set_up))
             }
-            OutlinedButton(onClick = onNotNow, enabled = !state.working, modifier = button) { Text(stringResource(R.string.auth_not_now)) }
+            if (state.didNotKeep) {
+                OutlinedButton(onClick = onKeepPassword, enabled = !state.working, modifier = button) { Text(stringResource(R.string.passkey_keep_password)) }
+            } else {
+                OutlinedButton(onClick = onNotNow, enabled = !state.working, modifier = button) { Text(stringResource(R.string.auth_not_now)) }
+            }
         },
     ) {
         FieldCard {

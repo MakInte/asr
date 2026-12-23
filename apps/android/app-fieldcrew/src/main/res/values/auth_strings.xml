@@ -46,11 +46,16 @@
     <!-- Fingerprint sign-in (T6.8): a passkey in the company sign-in page. -->
     <string name="passkey_step">Optional</string>
     <string name="passkey_title">Use your fingerprint next time?</string>
-    <string name="passkey_explainer">When your sign-in runs out, you can sign in with your fingerprint or screen lock instead of typing your password. Your browser opens once more to set it up.</string>
+    <string name="passkey_explainer">When your sign-in runs out, you can sign in with your fingerprint or screen lock instead of typing your password. Your password still works. Your browser opens once more to set it up.</string>
     <string name="passkey_set_up">Set up fingerprint sign-in</string>
     <string name="passkey_how">Your phone keeps the passkey and asks for your fingerprint or screen lock to use it. Nothing about your fingerprint leaves the phone.</string>
     <string name="passkey_working">Setting up in the browser…</string>
-    <string name="auth_sign_in_again_passkey">Uploads and results need you to sign in again. Use your fingerprint on the sign-in page. Your recordings are kept.</string>
+    <string name="auth_sign_in_again_passkey">Uploads and results need you to sign in again. Use your fingerprint or your password on the sign-in page. Your recordings are kept.</string>
+    <!-- T8.8: the setup came back without a passkey. The password is the sign-in; a passkey is only an extra. -->
+    <string name="passkey_not_kept_title">No passkey was saved</string>
+    <string name="passkey_not_kept_text">A passkey needs a passkey manager on the phone, such as Google Password Manager (with a Google account) or Samsung Pass. If this phone has none, keep signing in with your password. Nothing changes for your recordings.</string>
+    <string name="passkey_try_again">Try again</string>
+    <string name="passkey_keep_password">Keep using my password</string>
     <!-- Home's sign-in banner. -->
     <string name="auth_prompt_title">Not signed in</string>
     <string name="auth_prompt_body">Recordings wait on this phone until you sign in.</string>
