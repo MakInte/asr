@@ -26,7 +26,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import (BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator,
                       model_validator)
 
-from . import audit
+from . import audit, events
 from .access import permit
 from .db import Principal
 from .digest import jcs
@@ -170,6 +170,7 @@ async def put_list_item(list_name: str, code: str, body: ListItem, request: Requ
             (p.org_id, list_name, code, body.name, _json(attrs), body.active, body.sort))).fetchone()
         await audit.record(conn, p.org_id, str(p.user_id), "setup.list_item_set", f"{list_name}/{code}",
                            {"name": body.name, "active": body.active}, request.state.request_id)
+        await events.emit(conn, p.org_id, "device", "catalogue")
     return row
 
 
@@ -218,6 +219,7 @@ async def put_material(code: str, body: Material, request: Request, p: Principal
                                                  body.unit_cost))
         await audit.record(conn, p.org_id, str(p.user_id), "setup.material_set", code,
                            {"active": body.active}, request.state.request_id)
+        await events.emit(conn, p.org_id, "device", "catalogue")
     return {"code": code, **body.model_dump(mode="json")}
 
 
@@ -289,6 +291,7 @@ async def upload_materials(request: Request, p: Principal = Depends(permit("setu
                 (p.org_id, list(seen)))).rowcount
         await audit.record(conn, p.org_id, str(p.user_id), "setup.materials_uploaded",
                            hashlib.sha256(data).hexdigest(), counts, request.state.request_id)
+        await events.emit(conn, p.org_id, "device", "catalogue")
     return {"counts": counts, "rejects": rejects}
 
 
@@ -349,6 +352,7 @@ async def save_template(code: str, body: TemplateIn, request: Request, p: Princi
             (p.org_id, code, body.kind, body.name, _json(doc), p.user_id, p.org_id, code))).fetchone()
         await audit.record(conn, p.org_id, str(p.user_id), "setup.template_saved", f"{code}/{row['version']}",
                            {"kind": body.kind}, request.state.request_id)
+        await events.emit(conn, p.org_id, "device", "catalogue")
     return row
 
 

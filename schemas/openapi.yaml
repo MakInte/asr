@@ -7033,7 +7033,7 @@ components:
         t: { enum: [sync, ready, reset, end, feed] }
         type:
           enum: [session_result, report, hazard_flag, crew_alert, work_order, guide, break_glass,
-                 transcript_ready, transcript_verified, scouter_state, feed, message]
+                 transcript_ready, transcript_verified, scouter_state, feed, message, catalogue]
           description: |
             `break_glass` comes on the dashboard stream only (Rscribe T7.35 B4): fetch `listBreakGlass`.
             `transcript_ready` on the device stream only (T7.5): a transcript waits for its scouter's check
@@ -7043,7 +7043,8 @@ components:
             dashboard stream only (T7.14): a feed item was added (fetch `listFeed` with `after`). `message`
             (T7.16): on the device stream, `high`, for each recipient of a dispatch message (fetch
             `listDeviceMessages` after the newest held); on the dashboard stream, a message was sent or a
-            receipt came in (fetch `listMessages`).
+            receipt came in (fetch `listMessages`). `catalogue` on the device stream only (T8.2): the org's
+            setup lists, materials or templates changed (fetch `getCatalogue` with the last ETag).
         high: { const: true }
         item:
           $ref: '#/components/schemas/FeedItem'

@@ -197,3 +197,16 @@ def test_an_org_without_lists_gets_the_hazards_extraction_uses_and_the_starting_
     own = {"code": "x", "name": "X", "attrs": {}, "sort": 0}
     kept = with_defaults({"hazard_type": [own], "damage_code": [own], "circuit": [], "asset_id_format": []})
     assert kept["hazard_type"] == [own] and kept["damage_code"] == [own]
+
+
+def test_a_setup_change_tells_the_phones_to_fetch_the_catalogue(client, admin_, superuser):
+    def head():
+        return superuser.execute("SELECT coalesce(max(seq), 0) FROM app.event").fetchone()[0]
+
+    before = head()
+    r = client.put(f"/api/v1/setup/materials/EVT{RUN}", headers=admin_.read, json={"name": "Event test", "unit": "each"})
+    assert r.status_code == 200, r.text
+    org = superuser.execute("SELECT org_id FROM app.material_item WHERE code = %s", (f"EVT{RUN}",)).fetchone()[0]
+    rows = superuser.execute("SELECT audience, type FROM app.event WHERE org_id = %s AND seq > %s ORDER BY seq",
+                             (org, before)).fetchall()
+    assert [tuple(x) for x in rows] == [("device", "catalogue")]
