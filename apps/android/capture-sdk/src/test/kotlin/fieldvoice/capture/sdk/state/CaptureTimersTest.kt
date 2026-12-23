@@ -66,6 +66,38 @@ class CaptureTimersTest {
         assertEquals(14_000, tickUntil(start) { (m.state as? CaptureState.Recording)?.phase is RecPhase.SilenceWarned })
     }
 
+    @Test fun `an open camera holds the silence clock, which starts again when it closes (T7_7)`() {
+        val start = recording()
+        now = start + 5_000 * MonoNanos.PER_MS
+        feed(CaptureEvent.CameraOpened(now))
+        tickUntil(start) { now >= start + 65_000 * MonoNanos.PER_MS }
+        assertIs<RecPhase.Active>((m.state as CaptureState.Recording).phase, "a minute framing a photo is not silence")
+        feed(CaptureEvent.CameraClosed(now))
+        val closed = now
+        assertEquals(8_000, tickUntil(closed) { (m.state as? CaptureState.Recording)?.phase is RecPhase.SilenceWarned })
+        assertEquals(28_000, tickUntil(closed) { m.state is CaptureState.Closing })
+    }
+
+    @Test fun `opening the camera takes back a silence knock`() {
+        val start = recording()
+        tickUntil(start) { (m.state as? CaptureState.Recording)?.phase is RecPhase.SilenceWarned }
+        feed(CaptureEvent.CameraOpened(now))
+        assertIs<RecPhase.Active>((m.state as CaptureState.Recording).phase)
+        assertEquals(emptyList(), effects)
+    }
+
+    @Test fun `a camera that never closes holds the silence clock for two minutes at most`() {
+        val start = recording()
+        feed(CaptureEvent.CameraOpened(start))
+        assertEquals(p.cameraHoldMaxMs, tickUntil(start) { (m.state as? CaptureState.Recording)?.phase is RecPhase.SilenceWarned })
+    }
+
+    @Test fun `the length cap applies with the camera open`() {
+        val start = recording(p.copy(maxDurationMs = 60_000))
+        feed(CaptureEvent.CameraOpened(start))
+        assertEquals(60_000, tickUntil(start) { m.state !is CaptureState.Recording })
+    }
+
     @Test fun `end phrase confirmed after 700 ms of no speech, on the next tick`() {
         val start = recording()
         now = start + 4_000 * MonoNanos.PER_MS

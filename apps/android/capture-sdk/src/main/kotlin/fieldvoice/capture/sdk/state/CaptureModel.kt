@@ -70,6 +70,11 @@ data class Env(
     val route: String = "builtin",
     val ttsBusy: Boolean = false,
     val audioErrors: Int = 0,
+    /**
+     * Rscribe T7.7: when the scouter opened the camera during a report; null when it is closed. Looking
+     * through the camera is quiet, so it holds the silence timeout (for at most `cameraHoldMaxMs`).
+     */
+    val cameraSince: MonoNanos? = null,
 ) {
     /** Environment facts first, in any state (08 §2.3). */
     fun apply(e: CaptureEvent): Env = when (e) {
@@ -95,6 +100,8 @@ data class Env(
         is CaptureEvent.RouteChanged -> copy(route = e.to)
         is CaptureEvent.RouteReady -> copy(route = e.route)
         is CaptureEvent.TtsState -> copy(ttsBusy = e.busy)
+        is CaptureEvent.CameraOpened -> copy(cameraSince = e.at)
+        is CaptureEvent.CameraClosed -> copy(cameraSince = null)
         is CaptureEvent.AudioReadError -> copy(audioErrors = audioErrors + 1)
         else -> this
     }
@@ -269,6 +276,10 @@ sealed interface CaptureEvent {
     data class ShiftHoursEnded(override val at: MonoNanos) : CaptureEvent
     data class NotificationDismissed(override val at: MonoNanos) : CaptureEvent
     data class TtsState(override val at: MonoNanos, val busy: Boolean) : CaptureEvent
+
+    // camera (Rscribe T7.7): a photo taken during a report
+    data class CameraOpened(override val at: MonoNanos) : CaptureEvent
+    data class CameraClosed(override val at: MonoNanos) : CaptureEvent
 }
 
 /** What the runner does. Executed in list order; each is idempotent. */
@@ -402,6 +413,11 @@ data class CaptureParams(
     val endRunOnMs: Long = 700,
     val silenceWarnMs: Long = 8_000,
     val silenceStopAfterWarnMs: Long = 20_000,
+    /**
+     * Rscribe T7.7: an open camera holds the silence timeout for at most this long, so a camera that never
+     * reports closing (the app died behind it) can't keep a report open; the length cap applies throughout.
+     */
+    val cameraHoldMaxMs: Long = 120_000,
     val maxDurationMs: Long = DEFAULT_MAX_DURATION_MS,
     val capWarnBeforeMs: Long = 30_000,
     val continueWindowMs: Long = 3_000,

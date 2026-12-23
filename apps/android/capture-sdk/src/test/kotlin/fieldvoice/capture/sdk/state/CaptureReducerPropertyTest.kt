@@ -123,6 +123,7 @@ class CaptureReducerPropertyTest {
                 33 -> CaptureEvent.AudioFailed(now, -3, "dead")
                 34 -> CaptureEvent.TtsState(now, rnd.nextBoolean())
                 35 -> CaptureEvent.RouteChanged(now, e.route, listOf("builtin", "bt_sco", "wired").random(rnd))
+                37 -> if (e.cameraSince == null) CaptureEvent.CameraOpened(now) else CaptureEvent.CameraClosed(now)
                 36 -> CaptureEvent.FinalizeDone(now, opened.randomOrNull(rnd) ?: ReducerFixtures.S0, rnd.nextBoolean(), null) // stray/duplicate
                 else -> CaptureEvent.Tick(now, writePos())
             }

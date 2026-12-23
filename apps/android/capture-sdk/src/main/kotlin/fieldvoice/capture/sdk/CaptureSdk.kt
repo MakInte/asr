@@ -905,6 +905,15 @@ object CaptureSdk {
     }
 
     /**
+     * Tell capture the in-app camera opened or closed (Rscribe T7.7). While it is open the report being
+     * recorded doesn't end on silence (for two minutes at most); the length cap still applies, and the
+     * location trail keeps running. Call it with false when the camera goes, whatever the outcome.
+     */
+    fun cameraOpen(open: Boolean) {
+        service?.post { it.camera(open) }
+    }
+
+    /**
      * Pause listening for [forMs] (null: until [resume]); 04 §2.5 offers 15 min, 1 h and "until I
      * resume". Says how long, and resumes by itself when the time is up. Ignored without a shift.
      */

@@ -279,6 +279,11 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
         // E3a: the earbud or headset mic went away; the runner goes on in a new epoch on the phone's mic.
         is CaptureEvent.RouteChanged -> if (e.from in EXTERNAL_MICS && e.to !in EXTERNAL_MICS)
             m.stay(Effect.Speak("earbud_lost", verboseOnly = true, privateOnly = true), Effect.Haptic(HapticPattern.TWO)) else m.stay()
+        // T7.7: framing a photo is quiet. The silence clock holds while the camera is open and starts again
+        // from when it closes; a knock already given is taken back.
+        is CaptureEvent.CameraOpened -> if (s.phase is RecPhase.SilenceWarned) m.with(s.copy(phase = RecPhase.Active)) else m.stay()
+        is CaptureEvent.CameraClosed ->
+            m.with(s.copy(lastSpeechAt = e.at, phase = if (s.phase is RecPhase.SilenceWarned) RecPhase.Active else s.phase))
         is CaptureEvent.SessionOpenFailed -> if (e.session != s.session) m.stay() else
             Transition(m, listOf(Effect.Log(EventBody.Error("session_open_failed", e.detail.take(500)))))
                 .then { finalize(it, s, EndReason.MIC_LOST, null, e.at) }
@@ -299,7 +304,8 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
             if ((now - it) / MonoNanos.PER_MS >= cfg.micLostGraceMs && !m.env.inCall)
                 return finalizeThenPause(m, s, EndReason.MIC_LOST, PauseReason.MicBlocked, now, micLost = durMs)
         }
-        val quietMs = if (m.env.speaking) 0 else (now - s.lastSpeechAt) / MonoNanos.PER_MS
+        val camera = m.env.cameraSince?.let { (now - it) / MonoNanos.PER_MS < cfg.cameraHoldMaxMs } == true
+        val quietMs = if (m.env.speaking || camera) 0 else (now - s.lastSpeechAt) / MonoNanos.PER_MS
         when (val p = s.phase) {
             is RecPhase.EndCandidate ->                                                                  // row 24
                 if (!m.env.speaking && (now - p.detectedAt) / MonoNanos.PER_MS >= cfg.endConfirmSilenceMs)

@@ -249,6 +249,9 @@ class CaptureController(
 
     fun stopRecording(source: Trigger) = dispatch(CaptureEvent.StopRecording(clock.mono(), source, capture.ring.writePos()))
 
+    /** The camera opened or closed over the app (Rscribe T7.7): while open, a report's silence clock holds. */
+    fun camera(open: Boolean) = dispatch(if (open) CaptureEvent.CameraOpened(clock.mono()) else CaptureEvent.CameraClosed(clock.mono()))
+
     fun stopShift(source: Trigger) = dispatch(CaptureEvent.StopShift(clock.mono(), source))
 
     /**
