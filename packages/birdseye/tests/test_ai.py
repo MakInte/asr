@@ -25,6 +25,9 @@ def mac(tmp_path):
     src = tmp_path / "src" / "llm" / "Qwen3-VL-30B-A3B-Instruct-Q4_K_M"
     src.mkdir(parents=True)
     (src / "Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf").write_bytes(b"GGUF synthetic weights")
+    esrc = tmp_path / "src" / "embed" / "Qwen3-Embedding-0.6B-Q8_0"
+    esrc.mkdir(parents=True)
+    (esrc / "Qwen3-Embedding-0.6B-Q8_0.gguf").write_bytes(b"GGUF synthetic embedding weights")
     tar_path, _ = build.build_models("2026.12.0", keys / "release.key", tmp_path / "src", tmp_path / "dist")
     unpacked = mf.verify_tar(tar_path, sig.load_trusted(layout.trusted), tmp_path / "unpacked").root
     layout.srv.parent.mkdir(parents=True)
@@ -38,7 +41,8 @@ def mac(tmp_path):
         calls.append(args)
         return subprocess.CompletedProcess(args, 0, "", "")
 
-    return {"layout": layout, "server": server, "run": run, "calls": calls, "gguf": models / ai.DEFAULT_GGUF}
+    return {"layout": layout, "server": server, "run": run, "calls": calls, "gguf": models / ai.DEFAULT_GGUF,
+            "egguf": models / ai.DEFAULT_EMBED_GGUF}
 
 
 def install(mac, **kw):
@@ -55,11 +59,20 @@ def test_install_runs_llama_server_under_launchd_on_loopback_only_and_points_the
     assert args[args.index("--host") + 1] == "127.0.0.1" and args[args.index("--port") + 1] == "18091"
     assert "--offline" in args and "--no-webui" in args and "0.0.0.0" not in args
     assert pl["RunAtLoad"] and pl["KeepAlive"] and pl["EnvironmentVariables"]["HF_HUB_OFFLINE"] == "1"
+    e = ai.plist_path(mac["layout"], "com.birdseye.llama-embed")
     assert mac["calls"] == [["launchctl", "bootout", "system/com.birdseye.llama-server"],
-                            ["launchctl", "bootstrap", "system", str(p)]]
+                            ["launchctl", "bootstrap", "system", str(p)],
+                            ["launchctl", "bootout", "system/com.birdseye.llama-embed"],
+                            ["launchctl", "bootstrap", "system", str(e)]]
+    eargs = plistlib.loads(e.read_bytes())["ProgramArguments"]
+    assert eargs[eargs.index("-m") + 1] == str(mac["egguf"]) and "--embedding" in eargs
+    assert eargs[eargs.index("--pooling") + 1] == "last" and eargs[eargs.index("--host") + 1] == "127.0.0.1"
+    assert eargs[eargs.index("--port") + 1] == "18095" and "--offline" in eargs
     env = mac["layout"].env()
     assert env["COMPOSE_PROFILES"] == "ai-mac" and env["FV_PIPELINE"] == "true"
     assert env["FV_LLM_URL"] == "http://host.docker.internal:18091/v1" and env["FV_LLM_MODEL"] == "qwen3-vl-30b-a3b-q4_k_m"
+    assert env["FV_EMBED_URL"] == "http://host.docker.internal:18095/v1"
+    assert env["FV_EMBED_MODEL"] == "qwen3-embedding-0.6b"
     # Every other line, secrets and comments included, is as it was.
     text = mac["layout"].env_file.read_text()
     assert "# site\n" in text and "FV_DB_APP_PASSWORD=s3cret\n" in text and text.count("COMPOSE_PROFILES") == 1
@@ -67,6 +80,24 @@ def test_install_runs_llama_server_under_launchd_on_loopback_only_and_points_the
     install(mac, port=18092)   # again: replaced, not duplicated
     assert mac["layout"].env()["FV_LLM_URL"] == "http://host.docker.internal:18092/v1"
     assert mac["layout"].env_file.read_text().count("FV_LLM_URL") == 1
+
+
+def test_without_the_embedding_model_only_the_extraction_model_is_installed(mac):
+    mac["egguf"].unlink()
+    said = []
+    ai.install(mac["layout"], server=mac["server"], run=mac["run"], system="Darwin", say=said.append)
+    assert len(mac["calls"]) == 2 and not ai.plist_path(mac["layout"], ai.EMBED_LABEL).exists()
+    assert "FV_EMBED_URL" not in mac["layout"].env() and any("no embedding model" in s for s in said)
+    assert {n for n, _, _ in ai.checks(mac["layout"], health=lambda p: (True, ""))} == {"ai-server", "ai-model"}
+
+
+def test_a_tampered_embedding_model_is_refused_and_a_shared_port_too(mac):
+    with pytest.raises(OpError, match="embedding model's too"):
+        install(mac, embed_port=ai.DEFAULT_PORT)
+    mac["egguf"].write_bytes(b"GGUF other embedding weights!!!!")
+    with pytest.raises(OpError, match="doesn't match the models manifest"):
+        install(mac)
+    assert mac["calls"] == []
 
 
 def test_install_refuses_a_model_that_doesnt_match_the_signed_manifest(mac):
@@ -111,9 +142,9 @@ def test_preflight_checks_the_native_model_answers_and_still_matches(mac):
     assert ai.checks(mac["layout"]) == []   # not installed: nothing to say
     install(mac)
     got = {n: lvl for n, lvl, _ in ai.checks(mac["layout"], health=lambda port: (True, "HTTP 200"))}
-    assert got == {"ai-server": "ok", "ai-model": "ok"}
+    assert got == {"ai-server": "ok", "ai-model": "ok", "embed-server": "ok", "embed-model": "ok"}
     down = ai.checks(mac["layout"], health=lambda port: (False, "connection refused"))
-    assert ("ai-server", "fail") in {(n, lvl) for n, lvl, _ in down}
+    assert {("ai-server", "fail"), ("embed-server", "fail")} <= {(n, lvl) for n, lvl, _ in down}
     mac["gguf"].write_bytes(b"GGUF tampered weights!")
     assert ("ai-model", "fail") in {(n, lvl) for n, lvl, _ in ai.checks(mac["layout"], health=lambda p: (True, ""))}
     # Someone opened it to the network by hand.
@@ -135,6 +166,6 @@ def test_preflight_lists_the_ai_checks(mac, monkeypatch):
 
 
 def test_the_cli_has_the_command():
-    a = cli.parser().parse_args(["ai", "install", "--port", "18093"])
-    assert (a.cmd, a.action, a.port) == ("ai", "install", 18093)
+    a = cli.parser().parse_args(["ai", "install", "--port", "18093", "--embed-port", "18094"])
+    assert (a.cmd, a.action, a.port, a.embed_port) == ("ai", "install", 18093, 18094)
     assert mf.KINDS == ("release", "models")

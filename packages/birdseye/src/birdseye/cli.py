@@ -18,8 +18,9 @@ and `rscribe` is the same command (Rscribe T7.1): paths, the env file and the bu
   birdseye licence [status]         the licence state
   birdseye licence install FILE     check a licence file and install it
   birdseye version                  the running release
-  birdseye ai install [--model GGUF] [--port N]
-                                    on a Mac: run the extraction model natively under launchd (ai.py)
+  birdseye ai install [--model GGUF] [--port N] [--embed-model GGUF] [--embed-port N]
+                                    on a Mac: run the extraction and embedding models natively under
+                                    launchd (ai.py)
   birdseye routing import FILE.osm.pbf
                                     build the road graph for drive times from an OpenStreetMap extract
                                     (routing.py); the served graph changes only once the build succeeds
@@ -75,6 +76,9 @@ def parser(prog: str = "birdseye") -> argparse.ArgumentParser:
     a.add_argument("--model", type=Path, help="the GGUF file (default: the models artefact's Qwen3-VL-30B-A3B Q4_K_M)")
     a.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
     a.add_argument("--server", type=Path, help="llama-server (default: Homebrew's)")
+    a.add_argument("--embed-model", type=Path,
+                   help="the embedding GGUF (default: the models artefact's Qwen3-Embedding-0.6B Q8_0, if there)")
+    a.add_argument("--embed-port", type=int, default=ai.DEFAULT_EMBED_PORT)
     rt = sub.add_parser("routing")
     rt.add_argument("action", choices=["import", "status"])
     rt.add_argument("file", nargs="?", type=Path, help="an .osm.pbf extract, e.g. a Geofabrik state file")
@@ -129,7 +133,8 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input, prog: str = 
             if layout.installed_version():
                 Compose(docker, layout, layout.current.resolve())("up", "-d", "--remove-orphans", interactive=True)
 
-        ai.install(layout, model=a.model, port=a.port, server=a.server, restart=restart)
+        ai.install(layout, model=a.model, port=a.port, server=a.server, restart=restart,
+                   embed_model=a.embed_model, embed_port=a.embed_port)
     elif a.cmd == "routing":
         if a.action == "import":
             if not a.file:

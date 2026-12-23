@@ -11,7 +11,10 @@ profile: the speech and extraction worker without the `ai` container.
   that to the Mac's loopback); nothing on the network can, and Caddy has no route to it;
 * checks the GGUF file against the models artefact's signed manifest first, when one is there;
 * (re)loads it with launchctl and sets COMPOSE_PROFILES=ai-mac, FV_PIPELINE, FV_LLM_URL and FV_LLM_MODEL in
-  birdseye.env, then restarts the running release so the worker picks them up.
+  birdseye.env, then restarts the running release so the worker picks them up;
+* when the models artefact has the embedding model (embed/…, Rscribe T7.25), does the same for a second
+  llama-server with --embedding (com.birdseye.llama-embed, its own port) and sets FV_EMBED_URL and
+  FV_EMBED_MODEL. Without it reports get no vectors: linking and search fall back to their rules alone.
 
 The models artefact (`birdseye-release models`) is unpacked into /srv/birdseye, which puts its manifest.json
 and manifest.json.sig there and the weights under /srv/birdseye/models (its file names are `models/llm/…`):
@@ -41,11 +44,15 @@ LABEL = "com.birdseye.llama-server"
 DEFAULT_PORT = 18091
 DEFAULT_GGUF = "llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf"   # under /srv/birdseye/models
 DEFAULT_ALIAS = "qwen3-vl-30b-a3b-q4_k_m"
+EMBED_LABEL = "com.birdseye.llama-embed"
+DEFAULT_EMBED_PORT = 18095
+DEFAULT_EMBED_GGUF = "embed/Qwen3-Embedding-0.6B-Q8_0/Qwen3-Embedding-0.6B-Q8_0.gguf"
+DEFAULT_EMBED_ALIAS = "qwen3-embedding-0.6b"
 HOMEBREW = (Path("/opt/homebrew/bin/llama-server"), Path("/usr/local/bin/llama-server"))
 
 
-def plist_path(layout: Layout) -> Path:
-    return layout.root / "Library" / "LaunchDaemons" / f"{LABEL}.plist"
+def plist_path(layout: Layout, label: str = LABEL) -> Path:
+    return layout.root / "Library" / "LaunchDaemons" / f"{label}.plist"
 
 
 def log_dir(layout: Layout) -> Path:
@@ -58,16 +65,24 @@ def server_args(server: Path, gguf: Path, alias: str, port: int) -> list[str]:
             "--host", "127.0.0.1", "--port", str(port), "--no-webui", "--offline"]
 
 
-def plist(layout: Layout, server: Path, gguf: Path, alias: str, port: int) -> bytes:
+def embed_args(server: Path, gguf: Path, alias: str, port: int) -> list[str]:
+    """The same flags as the `embed` container, on loopback."""
+    return [str(server), "-m", str(gguf), "--alias", alias, "--embedding", "--pooling", "last", "-c", "8192",
+            "-ub", "8192", "-ngl", "99", "--host", "127.0.0.1", "--port", str(port), "--no-webui", "--offline"]
+
+
+def plist(layout: Layout, server: Path, gguf: Path, alias: str, port: int, *, label: str = LABEL,
+          args: list[str] | None = None) -> bytes:
     logs = log_dir(layout)
+    log = logs / ("llama-server.log" if label == LABEL else "llama-embed.log")
     return plistlib.dumps({
-        "Label": LABEL,
-        "ProgramArguments": server_args(server, gguf, alias, port),
+        "Label": label,
+        "ProgramArguments": args or server_args(server, gguf, alias, port),
         "RunAtLoad": True,
         "KeepAlive": True,
         "EnvironmentVariables": {"DO_NOT_TRACK": "1", "HF_HUB_OFFLINE": "1"},
-        "StandardOutPath": str(logs / "llama-server.log"),
-        "StandardErrorPath": str(logs / "llama-server.log"),
+        "StandardOutPath": str(log),
+        "StandardErrorPath": str(log),
     })
 
 
@@ -129,12 +144,16 @@ def set_env(layout: Layout, values: dict[str, str]) -> None:
 
 def install(layout: Layout, *, model: Path | None = None, port: int = DEFAULT_PORT, server: Path | None = None,
             alias: str = DEFAULT_ALIAS, run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
-            restart: Callable[[], None] | None = None, system: str | None = None, say=print) -> Path:
+            restart: Callable[[], None] | None = None, system: str | None = None, say=print,
+            embed_model: Path | None = None, embed_port: int = DEFAULT_EMBED_PORT) -> Path:
     if (system or platform.system()) != "Darwin":
         raise OpError("`birdseye ai install` is for a Mac; on Linux the model runs in the `ai` container "
                       "(COMPOSE_PROFILES=ai)")
-    if not 1024 <= port <= 65535:
-        raise OpError(f"port {port}: use one from 1024 to 65535")
+    for n in (port, embed_port):
+        if not 1024 <= n <= 65535:
+            raise OpError(f"port {n}: use one from 1024 to 65535")
+    if port == embed_port:
+        raise OpError(f"port {port} is the embedding model's too: give --embed-port another")
     gguf = model or layout.srv / "models" / DEFAULT_GGUF
     if not gguf.is_file():
         raise OpError(f"no model at {gguf}: copy the models artefact to {layout.srv / 'models'}")
@@ -143,18 +162,40 @@ def install(layout: Layout, *, model: Path | None = None, port: int = DEFAULT_PO
     if level == "fail":
         raise OpError(detail)
     say(f"{level}: {detail}")
-    p = plist_path(layout)
-    p.parent.mkdir(parents=True, exist_ok=True)
+    egguf = embed_model or layout.srv / "models" / DEFAULT_EMBED_GGUF
+    if embed_model is not None and not egguf.is_file():
+        raise OpError(f"no embedding model at {egguf}")
+    if egguf.is_file():
+        level, detail = manifest_check(layout, egguf)
+        if level == "fail":
+            raise OpError(detail)
+        say(f"{level}: {detail}")
     log_dir(layout).mkdir(parents=True, exist_ok=True)
-    p.write_bytes(plist(layout, exe, gguf, alias, port))
-    p.chmod(0o644)
-    run(["launchctl", "bootout", f"system/{LABEL}"], check=False, capture_output=True)
-    run(["launchctl", "bootstrap", "system", str(p)], check=True, capture_output=True)
-    set_env(layout, {"COMPOSE_PROFILES": "ai-mac", "FV_PIPELINE": "true",
-                     "FV_LLM_URL": f"http://host.docker.internal:{port}/v1", "FV_LLM_MODEL": alias})
+    p = _load(layout, LABEL, plist(layout, exe, gguf, alias, port), run)
+    env = {"COMPOSE_PROFILES": "ai-mac", "FV_PIPELINE": "true",
+           "FV_LLM_URL": f"http://host.docker.internal:{port}/v1", "FV_LLM_MODEL": alias}
+    if egguf.is_file():
+        args = embed_args(exe, egguf, DEFAULT_EMBED_ALIAS, embed_port)
+        e = _load(layout, EMBED_LABEL, plist(layout, exe, egguf, DEFAULT_EMBED_ALIAS, embed_port,
+                                             label=EMBED_LABEL, args=args), run)
+        env |= {"FV_EMBED_URL": f"http://host.docker.internal:{embed_port}/v1", "FV_EMBED_MODEL": DEFAULT_EMBED_ALIAS}
+        say(f"the embedding model runs under launchd ({e}), on 127.0.0.1:{embed_port}")
+    else:
+        say(f"warn: no embedding model at {egguf}: reports get no vectors (linking uses its rules alone)")
+    set_env(layout, env)
     say(f"llama-server runs under launchd ({p}), on 127.0.0.1:{port}; birdseye.env uses it (profile ai-mac)")
     if restart is not None:
         restart()
+    return p
+
+
+def _load(layout: Layout, label: str, body: bytes, run: Callable[..., subprocess.CompletedProcess]) -> Path:
+    p = plist_path(layout, label)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(body)
+    p.chmod(0o644)
+    run(["launchctl", "bootout", f"system/{label}"], check=False, capture_output=True)
+    run(["launchctl", "bootstrap", "system", str(p)], check=True, capture_output=True)
     return p
 
 
@@ -186,6 +227,19 @@ def checks(layout: Layout, health: Callable[[int], tuple[bool, str]] | None = No
         out.append(("ai-model", "fail", f"no model at {gguf}"))
     else:
         out.append(("ai-model", *manifest_check(layout, gguf)))
+    e = plist_path(layout, EMBED_LABEL)
+    if e.is_file():
+        eargs = plistlib.loads(e.read_bytes())["ProgramArguments"]
+        eport, egguf = int(eargs[eargs.index("--port") + 1]), Path(eargs[eargs.index("-m") + 1])
+        ok, why = health(eport)
+        out.append(("embed-server", "ok" if ok else "fail",
+                    f"the embedding model answers on 127.0.0.1:{eport}" if ok else
+                    f"the embedding model doesn't answer on 127.0.0.1:{eport} ({why}): `sudo launchctl kickstart "
+                    f"-k system/{EMBED_LABEL}`, log in {log_dir(layout)}"))
+        if eargs[eargs.index("--host") + 1] != "127.0.0.1":
+            out.append(("embed-server", "fail", f"{e} listens beyond 127.0.0.1: run `birdseye ai install` again"))
+        out.append(("embed-model", *manifest_check(layout, egguf)) if egguf.is_file()
+                   else ("embed-model", "fail", f"no embedding model at {egguf}"))
     env = read_env(layout.env_file)
     if "ai-mac" not in env.get("COMPOSE_PROFILES", "").split(","):
         out.append(("ai-profile", "warn", "COMPOSE_PROFILES lacks ai-mac: reports are extracted by the rules alone"))
