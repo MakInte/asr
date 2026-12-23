@@ -396,6 +396,13 @@ services:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus:/prometheus
+    # Started after its targets: a first scrape of a name whose container doesn't exist yet is forwarded by
+    # Docker to the site's DNS (egress lab b957cb saw `ops-exporter`). Restarts can still do it.
+    depends_on:
+      ops-exporter: { condition: service_started }
+      otel: { condition: service_started }
+      alertmanager: { condition: service_started }
+      loki: { condition: service_started }
     restart: unless-stopped
 
   alertmanager:
