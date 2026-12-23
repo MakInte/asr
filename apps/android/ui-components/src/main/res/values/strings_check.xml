@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rscribe T7.6: the "Check transcript" screen, before the report is made. -->
+<resources>
+    <string name="check_title">Check transcript</string>
+    <string name="check_hint">Tap a word to change it. Words marked ⚠ may be wrong.</string>
+    <plurals name="check_low_words">
+        <item quantity="one">%1$d word to check</item>
+        <item quantity="other">%1$d words to check</item>
+    </plurals>
+    <string name="check_due">If you don\'t check it, the report is made from these words at %1$s.</string>
+    <string name="check_after_report">The report was made already because it was urgent. Your check makes it again from the corrected words.</string>
+    <string name="check_waiting_title">Waiting for the server\'s transcript</string>
+    <string name="check_waiting_body">You can check it here when it arrives. Until then this is the phone\'s draft.</string>
+    <string name="check_waiting_none">The recording is on its way to the server.</string>
+    <string name="check_driving_title">Park to check the transcript</string>
+    <string name="check_driving_body">The words are hidden while the vehicle moves. Say \"yes confirm\" when asked, or check it here once you\'ve stopped.</string>
+    <string name="check_photos">Photos</string>
+    <string name="check_photos_hint">Photos you keep are sent with the report.</string>
+    <string name="check_photo">%1$s photo, taken %2$s</string>
+    <string name="check_photo_refused">Not accepted by the server</string>
+    <string name="check_keep">Keep</string>
+    <string name="check_removed">Removed</string>
+    <string name="check_submit">Send checked transcript</string>
+    <string name="check_undo_all">Undo all changes</string>
+    <string name="check_edit_title">Change \"%1$s\"</string>
+    <string name="check_edit_hint">Leave it empty to remove the word.</string>
+    <string name="check_edit_heard">Use what was heard</string>
+    <string name="check_word_unsure">%1$s, may be wrong</string>
+    <string name="check_word_changed">%1$s, changed from %2$s</string>
+    <string name="check_word_removed">%1$s, removed</string>
+    <string name="check_sending_title">Sending your check</string>
+    <string name="check_sending_body">It goes as soon as the phone has a signal. You can close this screen.</string>
+    <string name="check_sent_title">Check sent</string>
+    <string name="check_sent_body">The report is made from your words and shows in Reports.</string>
+    <string name="check_expired_title">Too late to check here</string>
+    <string name="check_expired_body">The report was made from the words as heard. Correct it in review.</string>
+    <string name="check_failed_title">The server didn\'t accept the check</string>
+    <string name="check_failed_body">Correct the report in review instead.</string>
+</resources>
