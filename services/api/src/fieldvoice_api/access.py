@@ -116,6 +116,7 @@ PERMISSIONS: dict[str, Rule] = {
     # Rscribe (T7.35): granted now so the console can show them; the routes come with their tickets.
     "feed.read": Rule(CONSOLE),                          # T7.14 live feed
     "feed.audio": Rule(MANAGERS),                        # T7.14: a feed item's audio (dispatch who may play it)
+    "analysis.read": Rule(CONSOLE),                      # T7.23 hotspots, density (the report analysis page)
     "roster.read": Rule(DISPATCH),                       # T7.13 roster and stats
     "recommend.read": Rule(DISPATCH),                    # T7.19 who should go, what to tell whom
     "message.send": Rule(frozenset({"dispatcher", "supervisor"})),  # T7.16 TTS messages to scouters
