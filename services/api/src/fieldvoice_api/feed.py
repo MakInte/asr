@@ -7,6 +7,8 @@ in `seq` order and a stream resumes after an item as after any event. The produc
 * `report_submitted`: a report stored (report_store: the pipeline's or a stub's result, an urgent placeholder);
 * `transcript_verified`: a scouter checked a transcript (verification.py);
 * `photo_added`: a photo stored (photos.py);
+* `photo_captioned`: the vision model captioned a photo (captions.py, T7.28): the caption is the headline,
+  marked machine-made in the body; always `info`, whatever the caption says;
 * `fault_filed`, `fault_changed`: a fault filed (faults.file_flag, the urgent fast path included), moved
   through its states, classified from a voice report, assigned with a work order;
 * `scouter_state`: a scouter's change of state, throttled with its dashboard event (scouterstate.py): one item
@@ -50,8 +52,8 @@ from .problems import ApiError, not_found
 
 router = APIRouter(tags=["dispatch"])
 
-FeedType = Literal["report_submitted", "transcript_verified", "photo_added", "fault_filed", "fault_changed",
-                   "scouter_state", "message_sent", "message_delivered", "message_spoken", "message_acknowledged",
+FeedType = Literal["report_submitted", "transcript_verified", "photo_added", "photo_captioned", "fault_filed",
+                   "fault_changed", "scouter_state", "message_sent", "message_delivered", "message_spoken", "message_acknowledged",
                    "link_suggested", "weather_alert", "break_glass", "dispatch_suggested"]
 TYPES: tuple[str, ...] = FeedType.__args__  # type: ignore[attr-defined]
 Severity = Literal["info", "low", "medium", "high", "critical"]
@@ -150,6 +152,16 @@ async def photo_added(conn, org_id: UUID | str, photo: dict[str, Any], user_id: 
               point=(photo.get("lon"), photo.get("lat")),
               refs={"photo_id": photo["id"], "flag_id": photo.get("flag_id"), "session_id": photo.get("session_id")},
               body={"kind": photo.get("kind"), "layer": photo.get("layer")})
+
+
+async def photo_captioned(conn, org_id: UUID | str, photo: dict[str, Any], caption: dict[str, Any]) -> None:
+    """`photo`: captions.PHOTO_SQL's row; `caption`: captions.view. Severity stays `info`: a caption never
+    rates anything (T7.28)."""
+    await add(conn, org_id, "photo_captioned", f"Photo (machine caption): {caption['text']}", severity="info",
+              user_id=photo.get("uploaded_by"), point=(photo.get("lon"), photo.get("lat")),
+              refs={"photo_id": photo["id"], "flag_id": photo.get("flag_id"), "session_id": photo.get("session_id")},
+              body={"caption": caption["text"], "equipment": caption["equipment"], "damage": caption["damage"],
+                    "machine_made": True, "model": caption["model"]})
 
 
 FLAG_SQL = """

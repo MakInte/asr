@@ -84,6 +84,8 @@ SETTINGS: dict[str, Setting] = {
                                      "the same for a wire down, a blocked road or flooding"),
     "guest_access_hours": Setting("int", 72, 1, 720, "down", "how long a storm guest account lasts at most"),
     "mfa_required": Setting("bool", True, tighten="on", doc="local accounts need a second factor"),
+    # Rscribe T7.28: the vision model captions each photo (machine-made, searchable, never changes severity).
+    "photo_captions": Setting("bool", False, doc="the AI model writes a short caption and tags for each photo"),
 }
 
 

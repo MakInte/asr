@@ -97,6 +97,7 @@ class Resources:
     unwrapper: Any = None
     embedder: Any = None
     citer: Any = None
+    captioner: Any = None
 
 
 _resources: Resources | None = None
@@ -116,7 +117,7 @@ def resources() -> Resources:
 def make_app(database_url: str, **pool) -> procrastinate.App:
     from . import dataimport  # noqa: F401  # registers its tasks on `tasks`
     from .pipeline import jobs  # noqa: F401
-    from . import accuracy_api, anchoring, breakglass, embed, fastpath, linking, mutualaid, protocols, recommend, retention, scouterstate  # noqa: F401
+    from . import accuracy_api, anchoring, breakglass, captions, embed, fastpath, linking, mutualaid, protocols, recommend, retention, scouterstate  # noqa: F401
 
     app = procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=database_url, **pool))
     app.add_tasks_from(tasks, namespace="fv")
@@ -147,10 +148,11 @@ def parse_classes(arg: str | None) -> dict[str, int]:
     return out
 
 
-def pipeline_resources(settings, classes: dict[str, int]) -> tuple[Any, Any, Any, Any, Any]:
+def pipeline_resources(settings, classes: dict[str, int]) -> tuple[Any, Any, Any, Any, Any, Any]:
     """The speech engine (loaded only by a worker that runs `stt`), the extractor, the unwrap service, the
-    embedding model (a worker that runs `extract`, T7.25) and the model that quotes procedures (T7.26)."""
-    stt = extractor = unwrapper = embedder = citer = None
+    embedding model (a worker that runs `extract`, T7.25), the model that quotes procedures (T7.26) and the
+    one that captions photos (T7.28: the same vision model)."""
+    stt = extractor = unwrapper = embedder = citer = captioner = None
     if settings.pipeline and "stt" in classes:
         from .pipeline.stt import SherpaEngine
 
@@ -174,7 +176,11 @@ def pipeline_resources(settings, classes: dict[str, int]) -> tuple[Any, Any, Any
         from .protocols import LlmCiter
 
         citer = LlmCiter(settings.llm_url, settings.llm_model, settings.llm_timeout_s)
-    return stt, extractor, unwrapper, embedder, citer
+    if settings.llm_url and "extract" in classes:
+        from .captions import LlmCaptioner
+
+        captioner = LlmCaptioner(settings.llm_url, settings.llm_model, settings.llm_timeout_s)
+    return stt, extractor, unwrapper, embedder, citer, captioner
 
 
 def main(argv: list[str] | None = None) -> int:
