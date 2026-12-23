@@ -10,6 +10,7 @@ import psycopg
 import pytest
 import yaml
 from jsonschema import Draft202012Validator
+from referencing import Registry, Resource
 
 from fastapi.testclient import TestClient
 
@@ -26,9 +27,17 @@ from .test_contract import spec_operations
 SPEC = yaml.safe_load((SCHEMAS / "openapi.yaml").read_text())
 
 
+# openapi.yaml points at the review bundle schema beside it (`./review-bundle.schema.json#/$defs/point`).
+SPEC_BASE = "file:///schemas/openapi.yaml"
+SPEC_REFS = Registry().with_resource(
+    "file:///schemas/review-bundle.schema.json",
+    Resource.from_contents(json.loads((SCHEMAS / "review-bundle.schema.json").read_text())))
+
+
 def conforms(body, component: str) -> None:
     """Response bodies match their openapi.yaml component schema."""
-    Draft202012Validator({"$ref": f"#/components/schemas/{component}", "components": SPEC["components"]}).validate(body)
+    Draft202012Validator({"$id": SPEC_BASE, "$ref": f"#/components/schemas/{component}",
+                          "components": SPEC["components"]}, registry=SPEC_REFS).validate(body)
 
 
 def err(r) -> tuple[int, str]:

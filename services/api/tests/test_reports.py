@@ -13,6 +13,7 @@ from fieldvoice_api.settings import Settings
 from fieldvoice_api.stub import FixtureCatalog
 
 from .conftest import SCHEMAS, URGENT_LIMIT, Caller, digest, mint, open_body, ulid
+from .test_api import conforms as api_conforms
 from .test_api import open_session
 
 FIXTURE_DIR = SCHEMAS / "fixtures" / "review-bundle"
@@ -58,7 +59,7 @@ def revise(c: Caller, rid: str, version: int, *ops: dict, key: str | None = None
 
 
 def conforms(body, component: str) -> None:
-    Draft202012Validator({"$ref": f"#/components/schemas/{component}", "components": SPEC["components"]}).validate(body)
+    api_conforms(body, component)
 
 
 @pytest.fixture
