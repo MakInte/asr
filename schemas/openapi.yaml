@@ -59,6 +59,7 @@ tags:
   - name: access
   - name: web
   - name: dispatch
+  - name: analysis
 
 paths:
   /sessions/{sid}:
@@ -3727,6 +3728,70 @@ paths:
         '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
 
+  /analysis/hotspots:
+    get:
+      operationId: getHotspots
+      security:
+        - oidc: [read]
+      tags: [analysis]
+      summary: Hot and cold spots of faults (Getis-Ord Gi*) per square cell
+      description: |
+        Rscribe T7.23. `analysis.read` (dispatchers, supervisors, admins, auditors). The caller's faults
+        (territory restrictions apply), without cancelled ones and ones marked `duplicate`, filed within
+        `from`..`to` (the last 30 days when neither is given and there is no `storm`), of the storm event and
+        hazard type when given. They are counted per square cell of `cell_m` metres in the UTM zone of their
+        centre (`crs`); the grid covers them plus one ring of empty cells. Each cell's neighbourhood is
+        itself and its 8 neighbours, binary weights. `z` is the standardised Gi*; `p` a folded conditional
+        permutation p-value (999 permutations, fixed seed); `class` is `hot` or `cold` when p <= `alpha`,
+        else `ns`. Cells with no fault that are `ns` are left out. Cached per filters and data version.
+        422 `too_many_cells` past 20 000 cells: use a larger `cell_m` or a narrower filter.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: storm, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: hazard, in: query, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' } }
+        - { name: cell_m, in: query, schema: { type: number, minimum: 50, maximum: 5000, default: 500 } }
+      responses:
+        '200':
+          description: The cells, as a GeoJSON FeatureCollection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Hotspots' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /analysis/density:
+    get:
+      operationId: getFaultDensity
+      security:
+        - oidc: [read]
+      tags: [analysis]
+      summary: Fault density per square cell (quartic kernel)
+      description: |
+        Rscribe T7.23. `analysis.read`. The same faults and filters as `getHotspots`. Density in faults per
+        km² from a quartic (biweight) kernel of `bandwidth_m` (default 3 cells) at each cell's centre; cells
+        with none are left out. The map layer of the same, unfiltered, is the `fault_density` tile layer.
+        422 `too_many_cells` past 20 000 cells.
+      parameters:
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: storm, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: hazard, in: query, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' } }
+        - { name: cell_m, in: query, schema: { type: number, minimum: 50, maximum: 5000, default: 250 } }
+        - { name: bandwidth_m, in: query, schema: { type: number, minimum: 50, maximum: 20000 } }
+      responses:
+        '200':
+          description: The cells, as a GeoJSON FeatureCollection
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultDensity' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
   /hazard-flags/{fid}/candidates:
     parameters:
       - $ref: '#/components/parameters/Fid'
@@ -4385,7 +4450,7 @@ paths:
       - name: layer
         in: path
         required: true
-        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters] }
+        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density] }
       - { name: z, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 22 } }
       - { name: x, in: path, required: true, schema: { type: integer, minimum: 0 } }
       - { name: y, in: path, required: true, schema: { type: integer, minimum: 0 } }
@@ -7942,6 +8007,68 @@ components:
           maxItems: 100
           items: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
         note: { type: string, maxLength: 500 }
+    AnalysisFilters:
+      type: object
+      additionalProperties: false
+      required: [from, to, days, storm, hazard]
+      properties:
+        from: { type: [string, 'null'], format: date-time }
+        to: { type: [string, 'null'], format: date-time }
+        days: { type: [integer, 'null'], description: 'The last N days by the server clock: 30 when no from, to or storm is given' }
+        storm: { type: [string, 'null'] }
+        hazard: { type: [string, 'null'] }
+    AnalysisCell:
+      type: object
+      additionalProperties: false
+      required: [type, geometry, properties]
+      properties:
+        type: { const: Feature }
+        geometry: { type: object, description: GeoJSON Polygon in WGS 84, the cell's square }
+        properties:
+          type: object
+          additionalProperties: false
+          required: [col, row]
+          properties:
+            col: { type: integer, minimum: 0 }
+            row: { type: integer, minimum: 0 }
+            count: { type: integer, minimum: 0 }
+            z: { type: number }
+            p: { type: number, minimum: 0, maximum: 1 }
+            class: { enum: [hot, cold, ns] }
+            density: { type: number, minimum: 0, description: faults per km² }
+    Hotspots:
+      type: object
+      additionalProperties: false
+      required: [type, crs, cell_m, faults, cells, data_version, filters, permutations, alpha, features]
+      properties:
+        type: { const: FeatureCollection }
+        crs: { type: [string, 'null'], description: 'The projected CRS the cells are square in, e.g. EPSG:32612; null with no faults' }
+        cell_m: { type: number }
+        faults: { type: integer, minimum: 0 }
+        cells: { type: integer, minimum: 0, description: cells in the grid, the ones left out included }
+        data_version: { type: string }
+        filters: { $ref: '#/components/schemas/AnalysisFilters' }
+        permutations: { type: integer }
+        alpha: { type: number }
+        hot: { type: integer, minimum: 0 }
+        cold: { type: integer, minimum: 0 }
+        features: { type: array, items: { $ref: '#/components/schemas/AnalysisCell' } }
+    FaultDensity:
+      type: object
+      additionalProperties: false
+      required: [type, crs, cell_m, faults, cells, data_version, filters, bandwidth_m, unit, features]
+      properties:
+        type: { const: FeatureCollection }
+        crs: { type: [string, 'null'] }
+        cell_m: { type: number }
+        faults: { type: integer, minimum: 0 }
+        cells: { type: integer, minimum: 0 }
+        data_version: { type: string }
+        filters: { $ref: '#/components/schemas/AnalysisFilters' }
+        bandwidth_m: { type: number }
+        unit: { const: faults/km2 }
+        max: { type: number, minimum: 0 }
+        features: { type: array, items: { $ref: '#/components/schemas/AnalysisCell' } }
     Recommendation:
       type: object
       additionalProperties: false

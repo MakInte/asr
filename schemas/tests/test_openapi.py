@@ -167,6 +167,8 @@ EXPECTED = {
     ("delete", "/weather-layers/{wx_id}"): "retireWeatherLayer",
     ("get", "/customer-counts"): "listCustomerCounts",
     ("get", "/tiles"): "listTileLayers",
+    ("get", "/analysis/hotspots"): "getHotspots",
+    ("get", "/analysis/density"): "getFaultDensity",
     ("get", "/tiles/{layer}/{z}/{x}/{y}.mvt"): "getTile",
     ("get", "/basemap.pmtiles"): "getBasemap",
     ("get", "/fault-summaries/areas"): "getFaultSummaryByArea",
