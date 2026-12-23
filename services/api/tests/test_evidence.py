@@ -248,3 +248,30 @@ def test_dispatch_messages_about_the_fault_go_in_the_pack(xclient, work_order, s
     assert '"message.sent"' in events and '"message.acknowledged"' in events
     code, out = check(tmp_path, pack.content)
     assert code == 0, out
+
+
+def test_the_faults_grouped_with_the_work_orders_go_in_the_pack(xclient, work_order, tmp_path):
+    """T7.21: a second report of the same hazard, grouped under the work order's fault, is in the pack with
+    its own history, and the group with its link; the pack still verifies."""
+    wo, boss, worker = work_order, work_order["boss"], work_order["worker"]
+    r = xclient.post("/api/v1/hazard-flags", headers=worker.read, json={
+        "hazard_type": "wire_down", "severity": "high", "confirm_new": True,
+        "point": {"type": "Point", "coordinates": [CHICAGO[0] + 0.0001, CHICAGO[1]]}})
+    assert r.status_code == 201, r.text
+    second = r.json()["id"]
+    r = xclient.post("/api/v1/fault-links", headers=boss.read, json={"a": wo["flag"], "b": second, "kind": "duplicate"})
+    assert r.status_code == 201, r.text
+    gid = xclient.get(f"/api/v1/hazard-flags/{second}", headers=worker.read).json()["group_id"]
+    assert gid
+
+    pack = pack_of(xclient, Caller(xclient, org="X", roles=("auditor",)), wo["id"])
+    assert pack.status_code == 200, pack.text
+    z = zipfile.ZipFile(io.BytesIO(pack.content))
+    held = json.loads(z.read(f"faults/{second}.json"))
+    assert held["fault"]["duplicate_of"] == wo["flag"] and [x["to_status"] for x in held["revisions"]] == [
+        "reported", "duplicate"]
+    group = json.loads(z.read(f"groups/{gid}.json"))
+    assert group["group"]["primary_flag_id"] == wo["flag"] and [x["id"] for x in group["links"]] == [r.json()["id"]]
+    assert '"fault_group.made"' in z.read("audit/events.jsonl").decode()
+    code, out = check(tmp_path, pack.content)
+    assert code == 0, out

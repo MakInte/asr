@@ -5,7 +5,9 @@ away from the appliance with `tools/birdseye-verify.py pack`.
 and the faults on it (work_order_flag), the reports filed from them and the sessions those came from:
 
   work_order.json              the work order and its revisions
-  faults/<flag>.json           each fault and its status history
+  faults/<flag>.json           each fault and its status history, with the other faults in its group of
+                               duplicates (Rscribe T7.21): each report of the hazard keeps its own evidence
+  groups/<grp>.json            each such group and its links
   reports/<rid>.json           each report and its Revisions (confirmations, edits)
   sessions/<sid>/session.json  the device's sealed manifest, its device signature and the device's key
   sessions/<sid>/audio/NNNNN.flac   the audio, decrypted (hardened sessions through the unwrap service)
@@ -153,6 +155,20 @@ async def evidence_pack(wo_id: Annotated[str, Path(pattern=WO)], request: Reques
 
         flag_ids = [r["flag_id"] for r in await rows(
             conn, "SELECT flag_id FROM app.work_order_flag WHERE work_order_id = %s ORDER BY flag_id", wo_id)]
+        group_ids = [r["group_id"] for r in await rows(
+            conn, "SELECT DISTINCT group_id FROM app.hazard_flag WHERE id = ANY(%s) AND group_id IS NOT NULL "
+                  "ORDER BY group_id", flag_ids)]
+        flag_ids = [r["id"] for r in await rows(
+            conn, "SELECT id FROM app.hazard_flag WHERE id = ANY(%s) OR group_id = ANY(%s) ORDER BY id",
+            flag_ids, group_ids)]
+        link_ids: list[str] = []
+        for gid in group_ids:
+            group = (await rows(conn, "SELECT * FROM app.fault_group WHERE id = %s", gid))[0]
+            links = await rows(conn, "SELECT l.* FROM app.fault_link l JOIN app.hazard_flag fa ON fa.id = l.a "
+                                     "JOIN app.hazard_flag fb ON fb.id = l.b WHERE fa.group_id = %s "
+                                     "AND fb.group_id = %s ORDER BY l.created_at, l.id", gid, gid)
+            link_ids += [lk["id"] for lk in links]
+            pack.add(f"groups/{gid}.json", dumps({"group": group, "links": links}))
         flags = await rows(conn, f"SELECT *, {GEO} FROM app.hazard_flag WHERE id = ANY(%s) ORDER BY id", flag_ids)
         for f in flags:
             revs = await rows(conn, f"SELECT *, {GEO} FROM app.hazard_flag_revision WHERE flag_id = %s "
@@ -251,7 +267,7 @@ async def evidence_pack(wo_id: Annotated[str, Path(pattern=WO)], request: Reques
                                              "ORDER BY user_id", m["id"])}))
 
         # The audit events about all of it, up to the checkpoint just made, with their inclusion proofs.
-        subjects = [wo_id, *flag_ids, *report_ids, *sids, *[ph["id"] for ph in photos],
+        subjects = [wo_id, *flag_ids, *group_ids, *link_ids, *report_ids, *sids, *[ph["id"] for ph in photos],
                     *[so["id"] for so in sign_offs], *[m["id"] for m in messages], *audio_subjects]
         cps = await (await conn.execute(
             f"SELECT {anchoring.CHECKPOINT_COLUMNS} FROM app.audit_checkpoint WHERE org_id = %s ORDER BY seq",
