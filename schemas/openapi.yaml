@@ -1166,8 +1166,8 @@ paths:
       tags: [events]
       summary: The dashboard's stream of fetch notices (Server-Sent Events)
       description: |
-        Plan phase 0.4. As `streamDeviceEvents`, for the web dashboard: supervisors, admins and auditors
-        only (403 otherwise). A browser's `EventSource` can't send an Authorization header, so the
+        Plan phase 0.4. As `streamDeviceEvents`, for the web dashboard: dispatchers, supervisors, admins
+        and auditors only (403 otherwise). A browser's `EventSource` can't send an Authorization header, so the
         dashboard reads the stream with `fetch` and parses the frames itself. Besides the device stream's
         types it carries `break_glass` (high when a request waits for a decision; Rscribe T7.35 B4). Signed
         with a web key, it ends (`reason: web_key_revoked`) once that key is revoked.
@@ -5189,13 +5189,13 @@ paths:
       security:
         - oidc: [read]
       tags: [web]
-      summary: Register this browser's DPoP key for the console (supervisor, admin, auditor)
+      summary: Register this browser's DPoP key for the console (dispatcher, supervisor, admin, auditor)
       description: |
         Rscribe plan T7.35 B1 (FUR §3.2). A browser can't enrol as a device (that needs Android key
         attestation), so the console makes a non-extractable P-256 key with WebCrypto, gets DPoP-bound
         tokens for it from Keycloak (client `fieldvoice-web`), and registers it here with a proof from that
         key; the key registered is the proof's. From then on the API accepts that key like a device's, while
-        the user holds an oversight role (otherwise 403 `web_key_role`; revoked: 403 `web_key_revoked`).
+        the user holds a console role: dispatcher, supervisor, admin or auditor (otherwise 403 `web_key_role`; revoked: 403 `web_key_revoked`).
 
         Needs a DPoP-bound token (bearer: 400 `dpop_required`), a sign-in within the step-up window
         (401 `step_up_required`), the caller's own role (not a break-glass one), and fewer than 5 live web
