@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 import uuid
@@ -190,6 +191,9 @@ def seed_core_entities(pg, org, kc_sub):
         q("INSERT INTO app.drill (org_id, id, storm_event_id, scenario, scenario_sha256, cast_users, created_by) "
           "VALUES (%s, %s, %s, '{\"name\": \"Seed drill\", \"calls\": []}', %s, '{}', %s) RETURNING 1",
           f"drl_{uuid.uuid4().hex[:20]}", storm, bytes(32), user)
+        # Web keys (0037): a browser's DPoP key thumbprint
+        q("INSERT INTO app.web_key (org_id, user_id, jkt, label) VALUES (%s, %s, %s, 'Chrome on desk 4') "
+          "RETURNING 1", user, base64.urlsafe_b64encode(uuid.uuid4().bytes * 2).decode().rstrip("="))
 
 
 @pytest.fixture
