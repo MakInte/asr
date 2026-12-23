@@ -75,19 +75,40 @@ def finished_session(c: Caller, chunks: list[bytes], where=NEAR_P1001, urgent=Fa
     return sid
 
 
-def run_pipeline(pg, store, org, sid, engine, extractor=None):
+def run_pipeline(pg, store, org, sid, engine, extractor=None, check: bool = True):
+    """Speech to text, then extraction. A transcript that waits for its scouter's check (T7.5) is submitted
+    as heard first, as the scouter would on the phone; `check=False` leaves it waiting."""
     async def go():
         db = Database(pg["app"])
         await db.open()
         jobqueue.bind(jobqueue.Resources(db, store, None, stt=engine, extractor=extractor))
         try:
             await jobs.transcribe(org_id=str(org), session_id=sid)
+            if check:
+                await submit_as_heard(db, org, sid)
             await jobs.extract(org_id=str(org), session_id=sid)
         finally:
             jobqueue.bind(None)
             await db.close()
 
     asyncio.run(go())
+
+
+async def submit_as_heard(db, org, sid: str) -> None:
+    """The scouter's check with nothing changed, through the same code as POST /submit."""
+    from fieldvoice_api.db import Principal
+    from fieldvoice_api.reports import request_hash
+    from fieldvoice_api.verification import SubmitBody, record_submission
+
+    async with db.tx(org) as conn:
+        s = await (await conn.execute("SELECT * FROM app.session WHERE id = %s FOR UPDATE", (sid,))).fetchone()
+        if s is None or s["stage"] != "verify":
+            return
+        tr = await (await conn.execute("SELECT text FROM app.session_transcript WHERE session_id = %s",
+                                       (sid,))).fetchone()
+        raw = {"verified_text": tr["text"]}
+        p = Principal(org, s["user_id"], ("field_worker",), frozenset(), "")
+        await record_submission(conn, p, s, SubmitBody.model_validate(raw), request_hash("submit", raw), None)
 
 
 def audio() -> list[bytes]:

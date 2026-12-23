@@ -459,6 +459,7 @@ READ_BODIES["putSetupListItem"] = lambda: {"name": "Broken crossarm"}
 READ_BODIES["putMaterial"] = lambda: {"name": "40 ft pole", "unit": "each"}
 READ_BODIES["uploadMaterials"] = lambda: None
 READ_BODIES["putTranscriptCorrection"] = lambda: {"text": "pole down"}
+READ_BODIES["submitSession"] = lambda: {"verified_text": "pole down"}
 READ_BODIES["runAccuracyReport"] = lambda: {}
 READ_BODIES["putBoostTerm"] = lambda: {"weight": 1}
 READ_BODIES["deleteBoostTerm"] = lambda: None
@@ -581,7 +582,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getRetentionRun", "setRetentionRule", "listLegalHolds",
                                          "createLegalHold", "releaseLegalHold", "createDrill", "listDrills",
                                          "getDrill", "getDrillScript", "getDrillResult", "getLicence",
-                                         "registerWebKey", "listWebKeys", "revokeWebKey", "getMe"}
+                                         "registerWebKey", "listWebKeys", "revokeWebKey", "getMe",
+                                         "getSessionTranscript", "submitSession"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
