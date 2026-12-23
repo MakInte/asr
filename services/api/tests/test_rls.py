@@ -202,6 +202,12 @@ def seed_core_entities(pg, org, kc_sub):
           "'device') ON CONFLICT (org_id, user_id) DO UPDATE SET updated_at = now() RETURNING 1", user)
         q("INSERT INTO app.scouter_state_event (org_id, user_id, at, state, source) VALUES (%s, %s, now(), "
           "'available', 'device') RETURNING 1", user)
+        # The live feed (0041): an item, and a user's saved filter
+        q("INSERT INTO app.feed_item (org_id, seq, type, user_id, headline) "
+          "VALUES (%s, %s, 'fault_filed', %s, 'Fault filed') RETURNING 1",   # far above any event seq
+          10 ** 15 + uuid.uuid4().int % 10 ** 9, user)
+        q("INSERT INTO app.feed_filter (org_id, user_id, name, rule) VALUES (%s, %s, %s, '{}') RETURNING 1",
+          user, f"seed {uuid.uuid4().hex[:8]}")
 
 
 @pytest.fixture
