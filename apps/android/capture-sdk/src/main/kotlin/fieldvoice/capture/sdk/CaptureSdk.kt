@@ -696,6 +696,18 @@ object CaptureSdk {
         _unspokenLines.tryEmit(text)
     }
 
+    private val _cameraRequests = MutableSharedFlow<String>(extraBufferCapacity = 4, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /**
+     * Rscribe T8.5: "take photo" was said in a report; the value is the report's session id. The app, when on
+     * screen, opens the camera for it as its photo button does. Android doesn't let a background app open one.
+     */
+    val cameraRequests: SharedFlow<String> = _cameraRequests.asSharedFlow()
+
+    /** False when no screen is collecting [cameraRequests] (the app isn't open). */
+    internal fun requestCamera(sessionId: String): Boolean =
+        _cameraRequests.subscriptionCount.value > 0 && _cameraRequests.tryEmit(sessionId)
+
     /** A trail fix from the capture service (monotonic time). */
     internal fun onTrailFix(atNs: Long, speedMps: Double?) {
         _driving.value = synchronized(driveLock) { drive.fix(atNs, speedMps) }

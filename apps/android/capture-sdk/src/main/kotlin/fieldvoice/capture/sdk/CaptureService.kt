@@ -74,6 +74,9 @@ import fieldvoice.capture.sdk.runtime.CrewAlertWatcher
 import fieldvoice.capture.sdk.runtime.EtrWatcher
 import fieldvoice.capture.sdk.runtime.BriefingWatcher
 import fieldvoice.capture.sdk.runtime.FaultApproachWatcher
+import fieldvoice.capture.sdk.runtime.AssetHints
+import fieldvoice.capture.sdk.runtime.VoiceCommandRunner
+import fieldvoice.capture.sdk.runtime.VoiceCommandSink
 import fieldvoice.core.faults.WatchedFault
 import fieldvoice.sync.faults.FaultCatalog
 import fieldvoice.sync.trail.ShiftTrailUploader
@@ -103,6 +106,9 @@ class CaptureService : Service(), CaptureHost {
     private lateinit var feedback: AndroidFeedback
     /** The approach alert's thread (T6.14); null before [onCreate] and after [onDestroy]. */
     private var faultIo: java.util.concurrent.ScheduledExecutorService? = null
+
+    /** The last trail fix (Rscribe T8.5: where a voice command is carried out). */
+    @Volatile private var lastFix: Pair<Double, Double>? = null
     /** SEC-29 / X5: the shift trail upload, when the org turned it on; network calls off the capture thread. */
     private var trailIo: java.util.concurrent.ScheduledExecutorService? = null
     /** Uploads during the shift (F4); created on the capture thread (it opens the encrypted database). */
@@ -230,6 +236,31 @@ class CaptureService : Service(), CaptureHost {
             verbose = { CaptureSdk.verboseFeedback },
             log = { name, fields -> rt.config.telemetry.event(name, fields) },
         )
+        // Rscribe T8.5: the spotter, built here so the nearby assets can be handed to it from the watchers' thread.
+        val listener = rt.listenModels?.let { models ->
+            LazyListener(Listening.engines.wake.id!!, Listening.engines.wake.modelId!!) { Listening.create(models) }
+        }
+        val assetHints = listener?.let { l ->
+            AssetHints(
+                near = { lat, lon, r, n -> rt.offlineMap.assetsNear(lat, lon, r, n).map { it.id to it.type } },
+                listen = l::listenForAssets,
+                nowMs = { rt.clock.mono().value / 1_000_000 },
+            )
+        }
+        // Rscribe T8.5: a voice command heard in a report is carried out on the watchers' thread (it waits on the
+        // network); what came of it is said between reports.
+        val commandRunner = VoiceCommandRunner(
+            orders = { rt.workOrders.mine().orders },
+            setStatus = { wo, to -> rt.workOrders.setStatus(wo, to) },
+            setEtr = { wo, at -> rt.workOrders.setEtr(wo, at) },
+            openFaults = { lat, lon -> rt.faults.nearby(lat, lon).faults },
+            moveFault = { f, to, lat, lon -> rt.faults.move(f, to, lat, lon) },
+            alert = { type, lat, lon -> rt.crewAlerts.report(type, lat, lon) },
+            position = { lastFix },
+            camera = CaptureSdk::requestCamera,
+            say = { line -> post { it.offerSpeech(SpeechScheduler.forWatcher(SpeechScheduler.VOICE_COMMAND, mapOf("line" to line))) } },
+            log = { name, fields -> rt.config.telemetry.event(name, fields) },
+        )
         faultIo = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fv-fault-watch") }.also {
             it.scheduleWithFixedDelay({
                 runCatching { etrWatcher.tick() }
@@ -238,6 +269,7 @@ class CaptureService : Service(), CaptureHost {
             }, 0, EtrWatcher.TICK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
         val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p ->
+            lastFix = p.lat to p.lon
             controller.onTrailPoint(p)
             // Rscribe T7.6: the moving vehicle hides the transcript editor.
             CaptureSdk.onTrailFix(p.tMonoNs, p.speedMps)
@@ -245,6 +277,7 @@ class CaptureService : Service(), CaptureHost {
                 runCatching { watcher.onPoint(p.lat, p.lon) }
                 runCatching { crewWatcher.onPoint(p.lat, p.lon) }
                 runCatching { briefingWatcher.onPoint(p.lat, p.lon) }
+                runCatching { assetHints?.onPoint(p.lat, p.lon) }
             }
         }
         CaptureSdk.serverChanges
@@ -289,9 +322,7 @@ class CaptureService : Service(), CaptureHost {
             uploads = uploads,
             shiftBattery = ShiftBattery(AndroidBatteryGauge(this), rt.uploads.metrics),
             snapshots = rt.snapshots,
-            listener = rt.listenModels?.let { models ->
-                LazyListener(Listening.engines.wake.id!!, Listening.engines.wake.modelId!!) { Listening.create(models) }
-            },
+            listener = listener,
             review = review,
             freeBytes = { EnvironmentReceivers.freeBytes(rt.store.baseDir) },
             speech = SpeechScheduler(),
@@ -301,6 +332,11 @@ class CaptureService : Service(), CaptureHost {
             acks = object : DispatchAcks {
                 override fun spoken(messageId: String) = CaptureSdk.messageSpoken(messageId)
                 override fun acknowledged(messageId: String) = CaptureSdk.messageAckedByVoice(messageId)
+            },
+            commands = VoiceCommandSink { command, _ ->
+                // Called on the capture thread while the report is still open: take its id for "take photo".
+                val sid = (controller.model.value.state as? CaptureState.Recording)?.session?.value
+                faultIo?.execute { runCatching { runBlocking { commandRunner.run(command, sid) } } }
             },
         )
         environment = EnvironmentReceivers(this, executor, ::post).also { it.start() }

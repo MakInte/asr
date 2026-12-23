@@ -364,6 +364,16 @@ class MainActivity : ComponentActivity() {
             else Toast.makeText(this, R.string.photo_camera_denied, Toast.LENGTH_LONG).show()
             askingPhoto = null
         }
+        val openCamera: (String) -> Unit = { sid ->
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                photoFor = sid
+            } else {
+                askingPhoto = sid
+                cameraPermission.launch(Manifest.permission.CAMERA)
+            }
+        }
+        // Rscribe T8.5: "take photo" said in a report opens the camera for it, as the photo button does.
+        LaunchedEffect(Unit) { CaptureSdk.cameraRequests.collect { sid -> if (photoFor == null) openCamera(sid) } }
         photoFor?.let { sid ->
             // While the camera is open the scouter isn't speaking: hold the silence stop (up to 2 min).
             DisposableEffect(sid) {
@@ -492,16 +502,7 @@ class MainActivity : ComponentActivity() {
             onPause = { CaptureSdk.pause() },
             onResume = { CaptureSdk.resume() },
             onHazard = { CaptureSdk.hazard() },
-            onPhoto = {
-                shift.sessionId?.let { sid ->
-                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-                        photoFor = sid
-                    } else {
-                        askingPhoto = sid
-                        cameraPermission.launch(Manifest.permission.CAMERA)
-                    }
-                }
-            },
+            onPhoto = { shift.sessionId?.let(openCamera) },
             wifiOnly = wifiOnly,
             onWifiOnly = { wifiOnly = it; CaptureSdk.wifiOnlyUploads = it },
             conflicts = if (gate == GateState.Open) conflicts else emptyList(),
