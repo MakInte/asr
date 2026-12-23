@@ -28,6 +28,7 @@ fieldvoice-unwrap = "fieldvoice_api.unwrap:main"
 fieldvoice-worker = "fieldvoice_api.jobqueue:main"
 fieldvoice-stt-eval = "fieldvoice_api.pipeline.evalset:main"
 fieldvoice-extract-eval = "fieldvoice_api.pipeline.extract_eval:main"
+fieldvoice-embed-eval = "fieldvoice_api.pipeline.embed_eval:main"
 
 [dependency-groups]
 dev = [
