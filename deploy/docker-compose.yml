@@ -132,7 +132,15 @@ services:
 
   api:
     <<: *api
-    networks: [default, routing]
+    environment:
+      <<: *api-env
+      # Protocol answers (POST /protocols/ask, T7.26) and note drafts call the models at once, so the api
+      # joins `ai` too (internal: no way out). Without the ai profile the names don't resolve: ask answers 503.
+      FV_LLM_URL: ${FV_LLM_URL:-http://ai:8080/v1}
+      FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}
+      FV_EMBED_URL: ${FV_EMBED_URL:-http://embed:8080/v1}
+      FV_EMBED_MODEL: ${FV_EMBED_MODEL:-qwen3-embedding-0.6b}
+    networks: [default, routing, ai]
     depends_on:
       db: { condition: service_healthy }
       pgbouncer: { condition: service_started }
@@ -291,5 +299,5 @@ volumes: { pg: {}, seaweed-data: {}, caddy-data: {}, unwrap-keys: {} }
 networks:
   default: {}
   edge: {}   # Caddy and the tunnel
-  ai: { internal: true }   # the extraction model and the worker that calls it; no way out
+  ai: { internal: true }   # the models, and the worker and api that call them; no way out
   routing: { internal: true }   # OSRM and the api and worker that ask it; no way out

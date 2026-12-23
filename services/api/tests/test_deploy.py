@@ -158,10 +158,20 @@ def test_routing_is_osrm_from_the_bundle_on_a_network_with_no_way_out():
         assert "osrm-routed --algorithm mld" in script and "/data/current/territory.osrm" in script
         assert "sleep infinity" in script   # no graph yet: wait, don't crash-loop
         assert svc["volumes"][0].endswith(":/data:ro")
+        assert c["services"]["worker"]["networks"] == ["default", "routing"]
+        assert c["services"]["api"]["networks"] == ["default", "routing", "ai"]
         for name in ("api", "worker"):
-            assert c["services"][name]["networks"] == ["default", "routing"], name
             assert c["services"][name]["environment"]["FV_ROUTING_URL"] == "http://routing:5000", name
     assert app["volumes"] == ["/srv/birdseye/routing:/data:ro"]
     text = "\n".join((Path(__file__).resolve().parents[3] / "deploy" / f).read_text()
                      for f in ("docker-compose.yml", "appliance/docker-compose.yml"))
     assert "router.project-osrm.org" not in text
+
+
+def test_the_api_calls_the_models_for_protocol_answers():
+    """Rscribe T7.26: POST /protocols/ask embeds the question and asks the extraction model at once."""
+    for c in (COMPOSE, APPLIANCE):
+        api, worker = c["services"]["api"]["environment"], c["services"]["stt-worker"]["environment"]
+        for k in ("FV_LLM_URL", "FV_LLM_MODEL", "FV_EMBED_URL", "FV_EMBED_MODEL"):
+            assert api[k] == worker[k], k
+        assert api["FV_ROUTING_URL"] == "http://routing:5000"      # the anchor's settings are kept
