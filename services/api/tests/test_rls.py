@@ -232,6 +232,10 @@ def seed_core_entities(pg, org, kc_sub):
           "VALUES (%s, %s, 1, 0, 'Stay 35 feet back.', 0, 18) RETURNING 1", guide)
         q("INSERT INTO app.report_protocol (org_id, report_id, query_sha256, model) VALUES (%s, %s, %s, 'seed') "
           "RETURNING 1", report, bytes(32))
+        # Photo captions (0047): the seeded photo's
+        photo = su.execute("SELECT id FROM app.photo WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
+        q("INSERT INTO app.photo_caption (org_id, photo_id, text, damage, model, search) VALUES "
+          "(%s, %s, 'A pole.', '{none_visible}', 'seed', to_tsvector('english', 'A pole.')) RETURNING 1", photo)
 
 
 @pytest.fixture
