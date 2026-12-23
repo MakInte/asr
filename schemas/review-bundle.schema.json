@@ -105,7 +105,7 @@
     },
     "location": {
       "type": "object", "required": ["verdict"],
-      "description": "Computed by the geo engine, never by the LLM. Regions are highest-density regions holding 68% and 95% of the probability.",
+      "description": "Computed by the geo engine (clouds.py), never by the LLM. Regions are highest-density regions holding 68% and 95% of the probability: a band along the trail when moving, a disc or ring when standing or when the direction is unknown.",
       "properties": {
         "verdict": { "enum": ["pin", "cloud", "candidates", "corridor", "unresolved"] },
         "point": { "$ref": "#/$defs/point" },
@@ -115,7 +115,27 @@
         "region95": { "$ref": "#/$defs/polygon" },
         "corridor": { "$ref": "#/$defs/line" },
         "candidates": { "type": "array", "items": { "$ref": "#/$defs/point" } },
-        "explanation": { "type": "string" }
+        "explanation": { "type": "string" },
+        "basis": {
+          "type": "object",
+          "description": "What the estimate was built from (T7.29): the fix's accuracy, the speed and heading off the trail, the offset heard in location_phrases, and what was missing.",
+          "properties": {
+            "accuracy_m": { "type": ["number", "null"], "minimum": 0 },
+            "speed_mps": { "type": ["number", "null"], "minimum": 0 },
+            "heading_deg": { "type": ["number", "null"] },
+            "offset": {
+              "type": ["object", "null"],
+              "required": ["text", "metres"],
+              "properties": {
+                "text": { "type": "string" },
+                "metres": { "type": "number", "minimum": 0 },
+                "sigma_ln": { "type": "number", "minimum": 0 },
+                "direction": { "enum": ["behind", "ahead", null] }
+              }
+            },
+            "degraded": { "type": "array", "items": { "type": "string" } }
+          }
+        }
       },
       "allOf": [
         { "if": { "properties": { "verdict": { "const": "pin" } } }, "then": { "required": ["point", "radius68_m"] } },

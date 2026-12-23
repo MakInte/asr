@@ -190,3 +190,18 @@ def test_rings_close_and_the_result_is_plain_json():
             for ring in loc[name]["coordinates"]:
                 assert ring[0] == ring[-1] and len(ring) >= 4
         json.dumps(loc)
+
+
+@pytest.mark.parametrize("track, phrases", [
+    ([], ()), (NORTH_WALK, ()), (NORTH_DRIVE, ()), (NORTH_DRIVE, ("two spans behind me",)),
+    (CORNER, ("a mile back",)), (CORNER, ("200 feet from me",)), ([fix(999, 0, 0)], ("about 50 yards ahead",)),
+])
+def test_every_verdict_matches_the_review_bundle_schema(track, phrases):
+    import json
+
+    from jsonschema import Draft202012Validator
+
+    from .conftest import SCHEMAS
+
+    defs = json.loads((SCHEMAS / "review-bundle.schema.json").read_text())["$defs"]
+    Draft202012Validator({"$defs": defs, "$ref": "#/$defs/location"}).validate(resolve(track, START, phrases))
