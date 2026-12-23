@@ -346,6 +346,28 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
   - `GET /events/dashboard?feed=1` streams **full feed items**, not sync nudges, filtered server-side by the client's active filter.
 - **Columns by role**, as in `exports.py`: auditors see no audio links, guests see only their own items.
 - The **headline** is `dispatcher_headline` from T7.27 when present, and otherwise a template.
+- **Done 2026-12-23** (commits 32e6eb6, 5e3b4f4…3751f13). Tests: api 913 passed, 12 skipped (new `test_feed` 11); schemas 111. One full run had `test_hardened_upload`'s no-lock-held check fail once; it passed alone and in the next full run (a timing flake). Where the build differs from the text above:
+  - **Migration 0041**, not 0039 (the numbers moved up by two). Items are keyed `(org_id, seq)`, not by an id. `geom` holds a point, or a weather layer's bounding box.
+  - **Each item has its own event.** `feed.add` emits a dashboard `feed` event and stores the item under that event's `seq`. Items therefore commit in order, and `Last-Event-ID` works for them as for any event. Without `feed=1`, a dashboard gets `{"t":"sync","type":"feed"}` and fetches `GET /feed?after=`.
+  - **Where items come from:**
+    - reports stored by the pipeline or a stub, and the urgent placeholder;
+    - the transcript check;
+    - photo upload;
+    - fault filing (including the urgent fast path), state moves, classification from the voice report, and assignment with a work order;
+    - each scouter-state announcement, so the 10 s throttle holds;
+    - weather import;
+    - break-glass request, decision, revocation and lapse.
+    Sign-offs make no item. Messages and link suggestions come with T7.16 and T7.21.
+  - **Paging:** newest first with `before`; with `after`, the items after that seq, oldest first. `next` holds the next page's query, and `head` is where to open the stream.
+  - **Query filters:** `types` is comma-separated; `severity` is a minimum; `bbox` leaves out items with no place; `user` is one user; `q` matches the headline (LIKE's wildcards are taken as plain text). A saved filter and the query both apply.
+  - **Who sees what:**
+    - Territory follows RLS (migration 0041): an item with no place is hidden from a territory-restricted user unless it is about them.
+    - A guest (an assignment with `expires_at`) sees only items about themself.
+    - Only admins and auditors see others' break-glass items, as in `listBreakGlass`.
+    - `audio_session_id` goes only to `feed.audio`, a new permission held by supervisors and admins. Auditors don't get it (as planned), and neither do dispatchers, because they can't play audio (`audio.play` is OVERSIGHT).
+  - **Scouter-state items** carry a place only while `live_positions` is on. Retention deletes them with the `trail` rule (`feed_state` part); a user hold keeps them.
+  - **Stream:** `GET /events/dashboard?feed=1[&filter_id=]` needs `feed.read`. A saved filter is read once, when the stream opens. The contract's `StreamEvent` gains `t: feed` with `item`. This had an R10 review: it goes to the console's stream only, and a device stream never carries it.
+  - **Headline:** a report's `dispatcher_headline` when its body has one (T7.27 will add it). Otherwise a template with the scouter's display name, fixed when the item is written.
 
 ### T7.15 Scouter position layer — S
 - Tile layer `scouters` (and a `GET /roster` GeoJSON variant): live positions only when `live_positions` is on. Otherwise the last-report location, drawn with an age ring.
