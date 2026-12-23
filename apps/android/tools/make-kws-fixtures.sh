@@ -3,6 +3,7 @@
 # evals/wakeword/audio/ (gitignored; *.wav is ignored repo-wide too). macOS only.
 #   pos/<keyword_id>__<voice>.wav   one keyword phrase
 #   neg/<n>__<voice>.wav            field-report speech that contains no keyword phrase
+#   confusable/<n>__<voice>.wav     speech that sounds near the wake phrase (T7.10), from neg_confusable_lines.txt
 #   tts/<sha1[:10]>__<voice>.wav    the phone's read-back lines (T4.4 replay), one per line of
 #                                   evals/android-replay/tts_lines.txt, in the read-back voice,
 #                                   and .words: each word's start frame (measured from prefixes)
@@ -44,14 +45,15 @@ PY
 }
 if [ "${1:-}" = "--tts-only" ]; then render_tts; exit 0; fi
 
-rm -rf "$out"; mkdir -p "$out/pos" "$out/neg"
+rm -rf "$out"; mkdir -p "$out/pos" "$out/neg" "$out/confusable"
 
 voices=("Samantha" "Fred" "Albert" "Kathy" "Ralph" "Junior"
         "Eddy (English (US))" "Flo (English (US))" "Reed (English (US))"
         "Shelley (English (US))" "Sandy (English (US))" "Rocko (English (US))")
 # keyword_id|phrase — keep in sync with PilotKeywordSets (the replay test checks every id exists).
+# The phrase after | is what `say` speaks: "okay R scribe" is how Rscribe is said ("are scribe").
 keywords=(
-  "start.okay_field_voice|okay field voice" "end.stop_recording|stop recording" "end.finish_report|finish report"
+  "start.okay_rscribe|okay R scribe" "start.okay_field_voice|okay field voice" "end.stop_recording|stop recording" "end.finish_report|finish report"
   "cancel.cancel_recording|cancel recording" "urgent.this_is_urgent|this is urgent" "urgent.urgent_report|urgent report"
   "continue.continue|continue" "confirm.yes_confirm|yes confirm" "confirm.thats_correct|that's correct"
   "change.location|change location" "change.wrong_location|wrong location" "repeat.repeat_that|repeat that"
@@ -67,11 +69,17 @@ while IFS= read -r line || [ -n "$line" ]; do
   case "$line" in ""|"#"*) continue ;; esac
   negatives+=("$line")
 done < "$root/evals/wakeword/neg_lines.txt"
+confusables=()
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in ""|"#"*) continue ;; esac
+  confusables+=("$line")
+done < "$root/evals/wakeword/neg_confusable_lines.txt"
 for v in "${voices[@]}"; do
   tag="$(echo "${v%% *}" | tr '[:upper:]' '[:lower:]')"
   probe="$out/.probe.wav"; say -v "$v" "${fmt[@]}" -o "$probe" "test" 2>/dev/null && rm -f "$probe" || { echo "skip voice $v (not installed)"; continue; }
   for kw in "${keywords[@]}"; do say -v "$v" "${fmt[@]}" -o "$out/pos/${kw%%|*}__$tag.wav" "${kw#*|}"; done
   i=0; for s in "${negatives[@]}"; do i=$((i+1)); say -v "$v" "${fmt[@]}" -o "$out/neg/$(printf %02d $i)__$tag.wav" "$s"; done
+  i=0; for s in "${confusables[@]}"; do i=$((i+1)); say -v "$v" "${fmt[@]}" -o "$out/confusable/$(printf %02d $i)__$tag.wav" "$s"; done
 done
-echo "$(ls "$out/pos" | wc -l | tr -d ' ') keyword clips, $(ls "$out/neg" | wc -l | tr -d ' ') speech clips in $out"
+echo "$(ls "$out/pos" | wc -l | tr -d ' ') keyword clips, $(ls "$out/neg" | wc -l | tr -d ' ') speech clips, $(ls "$out/confusable" | wc -l | tr -d ' ') confusable clips in $out"
 render_tts

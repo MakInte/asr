@@ -1,0 +1,14 @@
+# Speech that sounds near "okay Rscribe" without being it (T7.10): the wake phrase's false-accept check
+# renders these with every voice into evals/wakeword/audio/confusable (tools/make-kws-fixtures.sh).
+okay describe what you see on the pole
+okay so they will prescribe a new crossarm
+okay are we good to go
+okay our crew is on scene now
+can you describe the damage for me
+okay are you writing this down
+our scribe is out today so I will take notes
+okay a scribe from the office will call you
+okay subscribe me to the outage alerts
+they are scribbling notes on the clipboard
+okay arsenal truck is parked by the gate
+okay, are scrubs needed for this one
