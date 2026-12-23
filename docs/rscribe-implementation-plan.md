@@ -848,6 +848,15 @@ Mark each with the ticket that must land first. The user builds the frontend fro
     - Assets keep only id, type and name; a search for "pole 4417" is T8.5.
     - The phone finds its crew's zones with `mine=true` because it doesn't know its crew id.
     - The territory box comes from the basemap header, because briefing territories carry no geometry.
+- **T8.4 — Done (2026-12-23).** Commits 81ce81b (core-model), 7faa2dd and 4c25229 (ui), 2166e43 (app).
+  - **Pin:** on the map screen, press and hold a spot to drop a pin (a hollow dashed triangle). The fault types show under the map; picking one files the fault at the pin, not at the scouter's position, through the same duplicate check as the fault screen. A screen reader can't long-press a map, so the map offers an accessibility action, "Report a fault at the map center". Filing still needs a connection, as on the fault screen.
+  - **Markers:** every marker now has an onSurface outline. The old surface-coloured edge had about 1:1 contrast with the basemap, and the light theme's fixed and alert fills reached only 2.6–3.0:1. The scouter is now a ring with a dot (a symbol icon), not a circle that could be taken for a fixed fault. The legend draws the map's own marker images.
+  - **Colour-blind tests:** `ColourBlindMapTest` simulates protanopia, deuteranopia and tritanopia (Machado 2009, full severity, linear RGB), plus no colour at all (luminance only). In the light, dark and high-contrast themes it asserts:
+    - the outline has at least 3:1 contrast against every basemap colour;
+    - every pair of the five markers differs in at least 8% of pixels after the simulation, composited on the land colour.
+    - It records goldens of the simulated marker sheets (5) and the map screen (3).
+  - **Measured on the way:** the open, fixed and alert fills are within 1.0–1.3:1 of each other in luminance in every vision, so colour alone can't separate them; the shapes carry the meaning, as APP-FLT-1 requires.
+  - **Deviations:** none on the server; a pin is an ordinary HazardFlag filed at the chosen point (T6.12's server tests cover that). Under Robolectric MapLibre doesn't draw, so the map-screen goldens show the legend, not markers on tiles.
 
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.
