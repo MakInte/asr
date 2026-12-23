@@ -896,6 +896,34 @@ Mark each with the ticket that must land first. The user builds the frontend fro
     - A list over 30 days old is still used, with a warning and `stale` in the verdict, rather than refusing enrolment. Refusing would stop all enrolment on an air-gapped site that missed a monthly import.
     - With no list installed, enrolment goes on with no revocation check, as before; the preflight warning is the prompt.
     - The egress baseline gained two identifiers that were missing: the GPX namespace (T7.34) and the Play services presence check (T8.8).
+- **T8.14 — Done (2026-12-23), partly for the `ai` profile.** Commits 8059767d (Liquibase off), c2e0592c, 72b5fc99, ad7bbb63, e8741645 and 72bd3322 (lab), e6360bd9 (Prometheus start order), bd0ac59e (results).
+  - **Docker VM:** now 4 GB (3.81 GiB usable), shared with other projects.
+  - **Whole appliance without `ai`:** run b957cb passes all 7 checks with 0 outside lookups over a 600 s soak.
+  - **Found and fixed:**
+    - Run 35ea37 caught Keycloak's Liquibase looking up `config.liquibase.com` (usage analytics, on by default). It is now off in both compose files.
+    - Prometheus looked up `ops-exporter` before that container existed. Lookups of the appliance's own names are now recorded apart (`service_name_lookups`), and Prometheus waits for what it scrapes.
+  - **The `ai` profile:** run 2630ef passes all 9 checks with 0 outside lookups. The lab runs it on the CPU with these options and changes:
+    - `--ai-gguf`, `--ai-embed-gguf` and `--ai-stt` select the models: llama.cpp `server-b10964` (the CPU build of the shipped tag) with small GGUFs, and Parakeet on the CPU. dcgm is left out.
+    - The completion and embedding are asked from the api.
+    - Direct addresses are tried from inside `ai` with a control.
+    - `--without` leaves services out.
+    - OOM-killed restarts are recorded.
+  - **Deviations:**
+    - The CUDA image, the production models and dcgm have not run under the lab, because there is no NVIDIA host.
+    - The `ai` run left out monitoring and backups to fit 4 GB.
+    - The stt-worker was OOM-killed 19 times while loading Parakeet, so only its start-ups are covered.
+    - Rerun on a ≥ 8 GB VM or the first NVIDIA appliance.
+- **T8.17 — Done (2026-12-23), without the independent pen test.** Commits aa59f31d and 435d0069 (realm), f2390780 (alert text), cc714c73, f242078f, 3c674cef, 9a0f407c and b17ffc04 (`docs/security-pack/`).
+  - **Pack:** README (evidence a reviewer can rerun, SBOM), `control-mapping.md` (NIST 800-53 moderate, IEC 62443-4-2 CRs, NERC CIP-011-3, 7 gaps), `threat-model.md`, `assessment-summary.md`, `egress.md`.
+  - **Realm fixes found while mapping IA and AU:**
+    - The realm had no password policy. It now has `length(12)`, `maxLength(128)`, `notUsername`, `notEmail` and `passwordHistory(3)`.
+    - Temporary lockout after 10 failures, up to 15 minutes.
+    - Sign-in and credential events and admin events are kept for a year.
+    - Checked by importing into Keycloak 26.8.2. Existing realms need the `kcadm` lines in the deploy README.
+  - **Alert fix:** `alerts.yml` still said "Birdseye licence", so the promtool test had been failing since the T7.1 rename.
+  - **Deviations:**
+    - There is no independent penetration test. The "pen-test summary" is the internal red-team rounds and later findings, with a proposed scope for an outside test.
+    - Gaps left open: MFA beyond passkeys, IdP federation and SCIM, remote wipe (T8.19), vulnerability scanning and the APK SBOM (T8.19), FIPS, the provisional role table, and data the product does not encrypt (audio without hardened mode, DB backups and WAL).
 
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.
