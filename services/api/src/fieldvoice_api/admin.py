@@ -78,6 +78,10 @@
                                                  last HOURS (default 24), every org without SLUG: runs,
                                                  failures, audio hours, p50/p95 latency, real-time factor
                                                  (plan 2.5: the GPU sizing figures come from here)
+  fieldvoice-admin reembed [SLUG] [--prune]      after a model change (T7.25): embed again every report
+                                                 without a vector from the current model (FV_EMBED_MODEL),
+                                                 every org without SLUG. --prune deletes other models'
+                                                 vectors
   fieldvoice-admin support-list SLUG [STATUS]    the org's support tickets (T6.21) as JSON, newest first,
                                                  with the logs and queue counts the phone sent
   fieldvoice-admin support-reply TICKET_ID open|answered|closed MESSAGE…
@@ -561,6 +565,39 @@ def pipeline_stats(slug: str | None = None, hours: int = 24, url: str | None = N
             for r in rows]
 
 
+def reembed(slug: str | None = None, model: str | None = None, prune: bool = False,
+            url: str | None = None) -> dict:
+    """Queues `fv:reembed` for the org ([slug]) or every org: in the worker, under the org's context, it
+    queues `fv:embed` for each report with no vector from [model] (default: FV_EMBED_MODEL, else the
+    settings' default). With [prune], deletes vectors from any other model now. Counts."""
+    import json
+
+    from .jobqueue import DEFER_SQL
+    from .settings import Settings
+
+    model = model or os.environ.get("FV_EMBED_MODEL") or Settings.model_fields["embed_model"].default
+    with psycopg.connect(url or os.environ["FV_MIGRATE_DATABASE_URL"]) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        orgs = [r[0] for r in conn.execute("SELECT id FROM app.org WHERE %s::text IS NULL OR slug = %s",
+                                           (slug, slug)).fetchall()]
+        if slug and not orgs:
+            raise SystemExit(f"no org {slug!r}")
+        queued = 0
+        for org_id in orgs:
+            try:
+                with conn.transaction():          # one already queued for the org is not an error
+                    conn.execute(DEFER_SQL, {"queue": "maint", "task": "fv:reembed", "key": f"reembed:{org_id}",
+                                             "at": None, "args": json.dumps({"org_id": str(org_id), "model": model})})
+                queued += 1
+            except psycopg.errors.UniqueViolation:
+                pass
+        pruned = 0
+        if prune:
+            pruned = conn.execute("DELETE FROM app.text_embedding WHERE model <> %s AND (%s::uuid IS NULL OR "
+                                  "org_id = ANY(%s))", (model, slug and orgs[0], orgs)).rowcount
+    return {"model": model, "orgs_queued": queued, "pruned": pruned}
+
+
 def integrity(slug: str, url: str | None = None) -> dict:
     """The org's seal sequences, per device registration: what the phones sealed and the server never got
     (`gaps`: below the highest seq seen, so a Session dropped after the last upload shows once the next
@@ -937,6 +974,14 @@ def main(argv: list[str] | None = None) -> int:
         rest = args[1:]
         hours = int(rest.pop()) if rest and rest[-1].isdigit() else 24
         print(json.dumps(pipeline_stats(rest[0] if rest else None, hours), indent=2))
+    elif args[:1] == ["reembed"] and len(args) <= 3:
+        import json
+
+        rest = [a for a in args[1:] if a != "--prune"]
+        if len(rest) > 1 or any(a.startswith("-") for a in rest):
+            print(__doc__, file=sys.stderr)
+            return 2
+        print(json.dumps(reembed(rest[0] if rest else None, prune="--prune" in args)))
     elif args[:1] == ["support-list"] and len(args) in (2, 3):
         import json
 

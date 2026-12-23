@@ -90,6 +90,10 @@ async def create_result(conn, session: dict[str, Any], source: str, bundle: dict
             (session["org_id"], sid, session["user_id"], ord_, rtype, severity, urgent, state, Jsonb(body)))).fetchone()
         ids.append(row["id"])
     await feed.report_submitted(conn, session["org_id"], ids)   # T7.14
+    from . import embed
+
+    for rid in ids:                                             # T7.25: its vector, once this commits
+        await embed.enqueue(conn, session["org_id"], "report", rid)
     return ids
 
 

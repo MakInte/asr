@@ -154,6 +154,10 @@ async def save(conn, p: Principal, row, *, kind: str, raw: Any, digest: bytes, k
          Jsonb(render(new)), rerun))).fetchone()
     await audit.record(conn, row["org_id"], str(p.user_id), f"report.{kind}", row["id"],
                        {"version": new["version"], "revision_id": str(rev["id"]), "request_sha256": digest.hex()})
+    from . import embed
+
+    if embed.report_text(before) != embed.report_text(new["body"]):   # T7.25: a new title or summary
+        await embed.enqueue(conn, row["org_id"], "report", row["id"])
     return new, rev["id"]
 
 

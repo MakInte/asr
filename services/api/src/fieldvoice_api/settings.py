@@ -160,6 +160,11 @@ class Settings(BaseSettings):
     llm_url: str | None = None
     llm_model: str = "qwen3-vl-30b-a3b-q4_k_m"
     llm_timeout_s: float = 60.0
+    # The embedding model (Rscribe T7.25): a second llama-server with --embedding (http://embed:8080/v1 in
+    # Compose). Unset: nothing is embedded, and linking and retrieval go without similarity.
+    embed_url: str | None = None
+    embed_model: str = "qwen3-embedding-0.6b"
+    embed_timeout_s: float = 20.0
 
     # Road routing (Rscribe T7.18): the appliance's OSRM, e.g. http://routing:5000 in Compose. Unset, down or
     # without data: drive times are straight-line distance × 1.4 at routing_fallback_kmh, marked approximate.

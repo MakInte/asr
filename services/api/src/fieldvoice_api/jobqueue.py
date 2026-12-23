@@ -95,6 +95,7 @@ class Resources:
     stt: Any = None
     extractor: Any = None
     unwrapper: Any = None
+    embedder: Any = None
 
 
 _resources: Resources | None = None
@@ -114,7 +115,7 @@ def resources() -> Resources:
 def make_app(database_url: str, **pool) -> procrastinate.App:
     from . import dataimport  # noqa: F401  # registers its tasks on `tasks`
     from .pipeline import jobs  # noqa: F401
-    from . import accuracy_api, anchoring, breakglass, fastpath, linking, mutualaid, recommend, retention, scouterstate  # noqa: F401
+    from . import accuracy_api, anchoring, breakglass, embed, fastpath, linking, mutualaid, recommend, retention, scouterstate  # noqa: F401
 
     app = procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=database_url, **pool))
     app.add_tasks_from(tasks, namespace="fv")
@@ -145,9 +146,10 @@ def parse_classes(arg: str | None) -> dict[str, int]:
     return out
 
 
-def pipeline_resources(settings, classes: dict[str, int]) -> tuple[Any, Any, Any]:
-    """The speech engine (loaded only by a worker that runs `stt`), the extractor and the unwrap service."""
-    stt = extractor = unwrapper = None
+def pipeline_resources(settings, classes: dict[str, int]) -> tuple[Any, Any, Any, Any]:
+    """The speech engine (loaded only by a worker that runs `stt`), the extractor, the unwrap service and
+    the embedding model (a worker that runs `extract`, T7.25)."""
+    stt = extractor = unwrapper = embedder = None
     if settings.pipeline and "stt" in classes:
         from .pipeline.stt import SherpaEngine
 
@@ -163,7 +165,11 @@ def pipeline_resources(settings, classes: dict[str, int]) -> tuple[Any, Any, Any
         from .unwrap import HttpUnwrapper
 
         unwrapper = HttpUnwrapper(settings.unwrap_url, settings.unwrap_token or "")
-    return stt, extractor, unwrapper
+    if settings.embed_url and "extract" in classes:
+        from .embed import LlamaEmbedder
+
+        embedder = LlamaEmbedder(settings.embed_url, settings.embed_model, settings.embed_timeout_s)
+    return stt, extractor, unwrapper, embedder
 
 
 def main(argv: list[str] | None = None) -> int:
