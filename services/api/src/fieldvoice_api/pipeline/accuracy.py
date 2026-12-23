@@ -68,6 +68,64 @@ def wer(reference: str, hypothesis: str) -> tuple[int, int]:
     return sum(op != "ok" for op, *_ in align(ref, words(hypothesis))), len(ref)
 
 
+_DIGIT = {w: str(i) for i, w in enumerate("zero one two three four five six seven eight nine".split())}
+_TEEN = {w: 10 + i for i, w in enumerate("ten eleven twelve thirteen fourteen fifteen sixteen seventeen "
+                                         "eighteen nineteen".split())}
+_TENS = {w: 10 * i for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), start=2)}
+
+
+def written(text: str) -> list[str]:
+    """`words(text)` in written form, so engines that write "P-1001", "TX-404" or "30" are scored against
+    a spoken-form reference ("p one zero zero one", "t x four oh four", "thirty") on what they heard, not
+    on how they format it (T7.4). Runs of number words become one number: digits said one by one join
+    ("four oh two" → 402), tens take a following unit ("thirty five" → 35); single letters spelled out
+    join ("t x" → tx); a letter run and the number after it join ("p 1001" → p1001); adjacent digit
+    groups join ("1,001" → 1001). Not a general number parser: hundreds and thousands are left as said."""
+    out: list[str] = []
+    ws = words(text)
+    i = 0
+    while i < len(ws):
+        w = ws[i]
+        if w in _TENS:
+            n = _TENS[w]
+            if i + 1 < len(ws) and ws[i + 1] in _DIGIT and ws[i + 1] != "zero":
+                n, i = n + int(_DIGIT[ws[i + 1]]), i + 1
+            out.append(str(n))
+        elif w in _TEEN:
+            out.append(str(_TEEN[w]))
+        elif w in _DIGIT or (w == "oh" and out and out[-1].isdigit() and i + 1 < len(ws) and ws[i + 1] in _DIGIT):
+            digit = _DIGIT.get(w, "0")
+            out.append(out.pop() + digit if out and out[-1].isdigit() and i and (ws[i - 1] in _DIGIT
+                                                                                   or ws[i - 1] == "oh") else digit)
+        elif w.isdigit() and out and out[-1].isdigit() and i and ws[i - 1].isdigit():
+            out.append(out.pop() + w)
+        elif len(w) == 1 and w.isalpha() and w not in ("a", "i") and out and out[-1].isalpha() and i and \
+                len(ws[i - 1]) == 1 and ws[i - 1] not in ("a", "i"):
+            out.append(out.pop() + w)
+        else:
+            out.append(w)
+        i += 1
+    joined: list[str] = []
+    for w in out:   # a spelled-out letter run, then its number: one id
+        if w.isdigit() and joined and joined[-1].isalpha() and len(joined[-1]) <= 3 and joined[-1] not in STOP \
+                and joined[-1] not in _LETTER_WORDS:
+            joined.append(joined.pop() + w)
+        else:
+            joined.append(w)
+    return joined
+
+
+#: Short words that are words, not spelled-out letters, before a number ("pole p 1001" joins, "add 3" doesn't)
+_LETTER_WORDS = frozenset("add all any are can did get got had has its let may new not now off old one our out put "
+                          "saw see set six ten two use was way yes".split())
+
+
+def wer_written(reference: str, hypothesis: str) -> tuple[int, int]:
+    """`wer` over `written` forms: what the engine heard, whatever its number formatting."""
+    ref = written(reference)
+    return sum(op != "ok" for op, *_ in align(ref, written(hypothesis))), len(ref)
+
+
 def misses(reference: str, hypothesis: str) -> Counter:
     """Content words of the reference the engine got wrong (numbers and filler aren't boost material)."""
     out: Counter = Counter()

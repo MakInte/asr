@@ -7,6 +7,9 @@
 Both files come from `fieldvoice-stt-eval` (services/api, pipeline/evalset.py), run where the model is.
 A result on another set or engine than the baseline is an error too: move the baseline on purpose, in the
 same change, with the reason in the commit message. Standard library only.
+
+The figure compared is `wer_written` when the baseline has it (number formatting forgiven: Parakeet writes
+"P-1001" where the reference says "p one zero zero one", T7.4), else the spoken-form `wer`.
 """
 
 from __future__ import annotations
@@ -23,12 +26,17 @@ def check(result: dict, baseline: dict, max_points: float) -> list[str]:
         if result.get(key) != baseline.get(key):
             problems.append(f"{key} differs from the baseline ({result.get(key)!r} vs {baseline.get(key)!r}): "
                             "re-run the eval on the baseline's setup, or move the baseline on purpose")
-    if result.get("wer") is None or baseline.get("wer") is None:
-        problems.append("no WER in the result or the baseline")
-    elif (delta := (result["wer"] - baseline["wer"]) * 100) > max_points:
-        problems.append(f"WER {result['wer']:.2%} is {delta:.1f} points worse than the baseline's "
-                        f"{baseline['wer']:.2%} (allowed: {max_points:.1f})")
+    key = metric(baseline)
+    if result.get(key) is None or baseline.get(key) is None:
+        problems.append(f"no {key} in the result or the baseline")
+    elif (delta := (result[key] - baseline[key]) * 100) > max_points:
+        problems.append(f"{key} {result[key]:.2%} is {delta:.1f} points worse than the baseline's "
+                        f"{baseline[key]:.2%} (allowed: {max_points:.1f})")
     return problems
+
+
+def metric(baseline: dict) -> str:
+    return "wer_written" if baseline.get("wer_written") is not None else "wer"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -43,7 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     for p in problems:
         print(f"wer-gate: {p}", file=sys.stderr)
     if not problems:
-        print(f"wer-gate: ok, WER {result['wer']:.2%} (baseline {baseline['wer']:.2%}, {result['engine']})")
+        key = metric(baseline)
+        print(f"wer-gate: ok, {key} {result[key]:.2%} (baseline {baseline[key]:.2%}, {result['engine']})")
     return 1 if problems else 0
 
 

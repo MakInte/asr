@@ -11,7 +11,7 @@ import pytest
 
 from fieldvoice_api import accuracy_api, jobqueue
 from fieldvoice_api.db import Database
-from fieldvoice_api.pipeline.accuracy import align, misses, wer, words
+from fieldvoice_api.pipeline.accuracy import align, misses, wer, wer_written, words, written
 from fieldvoice_api.pipeline.stt import ScriptedEngine
 
 from .conftest import Caller
@@ -29,6 +29,18 @@ def test_wer_counts_word_edits_against_the_reference():
     assert [op for op, *_ in align(["a", "b"], ["a"])] == ["ok", "del"]
     assert [op for op, *_ in align(["a"], ["x", "a"])] == ["ins", "ok"]
     assert wer("", "noise") == (1, 0)
+
+
+def test_written_form_scores_what_was_heard_not_how_numbers_are_written():
+    """T7.4: Parakeet and Whisper write "P-1001" where the reference says "p one zero zero one"."""
+    assert written("transformer t x four oh four about thirty five customers") == \
+        ["transformer", "tx404", "about", "35", "customers"]
+    assert written("Transformer TX-404, about 35 customers") == ["transformer", "tx404", "about", "35", "customers"]
+    assert written("pole p one zero zero one") == written("Pole P-1,001") == ["pole", "p1001"]
+    assert written("need two crossarms and add 3") == ["need", "2", "crossarms", "and", "add", "3"]
+    assert wer_written("switch s w seven is de energized", "Switch SW7 is de-energized.") == (0, 5)
+    assert wer_written("span four oh two", "span 42") == (1, 2)   # a dropped digit is still an error
+    assert wer("span four oh two", "span 402") == (3, 4)          # the spoken-form gate is unchanged
 
 
 def test_misses_are_content_words_not_numbers_or_filler():
@@ -141,8 +153,30 @@ def test_the_ci_gate_fails_a_regression_of_more_than_one_point(tmp_path):
     root = Path(__file__).resolve().parents[3]
     gate = root / "tools" / "wer-gate.py"
     base = json.loads((root / "evals" / "stt" / "baseline.json").read_text())
+    key = "wer_written" if base.get("wer_written") is not None else "wer"
     for delta, engine, code in ((0.009, base["engine"], 0), (0.011, base["engine"], 1), (-0.05, "other", 1)):
-        (tmp_path / "r.json").write_text(json.dumps({**base, "wer": base["wer"] + delta, "engine": engine}))
+        (tmp_path / "r.json").write_text(json.dumps({**base, key: base[key] + delta, "engine": engine}))
         r = subprocess.run([sys.executable, str(gate), "--result", str(tmp_path / "r.json")], capture_output=True, text=True)
         assert r.returncode == code, (delta, engine, r.stderr)
     assert subprocess.run([sys.executable, str(gate)], capture_output=True).returncode == 0   # the committed result
+
+
+def test_another_engines_output_is_scored_on_the_same_set(tmp_path):
+    """T7.4: whisper.cpp runs outside the API; its hypotheses are scored like an in-process engine's."""
+    import json
+    from pathlib import Path
+
+    from fieldvoice_api.pipeline.evalset import main
+
+    root = Path(__file__).resolve().parents[3] / "evals" / "stt"
+    hyp = tmp_path / "hyp.jsonl"
+    hyp.write_text(json.dumps({"id": "01", "text": "Pole P-1001 is leaning toward the road. We need two crossarms.",
+                               "decode_s": 0.5}) + "\n")
+    out = tmp_path / "r.json"
+    assert main(["--hypotheses", str(hyp), "--engine", "whisper.cpp:test", "--set", str(root / "set.jsonl"),
+                 "--out", str(out)]) == 0
+    r = json.loads(out.read_text())
+    first = r["per_clip"][0]
+    assert (first["errors_written"], first["errors"]) == (0, 4)   # "p one zero zero one" vs "p 1001"
+    assert r["per_clip"][1]["hypothesis"] == "" and r["engine"] == "whisper.cpp:test" and r["clips"] == 10
+    assert r["wer_written"] < r["wer"] <= 1.0
