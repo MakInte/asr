@@ -168,7 +168,8 @@ def test_the_pull_writes_versions_announces_new_alerts_and_keeps_the_last_copy(c
     assert feed_alerts(superuser, org) == [("Severe Thunderstorm Warning issued 1", "high", "urn:oid:2.49.0.1.840.0.1"),
                                            ("Severe Thunderstorm Warning issued 2", "critical",
                                             "urn:oid:2.49.0.1.840.0.2")]
-    assert superuser.execute("SELECT name FROM app.nws_zone WHERE id = 'KSZ025'").fetchone() == ("Atchison",)
+    assert superuser.execute("SELECT name FROM app.nws_zone WHERE org_id = %s AND id = 'KSZ025'",
+                             (org,)).fetchone() == ("Atchison",)
 
     # The same again: nothing new, and the zone is not fetched again.
     fake = Fake(table)
