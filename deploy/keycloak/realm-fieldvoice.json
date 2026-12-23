@@ -23,6 +23,7 @@
   "roles": {
     "realm": [
       { "name": "field_worker", "description": "Crew member using the phone app" },
+      { "name": "dispatcher", "description": "Watches the live feed and roster, messages scouters" },
       { "name": "supervisor", "description": "Reviews and dispatches reports" },
       { "name": "admin", "description": "Org administrator" },
       { "name": "auditor", "description": "Read-only audit access" }
