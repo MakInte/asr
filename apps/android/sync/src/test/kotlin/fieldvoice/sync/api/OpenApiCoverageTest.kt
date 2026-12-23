@@ -72,6 +72,8 @@ class OpenApiCoverageTest {
             "putPhoto", "createCrewAlert", "listCrewAlerts", "clearCrewAlert",
             // The crew's work orders and their ETR (T6.19).
             "listWorkOrders", "updateWorkOrder", "getGuideManifest", "getGuideContent", "getBriefing", "enrolGuest",
+            // The catalogue behind the damage checklist and severity form (Rscribe T8.2).
+            "getCatalogue",
             // The scouter's transcript check (Rscribe T7.6).
             "getSessionTranscript", "submitSession",
             // The scouter's state for the dashboard (Rscribe T7.12).

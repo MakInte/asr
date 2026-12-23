@@ -1,5 +1,6 @@
 package fieldvoice.sync.api
 
+import fieldvoice.core.assessment.Catalogue
 import fieldvoice.core.model.review.GeoPoint
 import fieldvoice.core.model.review.GeoVerdict
 import fieldvoice.core.model.review.ProcessingState
@@ -625,6 +626,30 @@ class ApiClientTest {
         }
         respond(410, problem(410, "code_expired"))
         assertEquals("code_expired", (read.enrolGuest(GuestEnrolmentRequest("ABCD-EFGH-JKMN", "Pat", "Co")) as ApiFailure.Http).problem?.code)
+    }
+
+    @Test fun `the catalogue is fetched with If-None-Match and decodes lists, materials and templates`() {
+        val body = """{"lists":{"hazard_type":[{"code":"wire_down","name":"Wire down","attrs":{"severity":"critical","safety":"yes",""" +
+            """"default":true},"sort":0}],"damage_code":[],"circuit":[],"asset_id_format":[]},""" +
+            """"materials":[{"code":"XARM8","name":"Crossarm","unit":"each","category":null}],""" +
+            """"templates":[{"code":"damage_checklist","version":1,"kind":"checklist","name":"Damage","body":{"items":""" +
+            """[{"id":"spans","text":"Spans down","kind":"number","unit":"spans","min":0}]},"created_at":"2026-12-23T00:00:00Z"}],""" +
+            """"etag":"\"c1\""}"""
+        respond(200, body, "application/json", "ETag" to "\"c1\"")
+        val c = read.getCatalogue()
+        assertIs<ApiResult.Ok<Catalogue?>>(c)
+        assertEquals("\"c1\"", c.value!!.etag)
+        assertEquals(true, c.value!!.hazards.single().safety)
+        assertEquals("spans", c.value!!.checklists.single().body.items.single().unit)
+        taken().let {
+            assertEquals("/api/v1/setup/catalogue", it.url.encodedPath)
+            assertNull(it.headers["If-None-Match"])
+        }
+        respond(304)
+        val same = read.getCatalogue("\"c1\"")
+        assertIs<ApiResult.Ok<Catalogue?>>(same)
+        assertNull(same.value)
+        assertEquals("\"c1\"", taken().headers["If-None-Match"])
     }
 
     @Test fun `the guide manifest is fetched with If-None-Match and a guide file streamed`() {

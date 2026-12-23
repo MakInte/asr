@@ -1,5 +1,6 @@
 package fieldvoice.sync.api
 
+import fieldvoice.core.assessment.Catalogue
 import fieldvoice.core.model.review.Report
 import fieldvoice.core.model.review.ReviewBundle
 import fieldvoice.core.model.review.SessionTranscript
@@ -364,6 +365,20 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         },
         { f -> if (f is ApiFailure.Http && f.status == 304) ApiResult.Ok(null, 304) else f },
         { ApiResult.Ok(core.decode(it, GuideManifest.serializer()), it.code, it.header("ETag")) },
+    )
+
+    /**
+     * The org's lists, materials and newest templates, kept on the phone (T8.2). With [ifNoneMatch] equal to the
+     * last etag the answer is `Ok(null, 304)`: nothing changed.
+     */
+    @ApiOperation("getCatalogue")
+    fun getCatalogue(ifNoneMatch: String? = null): ApiResult<Catalogue?> = core.exchange(
+        {
+            url(core.url("setup", "catalogue")).get()
+            ifNoneMatch?.let { header("If-None-Match", it) }
+        },
+        { f -> if (f is ApiFailure.Http && f.status == 304) ApiResult.Ok(null, 304) else f },
+        { ApiResult.Ok(core.decode(it, Catalogue.serializer()), it.code, it.header("ETag")) },
     )
 
     /**
