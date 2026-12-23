@@ -9,6 +9,8 @@ enum class KeywordRole { START, END, CANCEL, CONTINUE, URGENT_HINT, PAUSE, CONFI
  * [id] is stable and goes on the wire as `keyword_id` (`<role>.<name>`, no whitespace).
  * [tokens] is an engine-specific override (sherpa: BPE pieces); engines normally look tokens up
  * in their own build-time table, so configs stay engine-neutral.
+ * [sounds] is how the phrase is said, as words an engine can spell, when that isn't the [phrase] itself
+ * ("okay rscribe" is said "okay are scribe" or "okay our scribe"); an engine listens for each, under the one [id].
  */
 data class Keyword(
     val id: String,
@@ -22,12 +24,17 @@ data class Keyword(
     val boost: Float = 1.5f,
     /** For CHANGE: the field it edits ("location", "severity", …). */
     val slot: String? = null,
+    val sounds: List<String> = emptyList(),
 ) {
     init {
         require(ID.matches(id)) { "keyword id '$id' must match $ID" }
         require(phrase.isNotBlank()) { "keyword $id has a blank phrase" }
         require(threshold in 0f..1f) { "keyword $id threshold $threshold not in 0..1" }
+        require(sounds.none { it.isBlank() }) { "keyword $id has a blank sound" }
     }
+
+    /** What an engine listens for: [sounds], or the [phrase] when there are none. */
+    val spoken: List<String> get() = sounds.ifEmpty { listOf(phrase) }
 
     private companion object { val ID = Regex("[a-z_]+\\.[a-z0-9_]+") }
 }

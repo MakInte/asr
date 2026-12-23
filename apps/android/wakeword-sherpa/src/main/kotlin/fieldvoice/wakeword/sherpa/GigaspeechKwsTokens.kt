@@ -5,6 +5,10 @@ package fieldvoice.wakeword.sherpa
 /** BPE pieces of each pilot phrase for the GigaSpeech KWS model, keyed by lower-case phrase. */
 object GigaspeechKwsTokens {
     val TABLE: Map<String, String> = mapOf(
+        "okay are scribe" to "▁OKAY ▁ARE ▁S C RI B E",
+        "okay our scribe" to "▁OKAY ▁OUR ▁S C RI B E",
+        "okay r scribe" to "▁OKAY ▁ R ▁S C RI B E",
+        "okay ar scribe" to "▁OKAY ▁A R ▁S C RI B E",
         "okay field voice" to "▁OKAY ▁FI EL D ▁ VO IC E",
         "stop recording" to "▁ST O P ▁RE C OR D ING",
         "finish report" to "▁F IN ISH ▁RE PORT",

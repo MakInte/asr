@@ -53,6 +53,16 @@ class SherpaKwsEngineTest {
         assertTrue(backend.streams.last().keywords.startsWith("▁Z OR K "))
     }
 
+    @Test fun `a keyword said several ways is one line per way, all under its id (T7_10)`() {
+        val k = Keyword("start.okay_rscribe", KeywordRole.START, "okay rscribe", threshold = 0.2f, sounds = listOf("okay are scribe", "okay our scribe"))
+        assertEquals(
+            "▁OKAY ▁ARE ▁S C RI B E :1.500 #0.200 @start.okay_rscribe/▁OKAY ▁OUR ▁S C RI B E :1.500 #0.200 @start.okay_rscribe",
+            engine.keywordsString(KeywordSet("idle", listOf(k))),
+        )
+        val unknown = k.copy(sounds = listOf("okay are scribe", "okay zork"))
+        assertFailsWith<IllegalArgumentException> { engine.keywordsString(KeywordSet("idle", listOf(unknown))) }
+    }
+
     @Test fun `a hit maps to frames of the epoch, err early, and resets the stream`() {
         engine.prepare(PilotKeywordSets.ALL)
         engine.activate("idle", FramePos(100_000), epoch = 3)

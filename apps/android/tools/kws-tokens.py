@@ -13,7 +13,10 @@ import sys
 
 import sentencepiece as spm
 
+# What engines listen for: each keyword's sounds (Keyword.spoken). "okay rscribe" is said "okay are scribe" and so on
+# (T7.10, evals/wakeword/rscribe-report.json picks which); "okay field voice" stays as its alias for one release.
 PHRASES = [
+    "okay are scribe", "okay our scribe", "okay r scribe", "okay ar scribe",
     "okay field voice", "stop recording", "finish report", "cancel recording", "this is urgent",
     "urgent report", "continue", "yes confirm", "that's correct", "change location", "wrong location",
     "repeat that", "ask me later", "more details",

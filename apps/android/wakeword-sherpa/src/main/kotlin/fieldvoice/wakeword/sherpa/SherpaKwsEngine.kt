@@ -119,13 +119,17 @@ class SherpaKwsEngine(
         streams.clear()
     }
 
-    /** sherpa keyword lines for [set], `/`-separated (`createStream(keywords)`). */
+    /** sherpa keyword lines for [set], `/`-separated (`createStream(keywords)`): one per way a keyword is said, all under its id. */
     fun keywordsString(set: KeywordSet, thresholdBoost: Float = 0f): String =
-        set.keywords.joinToString("/") { k -> "${tokensOf(k)} :${fmt(k.boost)} #${fmt((k.threshold + thresholdBoost).coerceIn(0f, 1f))} @${k.id}" }
+        set.keywords.flatMap { k ->
+            tokensOf(k).map { t -> "$t :${fmt(k.boost)} #${fmt((k.threshold + thresholdBoost).coerceIn(0f, 1f))} @${k.id}" }
+        }.joinToString("/")
 
-    private fun tokensOf(k: Keyword): String =
-        k.tokens ?: tokenTable[k.phrase.lowercase(Locale.ROOT)]
-            ?: throw IllegalArgumentException("no $modelId tokens for '${k.phrase}' (${k.id}); run tools/kws-tokens.py")
+    private fun tokensOf(k: Keyword): List<String> =
+        k.tokens?.let(::listOf) ?: k.spoken.map { said ->
+            tokenTable[said.lowercase(Locale.ROOT)]
+                ?: throw IllegalArgumentException("no $modelId tokens for '$said' (${k.id}); run tools/kws-tokens.py")
+        }
 
     private fun fmt(f: Float) = String.format(Locale.ROOT, "%.3f", f)
 
