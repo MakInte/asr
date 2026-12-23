@@ -110,6 +110,10 @@ PERMISSIONS: dict[str, Rule] = {
     "retention.manage": Rule(frozenset({"admin"})),      # step-up; not by a break-glass grant
 }
 
+#: Actions a break-glass grant never gives: they need the role itself (breakglass.refuse_break_glass and the
+#: checks in webkeys.py). `GET /me` leaves them out of `break_glass_permissions`.
+NOT_BY_BREAK_GLASS = frozenset({"break_glass.decide", "retention.manage", "web_key.register", "web_key.manage_all"})
+
 
 @dataclass(frozen=True)
 class Access:

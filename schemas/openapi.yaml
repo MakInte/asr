@@ -3893,6 +3893,30 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /me:
+    get:
+      operationId: getMe
+      security:
+        - oidc: [read]
+      tags: [access]
+      summary: Who the caller is and what they may do
+      description: |
+        Rscribe plan T7.35 B2 (FUR §9 B2). The console builds its menus and buttons from this. Any
+        signed-in user. `permissions` are the actions the caller's own roles and work functions allow;
+        `break_glass_permissions` those a live break-glass grant adds (never governance actions, which
+        need the role itself). Refetch it after a 403 and when a break-glass grant ends.
+      responses:
+        '200':
+          description: The caller
+          headers:
+            Cache-Control: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /web-keys:
     post:
       operationId: registerWebKey
@@ -5134,6 +5158,56 @@ components:
         revoked_at: { type: [string, 'null'], format: date-time }
         revoked_by: { type: [string, 'null'], format: uuid }
         last_used_at: { type: [string, 'null'], format: date-time, description: 'To within 5 minutes' }
+    Me:
+      type: object
+      additionalProperties: false
+      required: [org, user, roles, break_glass, permissions, break_glass_permissions, work_functions, territories,
+                 access_expires_at, credential, web_key_id, signed_in_at]
+      properties:
+        org:
+          type: object
+          additionalProperties: false
+          required: [id, slug, name]
+          properties:
+            id: { type: string, format: uuid }
+            slug: { type: string }
+            name: { type: string }
+        user:
+          type: object
+          additionalProperties: false
+          required: [id, display_name]
+          properties:
+            id: { type: string, format: uuid }
+            display_name: { type: string }
+        roles: { type: array, items: { type: string }, description: "The token's roles" }
+        break_glass:
+          type: array
+          description: Live approved break-glass grants, latest expiry first
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, role, expires_at]
+            properties:
+              id: { type: string, pattern: '^bg_[0-9a-f]{20}$' }
+              role: { type: string }
+              expires_at: { type: string, format: date-time }
+        permissions: { type: array, items: { type: string }, description: 'Actions, e.g. `fault.move.assigned`' }
+        break_glass_permissions: { type: array, items: { type: string } }
+        work_functions: { type: array, items: { type: string } }
+        territories:
+          type: [array, 'null']
+          description: Null when unrestricted
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id: { type: string, pattern: '^ter_[0-9a-f]{32}$' }
+              name: { type: string }
+        access_expires_at: { type: [string, 'null'], format: date-time, description: "A storm guest's end of access" }
+        credential: { enum: [device, web_key, bearer], description: 'How this request was signed' }
+        web_key_id: { type: [string, 'null'], pattern: '^wk_[0-9a-f]{32}$' }
+        signed_in_at: { type: [integer, 'null'], description: "The token's auth_time (epoch s), for step-up" }
     WebKey:
       type: object
       additionalProperties: false

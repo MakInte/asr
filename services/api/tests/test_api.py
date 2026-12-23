@@ -581,7 +581,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getRetentionRun", "setRetentionRule", "listLegalHolds",
                                          "createLegalHold", "releaseLegalHold", "createDrill", "listDrills",
                                          "getDrill", "getDrillScript", "getDrillResult", "getLicence",
-                                         "registerWebKey", "listWebKeys", "revokeWebKey"}
+                                         "registerWebKey", "listWebKeys", "revokeWebKey", "getMe"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

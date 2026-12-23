@@ -9,7 +9,7 @@ from fieldvoice_api import (accuracy_api, assets, audit_api, breakglass, config,
                             drill, events, evidence, exports, faults, fleet, giskeys, guides, kpis, layers, licence,
                             materialuse, mutualaid, ogc, operations, patrol, photos, reports, reportview, retention,
                             sessions, setup, signoffs, stormpdf, summaries, support, telemetry, tiles, triage,
-                            webkeys)
+                            webkeys, me)
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import API_PREFIX, PUBLIC_ROUTES, create_app
 from fieldvoice_api.settings import Settings
@@ -42,7 +42,7 @@ def all_routes():
                    setup, accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid,
                    triage, patrol, reportview, kpis, materialuse, fleet, layers, tiles, summaries,
                    exports, stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention, drill, licence,
-                   webkeys):
+                   webkeys, me):
         yield from ((API_PREFIX + r.path, r) for r in module.router.routes)
 
 

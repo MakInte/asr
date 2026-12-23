@@ -150,6 +150,7 @@ EXPECTED = {
     ("post", "/gis-keys"): "createGisKey",
     ("get", "/gis-keys"): "listGisKeys",
     ("delete", "/gis-keys/{key_id}"): "revokeGisKey",
+    ("get", "/me"): "getMe",
     ("post", "/web-keys"): "registerWebKey",
     ("get", "/web-keys"): "listWebKeys",
     ("delete", "/web-keys/{web_key_id}"): "revokeWebKey",
