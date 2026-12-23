@@ -39,7 +39,15 @@ class SherpaKwsEngineTest {
     @Test fun `keyword lines carry tokens, boost, threshold and the id as label`() {
         engine.prepare(listOf(PilotKeywordSets.IDLE, PilotKeywordSets.RECORDING))
         assertEquals(2, backend.streams.size)
-        assertEquals("▁OKAY ▁FI EL D ▁ VO IC E :1.500 #0.250 @start.okay_field_voice", backend.streams[0].keywords)
+        assertEquals(
+            listOf(
+                "▁OKAY ▁ARE ▁S C RI B E :1.500 #0.150 @start.okay_rscribe",
+                "▁OKAY ▁OUR ▁S C RI B E :1.500 #0.150 @start.okay_rscribe",
+                "▁OKAY ▁ R ▁S C RI B E :1.500 #0.150 @start.okay_rscribe",
+                "▁OKAY ▁FI EL D ▁ VO IC E :1.500 #0.250 @start.okay_field_voice",
+            ),
+            backend.streams[0].keywords.split("/"),
+        )
         val rec = backend.streams[1].keywords.split("/")
         assertEquals(5, rec.size)
         assertEquals("▁CAN CE L ▁RE C OR D ING :1.500 #0.350 @cancel.cancel_recording", rec[2])

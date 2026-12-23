@@ -54,7 +54,7 @@ class DetectionLoggerTest {
         assertEquals(1, first.seq)
         assertEquals(clock.bootCount(), first.boot)
         val wake = first.body as EventBody.Wake
-        assertEquals("start.okay_field_voice", wake.keywordId)
+        assertEquals("start.okay_rscribe", wake.keywordId)
         assertEquals(0.5, wake.score)
         assertEquals("sherpa-kws", wake.engine)
         assertEquals("kws-test", wake.modelId)
@@ -104,7 +104,7 @@ class DetectionLoggerTest {
 
         val rates = FalseAcceptRates.compute(events)
         assertEquals((3_600.3 - 360) / 3_600, rates.listenedHours, 1e-9) // epoch span minus the gap
-        assertEquals(listOf("start.okay_field_voice", "urgent.urgent_report"), rates.byKeyword.map { it.keywordId })
+        assertEquals(listOf("start.okay_rscribe", "urgent.urgent_report"), rates.byKeyword.map { it.keywordId })
         rates.byKeyword.forEach { assertEquals(1, it.falseAccepts); assertEquals(1 / rates.listenedHours, it.perHour, 1e-9) }
 
         // A bare logger file with the listening time supplied by the caller.

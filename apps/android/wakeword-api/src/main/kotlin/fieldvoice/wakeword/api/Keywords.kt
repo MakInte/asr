@@ -57,7 +57,19 @@ data class KeywordSet(val name: String, val keywords: List<Keyword>) {
  * false accepts per hour (13 §6). Thresholds and boosts are config ([ListenTuning]).
  */
 object PilotKeywordSets {
-    val START = Keyword("start.okay_field_voice", KeywordRole.START, "okay field voice")
+    /**
+     * Rscribe T7.10: "okay Rscribe". The product name is said "are scribe", and the KWS model spells words, so the
+     * keyword listens for three spellings of it under one id; the spellings and the low threshold are the pick of
+     * WakePhraseEvalTest (evals/wakeword/rscribe-report.json): no false accept on speech, near-sounding lines
+     * ("okay describe", "subscribe"), cab noise or radio chatter, and the best hit rate of the 30 candidates. Synthetic
+     * voices and noise only: M1's scouter recordings re-pick it.
+     */
+    val START = Keyword(
+        "start.okay_rscribe", KeywordRole.START, "okay rscribe", threshold = 0.15f,
+        sounds = listOf("okay are scribe", "okay our scribe", "okay r scribe"),
+    )
+    /** The T3.1 wake phrase, still heard for one release so scouters used to it are not left talking to nothing. */
+    val START_LEGACY = Keyword("start.okay_field_voice", KeywordRole.START, "okay field voice")
     val STOP_RECORDING = Keyword("end.stop_recording", KeywordRole.END, "stop recording")
     val FINISH_REPORT = Keyword("end.finish_report", KeywordRole.END, "finish report")
     /** CANCEL discards (24 h trash), so its threshold is higher (08 §4.4). */
@@ -75,11 +87,11 @@ object PilotKeywordSets {
     val LATER = Keyword("later.ask_me_later", KeywordRole.LATER, "ask me later")
     val DETAILS = Keyword("details.more_details", KeywordRole.DETAILS, "more details")
 
-    val IDLE = KeywordSet("idle", listOf(START))
+    val IDLE = KeywordSet("idle", listOf(START, START_LEGACY))
     val RECORDING = KeywordSet("recording", listOf(STOP_RECORDING, FINISH_REPORT, CANCEL, THIS_IS_URGENT, URGENT_REPORT))
-    val CLOSING = KeywordSet("closing", listOf(CONTINUE, START, CANCEL))
+    val CLOSING = KeywordSet("closing", listOf(CONTINUE, START, START_LEGACY, CANCEL))
     /** The voice review dialog (T4.4). START too: a wake during the dialog ends it and starts a report (08 §6.1). */
-    val REVIEW = KeywordSet("review", listOf(START, CONFIRM, THATS_CORRECT, CHANGE_LOCATION, WRONG_LOCATION, CANCEL, REPEAT, LATER, DETAILS))
+    val REVIEW = KeywordSet("review", listOf(START, START_LEGACY, CONFIRM, THATS_CORRECT, CHANGE_LOCATION, WRONG_LOCATION, CANCEL, REPEAT, LATER, DETAILS))
 
     /** [REVIEW] while the phone's own voice plays: every threshold raised by [boost] (08 §4.4, §6.3 barge-in). */
     fun reviewPlayback(review: KeywordSet = REVIEW, boost: Float = ListenTuning().playbackThresholdBoost): KeywordSet =

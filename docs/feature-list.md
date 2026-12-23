@@ -45,7 +45,7 @@ The middle column explains each feature in everyday terms.
 | Session package on disk: manifest, chunks, `events.jsonl`, trail slice; idempotent sealer | Each recording is stored as one bundle: the audio, where the worker was, and what happened, with a summary file listing it all. | ✅ T1.6 |
 | Full state machine: Off / IdleListening / Recording / Finalizing / Paused, table-driven | Clear rules for what the app is doing at any moment (off, waiting, recording, finishing, paused), so it can't get confused. | ✅ T2.1 |
 | Recording length cap (5 min default, 15 min compiled maximum) | A recording stops by itself after 5 minutes so it can't run forever by accident. | ✅ T2.1 |
-| Wake phrase starts a Session, with pre-roll | Saying "okay field voice" starts a Report, hands-free. | ✅ T3.2 |
+| Wake phrase starts a Session, with pre-roll | Saying "okay Rscribe" starts a Report, hands-free ("okay field voice" still works for one release). | ✅ T3.2, T7.10 |
 | Layered stop: end phrase + short silence, silence timeout with warning tone, length cap, button | A recording ends when the worker says "stop recording", goes quiet for a while (after a warning beep), hits the time limit, or presses a button. | ✅ T3.3 |
 | Earcons and haptics for start, stop, confirm, error | Short sounds and vibrations tell the worker what's happening without looking at the phone. | ✅ T3.4 |
 | Interruptions: phone call, other app taking the mic, headset unplugged | Handles a phone call or another app using the mic sensibly, without losing what was recorded. | ✅ T3.5 |

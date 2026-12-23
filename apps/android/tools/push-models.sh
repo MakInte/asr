@@ -73,4 +73,4 @@ done
 "$adb" shell run-as "$pkg" sh -c "'rm -rf no_backup/models && mkdir -p no_backup && cp -r $stage no_backup/models'"
 "$adb" shell rm -rf "$stage"
 "$adb" shell run-as "$pkg" ls -R no_backup/models | sed 's/^/  /'
-echo "models in $pkg/no_backup/models; start a shift to listen for \"okay field voice\""
+echo "models in $pkg/no_backup/models; start a shift to listen for \"okay Rscribe\" (or \"okay field voice\", kept one release)"
