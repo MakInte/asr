@@ -43,6 +43,15 @@ docker exec fieldvoice-idp-1 $KC update realms/fieldvoice -s webAuthnPolicyPassw
 ```
 
 A passkey is only an extra on top of the password, never the only way in (T8.8). Nothing in the realm requires one, and the password form stays on the sign-in page. Phones with no Google account still work. Such a phone can hold a passkey only if another passkey manager is set up: Samsung Pass, or on Android 14 and later any manager the device allows (MDM can set one up). Without one, the person keeps the password and unlocks the app with the fingerprint (the app lock).
+
+Passwords and lockout (T8.17): the realm sets a password policy of at least 12 characters (at most 128), not the user name or e-mail, and not one of the last three, and makes brute-force lockout explicit: after 10 failures within 12 hours, sign-in waits 60 s, then longer with each failure, up to 15 minutes; never a permanent lockout, which would let anyone lock a crew out in a storm. Existing passwords keep working until they are changed. A stack created before T8.17 needs it applied by hand:
+
+```sh
+docker exec fieldvoice-idp-1 $KC update realms/fieldvoice \
+  -s 'passwordPolicy=length(12) and maxLength(128) and notUsername and notEmail and passwordHistory(3)' \
+  -s bruteForceProtected=true -s permanentLockout=false -s failureFactor=10 -s waitIncrementSeconds=60 \
+  -s maxFailureWaitSeconds=900 -s maxDeltaTimeSeconds=43200
+```
 - The app doesn't offer fingerprint sign-in on a phone that has neither Google Play services nor Android 14.
 - When a setup comes back without a passkey, the app says why and offers "Keep using my password", which stops the asking on that phone.
 - A FIDO2 security key also works as the passkey wherever the browser supports one, with no account at all.
