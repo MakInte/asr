@@ -175,6 +175,13 @@ import fieldvoice.sync.faults.FaultRepository
 import fieldvoice.sync.faults.FaultApi
 import fieldvoice.sync.crewalerts.CrewAlertApi
 import fieldvoice.sync.crewalerts.CrewAlertRepository
+import fieldvoice.sync.api.AckVia
+import fieldvoice.sync.messages.MessageApi
+import fieldvoice.sync.messages.MessageRepository
+import fieldvoice.sync.messages.NewMessage
+import fieldvoice.sync.messages.RefreshOutcome
+import fieldvoice.sync.messages.ReplyOutcome
+import fieldvoice.capture.sdk.speech.SpeechScheduler
 import fieldvoice.sync.workorders.WorkOrderApi
 import fieldvoice.sync.briefing.BriefingApi
 import fieldvoice.sync.briefing.BriefingRepository
@@ -390,6 +397,15 @@ object CaptureSdk {
         /** Alerts from other crews, cached in Room until they expire (T6.15). */
         val crewAlerts: CrewAlertRepository by lazy {
             CrewAlertRepository({ uploads.repo.crewAlertCache() }, { config.readClient()?.let(CrewAlertApi::of) })
+        }
+
+        /** Dispatch messages to this scouter and their receipts (Rscribe T7.17), kept in Room for the inbox. */
+        val messages: MessageRepository by lazy {
+            MessageRepository(
+                { uploads.repo.messages() }, { config.readClient()?.let(MessageApi::of) },
+                { runCatching { config.enrolment() }.getOrNull()?.deviceId },
+                log = { config.telemetry.event("messages", mapOf("detail" to it)) },
+            )
         }
 
         /** When an authenticated API call last succeeded (10 §6.6); the app's API clients record it. */
@@ -757,6 +773,10 @@ object CaptureSdk {
         // Guides (T6.18) sync at start, when the server says one changed, and after a reconnect.
         rt.guideWork.kick()
         streamScope.launch { serverChanges.filter { it == "guide" || it == RESYNC }.collect { rt.guideWork.kick() } }
+        // Dispatch messages (T7.17): at start, when one is sent, and after a reconnect (which also sends the receipts
+        // of steps taken offline).
+        syncMessages()
+        streamScope.launch { serverChanges.filter { it == "message" || it == RESYNC }.collect { syncMessages() } }
         startScouterState(rt)
         // The snapshot of the process that died is read now, before any new shift can write its own.
         val snapshot = runCatching { snapshots.load() }.getOrNull()
@@ -1109,6 +1129,58 @@ object CaptureSdk {
 
     /** Roadblocks and flooding other crews reported nearby (T6.15); null before [configure]. */
     val crewAlerts: CrewAlertRepository? get() = runtime?.crewAlerts
+
+    /** Dispatch messages to this scouter (Rscribe T7.17); null before [configure]. */
+    val messages: MessageRepository? get() = runtime?.messages
+
+    private val messageScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _incomingMessages = MutableSharedFlow<NewMessage>(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** Messages just fetched and not yet said or acknowledged: a running shift speaks them (T7.17). */
+    internal val incomingMessages: SharedFlow<NewMessage> = _incomingMessages.asSharedFlow()
+
+    /** Fetches new messages, sends waiting receipts and prunes week-old ones. Any thread; returns at once. */
+    fun syncMessages() {
+        val repo = messages ?: return
+        messageScope.launch {
+            runCatching {
+                val r = repo.refresh()
+                if (r is RefreshOutcome.Fetched) r.fresh.forEach { _incomingMessages.tryEmit(it) }
+                repo.sendReceipts()
+                repo.prune()
+            }.onFailure { telemetry.error("messages_sync_failed", it) }
+        }
+    }
+
+    /** The shift said message [id] in full (T7.17). Any thread. */
+    internal fun messageSpoken(id: String) = messageStep { it.spoken(id) }
+
+    /** "Copy that" in the window after the shift said message [id] (T7.17). Any thread. */
+    internal fun messageAckedByVoice(id: String) = messageStep { it.acknowledge(id, AckVia.VOICE) }
+
+    /**
+     * The inbox button (T7.17): false when it was already acknowledged. A line still waiting to be said is
+     * withdrawn: the scouter has read it.
+     */
+    suspend fun acknowledgeMessage(id: String, via: AckVia = AckVia.BUTTON): Boolean {
+        val repo = messages ?: return false
+        service?.post { it.withdrawSpeech(SpeechScheduler.messageTag(id)) }
+        return withContext(Dispatchers.IO) { repo.acknowledge(id, via) }.also { if (it) messageStep { true } }
+    }
+
+    /** The one typed reply to message [id], after the acknowledgment (T7.17). */
+    suspend fun replyToMessage(id: String, text: String): ReplyOutcome {
+        val repo = messages ?: return ReplyOutcome.Refused
+        return withContext(Dispatchers.IO) { repo.reply(id, text) }.also { if (it == ReplyOutcome.Queued) messageStep { true } }
+    }
+
+    /** Records a step (when [step] wrote one) and sends the receipts, off the caller's thread. */
+    private fun messageStep(step: suspend (MessageRepository) -> Boolean) {
+        val repo = messages ?: return
+        messageScope.launch {
+            runCatching { if (step(repo)) repo.sendReceipts() }.onFailure { telemetry.error("message_receipt_failed", it) }
+        }
+    }
 
     /** The day's briefing around the crew's work (T6.35); null before [configure]. */
     val briefing: BriefingRepository? get() = runtime?.briefing

@@ -225,7 +225,7 @@ class SpeechScheduler(private val quietMs: Long = 2_000) {
                 key, args,
                 if (args[ARG_URGENT] == "true") SpeechPriority.URGENT else SpeechPriority.HIGH,
                 ttlMs = if (args[ARG_URGENT] == "true") 15 * 60_000 else 30 * 60_000,
-                tag = args[ARG_MESSAGE_ID]?.let { "message:$it" },
+                tag = args[ARG_MESSAGE_ID]?.let(::messageTag),
                 verboseOnly = false,
             )
             else -> SpeechMessage(key, args)
@@ -235,5 +235,7 @@ class SpeechScheduler(private val quietMs: Long = 2_000) {
         const val DISPATCH_MESSAGE = "dispatch_message"
         const val ARG_MESSAGE_ID = "message_id"
         const val ARG_URGENT = "urgent"
+
+        fun messageTag(messageId: String) = "message:$messageId"
     }
 }

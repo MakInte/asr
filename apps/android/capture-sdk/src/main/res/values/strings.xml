@@ -65,6 +65,11 @@
     <string name="fv_say_fault_ahead">%1$s.</string>
     <!-- T6.15: "Crew alert: road blocked, about 1.2 miles to the north", built by CrewAlertAnnouncer. -->
     <string name="fv_say_crew_alert">%1$s.</string>
+    <!-- Rscribe T7.17: a dispatch message. %1$s the sender, %2$s the text (ending in its own punctuation). Never name an
+         ack phrase here: the mic hears the speaker (SpeechLinesTest). -->
+    <string name="fv_say_dispatch_message">Message from %1$s: %2$s Acknowledge when ready.</string>
+    <string name="fv_say_dispatch_message_urgent">Urgent message from %1$s: %2$s Acknowledge when ready.</string>
+    <string name="fv_say_dispatch_sender_unknown">dispatch</string>
     <!-- T6.19: "ETR in 15 minutes for Broken pole", built by EtrReminders. -->
     <string name="fv_say_etr_reminder">%1$s.</string>
     <!-- T6.35: one line of the day's briefing, already a sentence ("Storm: December ice storm."), built by BriefingSpeech. -->

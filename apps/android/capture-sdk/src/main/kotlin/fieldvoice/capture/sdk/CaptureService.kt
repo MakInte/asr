@@ -13,6 +13,7 @@ import fieldvoice.capture.sdk.bench.AudioProgress
 import fieldvoice.capture.sdk.bench.BenchRunner
 import fieldvoice.capture.sdk.feedback.AndroidFeedback
 import fieldvoice.capture.sdk.runtime.SpeechOut
+import fieldvoice.capture.sdk.runtime.DispatchAcks
 import fieldvoice.capture.sdk.speech.SpeechMessage
 import fieldvoice.capture.sdk.speech.SpeechScheduler
 import fieldvoice.capture.sdk.kws.LazyListener
@@ -250,6 +251,13 @@ class CaptureService : Service(), CaptureHost {
             .filter { it == "crew_alert" || it == CaptureSdk.RESYNC }
             .onEach { faultIo?.execute { runCatching { crewWatcher.onChanged() } } }
             .launchIn(scope)
+        // T7.17: each new dispatch message is said when the channel is free (urgent ones cut in between reports).
+        CaptureSdk.incomingMessages
+            .onEach { m ->
+                rt.config.telemetry.event("message_queued", mapOf("urgent" to m.urgent))
+                post { it.offerSpeech(SpeechScheduler.forWatcher(SpeechScheduler.DISPATCH_MESSAGE, messageArgs(m))) }
+            }
+            .launchIn(scope)
         CaptureSdk.serverChanges
             .filter { it == "work_order" || it == CaptureSdk.RESYNC }
             .onEach { etrWatcher.onChanged() }
@@ -289,6 +297,11 @@ class CaptureService : Service(), CaptureHost {
             speech = SpeechScheduler(),
             speechOut = speechOut(rt.config.telemetry),
             verbose = { CaptureSdk.verboseFeedback },
+            // T7.17: the Room write and the receipt go on the SDK's io scope, never the capture thread.
+            acks = object : DispatchAcks {
+                override fun spoken(messageId: String) = CaptureSdk.messageSpoken(messageId)
+                override fun acknowledged(messageId: String) = CaptureSdk.messageAckedByVoice(messageId)
+            },
         )
         environment = EnvironmentReceivers(this, executor, ::post).also { it.start() }
         if (review != null) watchVoiceQueue(rt)
@@ -427,6 +440,13 @@ class CaptureService : Service(), CaptureHost {
      */
     private fun watcherCue(e: Effect) {
         if (e is Effect.Speak) post { it.offerSpeech(SpeechScheduler.forWatcher(e.key, e.args)) } else feedback.cue(e)
+    }
+
+    private fun messageArgs(m: fieldvoice.sync.messages.NewMessage) = buildMap {
+        put(SpeechScheduler.ARG_MESSAGE_ID, m.id)
+        put(SpeechScheduler.ARG_URGENT, m.urgent.toString())
+        put("text", m.text)
+        m.fromName?.let { put("from", it) }
     }
 
     private fun speechOut(telemetry: fieldvoice.core.telemetry.Telemetry) = object : SpeechOut {
