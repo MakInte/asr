@@ -10,6 +10,8 @@ preflight checks, each ok / warn / FAIL:
   backups       the newest base backup is under 26 h old, the object mirror under 2 h, WAL archiving not failing
   leakproof     PostGIS geography_overlaps is LEAKPROOF (with --fix, re-applied)
   licence       the licence state (never fatal: an expired licence shows a banner, it locks nothing out)
+  ai-*          on a Mac running the model natively (`birdseye ai install`): it answers, and its GGUF file
+                matches the signed models manifest
 """
 
 from __future__ import annotations
@@ -23,7 +25,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import manifest
+from . import ai, manifest
 from .host import LEAKPROOF_CHECK, LEAKPROOF_SQL, Compose, Docker, Layout, OpError, read_env
 
 BASE_MAX_AGE_S, OBJECTS_MAX_AGE_S = 26 * 3600, 2 * 3600
@@ -293,6 +295,7 @@ def preflight(layout: Layout, docker: Docker, *, fix: bool = False, now: datetim
                              "geography_overlaps is not LEAKPROOF: map tiles can't use their index under RLS; run "
                              "`birdseye preflight --fix`"))
         out.append(licence_check(compose))
+    out.extend(Check(*c) for c in ai.checks(layout))
     return out
 
 

@@ -17,6 +17,8 @@ reaches outside the server: releases come as signed files, never from a registry
   birdseye licence [status]         the licence state
   birdseye licence install FILE     check a licence file and install it
   birdseye version                  the running release
+  birdseye ai install [--model GGUF] [--port N]
+                                    on a Mac: run the extraction model natively under launchd (ai.py)
 
 BIRDSEYE_ROOT (default /) moves every path, for tests.
 """
@@ -29,8 +31,8 @@ import os
 import sys
 from pathlib import Path
 
-from . import lifecycle, ops
-from .host import Docker, Layout, OpError
+from . import ai, lifecycle, ops
+from .host import Compose, Docker, Layout, OpError
 
 
 def parser() -> argparse.ArgumentParser:
@@ -63,6 +65,11 @@ def parser() -> argparse.ArgumentParser:
     lc.add_argument("action", nargs="?", default="status", choices=["status", "install"])
     lc.add_argument("file", nargs="?", type=Path)
     sub.add_parser("version")
+    a = sub.add_parser("ai")
+    a.add_argument("action", choices=["install"])
+    a.add_argument("--model", type=Path, help="the GGUF file (default: the models artefact's Qwen3-8B Q4_K_M)")
+    a.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
+    a.add_argument("--server", type=Path, help="llama-server (default: Homebrew's)")
     return p
 
 
@@ -106,6 +113,12 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input) -> int:
         else:
             chk = ops.licence_check(ops.running(layout, docker))
             print(chk.detail)
+    elif a.cmd == "ai":
+        def restart() -> None:
+            if layout.installed_version():
+                Compose(docker, layout, layout.current.resolve())("up", "-d", "--remove-orphans", interactive=True)
+
+        ai.install(layout, model=a.model, port=a.port, server=a.server, restart=restart)
     elif a.cmd == "version":
         prev = layout.previous / "manifest.json"
         previous = json.loads(prev.read_text())["version"] if layout.previous.is_symlink() else None
