@@ -48,3 +48,17 @@ below the org's rule for their hazard, or a lower JSON-valid rate. A slower p95 
 depends on the machine. CI runs the rules-only eval itself, and gates the committed `result.json`,
 because CI has no model. Whoever changes the prompt, the schema, the model or the rules re-runs the eval
 and commits `result.json`; moving a baseline is a deliberate change with its reason in the commit message.
+
+## Measured (2026-12-23, Apple M5 Pro 48 GB, llama.cpp b10964 with Metal)
+
+| Engine | Hazard | Severity | Safety | Asset type | Asset id | Circuit | Energized | Customers out | Materials | All fields | Below org rule | p50 / p95 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Rules only | 59.0% | 66.7% | 85.9% | 64.1% | 59.0% | 92.3% | 88.5% | 85.9% | 88.5% | 12.8% | 22 | n/a |
+| Rules + Qwen3-8B Q4_K_M (today's prompt and schema) | 73.1% | 52.6% | 74.4% | 64.1% | 57.7% | 93.6% | 67.9% | 83.3% | 35.9% | 1.3% | 11 | 2.6 s / 5.0 s |
+
+Accuracies are normalised. Every model answer was valid JSON, and no final severity was below the
+rules' own. llama-server's resident memory was 6.2 GB.
+
+The model halves the cases rated below the org's rule for their hazard and finds hazards the rules
+can't hear. It makes materials, energized and severity worse: with nothing said, it lists every
+catalogue material at quantity 0 and marks lines energized. Those are prompt and schema faults, for T7.3.
