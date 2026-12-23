@@ -392,6 +392,56 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         { r -> r.body.byteStream().use(sink); ApiResult.Ok(Unit, r.code) },
     )
 
+    /** Which tile layers the caller may use and whether a basemap is installed (with its size). */
+    @ApiOperation("listTileLayers")
+    fun listTileLayers(): ApiResult<TileLayers> = core.exchange(
+        { url(core.url("tiles")).get() },
+        { it },
+        { ApiResult.Ok(core.decode(it, TileLayers.serializer()), it.code) },
+    )
+
+    /**
+     * Streams the basemap archive (up to gigabytes, never held in memory) to [sink]. [ifNoneMatch]: the ETag of
+     * the copy held, so an unchanged archive is `Ok(null, 304)`. [resumeFrom] > 0 with [ifRange]: continue a
+     * broken download; the server sends the rest (206, `append`) or, if the archive changed, all of it (200).
+     * [sink] gets the answer's ETag before the bytes, so a broken download knows what it holds.
+     * No call timeout: a large archive takes a while on slow Wi-Fi; a stalled read still fails.
+     */
+    @ApiOperation("getBasemap")
+    fun getBasemap(
+        ifNoneMatch: String? = null,
+        resumeFrom: Long = 0,
+        ifRange: String? = null,
+        sink: (InputStream, BasemapBody) -> Unit,
+    ): ApiResult<BasemapBody?> = streamCore.exchange(
+        {
+            url(streamCore.url("basemap.pmtiles")).get()
+            ifNoneMatch?.let { header("If-None-Match", it) }
+            if (resumeFrom > 0 && ifRange != null) {
+                header("Range", "bytes=$resumeFrom-")
+                header("If-Range", ifRange)
+            }
+        },
+        { f -> if (f is ApiFailure.Http && f.status == 304) ApiResult.Ok(null, 304) else f },
+        { r ->
+            val body = BasemapBody(r.header("ETag"), append = r.code == 206)
+            r.body.byteStream().use { sink(it, body) }
+            ApiResult.Ok(body, r.code)
+        },
+    )
+
+    /** Patrol zones; [mine]: only those of the crews the caller is on now. */
+    @ApiOperation("listPatrolZones")
+    fun listPatrolZones(mine: Boolean = false): ApiResult<PatrolZoneList> = core.exchange(
+        {
+            val u = core.url("patrol-zones").newBuilder()
+            if (mine) u.addQueryParameter("mine", "true")
+            url(u.build()).get()
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, PatrolZoneList.serializer()), it.code) },
+    )
+
     private fun Request.Builder.versioned(ifMatch: String, idempotencyKey: String?) {
         header("If-Match", ifMatch)
         idempotencyKey?.let { header("Idempotency-Key", it) }

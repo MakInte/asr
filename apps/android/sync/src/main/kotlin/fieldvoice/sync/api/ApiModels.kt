@@ -673,3 +673,31 @@ data class AssetPage(
     val next: String? = null,
     val attributions: List<String> = emptyList(),
 )
+
+// ---- the offline territory map (Rscribe T8.3) -------------------------------------------------------------
+
+/** `TileLayers.basemap`: the appliance's PMTiles archive, [bytes] long. */
+@Serializable
+data class BasemapInfo(val href: String, val attribution: String, val bytes: Long)
+
+/** `TileLayers`, the part the phone reads: whether a basemap is installed. */
+@Serializable
+data class TileLayers(val basemap: BasemapInfo? = null)
+
+/** `PatrolZone`: [geometry] is a GeoJSON MultiPolygon. */
+@Serializable
+data class PatrolZone(
+    val id: String,
+    val version: Int,
+    val stormEventId: String,
+    val name: String,
+    val geometry: JsonObject,
+    val crewId: String? = null,
+    val status: String,
+)
+
+@Serializable
+data class PatrolZoneList(val zones: List<PatrolZone>)
+
+/** One `getBasemap` answer the sink took: [append] when it continues the bytes already held (206). */
+data class BasemapBody(val etag: String?, val append: Boolean)

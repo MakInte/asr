@@ -652,6 +652,42 @@ class ApiClientTest {
         assertEquals("\"c1\"", taken().headers["If-None-Match"])
     }
 
+    @Test fun `the offline map asks for the basemap, streams it with resume, and lists the crew's zones`() {
+        respond(200, """{"layers":[],"basemap":{"href":"/api/v1/basemap.pmtiles","attribution":"© OpenStreetMap","bytes":12}}""", "application/json")
+        val t = read.listTileLayers()
+        assertIs<ApiResult.Ok<TileLayers>>(t)
+        assertEquals(12L, t.value.basemap!!.bytes)
+        assertEquals("/api/v1/tiles", taken().url.encodedPath)
+
+        respond(200, "PMTiles", "application/vnd.pmtiles", "ETag" to "\"b1\"")
+        var got = ""
+        val whole = read.getBasemap { s, b -> assertEquals(false, b.append); got = s.readBytes().decodeToString() }
+        assertIs<ApiResult.Ok<BasemapBody?>>(whole)
+        assertEquals("\"b1\"", whole.value!!.etag)
+        assertEquals("PMTiles", got)
+        taken().let { assertNull(it.headers["Range"]); assertNull(it.headers["If-None-Match"]) }
+
+        respond(206, "Tiles", "application/vnd.pmtiles", "ETag" to "\"b1\"")
+        val rest = read.getBasemap(resumeFrom = 2, ifRange = "\"b1\"") { s, b -> assertEquals(true, b.append); s.readBytes() }
+        assertIs<ApiResult.Ok<BasemapBody?>>(rest)
+        assertEquals(true, rest.value!!.append)
+        taken().let { assertEquals("bytes=2-", it.headers["Range"]); assertEquals("\"b1\"", it.headers["If-Range"]) }
+
+        respond(304)
+        val same = read.getBasemap(ifNoneMatch = "\"b1\"") { _, _ -> error("no body on a 304") }
+        assertIs<ApiResult.Ok<BasemapBody?>>(same)
+        assertNull(same.value)
+        assertEquals("\"b1\"", taken().headers["If-None-Match"])
+
+        val zone = """{"id":"pz_1","version":2,"storm_event_id":"stm_1","name":"North","crew_id":"crw_1","status":"assigned",""" +
+            """"geometry":{"type":"MultiPolygon","coordinates":[[[[0,0],[1,0],[1,1],[0,0]]]]},"created_by":"u","created_at":"t","updated_at":"t"}"""
+        respond(200, """{"zones":[$zone]}""", "application/json")
+        val zones = read.listPatrolZones(mine = true)
+        assertIs<ApiResult.Ok<PatrolZoneList>>(zones)
+        assertEquals("North", zones.value.zones.single().name)
+        taken().let { assertEquals("/api/v1/patrol-zones", it.url.encodedPath); assertEquals("true", it.url.queryParameter("mine")) }
+    }
+
     @Test fun `the guide manifest is fetched with If-None-Match and a guide file streamed`() {
         val gid = "gde_${"d".repeat(32)}"
         val entry = """{"id":"$gid","title":"Setting a pole","work_functions":["line"],"version":2,"sha256":"${"a".repeat(64)}",""" +
