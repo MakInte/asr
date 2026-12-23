@@ -1,0 +1,6 @@
+id,external_id,asset_type,name,parent_id,source,customers,updated_at,wkt
+ast_0001,FDR-12,feeder,Feeder 12,,gis,1840,2026-08-01T00:00:00Z,"LINESTRING (-97 35, -97.05 35.02, -97.1 35.1)"
+ast_0007,P-4471,pole,,ast_0001,gis,,2026-08-01T00:00:00Z,POINT (-97.05 35.02)
+ast_0009,SUB-3,substation,"Mesa Sub, north yard",,gis,,2026-08-02T10:00:00Z,"POLYGON ((-97.2 35.2, -97.19 35.2, -97.19 35.21, -97.2 35.2))"
+ast_0010,SVC-1,service_point,No location yet,,gis,1,2026-08-02T10:00:00Z,
+ast_0011,FDR-14,feeder,Feeder 14 (two parts),,gis,312,2026-08-03T10:00:00Z,"MULTILINESTRING ((-97.3 35.3, -97.31 35.31), (-97.32 35.3, -97.33 35.29))"

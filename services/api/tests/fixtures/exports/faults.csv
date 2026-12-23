@@ -1,0 +1,5 @@
+id,hazard_type,severity,status,storm_event_id,asset_id,circuit,note,report_id,duplicate_of,external_ref,source,created_at,updated_at,identified_by,resolved_by,verified_by,lon,lat
+flt_0001,tree_on_line,high,verified,stm_00a1,ast_0007,Feeder 12,"'=HYPERLINK(""http://x"")",rpt_1,,,birdseye,2026-09-14T13:05:00Z,2026-09-14T18:40:12.5Z,Dana Ruiz,Dana Ruiz,Sam Ortega,-97.1234568,35.5
+flt_0002,pole_down,critical,reported,stm_00a1,,,"Line on road, ""live""?
+Keep back <30 ft> & call",,,OMS-88,birdseye,2026-09-14T13:07:30Z,2026-09-14T13:07:30Z,José Peña,,,-97,35.25
+flt_0003,pole_down,low,duplicate,,,,"'-1, same as flt_0002",,flt_0002,,birdseye,2026-09-14T13:09:00Z,2026-09-14T13:10:00Z,Dana Ruiz,,,-97.00001,35.25001

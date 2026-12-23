@@ -16,6 +16,8 @@
 *.csv
 *.kml
 *.gpx
+# ...except the export writers' golden files, which the tests read
+!/services/api/tests/fixtures/exports/*
 
 # --- Secrets and per-machine config ---
 .env
