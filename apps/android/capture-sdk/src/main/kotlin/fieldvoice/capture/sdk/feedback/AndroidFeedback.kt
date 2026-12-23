@@ -92,6 +92,22 @@ class AndroidFeedback(
         }
     }
 
+    /**
+     * A message from the speech scheduler (Rscribe T7.8): [key] and [args] rendered like a reducer line,
+     * said after the cues queued so far. Unlike a review line, barge-in ([stopLines]) doesn't drop it, and it
+     * always ends in [LineListener.done] or [LineListener.failed] (`unknown_speech_key`, `stopped`, …).
+     */
+    fun sayMessage(id: Long, key: String, args: Map<String, String>, listener: LineListener) {
+        try {
+            executor.execute {
+                val text = text(Cue.Say(key, args)) ?: return@execute listener.failed("unknown_speech_key")
+                playLine(null, id, text, listener)
+            }
+        } catch (_: RejectedExecutionException) {
+            listener.failed("shutting_down")
+        }
+    }
+
     /** Barge-in: cut the review line being said and drop the queued ones (no callback for them). Any thread. */
     fun stopLines() {
         lineGeneration.incrementAndGet()
@@ -241,8 +257,9 @@ class AndroidFeedback(
         return SPEECH[c.key]?.let(r::getString)
     }
 
-    private fun playLine(gen: Long, id: Long, text: String, l: LineListener) {
-        if (gen != lineGeneration.get()) return
+    /** [gen]: the review generation the line belongs to; null for a scheduler message (never dropped by barge-in). */
+    private fun playLine(gen: Long?, id: Long, text: String, l: LineListener) {
+        if (gen != null && gen != lineGeneration.get()) return
         val ctx = FeedbackContext(foreground(), inCall(), verbose(), scoOutput(), speakerOutput())
         when {
             !ctx.foreground -> return l.failed("not_foreground")
@@ -255,7 +272,7 @@ class AndroidFeedback(
         if (audio.requestAudioFocus(req) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return l.failed("focus_denied")
         try {
             val engine = engine() ?: return l.failed("tts_unavailable")
-            val utterance = "fv-review-$id"
+            val utterance = if (gen == null) "fv-message-$id" else "fv-review-$id"
             val end = CountDownLatch(1)
             var outcome: String? = null // null: cut
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -266,19 +283,19 @@ class AndroidFeedback(
                 @Deprecated("Deprecated in Java") override fun onError(uid: String?) { if (uid == utterance) { outcome = "tts_error"; end.countDown() } }
                 override fun onError(uid: String?, code: Int) { if (uid == utterance) { outcome = "tts_error"; end.countDown() } }
             })
-            if (gen != lineGeneration.get()) return
+            if (gen != null && gen != lineGeneration.get()) return
             speaking = engine
             // 04 §1.2: an SCO link clips the first ~300 ms.
             if (ctx.scoOutput) engine.playSilentUtterance(FeedbackGate.SCO_LEAD_MS.toLong(), TextToSpeech.QUEUE_ADD, SCO_LEAD)
             if (engine.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), utterance) != TextToSpeech.SUCCESS) return l.failed("tts_error")
-            if (gen != lineGeneration.get()) engine.stop() // cut between the check and speak()
+            if (gen != null && gen != lineGeneration.get()) engine.stop() // cut between the check and speak()
             if (!end.await(LINE_BASE_MS + LINE_MS_PER_CHAR * text.length, TimeUnit.MILLISECONDS)) {
                 engine.stop()
                 return l.failed("tts_timeout")
             }
             when (outcome) {
                 "done" -> l.done()
-                null -> Unit // stopped: barge-in, the coordinator knows
+                null -> if (gen == null) l.failed("stopped") // a review line: barge-in, the coordinator knows
                 else -> l.failed(outcome!!)
             }
         } finally {
