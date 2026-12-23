@@ -538,6 +538,9 @@ interface PhotoDao {
     @Query("SELECT * FROM photo WHERE sessionId = :sid ORDER BY createdUtcMs")
     fun observeForSession(sid: String): Flow<List<PhotoEntity>>
 
+    @Query("SELECT * FROM photo WHERE sessionId = :sid ORDER BY createdUtcMs")
+    suspend fun forSession(sid: String): List<PhotoEntity>
+
     @Query("SELECT * FROM photo WHERE id IN (:ids)")
     suspend fun byIds(ids: List<String>): List<PhotoEntity>
 
