@@ -751,6 +751,12 @@ These come from FUR §9.
 - **B4:** `break_glass` dashboard stream type.
 - **B5** still needs the user's choice.
 - Add a **dispatcher** role (between field_worker and supervisor) carrying `message.send`, `recommend.read`, `roster.read` and `feed.read`. This also settles T6.4's open `crew_lead`/`ops_analyst` question if the user agrees.
+- **Done 2026-12-23** (commits 997a5ae…6acc4bc; the Done note was added with T7.36). Tests: `test_webkeys`, `test_me`, the dispatcher rows in `test_access`, and break-glass stream tests in `test_breakglass`; a test keeps realm strings within 255 characters. Where the build differs from the text above:
+  - **Web keys are for the four console roles** (dispatcher, supervisor, admin, auditor), held for real, not through break-glass (403 `web_key_role`); at most 5 live keys per user (409 `too_many_keys`); a phone's key can't be registered (409 `key_is_a_device`). Revoking a key ends its open streams (`reason: web_key_revoked`).
+  - **B3:** `FV_CONSOLE_DIR` points Caddy at a local build for development; `birdseye-release build --console DIR` refuses a console that names an outside host. Caddy also sends Permissions-Policy and COOP.
+  - **B4** sends `break_glass` events on request, decision and revocation, high while a request waits.
+  - **The dispatcher** is a realm role and a break-glass grant may give it. Its permissions are as above plus `analysis.read`, `message.read` and the console stream; it can't play feed audio (`feed.audio` is supervisors and admins).
+  - **Found on the way:** the `fieldvoice-web` client's description was longer than Keycloak's 255-character column and broke the realm import; shortened.
 
 ### T7.36 Rewrite the frontend requirements doc — M
 Update `docs/frontend-ui-requirements.md` with:
@@ -764,6 +770,10 @@ Update `docs/frontend-ui-requirements.md` with:
   - protocol references in report detail (T7.26).
 
 Mark each with the ticket that must land first. The user builds the frontend from this doc.
+- **Done 2026-12-23** (commits 576b6fb…f16453d). Every ticket the doc names has landed, so each piece names the ticket that built it instead. Where the work differs from the text above:
+  - **The whole doc was rewritten**, not only the listed sections: Rscribe naming, the dispatcher in the role table and the nav, web-key sign-in (§3), the API rules and stream types of the new operations (§4, §5), report detail (transcript check, wider fields, location clouds, photos, procedures, notify suggestions, GPX), exports (GPX, reports layer, trails), public data and imagery imports, the weather pull, and break-glass from the stream. New screens are §7.22 live feed, §7.23 roster and statistics, §7.24 recommendations and the message composer, §7.25 report analysis, §7.26 protocol questions. §8 lists what D5 made real and what is still missing; §9 marks B1–B4 built and keeps B5 open; §10's checks cover the dispatcher, web keys, feed catch-up, messages and the labels (D1, approximate, machine-made, public estimate, UTC).
+  - **Fixes found on the way:** the old draft said a reused idempotency key was 409; it is 422 everywhere. The faults tile layer gained `created_at` so the timeline can brush faults as well as reports and clouds (`test_tiles`). The OpenAPI text of the console stream and of `registerWebKey` left out the dispatcher.
+  - **Protocol references in report detail** are §7.3's procedures, and free questions are §7.26 (`askProtocols`, every role).
 
 ---
 
