@@ -15,6 +15,7 @@ flat and each window becomes one transcript segment.
 from __future__ import annotations
 
 import io
+import math
 import re
 import threading
 from dataclasses import dataclass, field
@@ -39,9 +40,13 @@ class Word:
     w: str
     t_ms: int
     end_ms: int | None = None
+    #: How sure the model was of the word's least sure piece (0–1), when the engine says (Rscribe T7.5: the
+    #: phone underlines the words below its threshold so the scouter checks those first).
+    conf: float | None = None
 
     def as_dict(self) -> dict:
-        return {"w": self.w, "t_ms": self.t_ms} | ({"end_ms": self.end_ms} if self.end_ms is not None else {})
+        return ({"w": self.w, "t_ms": self.t_ms} | ({"end_ms": self.end_ms} if self.end_ms is not None else {})
+                | ({"conf": self.conf} if self.conf is not None else {}))
 
 
 @dataclass
@@ -196,9 +201,9 @@ class SherpaEngine:
         hw = hotword_string(self.tokenizer, hotwords)
         segments = []
         for start, end in windows(pcm):
-            text, tokens, times = self._decode(pcm[start:end], hw)
+            text, tokens, times, logp = self._decode(pcm[start:end], hw)
             off, end_ms = start * 1000 // SAMPLE_RATE, end * 1000 // SAMPLE_RATE
-            words = _words(tokens, times, off)
+            words = _words(tokens, times, off, logp)
             for w in words:   # a streaming model emits late; the padding after the audio isn't speech
                 w.t_ms = min(w.t_ms, end_ms)
                 w.end_ms = min(w.end_ms, end_ms) if w.end_ms is not None else end_ms
@@ -217,10 +222,12 @@ class SherpaEngine:
                 while r.is_ready(s):
                     r.decode_stream(s)
                 res = r.get_result_all(s)
-                return res.text, list(res.tokens), [max(0.0, t - LEAD_PAD_S) for t in res.timestamps]
+                return (res.text, list(res.tokens), [max(0.0, t - LEAD_PAD_S) for t in res.timestamps],
+                        list(getattr(res, "ys_probs", None) or []))
             s.accept_waveform(SAMPLE_RATE, pcm)
             r.decode_stream(s)
-            return s.result.text, list(s.result.tokens), list(s.result.timestamps)
+            res = s.result
+            return res.text, list(res.tokens), list(res.timestamps), list(getattr(res, "ys_log_probs", None) or [])
 
 
 def _clean(text: str) -> str:
@@ -229,11 +236,15 @@ def _clean(text: str) -> str:
     return text.lower() if text.isupper() else text
 
 
-def _words(tokens: list[str], times: list[float], offset_ms: int) -> list[Word]:
-    """Tokens that start with a space or '▁' begin a word; a word's time is its first token's."""
+def _words(tokens: list[str], times: list[float], offset_ms: int, logp: list[float] | None = None) -> list[Word]:
+    """Tokens that start with a space or '▁' begin a word; a word's time is its first token's. With the
+    tokens' log probabilities (sherpa-onnx `ys_probs` online, `ys_log_probs` offline, both natural logs), a
+    word's confidence is its least likely token's probability: one shaky piece makes the word worth a look."""
     words: list[Word] = []
+    lows: list[float] = []
+    have = bool(logp) and len(logp) == len(tokens)
     pending = True   # a bare space token starts the next word
-    for tok, t in zip(tokens, times):
+    for i, (tok, t) in enumerate(zip(tokens, times)):
         starts = pending or tok.startswith((" ", "▁"))
         piece = tok.replace("▁", " ").strip()
         pending = not piece
@@ -243,11 +254,16 @@ def _words(tokens: list[str], times: list[float], offset_ms: int) -> list[Word]:
             if words:
                 words[-1].end_ms = offset_ms + int(t * 1000)
             words.append(Word(piece, offset_ms + int(t * 1000)))
+            lows.append(0.0)
         else:
             words[-1].w += piece
-    for w in words:
+        if have:
+            lows[-1] = min(lows[-1], logp[i])
+    for w, low in zip(words, lows):
         if w.w.isupper():
             w.w = w.w.lower()
+        if have:
+            w.conf = round(math.exp(low), 3)
     return words
 
 

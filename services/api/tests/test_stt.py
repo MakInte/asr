@@ -62,6 +62,23 @@ def test_a_local_model_transcribes_the_report_with_word_times():
     words = t.segments[0].words
     assert [w.w for w in words[-3:]] == ["customers", "are", "out"]
     assert all(a.t_ms <= b.t_ms for a, b in zip(words, words[1:])) and words[-1].end_ms <= t.audio_ms
+    # Rscribe T7.5: each word says how sure the model was, so the phone can underline the shaky ones.
+    assert all(w.conf is not None and 0 < w.conf <= 1 for w in words)
+    confs = sorted(w.conf for w in words)
+    assert words[0].conf < confs[len(confs) // 2]   # it misheard the opening "pole": below the median
+
+
+def test_a_words_confidence_is_its_least_likely_pieces():
+    """Tokens ▁CRO SS ARMS (probabilities 0.9, 0.5, 1.0) are one word, as sure as its weakest piece."""
+    import math
+
+    from fieldvoice_api.pipeline.stt import _words
+
+    toks, times = ["▁CRO", "SS", "ARMS", "▁OUT"], [0.0, 0.1, 0.2, 0.5]
+    words = _words(toks, times, 1000, [math.log(p) for p in (0.9, 0.5, 1.0, 0.99)])
+    assert [(w.w, w.conf, w.t_ms) for w in words] == [("crossarms", 0.5, 1000), ("out", 0.99, 1500)]
+    assert words[0].as_dict() == {"w": "crossarms", "t_ms": 1000, "end_ms": 1500, "conf": 0.5}
+    assert all(w.conf is None for w in _words(toks, times, 0))   # an engine without probabilities says nothing
 
 
 @needs_model
