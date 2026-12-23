@@ -29,6 +29,7 @@ from .access import allows, permit
 from .db import Principal
 from .faults import OPEN
 from .problems import ApiError, not_found
+from .roster import SCOUTER_TILE_SQL, live_positions_on
 
 router = APIRouter(tags=["layers"])
 
@@ -44,6 +45,7 @@ class Layer:
     minzoom: int
     fields: dict         # attribute -> type, for the map's styling and the catalogue
     sql: str             # selects `geom` (geometry, 4326) and the fields FROM ... WHERE ... (the box is %(box)s)
+    live: bool = False   # the SQL reads %(live_ok)s, the tenant's `live_positions` (D1)
 
 
 TILE_LAYERS: dict[str, Layer] = {
@@ -77,6 +79,12 @@ TILE_LAYERS: dict[str, Layer] = {
                      """SELECT w.layer_id, l.kind, w.n, w.properties, w.geom FROM app.weather_feature w
                         JOIN app.weather_layer l ON l.id = w.layer_id
                         WHERE l.retired_at IS NULL AND {box:w.geom}"""),
+    # Rscribe T7.15: scouters on shift, at a live fix only while `live_positions` is on (D1), else at their
+    # latest report; `age_s` drives the age ring. No trails.
+    "scouters": Layer("roster.read", 0, {"user_id": "string", "display_name": "string", "state": "string",
+                                         "stale": "boolean", "position_source": "string", "fix_at": "string",
+                                         "age_s": "number"},
+                      SCOUTER_TILE_SQL, live=True),
 }
 
 # The tile's box, as a geography densified along its parallels; `margin` covers the render buffer.
@@ -131,8 +139,10 @@ async def get_tile(request: Request, layer: str, z: int, x: int, y: int,
     tile = b""
     if z >= spec.minzoom:
         async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
-            row = await (await conn.execute(tile_sql(layer, z), {"name": layer, "z": z, "x": x, "y": y,
-                                                                 "margin": BUFFER / EXTENT})).fetchone()
+            args = {"name": layer, "z": z, "x": x, "y": y, "margin": BUFFER / EXTENT}
+            if spec.live:
+                args["live_ok"] = await live_positions_on(conn, p.org_id)
+            row = await (await conn.execute(tile_sql(layer, z), args)).fetchone()
         tile = bytes(row["tile"] or b"")
     etag = '"' + hashlib.sha256(tile).hexdigest()[:32] + '"'
     headers = {"ETag": etag, "Cache-Control": "private, max-age=15", "Vary": "Authorization"}

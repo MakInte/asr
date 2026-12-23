@@ -11,6 +11,10 @@ reported a state) with:
   turned off is not shown, the latest report's place is shown in its stead;
 * current session or work order, battery, and the app version of the reporting phone (else their newest one).
 
+`GET /roster?format=geojson` (T7.15) is the same scouters as a GeoJSON FeatureCollection: only those with a
+place, as Points, with `age_s` (seconds since the fix) for the map's age ring. The `scouters` tile layer
+(`tiles.py`, `SCOUTER_TILE_SQL`) draws the same places for scouters on shift. Neither draws a trail.
+
 `GET /roster/stats?from&to&storm` gives per scouter and in total, over a window (default: the storm's span, or
 the last 24 hours):
 
@@ -30,9 +34,10 @@ The arithmetic is `compute_stats()`, a pure function over plain rows, tested aga
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
 
 from . import config
 from .access import permit
@@ -104,10 +109,49 @@ def scouter_view(r: dict, live_ok: bool) -> dict[str, Any]:
     }
 
 
+# The `scouters` tile layer (T7.15): scouters on shift with a place, under the same D1 rule as the roster.
+# `%(live_ok)s` is the tenant's `live_positions`; a live fix stored before it went off gives way to the
+# latest report's place. `age_s` is the fix's age, for the map's age ring.
+SCOUTER_TILE_SQL = f"""
+SELECT q.*, q.fix_ts::text AS fix_at, round(extract(epoch FROM now() - q.fix_ts))::int AS age_s FROM (
+  SELECT s.user_id::text AS user_id, u.display_name, s.state, coalesce({STALE_SQL}, false) AS stale,
+         CASE WHEN s.position_source = 'live' AND NOT %(live_ok)s
+              THEN CASE WHEN lr.geom IS NULL THEN 'none' ELSE 'last_report' END
+              ELSE coalesce(s.position_source, 'none') END AS position_source,
+         CASE WHEN s.position_source = 'live' AND NOT %(live_ok)s THEN lr.geom ELSE s.position END AS geom,
+         CASE WHEN s.position_source = 'live' AND NOT %(live_ok)s THEN lr.created_at ELSE s.last_fix_at END AS fix_ts
+  FROM app.scouter_state s JOIN app.app_user u ON u.org_id = s.org_id AND u.id = s.user_id
+  LEFT JOIN LATERAL (SELECT r.geom, r.created_at FROM app.report r
+                     WHERE r.user_id = s.user_id AND r.geom IS NOT NULL
+                     ORDER BY r.created_at DESC LIMIT 1) lr ON s.position_source = 'live' AND NOT %(live_ok)s
+  WHERE u.status = 'active' AND s.state <> 'off_shift') q
+WHERE q.geom IS NOT NULL AND {{box:q.geom}}"""
+
+
+def _age_s(fix_at: str | None, now: datetime) -> int | None:
+    return None if fix_at is None else max(0, round((now - datetime.fromisoformat(fix_at.replace("Z", "+00:00")))
+                                                    .total_seconds()))
+
+
+def as_features(body: dict, now: datetime) -> dict[str, Any]:
+    """The roster as GeoJSON: scouters with a place, as Points; the rest of each row in `properties`."""
+    features = []
+    for s in body["scouters"]:
+        if s["position"] is None:
+            continue
+        props = {k: v for k, v in s.items() if k != "position"}
+        props["age_s"] = _age_s(s["last_fix_at"], now)
+        features.append({"type": "Feature", "id": s["user_id"], "properties": props,
+                         "geometry": {"type": "Point", "coordinates": [s["position"]["lon"], s["position"]["lat"]]}})
+    return {"type": "FeatureCollection", "as_of": body["as_of"], "stale_after_s": body["stale_after_s"],
+            "live_positions": body["live_positions"], "features": features}
+
+
 @router.get("/roster", operation_id="getRoster")
 async def roster(request: Request, p: Principal = Depends(permit("roster.read")),
                  crew_id: Annotated[str | None, Query(pattern=CRW)] = None,
-                 off_shift: Annotated[bool, Query()] = True) -> dict[str, Any]:
+                 off_shift: Annotated[bool, Query()] = True,
+                 format: Annotated[Literal["json", "geojson"], Query()] = "json") -> Any:
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         now = (await (await conn.execute("SELECT now() AS t")).fetchone())["t"]
         live_ok = await live_positions_on(conn, p.org_id)
@@ -118,12 +162,16 @@ async def roster(request: Request, p: Principal = Depends(permit("roster.read"))
     by_state = {s: 0 for s in STATES}
     for s in scouters:
         by_state[s["state"]] += 1
-    return {
+    body = {
         "as_of": _iso(now), "stale_after_s": STALE_AFTER_S, "live_positions": live_ok,
         "summary": {"scouters": len(scouters), "on_shift": len(scouters) - by_state["off_shift"],
                     "stale": sum(1 for s in scouters if s["stale"]), "by_state": by_state},
         "scouters": scouters,
     }
+    if format == "geojson":
+        return JSONResponse(as_features(body, now), media_type="application/geo+json",
+                            headers={"Cache-Control": "no-store"})
+    return body
 
 
 # ---- statistics ----------------------------------------------------------------------------------
