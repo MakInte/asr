@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import ai, imagery, manifest, routing
+from . import ai, attestation, imagery, manifest, routing
 from .host import LEAKPROOF_CHECK, LEAKPROOF_SQL, Compose, Docker, Layout, OpError, read_env
 
 BASE_MAX_AGE_S, OBJECTS_MAX_AGE_S = 26 * 3600, 2 * 3600
@@ -300,6 +300,7 @@ def preflight(layout: Layout, docker: Docker, *, fix: bool = False, now: datetim
     out.extend(Check(*c) for c in routing.checks(layout, compose, now=now))
     out.extend(Check(*c) for c in ai.checks(layout))
     out.extend(Check(*c) for c in imagery.checks(layout))
+    out.extend(Check(*c) for c in attestation.checks(layout, now=now))
     return out
 
 

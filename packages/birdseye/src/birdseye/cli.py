@@ -25,6 +25,10 @@ and `rscribe` is the same command (Rscribe T7.1): paths, the env file and the bu
                                     build the road graph for drive times from an OpenStreetMap extract
                                     (routing.py); the served graph changes only once the build succeeds
   birdseye routing status           the road graph's source and the age of its data
+  birdseye attestation import FILE [--date YYYY-MM-DD]
+                                    install Google's attestation revocation list, downloaded elsewhere or
+                                    from the utility's mirror (attestation.py); enrolment uses it at once
+  birdseye attestation status       how old the installed list is
 
 BIRDSEYE_ROOT (default /) moves every path, for tests.
 """
@@ -37,7 +41,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import ai, imagery, lifecycle, ops, routing
+from . import ai, attestation, imagery, lifecycle, ops, routing
 from .host import Compose, Docker, Layout, OpError
 
 
@@ -88,6 +92,10 @@ def parser(prog: str = "birdseye") -> argparse.ArgumentParser:
     rt.add_argument("--data-dir", type=Path, help="where the graphs go (default /srv/birdseye/routing; the "
                                                   "development stack uses deploy/routing-data)")
     rt.add_argument("--image", default=routing.IMAGE)
+    at = sub.add_parser("attestation", help="the attestation revocation list (Rscribe T8.12)")
+    at.add_argument("action", choices=["import", "status"])
+    at.add_argument("file", nargs="?", type=Path, help=f"the JSON from {attestation.SOURCE}")
+    at.add_argument("--date", help="when it was downloaded, YYYY-MM-DD (default: the file's modification time)")
     im = sub.add_parser("imagery", help="aerial imagery layers (Rscribe T7.31)")
     im.add_argument("action", choices=["import", "fetch", "list", "remove"])
     im.add_argument("target", nargs="?", help="import: a GeoTIFF or a directory of them; remove: a layer id")
@@ -165,6 +173,15 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input, prog: str = 
         else:
             compose = ops.running(layout, docker) if layout.installed_version() else None
             text, code = ops.report([ops.Check(*c) for c in routing.checks(layout, compose)])
+            print(text.rsplit("\n", 1)[0])
+            return code
+    elif a.cmd == "attestation":
+        if a.action == "import":
+            if not a.file:
+                raise OpError("birdseye attestation import FILE")
+            attestation.import_status(layout, a.file, listed=imagery.parse_date(a.date) if a.date else None)
+        else:
+            text, code = ops.report([ops.Check(*c) for c in attestation.checks(layout)])
             print(text.rsplit("\n", 1)[0])
             return code
     elif a.cmd == "imagery":
