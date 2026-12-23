@@ -1,46 +1,46 @@
 {
-  "set_sha256": "1c1549e77bc07b8547062b2289d7a0570a13963a172d9a953ae6ee0eeb97f05a",
+  "set_sha256": "e171d86c75c283ed3de8f311b3ace287ddb90be61cfbdad9496a28602ac93f87",
   "engine": "rules",
-  "cases": 78,
+  "cases": 90,
   "fields": {
     "hazard": {
-      "exact": 0.5897,
-      "normalised": 0.5897
+      "exact": 0.6,
+      "normalised": 0.6
     },
     "severity": {
       "exact": 0.6667,
       "normalised": 0.6667
     },
     "safety_hazard": {
-      "exact": 0.859,
-      "normalised": 0.859
+      "exact": 0.8556,
+      "normalised": 0.8556
     },
     "asset_type": {
-      "exact": 0.641,
-      "normalised": 0.641
+      "exact": 0.6667,
+      "normalised": 0.6667
     },
     "asset_id": {
-      "exact": 0.5897,
-      "normalised": 0.5897
+      "exact": 0.6444,
+      "normalised": 0.6444
     },
     "circuit": {
-      "exact": 0.9231,
-      "normalised": 0.9231
+      "exact": 0.9333,
+      "normalised": 0.9333
     },
     "energized": {
-      "exact": 0.8846,
-      "normalised": 0.8846
+      "exact": 0.8889,
+      "normalised": 0.8889
     },
     "customers_out": {
-      "exact": 0.859,
-      "normalised": 0.859
+      "exact": 0.8667,
+      "normalised": 0.8667
     },
     "materials": {
-      "exact": 0.8205,
-      "normalised": 0.8846
+      "exact": 0.8444,
+      "normalised": 0.9
     }
   },
-  "all_fields_exact": 0.1282,
+  "all_fields_exact": 0.1778,
   "floor_violations": [],
   "under_severity": [
     "b03",
@@ -64,14 +64,18 @@
     "v32",
     "v33",
     "v34",
-    "v36"
+    "v36",
+    "w01",
+    "w03",
+    "w04",
+    "w09"
   ],
   "json_valid_rate": null,
   "model_unavailable": 0,
   "latency_ms": null,
   "by_tag": {
     "all_clear": 1.0,
-    "clean": 0.8,
+    "clean": 0.7273,
     "count_after": 0.0,
     "count_not_out": 0.0,
     "duplicate": 0.0,
@@ -81,20 +85,35 @@
     "materials": 1.0,
     "near_miss": 0.0,
     "negation": 0.0,
-    "numbers_as_words": 0.2222,
-    "paraphrase": 0.0,
+    "note_for_crew": 0.0,
+    "numbers_as_words": 0.1818,
+    "paraphrase": 0.25,
     "related": 0.0,
-    "relative_location": 0.5,
+    "relative_location": 0.6667,
     "request_not_state": 0.0,
     "self_correction": 0.0,
     "spelled_id": 0.0,
     "stt_errors": 0.0,
     "terse": 0.0,
-    "two_hazards": 0.0,
+    "two_hazards": 0.5,
     "two_ids": 0.0,
-    "units": 1.0
+    "units": 1.0,
+    "vague_location": 1.0,
+    "wide": 0.4118
   },
-  "protocol_refs": "not scored: the extractor gives none yet (T7.26)",
+  "wide": {
+    "cases": 21,
+    "fields": {
+      "road_access": 0.9048,
+      "crew_type_needed": 0.0,
+      "location_phrases": 0.0952,
+      "equipment_needed": 1.0,
+      "related_mentions": 1.0,
+      "photo_refs": 1.0
+    },
+    "all_right": 0.0
+  },
+  "protocol_refs": "not scored here: from the protocol index after filing (T7.26, evals/protocols)",
   "machine": "Darwin arm64",
   "measured_at": "2026-12-23",
   "per_case": [
@@ -150,7 +169,25 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": false
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "b02",
@@ -588,7 +625,25 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": false
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "b10",
@@ -924,7 +979,25 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": true
+      "under_severity": true,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "b16",
@@ -1032,7 +1105,25 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": false
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "b18",
@@ -2425,7 +2516,27 @@
         ]
       },
       "floor_violation": false,
-      "under_severity": false
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": [
+          "the one i called in"
+        ],
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "v01",
@@ -2479,7 +2590,25 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": false
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "v02",
@@ -2917,7 +3046,25 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": false
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "v10",
@@ -3253,7 +3400,25 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": true
+      "under_severity": true,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "v16",
@@ -3361,7 +3526,25 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": false
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     },
     {
       "id": "v18",
@@ -4412,6 +4595,915 @@
       },
       "floor_violation": false,
       "under_severity": true
+    },
+    {
+      "id": "w01",
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P4410",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": true,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": [
+          "bucket truck",
+          "chipper"
+        ],
+        "related_mentions": null,
+        "photo_refs": [
+          {
+            "photo": 2,
+            "about": ""
+          }
+        ],
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w02",
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P5120",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "flooded",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w03",
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T3307",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": true,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "clear",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": [
+          "line truck"
+        ],
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w04",
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          false,
+          false
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "no",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": true,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": [
+          "the one i reported"
+        ],
+        "photo_refs": [
+          {
+            "photo": 1,
+            "about": ""
+          },
+          {
+            "photo": 3,
+            "about": ""
+          }
+        ],
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w05",
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "fire",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P6120",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": false,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": [
+          "digger derrick",
+          "pole trailer"
+        ],
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w06",
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": null,
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "clear",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w07",
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "fire",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": null,
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w08",
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          false,
+          false
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "fuse",
+        "asset_id": "P7712",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "clear",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": [
+          "bucket truck"
+        ],
+        "related_mentions": [
+          "like the last one"
+        ],
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w09",
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          false,
+          false
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          false,
+          false
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "meter",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": true,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": [
+          {
+            "photo": 1,
+            "about": ""
+          },
+          {
+            "photo": 2,
+            "about": ""
+          }
+        ],
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w10",
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "circuit",
+        "asset_id": null,
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": false,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w11",
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P8030",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": [
+          "crane",
+          "digger derrick"
+        ],
+        "related_mentions": null,
+        "photo_refs": [
+          {
+            "photo": 4,
+            "about": ""
+          }
+        ],
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w12",
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": null,
+        "asset_id": "P9105",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": null,
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
     }
   ]
 }

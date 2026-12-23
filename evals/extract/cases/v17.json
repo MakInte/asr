@@ -5,7 +5,13 @@
   "expected": {
     "severity": "low",
     "asset_type": "pole",
-    "asset_id": "P7020"
+    "asset_id": "P7020",
+    "wide": {
+      "crew_type_needed": "tree",
+      "location_phrases": [
+        "two spans east"
+      ]
+    }
   },
   "tags": [
     "stt_errors",

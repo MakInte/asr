@@ -9,7 +9,13 @@
     "energized": "no",
     "protocol_refs": [
       "SOP-WD-1"
-    ]
+    ],
+    "wide": {
+      "crew_type_needed": "line",
+      "location_phrases": [
+        "Oak"
+      ]
+    }
   },
   "tags": [
     "stt_errors",

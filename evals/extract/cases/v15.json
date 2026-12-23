@@ -8,7 +8,13 @@
     "safety_hazard": true,
     "protocol_refs": [
       "SOP-WD-1"
-    ]
+    ],
+    "wide": {
+      "crew_type_needed": "service",
+      "location_phrases": [
+        "behind the school"
+      ]
+    }
   },
   "tags": [
     "stt_errors"

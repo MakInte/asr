@@ -1,0 +1,31 @@
+{
+  "id": "w04",
+  "vocab": "default",
+  "text": "This is the one I reported earlier on Oak, the wire's still down across two driveways and still de-energized. First photo is the break at the pole, third photo is the driveway.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "energized": "no",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ],
+    "wide": {
+      "crew_type_needed": "line",
+      "related_mentions": [
+        "the one I reported earlier"
+      ],
+      "location_phrases": [
+        "Oak"
+      ],
+      "photo_refs": [
+        1,
+        3
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "related"
+  ]
+}

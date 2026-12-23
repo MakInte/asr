@@ -1,0 +1,25 @@
+{
+  "id": "w12",
+  "vocab": "default",
+  "text": "Small limb on the line at P-9105 near the old mill, not urgent. Tree crew can handle it, no special gear. Note for whoever comes out, the gate key is with the farm office, not at the gate.",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "P9105",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ],
+    "wide": {
+      "crew_type_needed": "tree",
+      "location_phrases": [
+        "near the old mill"
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "note_for_crew",
+    "floor_over_opinion"
+  ]
+}

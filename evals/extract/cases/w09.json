@@ -1,0 +1,29 @@
+{
+  "id": "w09",
+  "vocab": "default",
+  "text": "Service drop pulled off the house at twenty two Birch, the wire's on the porch roof and it's live. Picture one is the meter, picture two is the drop.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "meter",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ],
+    "wide": {
+      "crew_type_needed": "service",
+      "location_phrases": [
+        "twenty two Birch"
+      ],
+      "photo_refs": [
+        1,
+        2
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "numbers_as_words"
+  ]
+}

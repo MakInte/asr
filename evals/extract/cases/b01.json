@@ -11,9 +11,17 @@
     "energized": "yes",
     "protocol_refs": [
       "SOP-WD-1"
-    ]
+    ],
+    "wide": {
+      "road_access": "blocked",
+      "crew_type_needed": "line",
+      "location_phrases": [
+        "Maple Street"
+      ]
+    }
   },
   "tags": [
-    "clean"
+    "clean",
+    "wide"
   ]
 }

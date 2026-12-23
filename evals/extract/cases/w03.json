@@ -1,0 +1,25 @@
+{
+  "id": "w03",
+  "vocab": "default",
+  "text": "Transformer T-3307 blew, oil's dripping on the pad. Road's clear, you can get a line truck right up to it. Heads up for the crew, there's a dog loose in that yard.",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "T3307",
+    "protocol_refs": [
+      "SOP-OIL-4"
+    ],
+    "wide": {
+      "road_access": "clear",
+      "crew_type_needed": "transformer",
+      "equipment_needed": [
+        "line truck"
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "note_for_crew"
+  ]
+}
