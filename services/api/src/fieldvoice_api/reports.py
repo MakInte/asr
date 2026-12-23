@@ -242,7 +242,7 @@ async def revise_report(rid: Rid, request: Request, if_match: IfMatch = None, id
             raise ApiError(409, "invalid_transition", "the report was withdrawn")
 
         result = await (await conn.execute(
-            "SELECT transcript FROM app.session_result WHERE session_id = %s FOR UPDATE",
+            "SELECT transcript, source FROM app.session_result WHERE session_id = %s FOR UPDATE",
             (row["session_id"],))).fetchone()
         transcript = copy.deepcopy(result["transcript"]) if result else None
         report = render(row)
@@ -263,6 +263,12 @@ async def revise_report(rid: Rid, request: Request, if_match: IfMatch = None, id
         new, rev_id = await save(conn, p, row, kind="revision", raw=raw, digest=digest, key=idem, before=before,
                                  rerun=rerun, body=body_cols, report_type=report["type"],
                                  severity=report["severity"], **changes)
+        if rerun == "extract" and any(isinstance(op, FixWords) for op in body.ops) and request.app.state.pipeline \
+                and result is not None and result["source"].startswith("pipeline:"):
+            # The words changed: make the report again from them (T7.5; before, `rerun` was only recorded).
+            from .pipeline.jobs import enqueue_reextract
+
+            await enqueue_reextract(conn, p.org_id, row["session_id"], p.user_id, rev_id)
         # Someone else changed the author's report: their phone refetches it (T4.2). Normal priority, since
         # nothing new needs their review now.
         token = None
