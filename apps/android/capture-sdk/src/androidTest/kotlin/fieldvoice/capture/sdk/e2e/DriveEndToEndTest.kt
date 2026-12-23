@@ -31,6 +31,9 @@ import fieldvoice.core.model.session.Trigger
 import fieldvoice.core.telemetry.Telemetry
 import fieldvoice.security.AndroidSecurity
 import fieldvoice.security.KeystoreDeviceKey
+import fieldvoice.core.model.review.TranscriptCheck
+import fieldvoice.core.model.review.VerifyStatus
+import fieldvoice.storage.db.CheckState
 import fieldvoice.storage.db.FieldVoiceDatabase
 import fieldvoice.storage.db.ReportEntity
 import fieldvoice.storage.db.ReportStatus
@@ -116,6 +119,8 @@ class DriveEndToEndTest {
     private val timeline = CopyOnWriteArrayList<String>()
     private val changes = CopyOnWriteArrayList<Pair<Long, String>>()
     private val fixes = CopyOnWriteArrayList<Location>()
+    /** The drive detector's flips (T7.6), with System.nanoTime(). */
+    private val driving = CopyOnWriteArrayList<Pair<Long, Boolean>>()
     private val t0 = System.nanoTime()
     private val report = JSONObject()
     private var mic: LiveFixtureMic? = null
@@ -160,6 +165,7 @@ class DriveEndToEndTest {
         assertTrue("startup recovery", CaptureSdk.awaitRecovery(10_000))
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { s ->
             s.launch { CaptureSdk.serverChanges.collect { changes += System.nanoTime() to it; mark("stream: $it") } }
+            s.launch { CaptureSdk.driving.collect { driving += System.nanoTime() to it; mark("driving: $it") } }
         }
         listenToGps()
     }
@@ -190,6 +196,8 @@ class DriveEndToEndTest {
         Thread.sleep(10_000)
 
         // 1. Out of the yard.
+        assertTrue("parked in the yard: the check's editor shows (T7.6)", !CaptureSdk.driving.value)
+        val departNs = System.nanoTime()
         val depart = drive("depart")
         val departFixes = fixesSince(depart.startedAt)
         val top = departFixes.maxOfOrNull { it.speed } ?: 0f
@@ -199,6 +207,10 @@ class DriveEndToEndTest {
         assertTrue("the phone saw 45 mph (~20.1 m/s): top $top", top in 19f..21f)
         assertTrue("the phone saw the stop at the sign", stoppedAfterMoving(departFixes))
         mark("depart: ${departFixes.size} fixes on the phone, top %.1f m/s".format(top))
+        // T7.6: the drive detector hides the check's editor at 45 mph.
+        val movedAt = driving.firstOrNull { it.first >= departNs && it.second }?.first
+        report.getJSONObject("depart").put("driving_after_ms", movedAt?.let { (it - departNs) / 1_000_000 })
+        assertTrue("the drive detector saw the truck moving: $driving", movedAt != null)
 
         // 2. Elm Street: the worker reports the wire down while slowing, and parks at it.
         val sid = reportWhileApproaching(site)
@@ -207,6 +219,7 @@ class DriveEndToEndTest {
             .put("report_type", confirmed.reportType).put("urgent", confirmed.urgent))
         val here = fixes.last()
         assertTrue("parked at the site: ${distanceTo(here, site)} m", distanceTo(here, site) < 15)
+        checkByVoice(sid)
 
         // The server's trail and faults after the report's upload.
         val trail = ctl.trail()
@@ -360,6 +373,31 @@ class DriveEndToEndTest {
         val r = checkNotNull(runBlocking { repo.observeQueueWithReports().first().reports.firstOrNull { it.sessionId == sid } })
         assertEquals(ReportStatus.CONFIRMED, r.status)
         return r
+    }
+
+    /**
+     * T7.6: the urgent report was made at once, so its transcript check comes after it (no due time). The
+     * phone reads it out like a report ("Here's what I heard ...") once the truck is parked and the worker
+     * says "yes confirm": the words as heard go to the server, which records the Session as verified.
+     */
+    private fun checkByVoice(sid: String) {
+        waitFor(60_000, "the truck parked for the drive detector") { !CaptureSdk.driving.value }
+        answerPrompts = true
+        try {
+            waitFor(180_000, "the after-report check confirmed by voice and acknowledged") {
+                runBlocking { repo.check(sid) }?.state == CheckState.ACKED
+            }
+        } finally {
+            answerPrompts = false
+        }
+        val row = checkNotNull(runBlocking { repo.check(sid) })
+        val t = (clients.read.getSessionTranscript(sid) as? ApiResult.Ok)?.value ?: error("reading the transcript back")
+        report.put("transcript_check", JSONObject().put("voice_state", row.voiceState.name)
+            .put("status", t.verification.status.name).put("mode", t.verification.mode).put("due_at", t.verification.dueAt))
+        mark("check: ${t.verification.status} via ${t.verification.mode}")
+        assertTrue("an urgent report's check has no due time", row.dueUtcMs == null && t.verification.dueAt == null)
+        assertEquals(VerifyStatus.VERIFIED, t.verification.status)
+        assertEquals("the words as heard", TranscriptCheck.of(t).text, row.verifiedText)
     }
 
     /**
