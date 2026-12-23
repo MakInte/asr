@@ -38,6 +38,10 @@ object OfflineStyle {
     const val ICON_FAULT_OPEN = "fault-open"
     const val ICON_FAULT_FIXED = "fault-fixed"
     const val ICON_ALERT = "crew-alert"
+    /** A pin the scouter dropped with a long-press (T8.4), not yet filed: drawn in the faults source. */
+    const val ICON_PIN = "fault-pin"
+    /** The scouter: a ring with a dot (T8.4), so it is never taken for a fixed fault's circle. */
+    const val ICON_ME = "me"
 
     /** Assets show from this zoom: below it a territory's poles are a grey smear. */
     const val ASSET_MIN_ZOOM = 13
@@ -214,7 +218,7 @@ object OfflineStyle {
         }
         add(layer("crew-alerts", "symbol", source = SOURCE_ALERTS, layout = icon(JsonPrimitive(ICON_ALERT))))
         add(layer("faults", "symbol", source = SOURCE_FAULTS, layout = icon(buildJsonArray { add("get"); add(PROP_ICON) })))
-        add(layer("me", "circle", source = SOURCE_ME,
-            paint = paint("circle-color" to p.me, "circle-radius" to 8.0, "circle-stroke-color" to p.meEdge, "circle-stroke-width" to 3.0)))
+        // The app draws the ring in the palette's me and meEdge colours.
+        add(layer("me", "symbol", source = SOURCE_ME, layout = icon(JsonPrimitive(ICON_ME))))
     }
 }
