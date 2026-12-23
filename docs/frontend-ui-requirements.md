@@ -23,7 +23,7 @@ so nothing in this document waits on the backend unless §9 says so.
 This document says what the web console must show and do, and which API operation backs each piece. It
 does not repeat request and response shapes: **`schemas/openapi.yaml` is the source of truth**, and every
 operation is named here by its `operationId`. Where the console needs something the API doesn't have yet,
-it is listed in [§9 Backend gaps](#9-backend-gaps-to-close-before-or-during-the-build). Section 8 lists
+it is listed in [§9 Backend gaps](#9-backend-gaps). Section 8 lists
 ideas from the 2026-12-10 research (`docs/android-research/04-ux-ui.md` §4, §7.6–7.7) that the API
 does **not** support: don't build them.
 
@@ -530,7 +530,8 @@ are UTC (a "day" is a UTC day; there is no org time zone yet): label them in the
   `getPhotoContent` (blob). Show `trail_check` (whether the photo's place matches the phone's trail) as
   a small badge. A photo whose `content_deleted_at` is set shows "deleted by the retention policy on
   <date>", and `getPhotoContent` returns 410 for it.
-- Sign-offs: template name and version, signer, time, answers (read-only), and the supersedes chain.
+- Sign-offs (`getSignOff` for one): template name and version, signer, time, answers (read-only), and the
+  supersedes chain.
 - Work orders it is on, with links.
 - **Messages about it** (`listMessages?ref=<fault id>`, T7.16): who was told what, with each
   recipient's receipts (§7.24).
@@ -646,7 +647,8 @@ the fault panel with "More…" and "Message".
 
 ### 7.4 Storm events and KPIs
 
-- **List** (`listStormEvents`, active and closed): name, status, exercise flag, started, ended.
+- **List** (`listStormEvents`, active and closed; one event by `getStormEvent`): name, status, exercise
+  flag, started, ended.
 - **Create** (`createStormEvent`): a name only. The "exercise" checkbox is for drills; normally drills
   are made from §7.14, which sets it.
 - **Close** (`closeStormEvent` with `If-Match`): confirm in a dialog.
