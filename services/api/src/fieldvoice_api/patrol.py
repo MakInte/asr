@@ -129,12 +129,17 @@ async def create_zone(request: Request, p: Principal = Depends(permit("patrol.ma
 @router.get("/patrol-zones", operation_id="listPatrolZones")
 async def list_zones(request: Request, p: Principal = Depends(permit("patrol.read")),
                      storm_event_id: Annotated[str | None, Query(pattern=r"^stm_[0-9a-f]{32}$")] = None,
-                     crew_id: Annotated[str | None, Query(pattern=r"^crw_[0-9a-f]{32}$")] = None):
+                     crew_id: Annotated[str | None, Query(pattern=r"^crw_[0-9a-f]{32}$")] = None,
+                     mine: bool = False):
+    """`mine`: only the zones of the crews the caller is on now (the phone's offline map, T8.3)."""
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         rows = await (await conn.execute(
             f"""SELECT {COLS} FROM app.patrol_zone WHERE (%(s)s::text IS NULL OR storm_event_id = %(s)s)
-                AND (%(c)s::text IS NULL OR crew_id = %(c)s) ORDER BY name, id LIMIT 1000""",
-            {"s": storm_event_id, "c": crew_id})).fetchall()
+                AND (%(c)s::text IS NULL OR crew_id = %(c)s)
+                AND (NOT %(mine)s OR crew_id IN (SELECT crew_id FROM app.crew_member
+                                                 WHERE user_id = %(u)s AND left_at IS NULL))
+                ORDER BY name, id LIMIT 1000""",
+            {"s": storm_event_id, "c": crew_id, "mine": mine, "u": p.user_id})).fetchall()
     return {"zones": [view(r) for r in rows]}
 
 

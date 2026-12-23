@@ -3361,6 +3361,10 @@ paths:
       parameters:
         - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
         - { name: crew_id, in: query, schema: { type: string, pattern: '^crw_[0-9a-f]{32}$' } }
+        - name: mine
+          in: query
+          description: Only the zones of the crews the caller is on now (the phone's offline map, T8.3)
+          schema: { type: boolean, default: false }
       responses:
         '200':
           description: The zones (at most 1000), by name
@@ -4668,11 +4672,18 @@ paths:
       description: |
         Plan 4.1. Read it with Range requests (MapLibre's PMTiles protocol, 206). The server never fetches
         map tiles from outside; the archive is installed with the appliance. 404 `no_basemap` when none is.
+        The phone downloads the whole archive for its offline map (T8.3): `If-None-Match` with the ETag
+        it holds is 304 when the archive hasn't changed, and `Range` with `If-Range` resumes a broken
+        download (a changed archive is sent whole, 200).
       parameters:
         - { name: Range, in: header, schema: { type: string } }
+        - { name: If-Range, in: header, schema: { type: string } }
+        - { name: If-None-Match, in: header, schema: { type: string } }
       responses:
         '200':
           description: The whole archive
+          headers:
+            ETag: { schema: { type: string } }
           content:
             application/vnd.pmtiles:
               schema: { type: string, contentMediaType: application/vnd.pmtiles }
@@ -4683,6 +4694,8 @@ paths:
               schema: { type: string, contentMediaType: application/vnd.pmtiles }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '304':
+          description: The archive is the one the ETag names
         '404': { $ref: '#/components/responses/Problem' }
 
   /weather-pull:

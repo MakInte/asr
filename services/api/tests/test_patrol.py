@@ -50,6 +50,10 @@ def test_zones_are_drawn_assigned_and_versioned(client, setting):
                                                                  ["geometry"]]
     listed = client.get("/api/v1/patrol-zones", headers=worker.read, params={"crew_id": setting["crew"]}).json()
     assert [x["id"] for x in listed["zones"]] == [z["id"]]
+    mine = client.get("/api/v1/patrol-zones", headers=worker.read, params={"mine": "true"}).json()["zones"]
+    assert [x["id"] for x in mine] == [z["id"]]       # the worker is on the zone's crew
+    assert z["id"] not in [x["id"] for x in client.get("/api/v1/patrol-zones", headers=boss.read,
+                                                        params={"mine": "true"}).json()["zones"]]
     for bad in ({"type": "LineString", "coordinates": [[lon, lat], [lon + 1, lat]]},
                 {"type": "Polygon", "coordinates": [[[lon, lat], [lon, lat], [lon, lat], [lon, lat]]]},
                 {"type": "Polygon", "coordinates": "nope"}):
