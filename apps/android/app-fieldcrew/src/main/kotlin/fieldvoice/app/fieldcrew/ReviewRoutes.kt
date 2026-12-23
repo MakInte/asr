@@ -40,6 +40,8 @@ sealed interface Route {
     data object Briefing : Route
     /** Rscribe T7.17: dispatch messages. */
     data object Messages : Route
+    /** Rscribe T8.3: the offline territory map. */
+    data object Map : Route
     data class Review(val reportId: String, val next: List<String> = emptyList()) : Route
     /** Rscribe T7.6: a Session's transcript to check before its report is made. */
     data class Check(val sessionId: String) : Route
@@ -54,6 +56,7 @@ sealed interface Route {
             Guides -> "guides"
             Briefing -> "briefing"
             Messages -> "messages"
+            Map -> "map"
             is Review -> "review:" + (listOf(r.reportId) + r.next).joinToString(",")
             is Check -> "check:" + r.sessionId
         }
@@ -65,6 +68,7 @@ sealed interface Route {
             s == "guides" -> Guides
             s == "briefing" -> Briefing
             s == "messages" -> Messages
+            s == "map" -> Map
             s.startsWith("review:") -> s.removePrefix("review:").split(',').filter { it.isNotEmpty() }
                 .let { ids -> if (ids.isEmpty()) Home else Review(ids.first(), ids.drop(1)) }
             s.startsWith("check:") -> s.removePrefix("check:").takeIf { it.isNotEmpty() }?.let(::Check) ?: Home

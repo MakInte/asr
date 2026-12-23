@@ -1,0 +1,110 @@
+package fieldvoice.app.fieldcrew
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalContext
+import fieldvoice.capture.sdk.CaptureSdk
+import fieldvoice.core.faults.Position
+import fieldvoice.core.map.MapMarker
+import fieldvoice.core.map.OfflineStyle
+import fieldvoice.sync.api.CrewAlert
+import fieldvoice.sync.api.CrewAlertStatus
+import fieldvoice.sync.api.HazardFlag
+import fieldvoice.sync.map.OfflineMap
+import fieldvoice.sync.map.Waiting
+import fieldvoice.ui.map.MapAvailability
+import fieldvoice.ui.map.TerritoryMapScreen
+import fieldvoice.ui.map.TerritoryMapUi
+import fieldvoice.ui.map.TerritoryMarkers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filter
+
+/**
+ * The offline territory map (Rscribe T8.3): the basemap, the org's assets and the crew's patrol zone from the
+ * offline map on the phone, with the open faults, crew alerts and the scouter's position on top. Faults and alerts
+ * are org work data, so the map sits outside the read gate like the fault screen. With no signal the faults come
+ * from the fault cache; Refresh asks the server again and syncs the map (a large download still waits for Wi-Fi).
+ */
+@Composable
+fun MapRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
+    BackHandler { go(Route.Home) }
+    val context = LocalContext.current
+    val map by remember { CaptureSdk.offlineMap?.current ?: MutableStateFlow(null) }.collectAsState()
+    var reload by remember { mutableIntStateOf(0) }
+    var here by remember { mutableStateOf<Position?>(null) }
+    var faults by remember { mutableStateOf<List<HazardFlag>>(emptyList()) }
+    var alerts by remember { mutableStateOf<List<CrewAlert>>(emptyList()) }
+
+    LaunchedEffect(reload) {
+        // The cache first, so the map fills at once with no signal; then the server near the scouter.
+        faults = CaptureSdk.faults?.cachedOpen().orEmpty()
+        here = CaptureSdk.currentPosition(context) ?: here
+        here?.let { p ->
+            CaptureSdk.faults?.nearby(p.lat, p.lon)?.let { faults = it.faults }
+            CaptureSdk.crewAlerts?.nearby(p.lat, p.lon)?.let { alerts = it.alerts }
+        }
+    }
+    // Another crew filed a fault or an alert, or the stream reconnected.
+    LaunchedEffect(Unit) {
+        CaptureSdk.serverChanges.filter { it == "hazard_flag" || it == "crew_alert" || it == CaptureSdk.RESYNC }.collect { reload++ }
+    }
+
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    TerritoryMapScreen(
+        ui = territoryMapUi(map, dark, faults, alerts, here),
+        onBack = { go(Route.Home) },
+        onRefresh = {
+            CaptureSdk.syncOfflineMap()
+            reload++
+        },
+        modifier = modifier,
+    )
+}
+
+/** The screen's state from the offline map and what is on top of it; pure, for the tests. */
+internal fun territoryMapUi(
+    map: OfflineMap?,
+    dark: Boolean,
+    faults: List<HazardFlag>,
+    alerts: List<CrewAlert>,
+    here: Position?,
+): TerritoryMapUi = TerritoryMapUi(
+    style = map?.territoryStyle(dark),
+    bounds = map?.info?.bounds,
+    availability = availability(map),
+    syncedUtcMs = map?.syncedUtcMs,
+    assetCount = map?.assetCount ?: 0,
+    assetsComplete = map?.assetsComplete ?: true,
+    zoneNames = map?.zoneNames.orEmpty(),
+    attribution = map?.attribution,
+    markers = TerritoryMarkers(
+        faults = faults.map { f ->
+            MapMarker(f.id, f.lat, f.lon, if (f.status.open) OfflineStyle.ICON_FAULT_OPEN else OfflineStyle.ICON_FAULT_FIXED)
+        },
+        alerts = alerts.filter { it.status == CrewAlertStatus.ACTIVE }.map { MapMarker(it.id, it.lat, it.lon, OfflineStyle.ICON_ALERT) },
+        me = here?.let { MapMarker("me", it.lat, it.lon) },
+    ),
+)
+
+/** A basemap on the phone is READY even when an update waits; otherwise why it is missing. */
+internal fun availability(map: OfflineMap?): MapAvailability = when {
+    map == null -> MapAvailability.NOT_SYNCED
+    map.basemap != null -> MapAvailability.READY
+    else -> when (map.waiting) {
+        Waiting.WIFI -> MapAvailability.WIFI
+        Waiting.NO_BASEMAP -> MapAvailability.NO_BASEMAP
+        Waiting.TOO_BIG -> MapAvailability.TOO_BIG
+        Waiting.NO_SPACE -> MapAvailability.NO_SPACE
+        null -> if (map.syncedUtcMs == null) MapAvailability.NOT_SYNCED else MapAvailability.NO_BASEMAP
+    }
+}
