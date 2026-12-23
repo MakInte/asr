@@ -21,7 +21,11 @@ Stages, as the plan has them:
    still unclassified); two different asset ids, both stated, count strongly against it. A `related` link
    needs something shared beyond being near: the same circuit, the same asset, or a mention of the other's
    asset or circuit. Being near with the same hazard type is not enough (the eval's unrelated pairs).
-   Embedding similarity of the summaries joins the score when T7.25 lands.
+   Embedding similarity of the two reports' titles and summaries (T7.25, `embed.similarity`) adds at most
+   `SIM_WEIGHT` and a reason, never decides on its own: on the eval reports (`evals/embed`) a near pair of
+   unrelated reports scored as high as a duplicate (0.69-0.77 against 0.69-0.78), since every report talks
+   about poles and wires. It only lifts a pair that is above the background (`SIM_FLOOR`, the 90th
+   percentile of all pairs of eval reports).
 3. **Split** the new fault and its candidates into communities by modularity (`communities`: Louvain's
    local moving phase on the pair scores), so that in a storm a fault between two clusters is suggested
    only into the one it belongs with (Budde 2014 found modularity clustering beat ST-DBSCAN on civic
@@ -49,6 +53,8 @@ from .pipeline.numbers import normalize_id
 DUPLICATE_M, DUPLICATE_H = 100.0, 72.0     # the plan's starting point; the published 60 m / 20 days is 311 data
 RELATED_M, RELATED_H = 500.0, 168.0        # related: wider, a week
 DUPLICATE_MIN, RELATED_MIN = 0.6, 0.5
+SIM_FLOOR, SIM_FULL, SIM_WEIGHT = 0.6, 0.9, 0.1   # cosine: no lift at or below FLOOR, all of WEIGHT at FULL
+SIM_REASON = 0.75                                 # "similar descriptions" from here
 CANDIDATES, MAX_SUGGESTIONS = 25, 5
 UNCLASSIFIED = "unclassified_hazard"
 OPEN = ("reported", "assigned", "in_progress")
@@ -111,9 +117,11 @@ def _apart(hours: float) -> str:
     return f"filed {round(hours)} h apart" if hours < 48 else f"filed {round(hours / 24)} days apart"
 
 
-def score_pair(new: Fault, old: Fault, distance_m: float | None = None, hours: float | None = None) -> Score | None:
+def score_pair(new: Fault, old: Fault, distance_m: float | None = None, hours: float | None = None,
+               similarity: float | None = None) -> Score | None:
     """The better of a duplicate and a related suggestion for the pair, or None when it is neither.
-    [distance_m] and [hours] default to what the two faults say."""
+    [distance_m] and [hours] default to what the two faults say; [similarity] is the cosine similarity of
+    their reports' vectors, when both have one."""
     d = metres(new, old) if distance_m is None else distance_m
     h = abs((new.created_at - old.created_at).total_seconds()) / 3600 if hours is None else hours
     same_type = new.hazard_type == old.hazard_type and new.hazard_type != UNCLASSIFIED
@@ -124,6 +132,9 @@ def score_pair(new: Fault, old: Fault, distance_m: float | None = None, hours: f
     other_circuit = new.circuit is not None and old.circuit is not None and not same_circuit
     named = ({old.asset_id, old.circuit} - {None}) & new.mentions or ({new.asset_id, new.circuit} - {None}) & old.mentions
     ft = round(d / 0.3048)
+    lift = 0.0 if similarity is None else SIM_WEIGHT * min(1.0, max(0.0, (similarity - SIM_FLOOR) /
+                                                                      (SIM_FULL - SIM_FLOOR)))
+    alike = "similar descriptions" if similarity is not None and similarity >= SIM_REASON else ""
 
     def reasons(*extra: str) -> list[str]:
         out = [f"{ft} ft apart"]
@@ -137,7 +148,7 @@ def score_pair(new: Fault, old: Fault, distance_m: float | None = None, hours: f
 
     shared = ("same asset: " + new.asset_id if same_asset else "",
               "same circuit: " + new.circuit if same_circuit else "",
-              "mentions " + ", ".join(sorted(named)) if named else "")
+              "mentions " + ", ".join(sorted(named)) if named else "", alike)
 
     if (new.status in OPEN and old.status in OPEN and d <= DUPLICATE_M and h <= DUPLICATE_H
             and (same_type or unknown_type)):
@@ -145,13 +156,14 @@ def score_pair(new: Fault, old: Fault, distance_m: float | None = None, hours: f
         s += 0.3 if same_asset else -0.3 if other_asset else 0.0
         s += 0.1 if same_circuit else -0.2 if other_circuit else 0.0
         s += 0.1 if named else 0.0
+        s += lift
         s = round(min(1.0, max(0.0, s)), 2)
         if s >= DUPLICATE_MIN:
             return Score("duplicate", s, reasons(*shared))
 
     if d <= RELATED_M and h <= RELATED_H and (same_asset or same_circuit or named):
         s = 0.2 + 0.25 * sum(map(bool, (same_asset, same_circuit, named)))
-        s += 0.2 * (1 - d / RELATED_M) + 0.1 * (1 - h / RELATED_H) + (0.15 if same_type else 0.0)
+        s += 0.2 * (1 - d / RELATED_M) + 0.1 * (1 - h / RELATED_H) + (0.15 if same_type else 0.0) + lift
         s = round(min(1.0, s), 2)
         if s >= RELATED_MIN:
             return Score("related", s, reasons(*shared))
@@ -195,7 +207,7 @@ def communities(nodes: list[str], weights: dict[tuple[str, str], float]) -> dict
 
 CANDIDATE_SQL = """
 SELECT f.id, f.hazard_type, f.status, f.created_at, ST_X(f.geom::geometry) AS lon, ST_Y(f.geom::geometry) AS lat,
-       r.body->'fields' AS fields
+       f.report_id, r.body->'fields' AS fields
 FROM app.hazard_flag m
 JOIN app.hazard_flag f ON f.id <> m.id
 LEFT JOIN app.report r ON r.id = f.report_id
@@ -229,12 +241,19 @@ async def suggest_links(conn, org_id: Any, flag_id: str) -> list[str]:
     if not rows:
         return []
     cands = [Fault.of(r) for r in rows]
+    report_of = {r["id"]: r["report_id"] for r in [me_row, *rows] if r["report_id"]}
+    sims: dict[str, float] = {}
+    if me_row["report_id"]:
+        from .embed import similarity
+
+        by_report = await similarity(conn, "report", me_row["report_id"], list(set(report_of.values())))
+        sims = {fid: by_report[rid] for fid, rid in report_of.items() if rid in by_report}
     known = {(r["a"], r["b"]) for r in await (await conn.execute(
         "SELECT a, b FROM app.fault_link WHERE a = %s OR b = %s", (flag_id, flag_id))).fetchall()}
 
     scores: dict[str, Score] = {}
     for c in cands:
-        s = score_pair(me, c)
+        s = score_pair(me, c, similarity=sims.get(c.id))
         # A fault a person filed by hand passed (or overrode) the duplicate check already: related only.
         if s is not None and s.kind == "duplicate" and me_row["report_id"] is None:
             s = None

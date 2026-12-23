@@ -239,3 +239,24 @@ def test_reembed_queues_what_the_current_model_lacks_and_prunes_the_rest(stub_cl
     with pytest.raises(SystemExit, match="no org"):
         admin.reembed("org-nope", url=pg["migrate"])
 
+
+def test_an_embedded_report_relinks_its_fault_and_linking_reads_the_similarity(stub_client, pg, superuser, worker):
+    from .test_linking import report_fault, run
+
+    w = Caller(stub_client)
+    first = report_fault(w, superuser, "wire_down", 0.3)           # far from test_linking's spot
+    again = report_fault(w, superuser, "wire_down", 0.3002)        # ~15 m
+    reports = dict(superuser.execute("SELECT id, report_id FROM app.hazard_flag WHERE id = ANY(%s)",
+                                     ([first, again],)).fetchall())
+    org = superuser.execute("SELECT org_id FROM app.hazard_flag WHERE id = %s", (first,)).fetchone()[0]
+    superuser.execute("DELETE FROM app.fault_link WHERE a = ANY(%s) OR b = ANY(%s)", ([first, again],) * 2)
+    superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE task_name = 'fv:link' AND args->>'flag_id' = %s",
+                      (again,))
+    for fid in (first, again):
+        worker(lambda db, fid=fid: embed.embed(org_id=str(org), kind="report", owner_id=reports[fid]))
+    assert superuser.execute("SELECT count(*) FROM jobs.procrastinate_jobs WHERE task_name = 'fv:link' "
+                             "AND args->>'flag_id' = %s AND status = 'todo'", (again,)).fetchone()[0] == 1
+    run(pg, superuser, again)
+    reasons = superuser.execute("SELECT reasons FROM app.fault_link WHERE a = ANY(%s) AND b = ANY(%s) "
+                                "AND created_by IS NULL", ([first, again],) * 2).fetchone()[0]
+    assert "similar descriptions" in reasons                       # the same words: cosine 1

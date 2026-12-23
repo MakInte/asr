@@ -61,6 +61,36 @@ def test_the_eval_pairs_come_out_as_labelled(source):
     assert not wrong, wrong
 
 
+@pytest.mark.parametrize("source", ["expected", "rules"])
+def test_the_eval_pairs_hold_with_the_similarity_the_model_gave(source):
+    """evals/embed/result.json: Qwen3-Embedding-0.6B's cosine for each pair. The lift must not flip a label."""
+    cases, vocabs = _cases()
+    measured = json.loads((ROOT / "evals" / "embed" / "result.json").read_text())
+    assert measured["background"]["p90"] == pytest.approx(linking.SIM_FLOOR, abs=0.02)
+    wrong = []
+    for p in measured["pairs"]:
+        f = {cid: cases[cid]["expected"] if source == "expected" else
+             RuleExtractor().run(cases[cid]["text"], vocabs[cases[cid]["vocab"]]).fields for cid in (p["a"], p["b"])}
+        a, b = fault(p["a"], f[p["a"]]), fault(p["b"], f[p["b"]], at=T0 + timedelta(hours=2))
+        got = linking.score_pair(b, a, distance_m=40.0, hours=2.0, similarity=p["cosine"])
+        if (got.kind if got else None) != EXPECT[p["relation"]]:
+            wrong.append((p["a"], p["b"], p["relation"], p["cosine"], got))
+    assert not wrong, wrong
+
+
+def test_similarity_lifts_a_pair_a_little_and_says_so():
+    a = fault("a", {"hazard": "wire_down"})
+    b = fault("b", {"hazard": "wire_down"}, at=T0 + timedelta(hours=1))
+    plain = linking.score_pair(b, a, distance_m=30.0)
+    low = linking.score_pair(b, a, distance_m=30.0, similarity=0.55)
+    high = linking.score_pair(b, a, distance_m=30.0, similarity=0.95)
+    assert plain.score == low.score and "similar descriptions" not in low.reasons
+    assert high.score == pytest.approx(plain.score + linking.SIM_WEIGHT, abs=0.011)
+    assert "similar descriptions" in high.reasons
+    far = fault("c", {"hazard": "flooding"})
+    assert linking.score_pair(far, a, distance_m=60.0, similarity=0.99) is None   # never on its own
+
+
 def test_distance_time_and_status_bound_a_duplicate():
     same = {"hazard": "wire_down", "asset_id": "P-1043"}
     a, b = fault("a", same), fault("b", same, at=T0 + timedelta(hours=1))
