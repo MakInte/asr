@@ -351,6 +351,75 @@ interface RevisionDao {
     fun observeConflicts(): Flow<List<RevisionOutboxEntity>>
 }
 
+/** Transcript checks (Rscribe T7.6). Every state change is a compare-and-set on the row's state. */
+@Dao
+interface SubmissionDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(row: SubmissionOutboxEntity): Long
+
+    /** A newer copy of the server's transcript, while the check still waits for the scouter. */
+    @Query("UPDATE submission_outbox SET transcriptJson = :json, dueUtcMs = :dueUtcMs, fetchedUtcMs = :at WHERE sessionId = :sid AND state = 'AWAITING'")
+    suspend fun refresh(sid: String, json: String, dueUtcMs: Long?, at: Long): Int
+
+    @Query("SELECT * FROM submission_outbox WHERE sessionId = :sid")
+    suspend fun get(sid: String): SubmissionOutboxEntity?
+
+    @Query("SELECT * FROM submission_outbox WHERE sessionId = :sid")
+    fun observe(sid: String): Flow<SubmissionOutboxEntity?>
+
+    @Query("SELECT * FROM submission_outbox ORDER BY fetchedUtcMs")
+    fun observeAll(): Flow<List<SubmissionOutboxEntity>>
+
+    @Query("SELECT * FROM submission_outbox")
+    suspend fun all(): List<SubmissionOutboxEntity>
+
+    /** The scouter's check: AWAITING → PENDING with its words, photos and Idempotency-Key. */
+    @Query(
+        """UPDATE submission_outbox SET state = 'PENDING', verifiedText = :text, editsJson = :edits, photoIdsJson = :photos,
+           idempotencyKey = :key, submittedUtcMs = :at, voiceState = 'DONE' WHERE sessionId = :sid AND state = 'AWAITING'""",
+    )
+    suspend fun submit(sid: String, text: String, edits: String, photos: String, key: String, at: Long): Int
+
+    @Query("SELECT * FROM submission_outbox WHERE state IN ('PENDING','SENDING') ORDER BY submittedUtcMs")
+    suspend fun pending(): List<SubmissionOutboxEntity>
+
+    @Query("SELECT COUNT(*) FROM submission_outbox WHERE state IN ('PENDING','SENDING')")
+    suspend fun pendingCount(): Int
+
+    @Query("UPDATE submission_outbox SET state = 'SENDING', attempts = attempts + 1 WHERE sessionId = :sid AND state IN ('PENDING','SENDING')")
+    suspend fun markSending(sid: String): Int
+
+    /** Back to PENDING after a transient failure (the attempt was already counted). */
+    @Query("UPDATE submission_outbox SET state = 'PENDING', lastError = :err WHERE sessionId = :sid AND state = 'SENDING'")
+    suspend fun retryLater(sid: String, err: String?): Int
+
+    /** A sent check's outcome: ACKED, EXPIRED or FAILED. */
+    @Query("UPDATE submission_outbox SET state = :st, lastError = :err WHERE sessionId = :sid AND state IN ('PENDING','SENDING')")
+    suspend fun settle(sid: String, st: CheckState, err: String?): Int
+
+    /** The server no longer waits for a check the scouter hasn't made. */
+    @Query("UPDATE submission_outbox SET state = 'EXPIRED', lastError = :err WHERE sessionId = :sid AND state = 'AWAITING'")
+    suspend fun expire(sid: String, err: String?): Int
+
+    /** Checks the voice path may read out: waiting, not yet left for the screen or done. */
+    @Query("SELECT * FROM submission_outbox WHERE state = 'AWAITING' AND voiceState IN ('NONE','QUEUED_VOICE','ANNOUNCED') ORDER BY fetchedUtcMs")
+    fun observeVoiceQueue(): Flow<List<SubmissionOutboxEntity>>
+
+    @Query("UPDATE submission_outbox SET voiceState = :st, voiceAttempts = voiceAttempts + 1 WHERE sessionId = :sid")
+    suspend fun voiced(sid: String, st: VoiceReviewState): Int
+
+    @Query("UPDATE submission_outbox SET voiceState = :st WHERE sessionId = :sid")
+    suspend fun setVoiceState(sid: String, st: VoiceReviewState): Int
+
+    /** Rewrites the content columns alone (hardened mode seals them in place). */
+    @Query("UPDATE submission_outbox SET transcriptJson = :transcriptJson, verifiedText = :verifiedText, editsJson = :editsJson WHERE sessionId = :sid")
+    suspend fun setContent(sid: String, transcriptJson: String, verifiedText: String?, editsJson: String?): Int
+
+    /** The check is the Session's words: it goes with the audio (as the draft transcript). */
+    @Query("DELETE FROM submission_outbox WHERE sessionId = :sid")
+    suspend fun delete(sid: String): Int
+}
+
 @Dao
 interface ShiftDao {
     @Upsert
@@ -464,6 +533,13 @@ interface PhotoDao {
     /** A fault's photos from this phone, newest first. */
     @Query("SELECT * FROM photo WHERE flagId = :flagId ORDER BY createdUtcMs DESC")
     suspend fun forFlag(flagId: String): List<PhotoEntity>
+
+    /** A Session's photos (T7.7), oldest first, drawings included. */
+    @Query("SELECT * FROM photo WHERE sessionId = :sid ORDER BY createdUtcMs")
+    fun observeForSession(sid: String): Flow<List<PhotoEntity>>
+
+    @Query("SELECT * FROM photo WHERE id IN (:ids)")
+    suspend fun byIds(ids: List<String>): List<PhotoEntity>
 
     @Query("UPDATE photo SET pairOf = :pairOf, pairResolved = 1 WHERE id = :id")
     suspend fun resolvePair(id: String, pairOf: String?)

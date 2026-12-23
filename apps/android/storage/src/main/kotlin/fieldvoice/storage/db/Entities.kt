@@ -184,6 +184,52 @@ data class RevisionOutboxEntity(
     val conflictJson: String? = null,
 )
 
+/** A transcript check's progress (Rscribe T7.6, `submission_outbox.state`). */
+enum class CheckState {
+    /** The server's transcript is here and waits for the scouter's check. */
+    AWAITING,
+    /** Checked on the phone; to be sent. */
+    PENDING,
+    SENDING,
+    /** The server took the check. */
+    ACKED,
+    /** The server stopped waiting (timed out, or checked elsewhere): nothing to send; correct the report instead. */
+    EXPIRED,
+    /** Refused for good; [SubmissionOutboxEntity.lastError] says why. */
+    FAILED,
+}
+
+/**
+ * One Session's transcript check (Rscribe T7.6): the server's transcript while it waits for the scouter,
+ * then the checked words on their way to `POST /sessions/{sid}/submit`. One row per Session; the
+ * WorkManager `SubmissionOutboxWorker` sends it.
+ *
+ * Content columns ([transcriptJson], [verifiedText], [editsJson]) are sealed in hardened mode, as a
+ * draft transcript's are. [idempotencyKey] is fixed at submit, so every retry is the same request.
+ */
+@Entity(tableName = "submission_outbox", indices = [Index("state")])
+data class SubmissionOutboxEntity(
+    @PrimaryKey val sessionId: String,
+    /** The server's `SessionTranscript` JSON as last fetched. */
+    val transcriptJson: String,
+    /** When the server stops waiting (`due_at`); null for an urgent Session, checked after its report. */
+    val dueUtcMs: Long?,
+    val fetchedUtcMs: Long,
+    val state: CheckState = CheckState.AWAITING,
+    val verifiedText: String? = null,
+    /** `WordEdit`s, a JSON array. */
+    val editsJson: String? = null,
+    /** The photos kept, a JSON array of ids. */
+    val photoIdsJson: String? = null,
+    val idempotencyKey: String? = null,
+    val submittedUtcMs: Long? = null,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+    /** The voice path's progress (read back while driving), as a report's. */
+    val voiceState: VoiceReviewState = VoiceReviewState.NONE,
+    val voiceAttempts: Int = 0,
+)
+
 @Entity(tableName = "draft_transcript")
 data class DraftTranscriptEntity(
     @PrimaryKey val sessionId: String,
