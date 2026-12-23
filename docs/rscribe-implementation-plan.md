@@ -289,6 +289,15 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
 - **Events:** dashboard type `scouter_state` (throttled to one per user per 10 s).
 - **Server-side transitions.** Shift start/stop is already known. Work-order acceptance sets `en_route`/`on_job` (`operations.py`). Sessions at `stage='verify'` (T7.5's wait) set `verifying`.
 - Tests: transitions, RLS, D1 off means no live position is ever stored, retention.
+- **Done 2026-12-23** (commits 2decd77…c3da416). Tests: api 891 passed, 12 skipped (incl. the new `test_scouterstate` 13 and a retention case); schemas 111. Where the build differs from the text above:
+  - **Migration 0040**, not 0038 (T7.5's verification and T7.35's web keys took 0038/0039). Later Rscribe migrations shift by two.
+  - **`reporting`, not `recording`.** Contract rule 12 R10 keeps that word out of enum values, so the state for "a session is open" is `reporting`.
+  - **No shift record, no accept step.** The server has no shift start/stop of its own (only `session.shift_id`), so shift state comes from the phone's reports (T7.12). Work orders have no "accept": `en_route` comes from the phone, and a crew member moving the work order to `in_progress` makes them `on_job`. `complete`, `cancelled` or back to `open` returns the crew to `available` (or `verifying` if a check still waits); so does the crew it was taken from. The caller is settled at once, crew mates by a `scouter_settle` job, because a field worker can't see their rows.
+  - **The server refines a phone's `available`.** A check still waiting keeps the scouter `verifying`; an `on_job`/`en_route` the server set stays until the server clears it. Any other state the phone sends wins. A scouter whose phone never reported has no row, and the server does not make one.
+  - **Positions (D1).** Off: the phone's fix is dropped unread and the position is the latest report's (`last_report`), or none (`position_source='none'`, a third value). On: `live`. Turning it off drops a stored live fix at the next report.
+  - **Throttle with a trailing event.** The first change in a 10 s window is announced at once; later ones queue one `scouter_state_event` job for the window's end, so the dashboard never misses the last change. Heartbeats with no change make no event and no history row; nor does moving from one waiting check to the next (still `verifying`).
+  - **Limits.** 30 reports a minute per scouter (429 with `Retry-After`); an `at` more than 5 minutes ahead is 422 `at_in_future`; an `at` at or before the stored one answers `applied: false`.
+  - **History is append-only and under the trail rule.** A legal hold on the scouter keeps it. Its UPDATE grant only lets retention lock rows (a policy refuses every changed row).
 
 ### T7.12 Phone: state heartbeat — S
 - Send the state on every `CaptureModel`/shift/work-order transition and every 60 s during a shift, with battery level. When `live_positions` is on, attach a coarse fix (the latest 30 s batch fix).
