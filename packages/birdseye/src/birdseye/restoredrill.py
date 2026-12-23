@@ -35,7 +35,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[4]
-PG_IMAGE = "postgis/postgis:18-3.7"
+PG_IMAGE = "fieldvoice/db:dev"  # deploy/db.Dockerfile, as `docker compose build db` in deploy/ makes it
 S3_IMAGE = "chrislusf/seaweedfs:4.56"
 API_IMAGE = "fieldvoice/api:dev"
 PGDATA = "/var/lib/postgresql/18/docker"

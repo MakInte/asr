@@ -75,7 +75,7 @@ x-api: &api
 
 services:
   db:
-    image: postgis/postgis:18-3.7
+    image: fieldvoice/db:${BIRDSEYE_VERSION:?}    # PostGIS plus pgvector (deploy/db.Dockerfile, Rscribe T7.25)
     pull_policy: never
     logging: *logging
     environment:
@@ -101,7 +101,7 @@ services:
   # NAS, never the disk /srv/birdseye is on. `backup` takes a full database backup daily (the WAL archive
   # fills the gaps); `objects-backup` mirrors the object store hourly. `birdseye restore` puts both back.
   backup:
-    image: postgis/postgis:18-3.7
+    image: fieldvoice/db:${BIRDSEYE_VERSION:?}
     pull_policy: never
     logging: *logging
     entrypoint: ["/fieldvoice/backup/backup-loop.sh"]

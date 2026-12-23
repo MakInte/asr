@@ -1,7 +1,7 @@
 """The egress lab (plan 6.7): run the appliance with outbound traffic blocked and every DNS lookup logged; any
 lookup of a name outside the appliance fails the run.
 
-    birdseye-egress-lab [--soak 600] [--api-image fieldvoice/api:dev] [--out evals/egress-lab] [--keep]
+    birdseye-egress-lab [--soak 600] [--api-image fieldvoice/api:dev] [--db-image fieldvoice/db:dev] [--out evals/egress-lab] [--keep]
 
 What it runs is the release bundle's compose directory (`birdseye-release`'s stage_compose, the same files a
 utility gets), resolved with `docker compose config` and changed only where the lab needs to:
@@ -187,8 +187,10 @@ def outside_lookups(lines: list[dict[str, Any]], canary: str, ips: dict[str, str
 # ---- the run ----
 
 class Lab:
-    def __init__(self, work: Path, project: str, api_image: str, kc_heap: str | None = None):
+    def __init__(self, work: Path, project: str, api_image: str, kc_heap: str | None = None,
+                 db_image: str = "fieldvoice/db:dev"):
         self.work, self.project, self.api_image, self.kc_heap = work, project, api_image, kc_heap
+        self.db_image = db_image
         self.file = work / "lab.json"
 
     def compose(self, *args: str, timeout: float = 600, check: bool = True) -> str:
@@ -209,6 +211,7 @@ class Lab:
         (self.work / "out").chmod(0o777)
         self_signed(self.work / "srv" / "tls")
         run("docker", "tag", self.api_image, f"fieldvoice/api:{VERSION}")
+        run("docker", "tag", self.db_image, f"fieldvoice/db:{VERSION}")
         resolved = json.loads(run("docker", "compose", "-p", self.project, "-f", str(stage / "docker-compose.yml"),
                                   "--env-file", str(self.work / "birdseye.env"), "config", "--format", "json"))
         logs = "/var/lib/docker/containers" if platform.system() == "Linux" else str(self.work / "docker-logs")
@@ -330,6 +333,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="birdseye-egress-lab", description=__doc__.split("\n\n")[0])
     ap.add_argument("--soak", type=int, default=600, help="seconds to let the appliance run after the checks")
     ap.add_argument("--api-image", default="fieldvoice/api:dev")
+    ap.add_argument("--db-image", default="fieldvoice/db:dev", help="PostGIS plus pgvector (deploy/db.Dockerfile)")
     ap.add_argument("--out", type=Path, default=REPO / "evals" / "egress-lab")
     ap.add_argument("--work", type=Path, default=Path.home() / ".cache" / "birdseye-egress-lab",
                     help="where the lab's files go (Docker Desktop shares the home directory)")
@@ -342,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     lab_id = uuid.uuid4().hex[:6]
     work = a.work / lab_id
     work.mkdir(parents=True)
-    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None)
+    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None, a.db_image)
     canary = f"canary-{lab_id}.egress-lab.invalid"
     started = datetime.now(UTC)
     result: dict[str, Any] = {"lab": lab_id, "started_at": started.isoformat(timespec="seconds"),

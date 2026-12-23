@@ -1,8 +1,8 @@
-"""Fixtures: a real Postgres 18 + PostGIS, bootstrapped and migrated exactly as in Compose.
+"""Fixtures: a real Postgres 18 + PostGIS + pgvector, bootstrapped and migrated exactly as in Compose.
 
-The database comes from `FV_TEST_PG_URL` (a superuser URL, e.g. the CI service container) or, if
-unset, a throwaway `postgis/postgis:18-3.7` container started with the Docker CLI. Without either, DB tests
-skip with the reason; the pure unit tests still run.
+The database comes from `FV_TEST_PG_URL` (a superuser URL; its server needs pgvector) or, if unset, a
+throwaway container of the deploy image (deploy/db.Dockerfile, built on first use) started with the Docker
+CLI. Without either, DB tests skip with the reason; the pure unit tests still run.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ from fieldvoice_api.store import MemoryStore, S3Store, ensure_buckets, s3_client
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMAS = ROOT.parents[1] / "schemas"
 EXAMPLE = next((SCHEMAS / "examples").glob("session-*"))
-PG_IMAGE = "postgis/postgis:18-3.7"  # amd64 only; runs emulated on Apple silicon
+DB_DOCKERFILE = ROOT.parents[1] / "deploy" / "db.Dockerfile"  # PostGIS + pgvector (T7.25); amd64 only, emulated on Apple silicon
 SEAWEED_IMAGE = "chrislusf/seaweedfs:4.56"  # the version deploy/docker-compose.yml runs
 PGBOUNCER_IMAGE = "edoburu/pgbouncer:v1.26.1-p0"  # likewise
 S3_KEY, S3_SECRET = "fvtestkey", "fv-test-secret-key"
@@ -72,6 +72,17 @@ def _docker_ok() -> str | None:
     return None
 
 
+def db_image() -> str:
+    """The deploy DB image, built once per Dockerfile content: the tag carries the file's hash, so an edit to
+    deploy/db.Dockerfile makes a new image and an unchanged one is reused."""
+    text = DB_DOCKERFILE.read_bytes()
+    tag = f"fieldvoice/db:test-{hashlib.sha256(text).hexdigest()[:12]}"
+    if subprocess.run(["docker", "image", "inspect", tag], capture_output=True).returncode:
+        subprocess.run(["docker", "build", "--platform", "linux/amd64", "-q", "-t", tag, "-"], input=text,
+                       check=True, capture_output=True, timeout=900)
+    return tag
+
+
 @pytest.fixture(scope="session")
 def pg_superuser_url():
     url = os.environ.get("FV_TEST_PG_URL")
@@ -81,9 +92,10 @@ def pg_superuser_url():
     why = _docker_ok()
     if why:
         pytest.skip(f"no Postgres for DB tests: set FV_TEST_PG_URL or start Docker ({why})")
+    image = db_image()
     name = f"fv-api-test-{uuid.uuid4().hex[:8]}"
     subprocess.run(["docker", "run", "-d", "--rm", "--platform", "linux/amd64", "--name", name, "-e", "POSTGRES_PASSWORD=postgres",
-                    "-e", "POSTGRES_DB=fieldvoice", "-p", "127.0.0.1::5432", PG_IMAGE],
+                    "-e", "POSTGRES_DB=fieldvoice", "-p", "127.0.0.1::5432", image],
                    check=True, capture_output=True, timeout=300)
     try:
         port = subprocess.run(["docker", "port", name, "5432/tcp"], check=True, capture_output=True, text=True,

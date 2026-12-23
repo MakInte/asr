@@ -103,16 +103,7 @@ jobs:
 
   server:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgis/postgis:18-3.7
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: fieldvoice
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres -d fieldvoice"
-          --health-interval 5s --health-timeout 5s --health-retries 20
+    # No service container: the tests build deploy/db.Dockerfile (PostGIS + pgvector, T7.25) and run it.
     defaults:
       run:
         working-directory: services/api
@@ -122,14 +113,12 @@ jobs:
       # Plan 6.4: promtool (alert rule tests), amtool and alloy check the monitoring config in their images.
       - name: Monitoring tool images
         run: for i in prom/prometheus:v3.5.0 prom/alertmanager:v0.28.1 grafana/alloy:v1.10.0; do docker pull -q "$i"; done
-      - name: API, upload protocol and RLS tests (Postgres 18 + PostGIS service container)
+      - name: API, upload protocol and RLS tests (Postgres 18 + PostGIS + pgvector, deploy/db.Dockerfile)
         env:
-          FV_TEST_PG_URL: postgresql://postgres:postgres@localhost:5432/fieldvoice
           FV_MONITORING_TOOLS_REQUIRED: "1"
         run: uv run --locked pytest -q
       - name: Upload and store tests against SeaweedFS (plan phase 0.1; the fixture starts it with Docker)
         env:
-          FV_TEST_PG_URL: postgresql://postgres:postgres@localhost:5432/fieldvoice
           FV_TEST_STORE: seaweedfs
         run: uv run --locked pytest -q tests/test_object_store.py tests/test_api.py tests/test_hardened_upload.py tests/test_discard.py tests/test_audit.py
       - name: Compose file is valid

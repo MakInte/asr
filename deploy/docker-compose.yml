@@ -47,8 +47,10 @@ x-api: &api
 
 services:
   db:
-    image: postgis/postgis:18-3.7
-    platform: linux/amd64            # the image is amd64 only; emulated on Apple silicon
+    # PostGIS plus pgvector (Rscribe T7.25), built from deploy/db.Dockerfile.
+    build: { context: ., dockerfile: db.Dockerfile }
+    image: fieldvoice/db:${FV_VERSION:-dev}
+    platform: linux/amd64            # postgis/postgis is amd64 only; emulated on Apple silicon
     environment:
       POSTGRES_PASSWORD: ${FV_DB_SUPERUSER_PASSWORD:?}
       POSTGRES_DB: fieldvoice
