@@ -80,6 +80,14 @@ import fieldvoice.sync.guides.GuideSyncScheduler
 import fieldvoice.sync.guides.GuideWorkers
 import fieldvoice.storage.PhotoFiles
 import fieldvoice.sync.trail.ShiftTrailPolicy
+import fieldvoice.sync.config.FileSettingsCache
+import fieldvoice.sync.config.VerifiedSettings
+import fieldvoice.sync.state.Availability
+import fieldvoice.sync.state.ScouterFacts
+import fieldvoice.sync.state.ScouterStateReporter
+import fieldvoice.sync.api.ScouterState
+import fieldvoice.sync.api.StatePosition
+import fieldvoice.capture.sdk.runtime.AndroidBatteryGauge
 import fieldvoice.sync.trail.ShiftTrailUploader
 import fieldvoice.sync.trust.ReceiptKeyPins
 import fieldvoice.sync.trust.UploadKeyPins
@@ -117,6 +125,7 @@ import fieldvoice.core.model.review.PlaybackController
 import fieldvoice.core.model.review.Revision
 import fieldvoice.core.model.session.TrailPoint
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -264,6 +273,12 @@ data class ReportTypePreset(val id: String, val urgentByDefault: Boolean = false
 
 /** Who a shift records for, once signed in and registered (T2.5). */
 data class EnrolledIdentity(val userId: String, val deviceId: String)
+
+/** The trail's latest fix to about 11 m (4 decimals), for the scouter's state under live_positions (T7.12). */
+internal fun coarse(p: TrailPoint): StatePosition = StatePosition(
+    lat = Math.round(p.lat * 1e4) / 1e4, lon = Math.round(p.lon * 1e4) / 1e4, accM = p.accM?.coerceAtLeast(11.0),
+    fixAt = p.fixUtcMs?.let { java.time.Instant.ofEpochMilli(it).toString() },
+)
 
 enum class UiPhase { OFF, LISTENING, RECORDING, PAUSED }
 
@@ -450,9 +465,20 @@ object CaptureSdk {
         }
         // SEC-29 / X5: the trail during a shift, only when the org's signed config turns it on.
         private val enrolled = { runCatching { config.enrolment() }.getOrNull() }
-        val shiftTrailPolicy = ShiftTrailPolicy(
+        // The org's signed settings (plan 0.6, T6.25 phone): verified, bound to this device, kept for the next process.
+        val settings = VerifiedSettings(
             config.readClient, config.uploadTrust, deviceId = { enrolled()?.deviceId },
-            log = { config.telemetry.event("shift_trail", mapOf("detail" to it)) },
+            FileSettingsCache(File(app.noBackupFilesDir, "config.jws")),
+            log = { config.telemetry.event("config", mapOf("detail" to it)) },
+        )
+        val shiftTrailPolicy = ShiftTrailPolicy(settings)
+        // Where the scouter stands, for the dashboard (Rscribe T7.12); the fix only under live_positions (D1).
+        private val battery = AndroidBatteryGauge(app)
+        val scouterState = ScouterStateReporter(
+            config.readClient, { enrolled()?.deviceId }, settings,
+            battery = { battery.levelPercent() },
+            fix = { trail.snapshot().lastOrNull()?.let(::coarse) },
+            log = { config.telemetry.event("scouter_state", mapOf("detail" to it)) },
         )
         val shiftTrail = ShiftTrailUploader(
             config.uploadClient, { enrolled()?.deviceId }, shiftTrailPolicy, { trail.snapshot() },
@@ -562,6 +588,27 @@ object CaptureSdk {
 
     private val driveLock = Any()
     private var drive = DriveDetector()
+    private val _availability = MutableStateFlow<Availability>(Availability.Free)
+    /** What the scouter chose (Rscribe T7.12): free, unavailable, or on the way to a work order. Back to free at shift end. */
+    val availability: StateFlow<Availability> = _availability.asStateFlow()
+
+    /** Sets [availability]; the dashboard hears it with the next state report. */
+    fun setAvailability(a: Availability) {
+        _availability.value = a
+    }
+
+    private val _scouterState = MutableStateFlow<ScouterState?>(null)
+    /** Where the server has the scouter (T7.12): may be `on_job` or `verifying` where the phone said available. */
+    val scouterState: StateFlow<ScouterState?> = _scouterState.asStateFlow()
+
+    private val _settings = MutableStateFlow<VerifiedSettings.Snapshot?>(null)
+    /** The org's verified settings (T6.25): feature flags for the screens. Null until verified (or from the cache). */
+    val settings: StateFlow<VerifiedSettings.Snapshot?> = _settings.asStateFlow()
+
+    private val stateIo = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "fv-scouter-state").also { it.isDaemon = true }
+    }
+
     private val _driving = MutableStateFlow(false)
 
     /**
@@ -710,6 +757,7 @@ object CaptureSdk {
         // Guides (T6.18) sync at start, when the server says one changed, and after a reconnect.
         rt.guideWork.kick()
         streamScope.launch { serverChanges.filter { it == "guide" || it == RESYNC }.collect { rt.guideWork.kick() } }
+        startScouterState(rt)
         // The snapshot of the process that died is read now, before any new shift can write its own.
         val snapshot = runCatching { snapshots.load() }.getOrNull()
         recoveryGate.acquireUninterruptibly()
@@ -1254,6 +1302,36 @@ object CaptureSdk {
         }
     }
 
+    /**
+     * The scouter's state reports (Rscribe T7.12): the shift, the open Session, the scouter's choice and the
+     * check queue make the facts; a change is sent at once, and a tick every [STATE_TICK_MS] sends the minute's
+     * heartbeat or retries. The org's settings are read from the cache first, then asked at each shift start.
+     */
+    private fun startScouterState(rt: Runtime) {
+        val reporter = rt.uploads.scouterState
+        val settings = rt.uploads.settings
+        fun tick() = runCatching { reporter.tick() }.onFailure { rt.config.telemetry.error("scouter_state_failed", it) }
+        stateIo.execute { runCatching { settings.loadCached() } }
+        streamScope.launch { settings.state.collect { _settings.value = it } }
+        streamScope.launch { reporter.server.collect { _scouterState.value = it } }
+        streamScope.launch {
+            _shift.map { it.phase != UiPhase.OFF }.distinctUntilChanged().collect { on ->
+                if (on) stateIo.execute { runCatching { settings.refresh(force = true) } } else _availability.value = Availability.Free
+            }
+        }
+        streamScope.launch {
+            combine(_shift, checks(), _availability) { shift, checks, a ->
+                ScouterFacts(
+                    onShift = shift.phase != UiPhase.OFF, shiftId = shift.shiftId,
+                    sessionId = shift.sessionId.takeIf { shift.phase == UiPhase.RECORDING },
+                    checkWaiting = checks.firstOrNull()?.sessionId, availability = a,
+                )
+            }.distinctUntilChanged().collect { facts -> if (reporter.update(facts)) stateIo.execute { tick() } }
+        }
+        streamScope.launch { serverChanges.filter { it == RESYNC }.collect { stateIo.execute { tick() } } }
+        stateIo.scheduleWithFixedDelay({ tick() }, STATE_TICK_MS, STATE_TICK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+    }
+
     internal fun publish(model: CaptureModel) {
         val shift = model.shift?.id?.value
         val before = _shift.value.phase
@@ -1310,6 +1388,8 @@ object CaptureSdk {
     /** 08 §3.5 sweep (c): a heartbeat older than this with no service means the shift died. */
     const val SWEEP_STALE_MS = 3 * 60_000L
     private const val SWEEP_GATE_WAIT_S = 30L
+    /** The scouter state tick: retries and the minute heartbeat (T7.12); a change goes at once. */
+    private const val STATE_TICK_MS = 15_000L
     const val MISSING_CONSENT = "consent_notice"
     const val MISSING_NOTIFICATIONS_ENABLED = "notifications_enabled"
 }
