@@ -117,6 +117,8 @@ EXPECTED = {
     ("patch", "/guides/{gid}"): "updateGuide",
     ("put", "/guides/{gid}/file"): "putGuideFile",
     ("get", "/guides/{gid}/versions/{version}/content"): "getGuideContent",
+    ("post", "/protocols/ask"): "askProtocols",
+    ("get", "/reports/{rid}/protocols"): "getReportProtocols",
     ("post", "/mutual-aid/codes"): "createEnrolmentCode",
     ("get", "/mutual-aid/codes"): "listEnrolmentCodes",
     ("post", "/mutual-aid/codes/{code_id}/revocation"): "revokeEnrolmentCode",

@@ -2936,6 +2936,68 @@ paths:
         '500': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /protocols/ask:
+    post:
+      operationId: askProtocols
+      security:
+        - oidc: [read]
+      tags: [guides]
+      summary: Answer a question from the org's guides, with the quotes it rests on
+      description: |
+        Rscribe T7.26. The guides the caller can read (their work functions', or every guide for managers
+        and auditors) are searched by meaning, and the extraction model answers from the nearest sections
+        only, quoting them. Every quote is checked to be the guide's own text (whitespace aside); one that
+        isn't is dropped and counted in `dropped`, and an answer left with no quote is no answer
+        (`covered: false`, `answer: null`). The shape is the review bundle's `answer`, plus each
+        citation's place in the guide's extracted text. 503 while the embedding or extraction model isn't
+        configured or doesn't answer.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [question]
+              properties:
+                question: { type: string, minLength: 3, maxLength: 500 }
+      responses:
+        '200':
+          description: The answer, or that the guides don't cover it
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProtocolAnswer' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /reports/{rid}/protocols:
+    parameters:
+      - $ref: '#/components/parameters/Rid'
+    get:
+      operationId: getReportProtocols
+      security:
+        - oidc: [read]
+      tags: [reports]
+      summary: The procedures in the org's guides that apply to a report, each with a checked quote
+      description: |
+        Rscribe T7.26. Looked up by the `fv:protocols` job when the report is filed and again when its
+        title, summary, hazard or asset type change; for the phone's read-back ("Procedure 4.2 says: …").
+        `refs` is empty when no section applies. 404 while none have been looked up (no models, or the
+        job hasn't run). A field worker sees those of their own reports.
+      responses:
+        '200':
+          description: The report's procedure refs
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReportProtocols' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /mutual-aid/codes:
     post:
       operationId: createEnrolmentCode
@@ -7338,6 +7400,61 @@ components:
               content_type: { type: string }
               created_by: { type: [string, 'null'] }
               created_at: { type: string, format: date-time }
+              index:
+                description: >-
+                  Rscribe T7.26: the version's text as indexed for protocol retrieval; null until the job has
+                  run. `chunks` 0 with a `note` when it has no text (an image, a video, a scanned PDF).
+                type: [object, 'null']
+                required: [at, chunks, note]
+                properties:
+                  at: { type: string, format: date-time }
+                  chunks: { type: integer, minimum: 0 }
+                  note: { type: [string, 'null'] }
+
+    ProtocolRef:
+      type: object
+      required: [guide_id, guide_title, version, section, quote, offset, length, chunk_id]
+      properties:
+        guide_id: { type: string, pattern: '^gde_[0-9a-f]{32}$' }
+        guide_title: { type: string }
+        version: { type: integer, minimum: 1 }
+        section: { type: string, description: 'the heading path, e.g. "4 Hazards > 4.2 Downed conductors"; empty before the first heading' }
+        quote: { type: string, description: "a literal substring of the guide version's extracted text" }
+        offset: { type: integer, minimum: 0, description: "where the quote begins in the version's extracted text, in characters" }
+        length: { type: integer, minimum: 1 }
+        chunk_id: { type: string, pattern: '^gck_[0-9a-f]{32}$' }
+
+    ReportProtocols:
+      type: object
+      required: [refs, model, dropped, updated_at]
+      properties:
+        refs: { type: array, maxItems: 3, items: { $ref: '#/components/schemas/ProtocolRef' } }
+        model: { type: string, description: 'the embedding and extraction models, `embed|llm`' }
+        dropped: { type: integer, minimum: 0, description: "quotes the model gave that weren't in the guide" }
+        updated_at: { type: string, format: date-time }
+
+    ProtocolAnswer:
+      type: object
+      required: [question, answer, covered, refused, dropped, citations]
+      properties:
+        question: { type: string }
+        answer: { type: [string, 'null'] }
+        covered: { type: boolean }
+        refused: { type: boolean }
+        dropped: { type: integer, minimum: 0 }
+        citations:
+          type: array
+          items:
+            type: object
+            required: [doc_id, version, section_path, quote, title, offset, length]
+            properties:
+              doc_id: { type: string, pattern: '^gde_[0-9a-f]{32}$' }
+              version: { type: string }
+              section_path: { type: string }
+              quote: { type: string }
+              title: { type: string }
+              offset: { type: integer, minimum: 0 }
+              length: { type: integer, minimum: 1 }
 
     EnrolmentCode:
       type: object
@@ -7557,9 +7674,15 @@ components:
 
     ReportDetail:
       type: object
-      required: [report, verification, session, transcript, photos, audio, trail, trail_truncated, revisions]
+      required: [report, verification, session, transcript, photos, audio, trail, trail_truncated, revisions,
+                 protocols]
       properties:
         report: { type: object, description: 'the review-bundle report at its current version' }
+        protocols:
+          description: Rscribe T7.26, as `getReportProtocols`; null while none have been looked up
+          oneOf:
+            - $ref: '#/components/schemas/ReportProtocols'
+            - type: 'null'
         verification:
           type: object
           required: [ok, flags]

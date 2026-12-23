@@ -468,6 +468,7 @@ READ_BODIES["putDataImportFile"] = lambda: None   # the file is the raw body; an
 READ_BODIES["createFaultLink"] = lambda: {"a": "flt_" + "0" * 32, "b": "flt_" + "1" * 32, "kind": "related"}
 READ_BODIES["confirmFaultLink"] = READ_BODIES["rejectFaultLink"] = READ_BODIES["splitFaultGroup"] = lambda: {}
 READ_BODIES["suggestNotifications"] = lambda: {"draft": "template"}
+READ_BODIES["askProtocols"] = lambda: {"question": "how far back from a downed wire"}
 READ_BODIES["putSetupListItem"] = lambda: {"name": "Broken crossarm"}
 READ_BODIES["putMaterial"] = lambda: {"name": "40 ft pole", "unit": "each"}
 READ_BODIES["uploadMaterials"] = lambda: None
@@ -617,7 +618,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "listDeviceMessages", "getFaultCandidates", "suggestNotifications",
                                          "getRecommendation", "listFaultLinks", "createFaultLink", "getFaultLink",
                                          "confirmFaultLink", "rejectFaultLink", "getFaultGroup", "splitFaultGroup",
-                                         "getHotspots", "getFaultDensity", "getFaultTimeline"}
+                                         "getHotspots", "getFaultDensity", "getFaultTimeline", "askProtocols",
+                                         "getReportProtocols"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

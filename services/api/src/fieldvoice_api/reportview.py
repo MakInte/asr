@@ -24,7 +24,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 
-from . import audit, photos
+from . import audit, photos, protocols
 from .access import permit
 from .db import Principal
 from .problems import ApiError, not_found
@@ -124,6 +124,7 @@ async def get_report(rid: Rid, request: Request, p: Principal = Depends(permit("
         checked = await (await conn.execute(
             "SELECT photo_ids FROM app.session_verification WHERE session_id = %s AND submitted_at IS NOT NULL",
             (r["session_id"],))).fetchone()
+        procedures = await protocols.refs_of(conn, rid)   # T7.26: null until looked up
         chunks = await (await conn.execute(
             "SELECT seq, bytes, codec, offset_ms, dur_ms, encrypted FROM app.audio_chunk WHERE session_id = %s "
             "ORDER BY seq", (r["session_id"],))).fetchall()
@@ -163,6 +164,7 @@ async def get_report(rid: Rid, request: Request, p: Principal = Depends(permit("
         "trail": [{"t": t["t_utc"].isoformat(), "point": {"type": "Point", "coordinates": [t["lon"], t["lat"]]},
                    "accuracy_m": t["accuracy_m"], "speed_mps": t["speed_mps"]} for t in trail],
         "trail_truncated": len(trail) == TRAIL_MAX_POINTS,
+        "protocols": procedures,
         "revisions": [{"version": v["version"], "kind": v["kind"], "actor": str(v["actor"]),
                        "request": v["request"], "before": v["before"], "after": v["after"], "rerun": v["rerun"],
                        "at": v["created_at"].isoformat()} for v in revs],
