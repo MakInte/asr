@@ -52,6 +52,8 @@ docker exec fieldvoice-idp-1 $KC update realms/fieldvoice \
   -s bruteForceProtected=true -s permanentLockout=false -s failureFactor=10 -s waitIncrementSeconds=60 \
   -s maxFailureWaitSeconds=900 -s maxDeltaTimeSeconds=43200
 ```
+
+Sign-in events (T8.17): the realm keeps Keycloak's own record of sign-ins, failed sign-ins, sign-outs, password and passkey changes and lockouts, and of admin changes (without their request bodies), for one year (`eventsExpiration`), in Keycloak's database; an admin reads them in the Keycloak console under Events, or with `kcadm.sh get events -r fieldvoice`. They are not in the api's hash-chained audit log. For an older realm: `docker exec fieldvoice-idp-1 $KC update events/config -r fieldvoice -s eventsEnabled=true -s eventsExpiration=31536000 -s adminEventsEnabled=true` (then the event types as in the realm file).
 - The app doesn't offer fingerprint sign-in on a phone that has neither Google Play services nor Android 14.
 - When a setup comes back without a passkey, the app says why and offers "Keep using my password", which stops the asking on that phone.
 - A FIDO2 security key also works as the passkey wherever the browser supports one, with no account at all.
