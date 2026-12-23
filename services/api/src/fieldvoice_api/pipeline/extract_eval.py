@@ -122,7 +122,7 @@ async def run_case(case: dict, vocab: Vocabulary, model: LlmExtractor | None) ->
             m = await model.extract(case["text"], vocab)
             out["json_valid"] = True
         except ExtractorUnavailable as e:
-            if "isn't JSON" in str(e) or "not an object" in str(e):
+            if any(w in str(e) for w in ("isn't JSON", "not an object", "doesn't fit the schema")):
                 out["json_valid"] = False      # the rules' fields stand, as in the pipeline
             else:
                 out["model_unavailable"] = True  # no answer at all: the run doesn't measure the model
