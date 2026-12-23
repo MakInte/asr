@@ -1,5 +1,6 @@
 package fieldvoice.sync.map
 
+import fieldvoice.core.faults.FaultGeo
 import fieldvoice.core.map.Bounds
 import fieldvoice.core.map.OfflineStyle
 import fieldvoice.core.map.Pmtiles
@@ -21,7 +22,11 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.double
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.File
@@ -99,6 +104,9 @@ sealed interface OfflineMapSync {
     data class Failed(val failure: ApiFailure) : OfflineMapSync
 }
 
+/** A register asset near the scouter ([OfflineMapRepository.assetsNear]): its register id and type. */
+data class NearAsset(val id: String, val type: String, val distanceM: Double)
+
 /**
  * The offline territory map (Rscribe T8.3 = T6.39, T6.24 on the phone): the appliance's PMTiles basemap, the
  * register's assets inside it, and the crew's patrol zones, kept in [dir] so the map works with no signal.
@@ -128,6 +136,7 @@ class OfflineMapRepository(
     private val basemapFile = File(dir, "basemap.pmtiles")
     private val basemapPart = File(dir, "basemap.pmtiles$PART")
     private val assetsFile = File(dir, "assets.geojson")
+    private val pointsFile = File(dir, "assets.points.tsv")
     private val zonesFile = File(dir, "zones.geojson")
     private val stateFile = File(dir, "state.json")
 
@@ -261,19 +270,51 @@ class OfflineMapRepository(
         data class Broken(val failure: ApiFailure) : Assets
     }
 
-    /** Streams every page into `assets.geojson.part`, then swaps it in; a failure keeps the old file. */
+    /**
+     * Rscribe T8.5: the register assets within [radiusM] of a point, nearest first, at most [limit]: what the
+     * scouter may name aloud ("pole 4417"). Reads `assets.points.tsv` (one line per asset, written with
+     * `assets.geojson`), so it needs no lock and works with no signal; empty before the first asset download.
+     * Blocking; call it off the main thread and not on every fix (a full territory is a few hundred thousand lines).
+     */
+    fun assetsNear(lat: Double, lon: Double, radiusM: Double, limit: Int): List<NearAsset> {
+        val f = pointsFile.takeIf { it.isFile } ?: return emptyList()
+        // A box first (cheap), then the true distance.
+        val dLat = radiusM / 111_320.0
+        val dLon = radiusM / (111_320.0 * kotlin.math.cos(Math.toRadians(lat)).coerceAtLeast(0.01))
+        val near = mutableListOf<NearAsset>()
+        runCatching {
+            f.bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val t1 = line.indexOf('\t'); if (t1 < 0) continue
+                    val t2 = line.indexOf('\t', t1 + 1); if (t2 < 0) continue
+                    val t3 = line.indexOf('\t', t2 + 1); if (t3 < 0) continue
+                    val aLat = line.substring(0, t1).toDoubleOrNull() ?: continue
+                    if (aLat < lat - dLat || aLat > lat + dLat) continue
+                    val aLon = line.substring(t1 + 1, t2).toDoubleOrNull() ?: continue
+                    if (aLon < lon - dLon || aLon > lon + dLon) continue
+                    val d = FaultGeo.distanceM(lat, lon, aLat, aLon)
+                    if (d <= radiusM) near += NearAsset(line.substring(t2 + 1, t3), line.substring(t3 + 1), d)
+                }
+            }
+        }
+        return near.sortedBy { it.distanceM }.take(limit)
+    }
+
+    /** Streams every page into `assets.geojson.part` (and its points into `assets.points.tsv.part`), then swaps them in; a failure keeps the old files. */
     private fun downloadAssets(client: OfflineMapApi, box: Bounds): Assets {
         val part = File(dir, assetsFile.name + PART)
+        val pointsPart = File(dir, pointsFile.name + PART)
         var count = 0
         var after: String? = null
         val attributions = sortedSetOf<String>()
         var complete = true
+        val points = pointsPart.bufferedWriter()
         part.bufferedWriter().use { w ->
             w.write("""{"type":"FeatureCollection","features":[""")
             while (true) {
                 val page = when (val r = client.assets(box, after, ASSET_PAGE)) {
                     is ApiResult.Ok -> r.value
-                    is ApiFailure -> { w.close(); part.delete(); return Assets.Broken(r) }
+                    is ApiFailure -> { w.close(); points.close(); part.delete(); pointsPart.delete(); return Assets.Broken(r) }
                 }
                 attributions += page.attributions
                 for (f in page.features) {
@@ -290,15 +331,30 @@ class OfflineMapRepository(
                         })
                     }))
                     count++
+                    // Tabs and line breaks can't be in an id or type the line format splits on.
+                    representativePoint(f.geometry)?.let { (aLat, aLon) ->
+                        val id = f.properties.externalId.replace(BREAKS, " ")
+                        points.write("$aLat\t$aLon\t$id\t${f.properties.assetType.replace(BREAKS, " ")}\n")
+                    }
                 }
                 after = page.next
                 if (!complete || after == null) break
             }
             w.write("]}")
         }
+        points.close()
         if (!part.renameTo(assetsFile)) return Assets.Broken(ApiFailure.Network(IOException("can't keep the assets")))
+        if (!pointsPart.renameTo(pointsFile)) pointsPart.delete()
         return Assets.Done(count, complete, attributions.toList())
     }
+
+    /** A point of an asset's geometry to measure from: the point, or a line's or polygon's first vertex. */
+    private fun representativePoint(g: JsonObject?): Pair<Double, Double>? = runCatching {
+        var c: JsonElement = g?.get("coordinates") ?: return null
+        while (c is JsonArray && c.firstOrNull() is JsonArray) c = c.first()
+        val xy = c as JsonArray
+        xy[1].jsonPrimitive.double to xy[0].jsonPrimitive.double
+    }.getOrNull()
 
     private fun zonesGeoJson(zones: List<PatrolZone>): String = FieldVoiceJson.encodeToString(JsonObject.serializer(), buildJsonObject {
         put("type", "FeatureCollection")
@@ -376,6 +432,7 @@ class OfflineMapRepository(
         /** Assets kept on the phone (a large territory's poles and spans); about 150 bytes each on disk. */
         const val MAX_ASSETS = 400_000
         const val ASSET_PAGE = 5000
+        private val BREAKS = Regex("[\\t\\r\\n]")
         const val ASSET_REFRESH_MS = 24 * 3600_000L
         private const val PART = ".part"
     }

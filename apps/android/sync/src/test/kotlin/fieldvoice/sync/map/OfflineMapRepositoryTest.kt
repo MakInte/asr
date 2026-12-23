@@ -205,6 +205,22 @@ class OfflineMapRepositoryTest {
         assertEquals(2, api.assetCalls, "the second page holds the third live pole, past the cap")
     }
 
+    @Test fun `the assets near the scouter come nearest first, within the radius, with no signal (T8_5)`() = runTest {
+        val m = 1.0 / 111_195.0
+        api.pages = listOf(
+            AssetPage(listOf(pole("P1", lat = 40.0 + 80 * m), pole("P2", lat = 40.0 + 20 * m), pole("P3", lat = 40.0 + 500 * m)), next = "a2"),
+            AssetPage(listOf(pole("TX\t9", lat = 40.0 + 50 * m, type = "transformer"), pole("GONE", lat = 40.0, retired = true)), next = null),
+        )
+        val r = repo()
+        assertTrue(r.assetsNear(40.0, -105.0, 150.0, 10).isEmpty(), "nothing before the first download")
+        assertIs<OfflineMapSync.Synced>(r.sync())
+        api.online = false
+        val near = repo().assetsNear(40.0, -105.0, 150.0, 10)
+        assertEquals(listOf("P2" to "pole", "TX 9" to "transformer", "P1" to "pole"), near.map { it.id to it.type })
+        assertEquals(20.0, near[0].distanceM, 0.5)
+        assertEquals(listOf("P2"), repo().assetsNear(40.0, -105.0, 150.0, 1).map { it.id })
+    }
+
     companion object {
         /** A PMTiles v3 header for a box around Boulder, then [seed]-dependent tile bytes. */
         fun archive(seed: Int): ByteArray {
@@ -216,10 +232,10 @@ class OfflineMapRepositoryTest {
             return b.array()
         }
 
-        fun pole(id: String, retired: Boolean = false) = AssetFeature(
+        fun pole(id: String, retired: Boolean = false, lat: Double = 40.0, type: String = "pole") = AssetFeature(
             "ast_$id",
-            FieldVoiceJson.parseToJsonElement("""{"type":"Point","coordinates":[-105.0,40.0]}""").jsonObject,
-            AssetProperties("gis", id, "pole", retired = retired),
+            FieldVoiceJson.parseToJsonElement("""{"type":"Point","coordinates":[-105.0,$lat]}""").jsonObject,
+            AssetProperties("gis", id, type, retired = retired),
         )
 
         fun zone(name: String) = PatrolZone(
