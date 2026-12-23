@@ -507,6 +507,9 @@ READ_BODIES["revokeWebKey"] = lambda: None
 READ_BODIES["requestBreakGlass"] = lambda: {"role": "auditor", "reason": "probe of the read slot"}
 READ_BODIES["decideBreakGlass"] = lambda: {"approve": False}
 READ_BODIES["revokeBreakGlass"] = lambda: None
+READ_BODIES["createFeedFilter"] = lambda: {"name": f"probe {ulid()}", "rule": {"min_severity": "high"}}
+READ_BODIES["updateFeedFilter"] = lambda: {"name": "probe"}
+READ_BODIES["deleteFeedFilter"] = lambda: None
 READ_BODIES["setRetentionRule"] = lambda: {"days": 90}
 READ_BODIES["createLegalHold"] = lambda: {"scope": "session", "subject": "probe", "reason": "probe"}
 READ_BODIES["releaseLegalHold"] = lambda: {"reason": "probe"}
@@ -527,7 +530,8 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "exportAuditEvents", "getEvidencePack", "decideBreakGlass", "getRetention", "getRetentionRun",
               "setRetentionRule", "listLegalHolds", "createLegalHold", "releaseLegalHold",
               "createDrill", "getDrillResult", "registerWebKey", "listWebKeys", "revokeWebKey",
-              "getRoster", "getRosterStats"}
+              "getRoster", "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters", "getFeedFilter",
+              "updateFeedFilter", "deleteFeedFilter"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -551,7 +555,7 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{day}", "2026-01-01").replace("{grant_id}", "bg_" + "0" * 20)
             .replace("{run_id}", "rr_" + "0" * 20).replace("{hold_id}", "lh_" + "0" * 20)
             .replace("{data_type}", "audio").replace("{drill_id}", "drl_" + "0" * 20)
-            .replace("{web_key_id}", "wk_" + "0" * 32))
+            .replace("{web_key_id}", "wk_" + "0" * 32).replace("{filter_id}", "ff_" + "0" * 32))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -595,7 +599,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getDrill", "getDrillScript", "getDrillResult", "getLicence",
                                          "registerWebKey", "listWebKeys", "revokeWebKey", "getMe",
                                          "getSessionTranscript", "submitSession", "getRoster",
-                                         "getRosterStats"}
+                                         "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters",
+                                         "getFeedFilter", "updateFeedFilter", "deleteFeedFilter"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

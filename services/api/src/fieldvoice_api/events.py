@@ -29,13 +29,13 @@ import logging
 import secrets
 import time
 from collections.abc import AsyncIterator
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import StreamingResponse
 
-from .access import permit
+from .access import allows, permit
 from .auth import READ, Token
 from .db import Database, Principal
 from .deps import require, token
@@ -50,7 +50,8 @@ TYPES = frozenset({"session_result", "report", "hazard_flag", "crew_alert", "wor
                    "break_glass",           # dashboard only (T7.35 B4): a request, decision, revocation or lapse
                    "transcript_ready",      # device only (T7.5): a transcript waits for its scouter's check
                    "transcript_verified",   # dashboard only (T7.5): a scouter checked one (a feed item, T7.14)
-                   "scouter_state"})        # dashboard only (T7.11): a scouter's state changed (throttled)
+                   "scouter_state",         # dashboard only (T7.11): a scouter's state changed (throttled)
+                   "feed"})                 # dashboard only (T7.14): a feed item (feed.py; its seq is the item's)
 PAGE = 500
 KEEP_DAYS = 7  # how long events stay replayable
 
@@ -175,8 +176,10 @@ def parse_last_id(value: str | None) -> int | None:
 
 
 class Stream:
-    def __init__(self, request: Request, p: Principal, audience: Audience, expires_at: float) -> None:
+    def __init__(self, request: Request, p: Principal, audience: Audience, expires_at: float,
+                 feed=None) -> None:
         self.request, self.p, self.audience, self.expires_at = request, p, audience, expires_at
+        self.feed = feed   # feed.Viewer: send feed items whole (T7.14)
         self.db: Database = request.app.state.db
         self.hub: EventHub = request.app.state.events
         s = request.app.state.settings
@@ -213,6 +216,9 @@ class Stream:
                    ORDER BY seq LIMIT %(limit)s""",
                 {"after": after, "head": head, "aud": self.audience, "me": self.p.user_id, "devices": devices,
                  "limit": PAGE})).fetchall()
+            if self.feed is not None:
+                items = await self.feed.items(conn, [r["seq"] for r in rows if r["type"] == "feed"])
+                rows = [{**r, "item": items.get(r["seq"])} for r in rows]
         return rows, head, True
 
     async def run(self, last_id: int | None) -> AsyncIterator[str]:
@@ -235,7 +241,13 @@ class Stream:
                 yield frame({"t": "end", "reason": reason}, event="end")
                 return
             for r in rows:
-                yield frame({"t": "sync", "type": r["type"], **({"high": True} if r["high"] else {})}, seq=r["seq"])
+                if self.feed is not None and r["type"] == "feed":
+                    if r["item"] is None:   # not for this caller, or filtered out
+                        continue
+                    yield frame({"t": "feed", "item": r["item"]}, event="feed", seq=r["seq"])
+                else:
+                    yield frame({"t": "sync", "type": r["type"], **({"high": True} if r["high"] else {})},
+                                seq=r["seq"])
                 quiet_since = time.monotonic()
             if len(rows) == PAGE:
                 cursor = rows[-1]["seq"]
@@ -253,10 +265,10 @@ class Stream:
                 quiet_since = time.monotonic()
 
 
-def respond(request: Request, p: Principal, tok: Token, audience: Audience, last_event_id: str | None):
+def respond(request: Request, p: Principal, tok: Token, audience: Audience, last_event_id: str | None, feed=None):
     s = request.app.state.settings
     expires_at = min(tok.exp or float("inf"), time.time() + s.events_max_stream_s)
-    stream = Stream(request, p, audience, expires_at)
+    stream = Stream(request, p, audience, expires_at, feed)
     return StreamingResponse(stream.run(parse_last_id(last_event_id)), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
@@ -269,5 +281,15 @@ async def device_events(request: Request, p: Principal = Depends(require(READ)),
 
 @router.get("/events/dashboard", operation_id="streamDashboardEvents")
 async def dashboard_events(request: Request, p: Principal = Depends(permit("events.dashboard")),
-                           tok: Token = Depends(token), last_event_id: str | None = Header(None, alias="Last-Event-ID")):
-    return respond(request, p, tok, "dashboard", last_event_id)
+                           tok: Token = Depends(token), last_event_id: str | None = Header(None, alias="Last-Event-ID"),
+                           feed: bool = False, filter_id: Annotated[str | None, Query(pattern=r"^ff_[0-9a-f]{32}$")] = None):
+    """`feed=1`: feed items come whole (`event: feed`, T7.14), as the caller may see them and through their
+    saved filter `filter_id`; items they may not see or that don't match are left out."""
+    viewer = None
+    if feed or filter_id is not None:
+        if not allows(p.roles, "feed.read", request.state.access.work_functions):
+            raise ApiError(403, "forbidden", "your role can't read the feed")
+        from . import feed as feed_mod   # feed imports this module
+        async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+            viewer = await feed_mod.viewer_for(request, p, conn, filter_id=filter_id)
+    return respond(request, p, tok, "dashboard", last_event_id, viewer)
