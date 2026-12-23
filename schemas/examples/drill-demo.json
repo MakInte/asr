@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "name": "Rscribe demo: wind storm on the east side",
+  "synthetic": true,
+  "crews": [
+    { "name": "East crew", "members": ["east-1", "east-2"], "lead": "east-1" },
+    { "name": "West crew", "members": ["west-1", "west-2"], "lead": "west-1" }
+  ],
+  "zones": [
+    { "name": "East feeder", "crew": "East crew", "geometry": { "type": "Polygon", "coordinates": [
+      [[-89.66, 39.79], [-89.62, 39.79], [-89.62, 39.82], [-89.66, 39.82], [-89.66, 39.79]]] } },
+    { "name": "West feeder", "crew": "West crew", "geometry": { "type": "Polygon", "coordinates": [
+      [[-89.70, 39.77], [-89.66, 39.77], [-89.66, 39.80], [-89.70, 39.80], [-89.70, 39.77]]] } }
+  ],
+  "calls": [
+    { "id": "maple-wire", "part": "east-1", "at_s": 120, "point": [-89.6500, 39.8000],
+      "say": "Wire down across Maple Street, it is sparking and people are standing nearby.",
+      "expect": { "hazard": "wire_down", "severity": "critical", "fault": true,
+                  "candidates": ["east-1"], "notify": ["east-2"] } },
+    { "id": "maple-tree", "part": "east-2", "at_s": 240, "point": [-89.6510, 39.8008],
+      "say": "Tree on the line on Maple Street, the wire is down and arcing.",
+      "expect": { "fault": true } },
+    { "id": "west-lean", "part": "west-1", "at_s": 360, "point": [-89.6800, 39.7900],
+      "say": "Pole leaning about ten degrees toward the road, wires still up.",
+      "expect": { "hazard": "leaning_pole", "severity": "medium" } },
+    { "id": "fifth-fire", "part": "east-1", "at_s": 480, "point": [-89.6492, 39.8012],
+      "say": "The transformer on Maple and Fifth is on fire, there is smoke.",
+      "expect": { "hazard": "fire", "severity": "critical", "fault": true } },
+    { "id": "school-wire", "part": "west-2", "at_s": 600, "point": [-89.6505, 39.7995],
+      "say": "Another wire down on Fifth Street behind the school, it is sparking.",
+      "expect": { "hazard": "wire_down", "fault": true } },
+    { "id": "alley-line", "part": "east-2", "at_s": 720, "point": [-89.6515, 39.8015],
+      "say": "Line down in the alley off Maple, still energized on the ground.",
+      "expect": { "fault": true } },
+    { "id": "county-wire", "part": "west-1", "at_s": 840, "point": [-89.6900, 39.7800],
+      "say": "Wire down on County Road twelve, sparking in the ditch.",
+      "expect": { "hazard": "wire_down", "fault": true, "candidates": ["west-1"] } },
+    { "id": "church-wire", "part": "west-2", "at_s": 960, "point": [-89.6502, 39.8002],
+      "say": "Wire down across Maple Street by the church, it is arcing.",
+      "expect": { "fault": true } },
+    { "id": "oak-fire", "part": "east-1", "at_s": 1080, "point": [-89.6300, 39.8150],
+      "say": "Smoke from a pole top fire on Oak Lane.",
+      "expect": { "hazard": "fire", "fault": true } },
+    { "id": "maple-out", "part": "east-2", "at_s": 1200, "point": [-89.6498, 39.8009],
+      "say": "No power on the whole block on Maple, about forty customers out.",
+      "expect": { "hazard": "outage", "severity": "medium" } }
+  ]
+}
