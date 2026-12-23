@@ -70,7 +70,7 @@ groups:
         expr: fv_licence_days_left < 30
         labels: { severity: warning }
         annotations:
-          summary: The Birdseye licence expires in {{ $value }} days (the app keeps working; a banner shows)
+          summary: The Rscribe licence expires in {{ $value }} days (the app keeps working; a banner shows)
       - alert: LicenceNotValid
         expr: fv_licence_state{state=~"expired|invalid|missing|other_install"} == 1
         for: 10m
