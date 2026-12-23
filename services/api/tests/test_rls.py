@@ -171,6 +171,18 @@ def seed_core_entities(pg, org, kc_sub):
           "ON CONFLICT (org_id) DO UPDATE SET nws_areas = '{KS}' RETURNING 1")
         q("INSERT INTO app.nws_zone (org_id, id, geom) VALUES (%s, 'KSZ025', 'SRID=4326;POINT(-95 39.6)') "
           "ON CONFLICT DO NOTHING RETURNING 1")
+        # Public data (0050)
+        q("INSERT INTO app.public_county (org_id, geoid, state, name, geom, vintage) VALUES "
+          "(%s, '20177', 'KS', 'Shawnee', 'SRID=4326;POINT(-95.7 39.05)', 2023) ON CONFLICT DO NOTHING RETURNING 1")
+        q("INSERT INTO app.public_block (org_id, geoid, county_geoid, geom, housing_units, population, vintage) "
+          "VALUES (%s, '201770001001000', '20177', 'SRID=4326;POINT(-95.7 39.05)', 3, 7, 2020) "
+          "ON CONFLICT DO NOTHING RETURNING 1")
+        q("INSERT INTO app.eia_utility (org_id, year, utility_number, state, part, name, total) "
+          "VALUES (%s, 2025, 1, 'KS', 'A', 'Test Electric', 10) ON CONFLICT DO NOTHING RETURNING 1")
+        q("INSERT INTO app.eia_service_county (org_id, year, utility_number, state, county) "
+          "VALUES (%s, 2025, 1, 'KS', 'Shawnee') ON CONFLICT DO NOTHING RETURNING 1")
+        q("INSERT INTO app.outage_history (org_id, county_geoid, month, customer_hours, peak_out, runs_out) "
+          "VALUES (%s, '20177', '2025-06-01', 12.5, 40, 3) ON CONFLICT DO NOTHING RETURNING 1")
         # GIS keys (0033)
         q("INSERT INTO app.gis_key (org_id, user_id, name, key_hash, prefix, expires_at) "
           "VALUES (%s, %s, 'ArcGIS Pro', %s, 'fvk_test', now() + interval '1 day') RETURNING 1",
