@@ -158,3 +158,10 @@ def test_the_realm_has_the_console_client():
     assert web["attributes"]["pkce.code.challenge.method"] == "S256"
     assert web["attributes"]["dpop.bound.access.tokens"] == "true"
     assert set(web["optionalClientScopes"]) == {"read", "organization"}   # no upload, no offline_access
+
+
+def test_a_dispatcher_signs_in_to_the_console(client):
+    """T7.35: the dispatcher is a console role (auth.WEB_ROLES)."""
+    b = Browser(client, ("dispatcher",))
+    assert b.register().status_code == 201
+    assert b.call("GET", "/api/v1/queue").status_code == 200

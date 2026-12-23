@@ -207,3 +207,13 @@ def test_every_change_tells_the_consoles(bclient, pg, org_b, superuser):
     assert len(dashboard_events(superuser, org_b)) == n + 1    # one event however many lapse
     assert close(pg, org_b) == 0
     assert len(dashboard_events(superuser, org_b)) == n + 1    # nothing lapsed, nothing said
+
+
+def test_the_dispatcher_role_can_be_asked_for(bclient):
+    """T7.35: migration 0038 widened the stored role list with the new role."""
+    worker, boss = Caller(bclient, org="BG"), Caller(bclient, org="BG", roles=("admin",))
+    g = ask(worker, role="dispatcher").json()
+    assert g["role"] == "dispatcher"
+    assert decide(boss, g["id"]).status_code == 200
+    assert bclient.get("/api/v1/queue", headers=worker.read).status_code == 200      # triage.read
+    assert bclient.post(f"/api/v1/break-glass/{g['id']}/revocation", headers=worker.read).status_code == 200

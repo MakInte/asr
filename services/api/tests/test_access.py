@@ -17,7 +17,7 @@ from .conftest import Caller
 from .test_reports import fixture, stub_report
 
 CHICAGO = (-87.6298, 41.8781)  # the hazard-pin fixture's point
-ROLES = ("field_worker", "supervisor", "admin", "auditor")
+ROLES = ("field_worker", "dispatcher", "supervisor", "admin", "auditor")
 SCOPES = ("unrestricted", "home", "away")
 
 
@@ -140,3 +140,40 @@ def test_work_functions_and_territories_are_checked_when_assigned(client, pg, te
 
 def test_the_fixture_is_where_the_matrix_expects():
     assert tuple(fixture("hazard-pin")["reports"][0]["location"]["point"]["coordinates"]) == CHICAGO
+
+
+def test_the_dispatcher_watches_and_messages_but_moves_and_manages_nothing():
+    """T7.35: the dispatcher role sits between field_worker and supervisor."""
+    from fieldvoice_api.auth import KNOWN_ROLES, WEB_ROLES
+
+    d = ("dispatcher",)
+    for action in ("fault.read", "fault.file", "events.dashboard", "feed.read", "roster.read", "recommend.read",
+                   "message.send", "triage.read", "user.read", "work_order.read_all", "web_key.register"):
+        assert allows(d, action), action
+    for action in ("fault.move.assigned", "fault.move.in_progress", "fault.move.verified", "work_order.manage",
+                   "crew.manage", "storm.manage", "audio.play", "evidence.export", "customer_count.read",
+                   "kpi.read", "audit.read", "access.manage", "break_glass.decide", "web_key.manage_all"):
+        assert not allows(d, action), action
+    # Everything a field worker may do, a dispatcher may too, except a field worker's own-fault cancel.
+    worker = {a for a in PERMISSIONS if allows(("field_worker",), a)}
+    assert worker - {a for a in PERMISSIONS if allows(d, a)} <= {
+        "fault.move.in_progress", "fault.move.remediated", "fault.move.duplicate", "fault.cancel_own_reported",
+        "crew_alert.create", "crew_alert.clear", "transcript.correct", "photo.upload", "sign_off.create",
+        "work_order.progress"}
+    # And a supervisor may do everything a dispatcher may.
+    assert all(allows(("supervisor",), a) for a in PERMISSIONS if allows(d, a))
+    # The new Rscribe actions: who exactly.
+    assert {r for r in KNOWN_ROLES if allows((r,), "message.send")} == {"dispatcher", "supervisor"}
+    assert {r for r in KNOWN_ROLES if allows((r,), "roster.read")} == {"dispatcher", "supervisor", "admin"}
+    assert {r for r in KNOWN_ROLES if allows((r,), "recommend.read")} == {"dispatcher", "supervisor", "admin"}
+    assert {r for r in KNOWN_ROLES if allows((r,), "feed.read")} == WEB_ROLES
+    # Whoever may register a console key is a console role, and the other way round.
+    assert {r for r in KNOWN_ROLES if allows((r,), "web_key.register")} == WEB_ROLES
+
+
+def test_a_dispatcher_reads_the_queue_and_the_people(client):
+    """The fault moves are in the matrix above (ROLES has the dispatcher); these are the console reads."""
+    d = Caller(client, roles=("dispatcher",))
+    assert client.get("/api/v1/queue", headers=d.read).status_code == 200
+    assert client.get("/api/v1/users", headers=d.read).status_code == 200
+    assert client.get("/api/v1/retention", headers=d.read).status_code == 403

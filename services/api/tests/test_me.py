@@ -39,7 +39,7 @@ def test_a_field_worker_sees_their_own_permissions(client):
 
 
 def test_every_role_gets_what_the_permission_table_says(client):
-    for role in ("supervisor", "admin", "auditor"):
+    for role in ("dispatcher", "supervisor", "admin", "auditor"):
         c = Caller(client, roles=(role,))
         assert me(client, c.read)["permissions"] == sorted(a for a in PERMISSIONS if allows((role,), a)), role
 
