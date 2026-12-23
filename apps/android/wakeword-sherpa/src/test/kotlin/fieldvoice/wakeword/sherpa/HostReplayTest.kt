@@ -53,7 +53,7 @@ class HostReplayTest {
         (GigaspeechKwsTokens.TABLE.values + T19_SETS.flatMap { s -> s.keywords.mapNotNull { it.tokens } }).forEach { tokens ->
             tokens.split(' ').forEach { assertTrue(it in vocab, "'$it' of '$tokens' not in tokens.txt") }
         }
-        assertTrue(PilotKeywordSets.keywords.all { it.phrase in GigaspeechKwsTokens.TABLE }, "kws-tokens.py PHRASES out of sync")
+        assertTrue(PilotKeywordSets.keywords.all { k -> k.spoken.all { it in GigaspeechKwsTokens.TABLE } }, "kws-tokens.py PHRASES out of sync")
     }
 
     private class Profile(val name: String, val description: String, val sets: List<KeywordSet>, val gate: GateConfig)
@@ -138,7 +138,7 @@ class HostReplayTest {
             p.sets.flatMap { it.keywords }.distinctBy { it.id }.forEach { k ->
                 val set = p.sets.first { s -> s.keywords.any { it.id == k.id } }
                 val clips = clipsById.getValue(k.id)
-                val run = replay(spotter, set, clips, java.util.Random(k.id.hashCode().toLong()), GAP_MIN_S, GAP_MAX_S)
+                val run = Replay.run(spotter, set, clips, java.util.Random(k.id.hashCode().toLong()), GAP_MIN_S, GAP_MAX_S)
                 val hits = run.utterances.mapNotNull { u ->
                     run.detections.firstOrNull { d -> d.keyword.id == k.id && d.endFrame.value in u.speechStart..(u.speechEnd + KWS_SAMPLE_RATE) }?.let { u to it }
                 }
@@ -163,7 +163,7 @@ class HostReplayTest {
             p.sets.forEach { set ->
                 listOf("speech" to speech, "noise" to noise).forEach { (kind, clips) ->
                     val (lo, hi) = if (kind == "speech") 0.3 to 3.0 else 0.0 to 0.0
-                    val run = replay(spotter, set, clips, java.util.Random(set.name.hashCode().toLong()), lo, hi)
+                    val run = Replay.run(spotter, set, clips, java.util.Random(set.name.hashCode().toLong()), lo, hi)
                     val log = StringBuilder()
                     val clock = VirtualClock()
                     val logger = DetectionLogger(log, clock)
@@ -205,41 +205,6 @@ class HostReplayTest {
             put("positives", positives)
             put("false_accepts", falseAccepts)
         }
-    }
-
-    // ---- replay plumbing ----
-
-    private class Utterance(val speechStart: Long, val speechEnd: Long)
-    private class Run(val detections: List<Detection>, val utterances: List<Utterance>, val frames: Long, val spotterFrames: Long)
-
-    /** Concatenates [clips] with random floor gaps in [lo, hi] s and feeds 640-frame blocks, as capture would. */
-    private fun replay(spotter: GatedSpotter, set: KeywordSet, clips: List<ShortArray>, rnd: java.util.Random, lo: Double, hi: Double): Run {
-        val gaps = IntArray(clips.size + 1) { ((lo + rnd.nextDouble() * (hi - lo)) * KWS_SAMPLE_RATE).toInt() }
-        gaps[clips.size] = maxOf(gaps[clips.size], KWS_SAMPLE_RATE) // let the last clip finish decoding
-        val total = clips.sumOf { it.size } + gaps.sum()
-        val audio = ShortArray(total)
-        val utterances = ArrayList<Utterance>()
-        var at = gaps[0]
-        clips.forEachIndexed { i, c ->
-            c.copyInto(audio, at)
-            val (s, e) = HostAudio.speechBounds(c)
-            utterances += Utterance(at + s.toLong(), at + e.toLong())
-            at += c.size + gaps[i + 1]
-        }
-        val floor = HostAudio.whiteNoise(total / KWS_SAMPLE_RATE.toDouble() + 1, 30.0, rnd)
-        for (i in audio.indices) audio[i] = (audio[i] + floor[i]).coerceIn(-32_768, 32_767).toShort()
-
-        val frames0 = spotter.spotterFrames
-        spotter.reset(FramePos(0))
-        spotter.activate(set.name, FramePos(0), epoch = 0)
-        val out = ArrayList<Detection>()
-        var f = 0
-        while (f < total) {
-            val n = minOf(640, total - f)
-            spotter.accept(audio, f, n, FramePos(f.toLong())).forEach { if (it is ListenEvent.Keyword) out += it.detection }
-            f += n
-        }
-        return Run(out, utterances, total.toLong(), spotter.spotterFrames - frames0)
     }
 
     private fun stats(xs: List<Long>): JsonObject = buildJsonObject {
