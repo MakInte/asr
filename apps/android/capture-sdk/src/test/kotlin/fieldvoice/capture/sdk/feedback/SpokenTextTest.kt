@@ -24,6 +24,14 @@ class SpokenTextTest {
         assertEquals("one hundred five customers", say("105 customers"))
     }
 
+    @Test fun `a long sentence is cut at a comma, a short one isn't`() {
+        val s = SpokenText.sentences("Fence cut and gate open at a substation by the lake, high severity. Downed wire, about 500 feet ahead")
+        assertEquals(
+            listOf("Fence cut and gate open at a substation by the lake,", "high severity.", "Downed wire, about five hundred feet ahead"),
+            s.map(SpokenText::join),
+        )
+    }
+
     @Test fun `a decimal point is not the end of a sentence`() {
         assertEquals(1, SpokenText.sentences("About 1.4 miles ahead.").size)
     }

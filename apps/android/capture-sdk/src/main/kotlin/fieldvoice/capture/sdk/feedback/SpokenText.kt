@@ -54,8 +54,9 @@ object SpokenText {
     }
 
     /**
-     * [line] split into sentences for the bundled voice: each is synthesized while the one before plays.
-     * A sentence ends at `.`, `!`, `?` or `;`. Empty sentences are dropped.
+     * [line] split into pieces for the bundled voice: each is synthesized while the one before plays, so the
+     * first piece's synthesis is the wait before the line starts. A piece ends at `.`, `!`, `?` or `;`, or at a
+     * comma once it has [CLAUSE_WORDS] words. Empty pieces are dropped.
      */
     fun sentences(line: String): List<List<Span>> {
         val all = forLexicon(line)
@@ -63,7 +64,8 @@ object SpokenText {
         var cur = ArrayList<Span>()
         for (s in all) {
             cur += s
-            if (s.text in ENDS) {
+            val words = cur.sumOf { c -> if (c.text.first().isLetterOrDigit()) c.text.count { it == ' ' } + 1 else 0 }
+            if (s.text in ENDS || (s.text == "," && words >= CLAUSE_WORDS)) {
                 if (cur.any { it.text.first().isLetterOrDigit() }) out += cur
                 cur = ArrayList()
             }
@@ -115,6 +117,8 @@ object SpokenText {
         "poles", "spans", "customers", "homes",
     )
     private val ENDS = setOf(".", "!", "?", ";")
+    /** A long sentence is cut at its first comma after this many words (a shorter wait for the first sound). */
+    private const val CLAUSE_WORDS = 6
     private val PAUSES = ENDS + setOf(",", ":")
     /** Capitalized words a lexicon knows as words. */
     private val WORDS_IN_CAPS = setOf("OK", "I", "A")
