@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Copies the wake-word and draft STT models (tools/fetch-models.sh output) into a DEBUG build's no-backup dir on a
+# Copies the wake-word, draft STT and bundled voice models (tools/fetch-models.sh output) into a DEBUG build's no-backup dir on a
 # device or emulator, where the capture SDK looks for them (T3.2, capture-sdk Listening). Release
 # builds can't be reached this way (run-as needs a debuggable app); how models ship to the pilot is
 # an open M5 item. The app reads the models once per process: the script force-stops it.
@@ -14,6 +14,7 @@ pkg="${1:-fieldvoice.app.fieldcrew}"
 adb="${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}"
 kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
 stt=sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8
+tts=kitten-nano-en-v0_8-int8
 
 files=(
   "kws/$kws/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx"
@@ -27,6 +28,12 @@ files=(
   "stt/$stt/decoder.int8.onnx"
   "stt/$stt/joiner.int8.onnx"
   "stt/$stt/tokens.txt"
+  # Bundled offline voice (T7.9): optional; used only when the phone has no offline system voice.
+  "tts/$tts/model.int8.onnx"
+  "tts/$tts/voices.bin"
+  "tts/$tts/tokens.txt"
+  "tts/$tts/lexicon-en-us.txt"
+  "tts/$tts/lexicon-extra.txt"
 )
 if [ "$pkg" = "--stage-stt" ]; then
   "$adb" shell rm -rf /data/local/tmp/fieldvoice-stt

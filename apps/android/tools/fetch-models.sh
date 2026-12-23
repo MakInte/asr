@@ -7,6 +7,8 @@
 # | sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01 (English KWS, BPE-500, trained on GigaSpeech XL) | 17 626 723 B | Apache-2.0 (model card front matter; k2-fsa/sherpa-onnx is Apache-2.0) | encoder int8 4 807 159 B, decoder fp32 1 063 189 B, joiner int8 163 380 B, tokens.txt 5 006 B, bpe.model 244 837 B (build-time tokens only) |
 # | sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8 (draft STT, T5.16; NVIDIA stt_en_fastconformer_hybrid_large_streaming_multi, transducer head, 480 ms lookahead) | 105 913 204 B | CC-BY-4.0 (NVIDIA model card; attribution required) | encoder int8 131 507 603 B, decoder int8 3 955 864 B, joiner int8 1 408 182 B, tokens.txt 11 896 B |
 # | Silero VAD v4 (`silero_vad.onnx`, 512-sample windows at 16 kHz; T3.1) | 643 854 B | MIT (snakers4/silero-vad) | the file itself |
+# | kitten-nano-en-v0_8-int8 (bundled offline voice, Rscribe T7.9; KittenML/KittenTTS nano 0.8 int8, packaged by sherpa-onnx) | 31 MB | Apache-2.0 (LICENSE in the archive) | model.int8.onnx 24 370 878 B, voices.bin 3 276 800 B, tokens.txt 1 064 B (espeak-ng-data unused: sherpa-onnx 2.x reads a lexicon) |
+# | lexicon-en-us.txt (sherpa-onnx tts-models release; built from misaki's dictionaries, k2-fsa/sherpa-onnx#4350) | 6 305 773 B | to confirm: the header lists CMUDict (BSD-2) and espeak-ng's en_list (GPL-3.0) as sources; legal review before the pilot ships it | the file itself, plus our tools/tts-lexicon-extra.txt |
 #
 # Source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models and .../tag/asr-models (silero_vad.onnx;
 # v4 on purpose: sherpa's v5 file needs 512 + 64 context samples per compute() call) (checksum.txt there lists the
@@ -54,6 +56,19 @@ rm -rf "models/stt/$stt"
 tar -xjf "models/stt/$stt.tar.bz2" -C models/stt "$stt/encoder.int8.onnx" "$stt/decoder.int8.onnx" "$stt/joiner.int8.onnx" "$stt/tokens.txt"
 rm "models/stt/$stt.tar.bz2"
 echo "draft STT model ready in models/stt/$stt"
+
+# Bundled offline voice (T7.9): used only when the phone has no offline system voice. GitHub's release digests.
+tts=kitten-nano-en-v0_8-int8
+mkdir -p models/tts
+fetch "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$tts.tar.bz2" \
+  6fa5be852612ce761094ba74ee6123b4fc4acfefa79bf64dc63acae4a83af2fd "models/tts/$tts.tar.bz2"
+rm -rf "models/tts/$tts"
+tar -xjf "models/tts/$tts.tar.bz2" -C models/tts "$tts/model.int8.onnx" "$tts/voices.bin" "$tts/tokens.txt" "$tts/LICENSE" "$tts/README.md"
+rm "models/tts/$tts.tar.bz2"
+fetch "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt" \
+  8b67ae549a465eee78f92ecb74644ad90c3c58ce65f19c68baf85878a10ef73a "models/tts/$tts/lexicon-en-us.txt"
+cp tools/tts-lexicon-extra.txt "models/tts/$tts/lexicon-extra.txt"
+echo "bundled voice ready in models/tts/$tts"
 
 if [ "${1:-}" = "--stt-candidates" ]; then
   # GitHub publishes no digest for these two; the sha256 is what T5.16 downloaded and measured.
