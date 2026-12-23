@@ -51,7 +51,7 @@ class LoggingAndLockScreenTest {
     private fun assertLockScreenSafe(n: Notification) {
         assertEquals(Notification.VISIBILITY_PRIVATE, n.visibility, "alert '${n.title()}' must be private on the lock screen")
         val pub = assertNotNull(n.publicVersion, "alert '${n.title()}' needs a public version")
-        assertEquals("FieldVoice", pub.title())
+        assertEquals("Rscribe", pub.title())
         assertEquals("Unlock to see details", pub.text())
         assertTrue(pub.actions.isNullOrEmpty())
         assertNull(pub.contentIntent)

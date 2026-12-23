@@ -13,7 +13,7 @@ import androidx.work.ForegroundInfo
  */
 internal object QuietForeground {
     private const val CHANNEL = "uploads"
-    private const val PUBLIC_TITLE = "FieldVoice"
+    private const val PUBLIC_TITLE = "Rscribe"
 
     fun info(context: Context, notificationId: Int, title: String, icon: Int = android.R.drawable.stat_sys_upload): ForegroundInfo {
         val nm = context.getSystemService(NotificationManager::class.java)

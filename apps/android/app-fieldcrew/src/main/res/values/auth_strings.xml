@@ -4,7 +4,7 @@
          configuration or the connect screen sets it. The debug build points at the dev stack. -->
     <string name="fv_public_url" translatable="false"></string>
 
-    <string name="auth_title">Sign in to Field Crew</string>
+    <string name="auth_title">Sign in to Rscribe</string>
     <string name="auth_explainer">Sign in with your company account so this phone can send your recordings. Your browser opens; you come back here when it is done.</string>
     <string name="auth_sign_in">Sign in</string>
     <string name="auth_not_now">Not now</string>
@@ -12,7 +12,7 @@
     <string name="auth_sign_in_again_text">Uploads and results need you to sign in again. Your recordings are kept.</string>
     <string name="auth_channel_name">Account</string>
     <!-- Lock-screen version of the notice (T2.10): no account detail. -->
-    <string name="auth_public_title">Field Crew</string>
+    <string name="auth_public_title">Rscribe</string>
     <string name="auth_public_text">Unlock to see details</string>
 
     <!-- Connect screen: which Birdseye server this phone uses. -->
@@ -26,7 +26,7 @@
     <string name="connect_code_differs">It doesn\'t match</string>
     <string name="connect_code_differs_text">Don\'t connect. Tell your supervisor: the phone may be talking to the wrong server.</string>
     <string name="connect_unreachable">Can\'t reach that address. Check the address and that the phone is on the company network.</string>
-    <string name="connect_not_appliance">That address answered, but it isn\'t a Field Crew server.</string>
+    <string name="connect_not_appliance">That address answered, but it isn\'t an Rscribe server.</string>
     <string name="connect_pin_mismatch">The server\'s certificate doesn\'t match the one your company set up. Don\'t sign in; tell your supervisor.</string>
     <string name="connect_server">Server: %1$s</string>
     <string name="connect_change">Change server</string>
@@ -59,7 +59,7 @@
 
     <!-- Managed configuration (res/xml/app_restrictions.xml), shown in the device manager's console. -->
     <string name="restriction_server_url_title">Server address</string>
-    <string name="restriction_server_url_description">The Birdseye appliance\'s HTTPS address, e.g. https://birdseye.example.lan</string>
+    <string name="restriction_server_url_description">The Rscribe server\'s HTTPS address, e.g. https://rscribe.example.lan</string>
     <string name="restriction_server_cert_title">Server certificate SHA-256</string>
     <string name="restriction_server_cert_description">Only if the appliance\'s certificate is from your own CA: the SHA-256 fingerprint that birdseye phone-setup prints.</string>
     <!-- Visiting (mutual-aid) crews redeem a code from the host utility (T6.35). -->

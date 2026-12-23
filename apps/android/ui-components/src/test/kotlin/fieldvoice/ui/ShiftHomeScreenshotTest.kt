@@ -180,7 +180,7 @@ object HomeFixtures {
         stopShiftBody = "Listening stops until you start a new shift.",
         keepListening = "Keep listening",
         highContrast = "High contrast (for bright sunlight)",
-        appTitle = "Field Crew",
+        appTitle = "Rscribe",
         detailOff = "Start your shift to report by voice",
         detailListening = "Ready to record voice notes or hazards",
         detailRecording = "Recording your report",

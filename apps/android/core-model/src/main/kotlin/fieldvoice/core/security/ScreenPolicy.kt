@@ -21,7 +21,7 @@ enum class LockScreenDetail { NONE, TYPE_ONLY }
  * most, never a transcript, place, name or time. Status notifications without content use [GENERIC].
  */
 object LockScreenText {
-    const val GENERIC = "FieldVoice"
+    const val GENERIC = "Rscribe"
     const val REVIEW_GENERIC = "Report needs review"
 
     /** The public title of a review notification (M4): "Hazard report needs review", or generic. */

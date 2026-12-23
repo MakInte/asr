@@ -30,11 +30,11 @@
     <string name="fv_onb_battery_confirm">I changed these settings</string>
     <string name="fv_onb_battery_ok">Done</string>
     <string name="fv_onb_battery_unrestricted">Battery use: Unrestricted</string>
-    <string name="fv_onb_battery_unrestricted_hint">Find Field Crew in the list and choose \"Unrestricted\" or \"Don\'t optimize\".</string>
+    <string name="fv_onb_battery_unrestricted_hint">Find Rscribe in the list and choose \"Unrestricted\" or \"Don\'t optimize\".</string>
     <string name="fv_onb_battery_keep_permissions">Keep permissions</string>
     <string name="fv_onb_battery_keep_permissions_hint">Turn off \"Pause app activity if unused\" so the microphone permission isn\'t removed.</string>
     <string name="fv_onb_battery_samsung">Samsung: Never sleeping apps</string>
-    <string name="fv_onb_battery_samsung_hint">Battery › Background usage limits: add Field Crew to \"Never sleeping apps\", and make sure it isn\'t in \"Sleeping apps\" or \"Deep sleeping apps\".</string>
+    <string name="fv_onb_battery_samsung_hint">Battery › Background usage limits: add Rscribe to \"Never sleeping apps\", and make sure it isn\'t in \"Sleeping apps\" or \"Deep sleeping apps\".</string>
     <string name="fv_onb_battery_oem_guide">Your phone\'s battery settings</string>
     <string name="fv_onb_battery_oem_guide_hint">Opens a guide for your phone maker in the browser.</string>
     <string name="fv_onb_live_title">Live status</string>
