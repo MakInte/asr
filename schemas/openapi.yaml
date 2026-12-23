@@ -4574,7 +4574,7 @@ paths:
       - name: layer
         in: path
         required: true
-        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density, reports, report_clouds] }
+        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density, reports, report_clouds, public_customer_estimate, outage_history] }
       - { name: z, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 22 } }
       - { name: x, in: path, required: true, schema: { type: integer, minimum: 0 } }
       - { name: y, in: path, required: true, schema: { type: integer, minimum: 0 } }
@@ -4598,7 +4598,12 @@ paths:
         and the fault it filed with that fault's live group (`group_id`, `group_primary`). `report_clouds` (Rscribe T7.29, any role; from zoom 6) is each report's location
         cloud from the last 7 days as two polygons, the 95 % region then the 68 % one inside it, with
         `probability` 0.95 / 0.68 for a gradient and `verdict` (pin or cloud) to filter on; withdrawn reports
-        and pins moved by hand have none. 400 `invalid_tile`
+        and pins moved by hand have none. `public_customer_estimate` (Rscribe T7.33, any role; from zoom 4)
+        is public data, never the utility's own counts: counties below zoom 10, 2020 census blocks (points)
+        from 10, each with `housing_units`, `population`, `estimate` and its `basis` (eaglei_modeled,
+        housing_units or housing_scaled_to_modeled). `outage_history` (Rscribe T7.33, any role; from zoom 4)
+        is each loaded county's EAGLE-I outages over the 12 months up to the newest month imported:
+        customer-hours, peak, hours with anyone out, and `hours_per_customer`. 400 `invalid_tile`
         when x or y is outside 0..2^z - 1.
       parameters:
         - { name: If-None-Match, in: header, schema: { type: string } }
@@ -4693,6 +4698,28 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
+
+  /public-data:
+    get:
+      operationId: getPublicData
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: The public customer estimates and outage history loaded, and the EIA-861 utilities serving them
+      description: |
+        Rscribe T7.33. Free federal files imported as data imports (kinds census_counties, census_blocks,
+        eia861, eaglei_outages, eaglei_customers) or by `fieldvoice-admin public-data-fetch`. Public
+        estimates, kept apart from the utility's CIS counts; `cis` gives that total beside them for those
+        who may read customer counts. `eia.utilities` are the newest year's utilities whose service territory
+        names a loaded county; `customers` sums parts A (bundled), C (delivery only) and S (short form).
+      responses:
+        '200':
+          description: The summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PublicData' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
 
   /imagery:
     get:
@@ -7007,9 +7034,9 @@ components:
     DataImportMapping:
       type: object
       additionalProperties: false
-      required: [external_id]
       description: |
-        Source column names. For assets give exactly one of `asset_type` (a column) and `asset_type_value`
+        Source column names; `external_id` is required except for the public kinds (Rscribe T7.33), whose
+        layouts are fixed and whose mapping may give only `states` (USPS codes to keep) and `year`. For assets give exactly one of `asset_type` (a column) and `asset_type_value`
         (one type for every row). A CSV needs `lat` and `lon`, or `wkt`; other formats carry geometry.
         Columns not mapped are kept as the asset's `attributes` (or only those listed in `attributes`).
       properties:
@@ -7041,21 +7068,30 @@ components:
         restricted_value: { type: boolean }
         source_date: { type: string, description: 'critical_loads: column with the date of the data' }
         source_date_value: { type: string, format: date }
+        states:
+          type: array
+          maxItems: 60
+          items: { type: string, pattern: '^[A-Z]{2}$' }
+          description: 'public kinds: keep only these states'
+        year: { type: integer, minimum: 1990, maximum: 2100, description: 'public kinds: the data year, when the file name lacks it' }
 
     DataImportCreate:
       type: object
       additionalProperties: false
       required: [kind, source, filename]
       properties:
-        kind: { enum: [assets, customer_counts, critical_loads] }
+        kind: { enum: [assets, customer_counts, critical_loads, census_counties, census_blocks, eia861, eaglei_outages, eaglei_customers] }
         source: { type: string, pattern: '^[a-z][a-z0-9_]{0,31}$' }
         filename: { type: string, minLength: 1, maxLength: 255 }
-        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm, datapack] }
+        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm, datapack, eia861] }
         mapping:
           $ref: '#/components/schemas/DataImportMapping'
           description: |
-            Required, except for an OSM extract (`format` osm, `source` osm) and a signed data pack
-            (`format` datapack, `.fvpack.zip`, `source` the pack's name), whose mappings are fixed.
+            Required, except for an OSM extract (`format` osm, `source` osm), a signed data pack
+            (`format` datapack, `.fvpack.zip`, `source` the pack's name) and the public kinds (Rscribe T7.33:
+            census_counties and census_blocks with `source` census from TIGER/Line zips, eia861 with `source`
+            eia from the f861YYYY.zip, eaglei_outages and eaglei_customers with `source` eaglei from
+            EAGLE-I's CSVs), whose layouts are fixed.
         dry_run: { type: boolean, default: false, description: "do everything, then roll it back" }
         full: { type: boolean, default: false, description: retire this source's assets the file no longer lists }
 
@@ -7065,9 +7101,9 @@ components:
                  created_at]
       properties:
         id: { type: string, pattern: '^imp_[0-9a-f]{32}$' }
-        kind: { enum: [assets, customer_counts, critical_loads] }
+        kind: { enum: [assets, customer_counts, critical_loads, census_counties, census_blocks, eia861, eaglei_outages, eaglei_customers] }
         source: { type: string }
-        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm, datapack] }
+        format: { enum: [geojson, csv, shapefile, filegdb, gpkg, osm, datapack, eia861] }
         filename: { type: string }
         mapping: { $ref: '#/components/schemas/DataImportMapping' }
         dry_run: { type: boolean }
@@ -8953,6 +8989,75 @@ components:
         announced: { type: integer, minimum: 0, description: 'nws_alerts: new alerts put in the feed' }
         zones_fetched: { type: integer, minimum: 0 }
         left_out: { type: integer, minimum: 0, description: 'nws_alerts: alerts whose zone outlines are not here yet' }
+    PublicData:
+      type: object
+      required: [public_estimate, counties, blocks, eia, outage_history, attribution]
+      properties:
+        public_estimate: { const: true }
+        counties:
+          type: object
+          required: [count, vintage, states, housing_units, population, customers_modeled, modeled_counties]
+          properties:
+            count: { type: integer, minimum: 0 }
+            vintage: { type: [integer, 'null'], description: the TIGER/Line year }
+            states: { type: array, items: { type: string, pattern: '^[A-Z]{2}$' } }
+            housing_units: { type: [integer, 'null'] }
+            population: { type: [integer, 'null'] }
+            customers_modeled: { type: [integer, 'null'], description: "EAGLE-I's modelled customers, summed" }
+            modeled_counties: { type: integer, minimum: 0 }
+        blocks:
+          type: object
+          required: [count, vintage]
+          properties:
+            count: { type: integer, minimum: 0 }
+            vintage: { type: [integer, 'null'] }
+        eia:
+          type: object
+          required: [year, utilities]
+          properties:
+            year: { type: [integer, 'null'] }
+            utilities:
+              type: array
+              items:
+                type: object
+                required: [utility_number, name, state, ownership, customers, parts, counties]
+                properties:
+                  utility_number: { type: integer }
+                  name: { type: string }
+                  state: { type: string }
+                  ownership: { type: [string, 'null'] }
+                  customers: { type: integer, minimum: 0, description: 'parts A + C + S' }
+                  parts:
+                    type: object
+                    description: 'by EIA-861 part (A bundled, B energy only, C delivery only, D, S short form)'
+                    additionalProperties:
+                      type: object
+                      properties:
+                        service_type: { type: [string, 'null'] }
+                        residential: { type: [integer, 'null'] }
+                        commercial: { type: [integer, 'null'] }
+                        industrial: { type: [integer, 'null'] }
+                        transportation: { type: [integer, 'null'] }
+                        total: { type: [integer, 'null'] }
+                  counties: { type: array, items: { type: string, pattern: '^[0-9]{5}$' } }
+        outage_history:
+          type: object
+          required: [counties, from_month, to_month, customer_hours]
+          properties:
+            counties: { type: integer, minimum: 0 }
+            from_month: { type: [string, 'null'], format: date }
+            to_month: { type: [string, 'null'], format: date }
+            customer_hours: { type: [number, 'null'] }
+        cis:
+          type: object
+          description: "the utility's own customer counts, for those who may read them"
+          required: [customers, as_of]
+          properties:
+            customers: { type: [integer, 'null'] }
+            as_of: { type: [string, 'null'], format: date }
+        attribution:
+          type: object
+          additionalProperties: { type: string }
     WeatherPull:
       type: object
       required: [enabled, nws_areas, stations, status, updated_by, updated_at, hosts]
@@ -8980,9 +9085,9 @@ components:
             type: object
             required: [id, title, group, href, count, sources]
             properties:
-              id: { type: string, description: 'assets, critical_loads, prisons, customer_counts, roadblocks, flooding, a weather layer id or an imagery layer id (img-…)' }
+              id: { type: string, description: 'assets, critical_loads, prisons, customer_counts, roadblocks, flooding, a weather layer id, an imagery layer id (img-…), public_customer_estimate or outage_history' }
               title: { type: string }
-              group: { enum: [reference, field, weather, imagery] }
+              group: { enum: [reference, field, weather, imagery, public] }
               href: { type: string }
               count: { type: integer, minimum: 0 }
               sources:
@@ -8999,7 +9104,7 @@ components:
               valid_from: { type: [string, 'null'], format: date-time }
               valid_to: { type: [string, 'null'], format: date-time }
               storm_event_id: { type: [string, 'null'] }
-              attribution: { type: string, description: imagery only }
+              attribution: { type: string, description: imagery and public layers }
               captured: { type: [string, 'null'], format: date, description: imagery only }
               captured_from: { type: [string, 'null'], format: date, description: 'imagery only: the earliest capture date in a mosaic' }
               bounds: { $ref: '#/components/schemas/ImageryBounds' }
@@ -9045,7 +9150,7 @@ components:
             type: object
             required: [id, minzoom, maxzoom, tiles, fields]
             properties:
-              id: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density, reports, report_clouds] }
+              id: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density, reports, report_clouds, public_customer_estimate, outage_history] }
               minzoom: { type: integer, minimum: 0 }
               maxzoom: { type: integer, maximum: 22 }
               tiles: { type: array, items: { type: string } }

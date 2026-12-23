@@ -178,6 +178,7 @@ EXPECTED = {
     ("get", "/imagery"): "listImagery",
     ("get", "/weather-pull"): "getWeatherPull",
     ("put", "/weather-pull"): "putWeatherPull",
+    ("get", "/public-data"): "getPublicData",
     ("get", "/imagery.pmtiles"): "getNewestImagery",
     ("get", "/imagery/{layer_id}.pmtiles"): "getImagery",
     ("get", "/fault-summaries/areas"): "getFaultSummaryByArea",
