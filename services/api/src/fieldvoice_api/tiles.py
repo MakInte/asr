@@ -230,5 +230,9 @@ async def get_basemap(request: Request, p: Principal = Depends(permit("layer.rea
     path = request.app.state.settings.basemap_path
     if not path or not os.path.isfile(path):
         raise ApiError(404, "no_basemap", "no basemap is installed (setting FV_BASEMAP_PATH)")
-    return FileResponse(path, media_type="application/vnd.pmtiles",
-                        headers={"Cache-Control": "private, max-age=86400"})
+    st = os.stat(path)
+    tag = f'"{st.st_size:x}-{st.st_mtime_ns:x}"'   # a new archive is a new file: size and time say so
+    headers = {"Cache-Control": "private, max-age=86400", "ETag": tag}
+    if request.headers.get("if-none-match") == tag:
+        return Response(status_code=304, headers=headers)
+    return FileResponse(path, media_type="application/vnd.pmtiles", headers=headers, stat_result=st)

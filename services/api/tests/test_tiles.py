@@ -312,6 +312,13 @@ def test_basemap_is_a_local_file_read_in_ranges(pg, store, org_w, tmp_path):
         r = c.get("/api/v1/basemap.pmtiles", headers={**worker.read, "Range": "bytes=0-6"})
         assert (r.status_code, r.content) == (206, b"PMTiles")
         assert c.get("/api/v1/basemap.pmtiles").status_code == 401
+        # The phone keeps a copy (T8.3): an unchanged archive is 304, and a broken download resumes.
+        tag = r.headers["etag"]
+        assert c.get("/api/v1/basemap.pmtiles", headers={**worker.read, "If-None-Match": tag}).status_code == 304
+        r = c.get("/api/v1/basemap.pmtiles", headers={**worker.read, "Range": "bytes=7-", "If-Range": tag})
+        assert (r.status_code, r.content) == (206, path.read_bytes()[7:])
+        r = c.get("/api/v1/basemap.pmtiles", headers={**worker.read, "Range": "bytes=7-", "If-Range": '"old"'})
+        assert (r.status_code, r.content) == (200, path.read_bytes())
 
 
 def test_bbox_queries_use_the_spatial_index_under_rls(pg, org_w):
