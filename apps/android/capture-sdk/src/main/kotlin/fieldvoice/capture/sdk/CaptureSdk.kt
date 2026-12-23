@@ -444,6 +444,8 @@ object CaptureSdk {
                 leadIn = { boot, from, to -> trail.slice(boot, MonoNanos(from), MonoNanos(to)).points },
                 afterCommit = { id -> results.afterUpload(id) },
                 metrics = metrics,
+                // Photos taken during the recording wait for the server to know the Session (T7.7).
+                afterOpen = { photoWork.kick() },
             )
         }
         // SEC-29 / X5: the trail during a shift, only when the org's signed config turns it on.
@@ -485,6 +487,9 @@ object CaptureSdk {
                 PhotoFiles(File(app.noBackupFilesDir, "photos"), security.fileCipher) { security.keys.deleteKey(KeyScope.photo(it)) },
                 config.uploadClient, config.uploadTrust, deviceId = { enrolled()?.deviceId },
                 newId = { UlidGenerator(System::currentTimeMillis).next() },
+                // A photo of a Session goes once the server accepted its open (T7.7). A Session no longer on the
+                // phone went long ago (or was thrown away): the server answers for it.
+                sessionOpened = { sid -> repo.get(sid)?.serverAcked ?: true },
                 onQueued = { photoWork.kick() },
                 log = { config.telemetry.event("photos", mapOf("detail" to it)) },
             )

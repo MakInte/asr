@@ -87,6 +87,8 @@ class SessionUploader(
     private val afterCommit: (String) -> Unit = {},
     /** The phone's metrics (T5.18): the queue lag of each committed Session. */
     private val metrics: Metrics = Metrics.NONE,
+    /** The server accepted the Session's open: photos taken during it can go now (Rscribe T7.7). */
+    private val afterOpen: (String) -> Unit = {},
 ) {
     suspend fun syncOnce(id: String, owner: String): SyncOutcome {
         if (!repo.acquireLease(id, owner)) {
@@ -190,7 +192,11 @@ class SessionUploader(
             val urgent = repo.get(id)?.urgentHint == true
             val body = if (urgent && open.urgentHint != true) open.copy(urgentHint = true) else open
             return when (val r = call { client.putSession(body) }) {
-                is ApiResult.Ok -> { repo.markServerAcked(id, urgentSent = body.urgentHint == true); null }
+                is ApiResult.Ok -> {
+                    repo.markServerAcked(id, urgentSent = body.urgentHint == true)
+                    afterOpen(id)
+                    null
+                }
                 is ApiFailure -> handle(UploadStep.OPEN, r) { null }
             }
         }
