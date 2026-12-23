@@ -136,6 +136,18 @@ class MessageRepositoryTest {
         assertEquals(0, repo.unread().first())
     }
 
+    @Test fun `the inbox view says which messages are acknowledged, expired or still sending`(): Unit = runBlocking {
+        api.pages[null] = ok(listOf(msg("msg_01"), msg("msg_02", expires = "2026-12-23T11:59:00Z"), msg("msg_03", urgent = true)))
+        repo.refresh()
+        repo.acknowledge("msg_01", AckVia.BUTTON)
+        repo.sendReceipts()
+        val view = repo.inbox().first().associateBy { it.id }
+        assertTrue(view.getValue("msg_01").acknowledged)
+        assertEquals(false, view.getValue("msg_01").sending, "the receipt went up")
+        assertTrue(view.getValue("msg_02").expired)
+        assertTrue(view.getValue("msg_03").urgent && !view.getValue("msg_03").acknowledged && !view.getValue("msg_03").expired)
+        assertEquals(1, repo.unread().first())
+    }
     @Test fun `offline a refresh fails and nothing changes`(): Unit = runBlocking {
         api.pages[null] = ApiFailure.Network(IOException("no signal"))
         assertIs<RefreshOutcome.Failed>(repo.refresh())

@@ -34,6 +34,21 @@ interface MessageApi {
 }
 
 /** A message the phone stored on this refresh and should speak: not acknowledged, not spoken, not expired. */
+/** One inbox row as the app shows it (T7.17). */
+data class InboxMessageView(
+    val id: String,
+    val fromName: String?,
+    val crewName: String?,
+    val createdUtcMs: Long,
+    val text: String,
+    val urgent: Boolean,
+    val acknowledged: Boolean,
+    val expired: Boolean,
+    val reply: String?,
+    /** A step taken on this phone hasn't reached the server yet. */
+    val sending: Boolean,
+)
+
 data class NewMessage(val id: String, val fromName: String?, val text: String, val urgent: Boolean)
 
 sealed interface RefreshOutcome {
@@ -70,6 +85,18 @@ class MessageRepository(
     private val fetching = Mutex()
 
     fun observe(): Flow<List<DispatchMessageEntity>> = dao().observeAll()
+
+    /** The inbox for the app, newest first: Room rows stay inside the SDK. */
+    fun inbox(): Flow<List<InboxMessageView>> = observe().map { rows ->
+        val now = nowUtcMs()
+        rows.map {
+            InboxMessageView(
+                id = it.id, fromName = it.fromName, crewName = it.crewName, createdUtcMs = it.createdUtcMs,
+                text = it.text, urgent = it.urgent, acknowledged = it.ackedUtcMs != null, expired = expired(it, now),
+                reply = it.reply, sending = it.receiptDirty,
+            )
+        }
+    }
 
     /** Messages not acknowledged and not expired: the home screen's badge. */
     fun unread(): Flow<Int> = observe().map { rows -> rows.count { isUnread(it, nowUtcMs()) } }
