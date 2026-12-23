@@ -1,0 +1,106 @@
+{
+  "lab": "b957cb",
+  "started_at": "2026-12-23T22:55:44+00:00",
+  "commit": "72b5fc99",
+  "host": "Darwin arm64",
+  "api_image": "sha256:4826e61a30ffd7e5249efc293137945d2fb8b7c3451e1c1d42a961b15b90901f",
+  "soak_s": 600,
+  "site": "birdseye.lab.test",
+  "keycloak_heap": "-Xms128m -Xmx384m",
+  "api_healthy_after_s": 10.3,
+  "keycloak_ready_after_s": 15.8,
+  "checks": {
+    "https_via_caddy": {
+      "ok": true,
+      "status": "HTTP/1.1 200 OK"
+    },
+    "keycloak_realm": {
+      "ok": true,
+      "status": "200"
+    },
+    "ops_exporter": {
+      "ok": true,
+      "base_backup_age_s": 84,
+      "objects_mirror_age_s": 86,
+      "cert_expiry_days": 30.0
+    },
+    "prometheus_targets": {
+      "ok": true,
+      "targets": {
+        "api/otel:8889": "up",
+        "monitoring/localhost:9090": "up",
+        "monitoring/alertmanager:9093": "up",
+        "monitoring/loki:3100": "up",
+        "ops/ops-exporter:9188": "up"
+      }
+    },
+    "grafana": {
+      "ok": true,
+      "version": "12.1.0"
+    },
+    "canary_lookup": {
+      "ok": true,
+      "answer": "not resolved"
+    },
+    "direct_ip_blocked": {
+      "ok": true,
+      "attempts": [
+        "blocked 1.1.1.1 OSError",
+        "blocked 8.8.8.8 OSError",
+        "blocked 140.82.112.3 OSError"
+      ]
+    }
+  },
+  "services": {
+    "alertmanager": "Up 11 minutes",
+    "alloy": "Up 11 minutes",
+    "api": "Up 11 minutes (healthy)",
+    "backup": "Up 11 minutes",
+    "caddy": "Up 11 minutes",
+    "db": "Up 11 minutes (healthy)",
+    "dnslog": "Up 11 minutes",
+    "grafana": "Up 11 minutes",
+    "idp": "Up 11 minutes",
+    "loki": "Up 11 minutes",
+    "migrate": "Exited (0) 11 minutes ago",
+    "objects-backup": "Up 11 minutes",
+    "ops-exporter": "Up 11 minutes",
+    "otel": "Up 11 minutes",
+    "pgbouncer": "Up 11 minutes",
+    "prometheus": "Up 11 minutes",
+    "routing": "Up 11 minutes",
+    "s3": "Up 11 minutes (healthy)",
+    "unwrap": "Up 11 minutes (healthy)",
+    "worker": "Up 11 minutes"
+  },
+  "dns_queries": 4,
+  "canary_logged": true,
+  "site_lookups": 0,
+  "outside_lookups": [],
+  "service_name_lookups": [
+    {
+      "at": "2026-12-23T22:55:56.970+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "ops-exporter",
+      "type": "A",
+      "service": "prometheus"
+    },
+    {
+      "at": "2026-12-23T22:55:56.970+00:00",
+      "client": "172.30.253.3",
+      "proto": "udp",
+      "name": "ops-exporter",
+      "type": "AAAA",
+      "service": "prometheus"
+    }
+  ],
+  "pass": true,
+  "finished_at": "2026-12-23T23:08:30+00:00",
+  "limits": [
+    "the ai profile (GPU, llama.cpp, dcgm) was not run",
+    "timers longer than the 600 s soak did not fire",
+    "connections to literal IP addresses are blocked by the internal network, not logged",
+    "synthetic environment: generated secrets, self-signed certificate, no licence, no users"
+  ]
+}

@@ -1,0 +1,102 @@
+{
+  "lab": "361d9f",
+  "started_at": "2026-12-23T23:12:51+00:00",
+  "commit": "e8741645",
+  "host": "Darwin arm64",
+  "api_image": "sha256:4826e61a30ffd7e5249efc293137945d2fb8b7c3451e1c1d42a961b15b90901f",
+  "soak_s": 600,
+  "site": "birdseye.lab.test",
+  "keycloak_heap": "-Xms128m -Xmx320m",
+  "without": [
+    "alertmanager",
+    "alloy",
+    "backup",
+    "grafana",
+    "loki",
+    "objects-backup",
+    "ops-exporter",
+    "otel",
+    "prometheus"
+  ],
+  "ai": {
+    "llama_image": "ghcr.io/ggml-org/llama.cpp:server-b10964",
+    "gguf": "Qwen3-Embedding-0.6B-Q8_0.gguf",
+    "embed_gguf": "nomic-embed-text-v1.5.Q4_K_M.gguf",
+    "stt_model": "sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
+    "ready_after_s": 0.5
+  },
+  "api_healthy_after_s": 10.3,
+  "keycloak_ready_after_s": 45.8,
+  "checks": {
+    "https_via_caddy": {
+      "ok": true,
+      "status": "HTTP/1.1 200 OK"
+    },
+    "keycloak_realm": {
+      "ok": true,
+      "status": "200"
+    },
+    "ops_exporter": {
+      "ok": true,
+      "skipped": "ops-exporter left out (--without)"
+    },
+    "prometheus_targets": {
+      "ok": true,
+      "skipped": "prometheus left out (--without)"
+    },
+    "grafana": {
+      "ok": true,
+      "skipped": "grafana left out (--without)"
+    },
+    "canary_lookup": {
+      "ok": true,
+      "answer": "not resolved"
+    },
+    "direct_ip_blocked": {
+      "ok": true,
+      "attempts": [
+        "blocked 1.1.1.1 OSError",
+        "blocked 8.8.8.8 OSError",
+        "blocked 140.82.112.3 OSError"
+      ]
+    },
+    "ai_servers": {
+      "ok": false,
+      "error": "docker compose -p birdseye-egress-361d9f -f /Users/ovation/.cache/birdseye-egress-lab/361d9f/lab.json\u2026: Error response from daemon: Container b6a65be93e95974ca7eaa0cea6a434b416fcf6342ecd6b122f05e62b9e9e7cd1 is restarting, wait until the container is running"
+    },
+    "ai_direct_ip_blocked": {
+      "ok": false,
+      "error": "docker compose -p birdseye-egress-361d9f -f /Users/ovation/.cache/birdseye-egress-lab/361d9f/lab.json\u2026: Error response from daemon: Container b6a65be93e95974ca7eaa0cea6a434b416fcf6342ecd6b122f05e62b9e9e7cd1 is restarting, wait until the container is running"
+    }
+  },
+  "services": {
+    "ai": "Up 12 minutes (healthy)",
+    "api": "Up 11 minutes (healthy)",
+    "caddy": "Up 11 minutes",
+    "db": "Up 12 minutes (healthy)",
+    "dnslog": "Up 12 minutes",
+    "embed": "Up 12 minutes (healthy)",
+    "idp": "Up 12 minutes",
+    "migrate": "Exited (0) 11 minutes ago",
+    "pgbouncer": "Up 12 minutes",
+    "routing": "Up 12 minutes",
+    "s3": "Up 12 minutes (healthy)",
+    "stt-worker": "Restarting (137) 27 seconds ago",
+    "unwrap": "Up 11 minutes (healthy)",
+    "worker": "Up 11 minutes"
+  },
+  "dns_queries": 2,
+  "canary_logged": true,
+  "site_lookups": 0,
+  "outside_lookups": [],
+  "service_name_lookups": [],
+  "pass": false,
+  "finished_at": "2026-12-23T23:25:45+00:00",
+  "limits": [
+    "the ai profile ran on the CPU: llama.cpp's CPU build of the same tag with a small GGUF, not the CUDA image or the production model; dcgm was not run",
+    "timers longer than the 600 s soak did not fire",
+    "connections to literal IP addresses are blocked by the internal network, not logged",
+    "synthetic environment: generated secrets, self-signed certificate, no licence, no users",
+    "left out to fit the lab host: alertmanager, alloy, backup, grafana, loki, objects-backup, ops-exporter, otel, prometheus"
+  ]
+}
