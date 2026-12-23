@@ -19,7 +19,7 @@ those with the trail rule (retention.py); its `FOR UPDATE` lock needs the UPDATE
 into "lock only".
 
 `feed_filter` is a user's saved filter: a name and a rule (types, minimum severity, bounding box, users, text).
-Each user sees and changes only their own.
+Each user sees and changes only their own; a system context (no user) sees all.
 
 Revision ID: 0041
 Revises: 0040
@@ -85,8 +85,10 @@ ALTER TABLE app.feed_filter FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON app.feed_filter AS PERMISSIVE FOR ALL TO fv_app
   USING (org_id = (SELECT app.current_org())) WITH CHECK (org_id = (SELECT app.current_org()));
 CREATE POLICY admin_cli ON app.feed_filter AS PERMISSIVE FOR ALL TO fv_owner USING (true) WITH CHECK (true);
+-- A user's own only; a system context (no user, as in_my_territory, 0018) sees all.
 CREATE POLICY own_filters ON app.feed_filter AS RESTRICTIVE FOR ALL TO fv_app
-  USING (user_id = (SELECT app.current_user_id())) WITH CHECK (user_id = (SELECT app.current_user_id()));
+  USING ((SELECT app.current_user_id()) IS NULL OR user_id = (SELECT app.current_user_id()))
+  WITH CHECK ((SELECT app.current_user_id()) IS NULL OR user_id = (SELECT app.current_user_id()));
 GRANT SELECT, INSERT, UPDATE, DELETE ON app.feed_filter TO fv_app;
 """
 
