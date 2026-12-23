@@ -832,6 +832,22 @@ Mark each with the ticket that must land first. The user builds the frontend fro
   - **API:** `push.py` and the `FV_PUSH_SENDER` setting are gone, along with `app.state.push`. A result now announces itself only through the device event stream: `announce_result` sends one high-priority `session_result` event when a session moves from receiving to queued in stub mode. A revision by another user still sends a `report` event to the author. `tests/test_push.py` became `tests/test_result_notice.py`, which checks the `app.event` rows. The full API suite passed after the change.
   - **Kept on purpose:** `putPushToken` and the `device.push_token` column. Older phones still call the endpoint, so the server accepts it and stores the token but sends nothing. The operation is marked `deprecated: true`, as are `DeviceRegistration.fcm_token` and `PushMessage`.
   - **Phone:** Room went to v14, not v12, because v12 and v13 were used by tickets that landed in between. An auto-migration with `@DeleteTable("push_token")` drops the table. The spec is a top-level class because a nested one breaks KSP. `PushTokenEntity`, `PushTokenDao`, the repository methods and the sync model's `fcmToken` were removed.
+- **T8.3 — Done (2026-12-23).** Commits c68af27, 767cfe6 and 027dcbb (api), 0df60dc (core-model), 2969aef and c4951d1 (sync), 29f9659 and 89fa3ef (ui), 7388a74 (sdk), 4c9370b and 4a60268 (app).
+  - **Server:** `getBasemap` sets a strong ETag (size and mtime), answers `If-None-Match` with 304, and resumes a partial download with `Range` plus `If-Range` (a stale `If-Range` gets the whole file). `listPatrolZones?mine=true` returns the zones of the caller's current crews. A zone change emits the new device event `patrol_zone`, added to `events.TYPES` and the StreamEvent enum.
+  - **core-model:** `Pmtiles.parse` reads the v3 header (bounds, zooms, tile type). `OfflineStyle` writes the MapLibre style: the Protomaps basemap schema from a `pmtiles://file://` source, with light and dark palettes, plus zone, asset, crew-alert, fault and position overlays. `MapFeatures` turns markers into GeoJSON.
+  - **Phone data:** `OfflineMapRepository` keeps the basemap, assets and zones in `noBackupFilesDir/map`.
+    - Zones sync on any network. The basemap and assets wait for an unmetered network, and the worker re-queues itself for Wi-Fi.
+    - The basemap has a 2 GB budget and must leave 1 GB free. It refreshes with `If-None-Match` and resumes `.part` files with `If-Range`. Its header is checked before the file replaces the old one.
+    - Assets inside the basemap's bounds are paged (5,000 a page) into GeoJSON keeping only id, type and name, without retired ones, capped at 400,000, and refreshed daily.
+    - `CaptureSdk` syncs at start, on `patrol_zone` and after a reconnect.
+  - **Screens:** Home has a Map card. The map screen shows a status line (synced time, asset count, or why the map is missing: waiting for Wi-Fi, no basemap on the server, too big, no space), the map, a legend, the crew's zone names and the attribution. Faults show from the fault cache at once with no signal, then from the server near the scouter. The review screen's small maps use the offline basemap once it is on the phone.
+  - **Tests:** `OfflineMapTest` (6), `OfflineMapRepositoryTest` (8: mobile data, airplane mode, unchanged, budget, no space, resume, a changed archive, a non-PMTiles file, the asset cap), the `ApiClientTest` offline map case, `OpenApiCoverageTest`, `TerritoryMapScreenTest` (5) and three screenshots (light, dark, waiting for Wi-Fi). On the server, `test_tiles` covers 304 and resume and `test_patrol` covers `mine` and the event.
+  - **Deviations:**
+    - The map has no text labels. Glyphs would need a separate offline font download, so street and place names aren't drawn.
+    - Faults come from the fault cache and the nearby query, not a whole-territory fault download.
+    - Assets keep only id, type and name; a search for "pole 4417" is T8.5.
+    - The phone finds its crew's zones with `mine=true` because it doesn't know its crew id.
+    - The territory box comes from the basemap header, because briefing territories carry no geometry.
 
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.
