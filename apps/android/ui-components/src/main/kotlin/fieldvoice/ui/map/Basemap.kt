@@ -14,11 +14,12 @@ import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
 
 /**
- * The MapLibre style the review maps draw on (07: self-hosted vector tiles, no API key). Null, the
- * default, draws no basemap: the geometry and the worker's track on a plain background. The app
- * provides it once a tile host exists.
+ * The MapLibre style the review maps draw on (07: self-hosted vector tiles, no API key): a style URL, or a
+ * style JSON document (the offline map's, T8.3, which reads the basemap from a file on the phone). Null, the
+ * default, draws no basemap: the geometry and the worker's track on a plain background.
  */
 val LocalMapStyleUrl = compositionLocalOf<String?> { null }
 
@@ -45,7 +46,7 @@ internal fun Basemap(styleUrl: String, projection: MapProjection, modifier: Modi
                 map.uiSettings.isAttributionEnabled = true
                 map.uiSettings.isLogoEnabled = false
                 map.uiSettings.isCompassEnabled = false
-                map.setStyle(styleUrl)
+                map.setStyle(if (styleUrl.trimStart().startsWith("{")) Style.Builder().fromJson(styleUrl) else Style.Builder().fromUri(styleUrl))
             }
         }
     }
