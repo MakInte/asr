@@ -532,6 +532,80 @@ paths:
         '404': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /sessions/{sid}/transcript:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    get:
+      operationId: getSessionTranscript
+      security:
+        - oidc: [read]
+      tags: [sessions]
+      summary: The transcript for the scouter to check, with each word's confidence
+      description: |
+        Rscribe T7.5. What speech recognition heard (`transcript`, with word times and `conf` where the
+        engine gives one; underline words below `low_confidence`), the scouter's checked version once
+        submitted (`verified`), and where the check stands (`verification`). The phone fetches it on the
+        device event `transcript_ready`. A field worker sees only their own sessions. 409 `not_transcribed`
+        before speech recognition has run.
+      responses:
+        '200':
+          description: The transcript and its check
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionTranscript' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /sessions/{sid}/submit:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    post:
+      operationId: submitSession
+      security:
+        - oidc: [read]
+      tags: [sessions]
+      summary: The scouter's checked transcript and photos; the report is made from it
+      description: |
+        Rscribe T7.5. Only the session's own scouter, and only while the transcript waits for the check
+        (`verification.status` `awaiting`, the session `processing` at stage `verify`), or, for an urgent
+        session already extracted, `pending_after` (the report is then re-extracted from the checked text).
+        `word_edits` say what changed, against the machine transcript's words (each segment's `text` split
+        on spaces, `[from_word, to_word)` replaced by `text`; edits in a segment may not overlap);
+        `verified_text` is the result, all segments joined with single spaces, and must match. The pair
+        (machine, checked) is also the session's transcript correction (plan 2.4). `photo_ids` are the
+        scouter's photos to attach (T7.7).
+
+        Idempotent: the same body again (under the same `Idempotency-Key`, or with none) answers as the first
+        time, with `Idempotent-Replayed: true`; another body under a used key is 422
+        `idempotency_key_reused`. 409 `not_awaiting_verify` when nothing waits for a check (verification off,
+        not transcribed yet, abandoned), `already_verified` once submitted, `verify_timed_out` once the
+        transcript was used as heard (correct the report instead, `reviseReport` `fix_words`).
+      parameters:
+        - $ref: '#/components/parameters/IdemKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SubmitRequest' }
+      responses:
+        '202':
+          description: Stored; extraction is queued
+          headers:
+            Idempotent-Replayed: { schema: { const: 'true' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionTranscript' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /devices/attestation-challenge:
     get:
       operationId: getAttestationChallenge
@@ -5704,8 +5778,13 @@ components:
       properties:
         t: { enum: [sync, ready, reset, end] }
         type:
-          enum: [session_result, report, hazard_flag, crew_alert, work_order, guide, break_glass]
-          description: '`break_glass` comes on the dashboard stream only (Rscribe T7.35 B4): fetch `listBreakGlass`'
+          enum: [session_result, report, hazard_flag, crew_alert, work_order, guide, break_glass,
+                 transcript_ready, transcript_verified]
+          description: |
+            `break_glass` comes on the dashboard stream only (Rscribe T7.35 B4): fetch `listBreakGlass`.
+            `transcript_ready` on the device stream only (T7.5): a transcript waits for its scouter's check
+            (fetch `getSessionTranscript` for the sessions waiting). `transcript_verified` on the dashboard
+            stream only: a scouter checked one.
         high: { const: true }
         reason:
           enum: [token_expired, device_revoked, web_key_revoked]
@@ -6021,6 +6100,71 @@ components:
         cleared_by: { type: [string, 'null'] }
         cleared_at: { type: [string, 'null'], format: date-time }
         distance_m: { type: number, minimum: 0, description: "From the query point, when one was given" }
+
+    SessionTranscript:
+      type: object
+      description: Rscribe T7.5, `getSessionTranscript` and `submitSession`.
+      required: [session_id, state, stage, transcript, verified, verification, low_confidence]
+      additionalProperties: false
+      properties:
+        session_id: { $ref: '#/components/schemas/Ulid' }
+        state: { enum: [receiving, queued, processing, processed, failed, abandoned, purged] }
+        stage: { type: [string, 'null'], description: '`verify` while the transcript waits for its check' }
+        transcript:
+          $ref: './review-bundle.schema.json#/$defs/transcript'
+        verified:
+          oneOf: [{ $ref: './review-bundle.schema.json#/$defs/transcript' }, { type: 'null' }]
+          description: The scouter's checked transcript (kind `human`), once submitted
+        verification: { $ref: '#/components/schemas/TranscriptVerification' }
+        low_confidence:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Words whose `conf` is below this are worth a second look
+
+    TranscriptVerification:
+      type: object
+      required: [status, due_at, mode, submitted_at, photo_ids]
+      additionalProperties: false
+      properties:
+        status:
+          enum: [not_required, awaiting, pending_after, verified, timed_out]
+          description: |
+            `not_required`: the org doesn't ask for checks (`verify_required` off) or the session predates
+            them. `awaiting`: the report waits for this check until `due_at`. `pending_after`: an urgent
+            session, already extracted; a check now re-extracts it. `verified`: checked (`mode` `scouter` or
+            `urgent_after`). `timed_out`: used as heard after `due_at`; the report says `unverified`.
+        due_at: { type: [string, 'null'], format: date-time }
+        mode: { enum: [scouter, timeout, urgent_after, null] }
+        submitted_at: { type: [string, 'null'], format: date-time }
+        photo_ids: { type: array, items: { $ref: '#/components/schemas/Ulid' } }
+
+    SubmitRequest:
+      type: object
+      required: [verified_text]
+      additionalProperties: false
+      properties:
+        verified_text: { type: string, maxLength: 100000 }
+        word_edits:
+          type: array
+          maxItems: 500
+          items: { $ref: '#/components/schemas/WordEdit' }
+        photo_ids:
+          type: array
+          maxItems: 20
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/Ulid' }
+
+    WordEdit:
+      type: object
+      required: [segment, from_word, to_word, text]
+      additionalProperties: false
+      description: Words `[from_word, to_word)` of the machine segment `segment` become `text` (empty deletes them)
+      properties:
+        segment: { type: integer, minimum: 0 }
+        from_word: { type: integer, minimum: 0 }
+        to_word: { type: integer, minimum: 0 }
+        text: { type: string, maxLength: 2000 }
 
     TranscriptCorrection:
       type: object

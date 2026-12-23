@@ -12,7 +12,7 @@
       "properties": {
         "id": { "$ref": "#/$defs/ulid" },
         "state": { "enum": ["receiving", "queued", "processing", "processed", "failed"] },
-        "stage": { "type": ["string", "null"], "description": "current pipeline stage while processing" },
+        "stage": { "type": ["string", "null"], "description": "current pipeline stage while processing; `verify` while the transcript waits for the scouter's check (Rscribe T7.5)" },
         "outcome": { "enum": ["report", "answer", "command", "empty", null] },
         "poll_after_s": { "type": "integer", "minimum": 1 }
       }
@@ -160,7 +160,11 @@
         "location": { "$ref": "#/$defs/location" },
         "confidence": { "$ref": "#/$defs/confidence" },
         "review_policy": { "$ref": "#/$defs/review_policy" },
-        "spoken_summary": { "type": "string", "description": "plain text, no SSML, en-US" }
+        "spoken_summary": { "type": "string", "description": "plain text, no SSML, en-US" },
+        "transcript_verification": {
+          "enum": ["verified", "unverified", "pending"],
+          "description": "Rscribe T7.5: whether the scouter checked the transcript this report was made from. `verified`: from the checked text; `unverified`: no check came in time, made from what speech recognition heard; `pending`: an urgent report made at once, its check still to come. Absent when the org doesn't ask for checks."
+        }
       }
     },
     "answer": {
