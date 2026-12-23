@@ -697,6 +697,15 @@ Tile layer `reports`: submitted reports with verification state, severity and gr
 - New alerts become feed items.
 - **When the pull fails:** keep serving the last copy. `/layers` reports `as_of`, the console shows "weather as of …", and manual upload (`layers.py:129`) still works.
 - Egress baseline entries: `api.weather.gov` and `mesonet.agron.iastate.edu`.
+- **Done 2026-12-23** (commits b09d50a, c202b38, ab01208, 4cbcf34, e2b6a6d) in `weatherpull.py` with migration 0049 and `test_weatherpull` (5 tests). Three pulls (`nws_alerts`, `nws_observations`, `iem_lsr`) each write a `weather_layer` version (kinds `nws_alert`, `observation`, `storm_report`); unchanged content (an order-independent sha256) writes nothing, a change retires the old version and inserts a new one, so every version stays in the table as the archive. Where the build differs from the text above:
+  - **Areas and stations are set with `PUT /weather-pull`** (supervisor/admin, `weather.import`, audited as `weather.pull_configured`): up to 20 two-letter areas and 50 station ids. The org setting `weather_pull` (off by default) is only the on/off switch. `GET /weather-pull` shows the setting, the configuration, the hosts it talks to, and each pull's status (last try, last success, error).
+  - **Pulled layers have no author** (`created_by` null, a check keeps either an author or a pull) and carry `pull` in `/layers`.
+  - **Zone alerts:** most NWS alerts name forecast zones, not a polygon. Zone shapes are cached per org (`app.nws_zone`, RLS like every table), at most 40 fetched per pull; an alert whose zones aren't cached yet is left out of that version and appears on the next pull. A state's first pull can take a few cycles to fill in.
+  - **IEM storm reports** are asked by state (`states=…&hours=24`), not by the territory's shape; the console clips them.
+  - **Feed items only for new NWS alerts** (`weather_alert`, by NWS id). Storm reports and observations don't go to the feed: they are frequent and aren't warnings.
+  - **When a pull fails** its status records the error and keeps the last success time; the last version stays current and its `issued_at` is the `as_of`. Manual upload still works.
+  - **IPv4 first:** IEM's IPv6 address hung from this network while IPv4 answered in 0.2 s, so connections try IPv4 addresses before IPv6.
+  - **Checked live** against NWS (Kansas alerts, zones, KICT observation) and IEM (221 Kansas and Missouri storm reports parse and validate). What leaves the appliance: area codes, station ids and zone ids, with the generic User-Agent. The worker needs outbound HTTPS to those two hosts; the egress baseline lists them, and the egress lab (T8.14) still has to prove nothing else goes out.
 
 ### T7.33 Public customer and outage-history data — M
 - **Importers,** through `dataimport.py`, from the free bulk files only (the EIA *API* needs a key):
