@@ -518,7 +518,9 @@ are UTC (a "day" is a UTC day; there is no org time zone yet): label them in the
   - The state machine is `reported → assigned → in_progress → remediated → verified`.
   - Forward steps can be skipped up to `remediated`; `remediated → in_progress` reopens.
   - `cancelled` and `duplicate` (needs `duplicate_of`; choose the fault from a search) are possible
-    from any state before `verified`.
+    from any state before `verified`. Marking a duplicate also records a confirmed link and puts both
+    faults in one group (T7.21), and `duplicate_of` becomes the group's primary, which may not be the
+    fault the user chose: show the answer's `duplicate_of`.
   - Offer only the moves the user's permissions allow. Grey out the rest, with a tooltip saying why.
 - **Explain the 409s in words:**
   - `after_photo_required`: "Add an after photo before marking remediated (taken on the phone)."
@@ -530,6 +532,34 @@ are UTC (a "day" is a UTC day; there is no org time zone yet): label them in the
   <date>", and `getPhotoContent` returns 410 for it.
 - Sign-offs: template name and version, signer, time, answers (read-only), and the supersedes chain.
 - Work orders it is on, with links.
+- **Messages about it** (`listMessages?ref=<fault id>`, T7.16): who was told what, with each
+  recipient's receipts (§7.24).
+
+**Links and groups** (T7.21, T7.22; `listFaultLinks`, `getFaultGroup`, `getFaultLink`; acting needs
+`fault.link`):
+- A fault's links: `kind` (`duplicate` or `related`), `state` (`suggested`, `confirmed`, `rejected`), the
+  `other` fault, `score`, and `reasons` in words ("25 ft apart", "same hazard type", "similar
+  descriptions"). Suggestions come from the system (`created_by` null); show them as "Suggested" with
+  **Confirm** and **Reject** (`confirmFaultLink`, `rejectFaultLink`, optional note). Nothing is ever
+  merged without a person.
+- **Confirming a duplicate merges:** the later fault moves to `duplicate` of the group's primary, each
+  keeping its own reports and evidence. Say so in the confirm dialog. Explain the 409s:
+  - `different_groups`: "These faults are in different groups. Split one first."
+  - `group_primary`: "This fault leads a group with members; it can't become a duplicate."
+  - `invalid_transition`: "Neither fault can be a duplicate of the other (both verified?)."
+- **Rejecting** is remembered: the pair is never suggested again. A confirmed related link can be
+  rejected to undo it; a confirmed duplicate is undone only by splitting (409 `link_merged`).
+- **Link by hand** (`createFaultLink`): pick the other fault (search or map), kind, note. It is
+  confirmed at once; a duplicate merges as above.
+- **Group** (`hazard_flag.group_id` on every member, the primary too; `getFaultGroup`): members primary
+  first, its links, `state` (`confirmed` when a person made it). **Split** (`splitFaultGroup`, some or
+  all members, not the primary): each member returns to its status before the merge; 409
+  `group_dissolved` for a group already split up.
+- A group counts once in KPIs and summaries, and the queue's default (open faults) leaves its duplicates out.
+- Suggestions also arrive as `link_suggested` feed items (§7.22) with both fault ids and the link id.
+
+**Who could take it** (`getFaultCandidates`, T7.19; `recommend.read`): see §7.24. Show the top three in
+the fault panel with "More…" and "Message".
 
 ### 7.3 Reports review
 
