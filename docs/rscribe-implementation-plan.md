@@ -303,6 +303,14 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
 - Send the state on every `CaptureModel`/shift/work-order transition and every 60 s during a shift, with battery level. When `live_positions` is on, attach a coarse fix (the latest 30 s batch fix).
 - Use the signed `/config` to learn the setting. This also completes **T6.25 (phone)**: fetch and verify the signed config, cache it, and expose feature flags to the UI.
 - Queue the heartbeat offline but send only the latest one (no backlog flood).
+- **Done 2026-12-23** (commits 00a4839…94376c6). Tests: sync 347, capture-sdk 464 (new: `VerifiedSettingsTest` 4, `ScouterStateReporterTest` 6, `CoarseFixTest` 2, an `ApiClientTest` case); the app compiles. Where the build differs from the text above:
+  - **The reporter lives in the SDK runtime, not the capture service.** The service is destroyed at shift end, and the `off_shift` report must still go out. A 15 s tick sends what changed; the 60 s heartbeat rides the same tick.
+  - **Latest only, in memory.** A report waiting offline is replaced by each newer one. If the process dies before the phone is back online, the `off_shift` is lost; the server's stale flag (T7.13) covers that.
+  - **State priority on the phone:** `off_shift` > `reporting` (a session is open) > `unavailable` (break) > `en_route` > `verifying` (a check waits) > `available`. The server may still refine `available` (T7.11).
+  - **Signed config (T6.25 phone).** `VerifiedSettings` re-verifies the cached JWS (`config.jws` in no-backup storage) at start and fetches again at each shift start and every 30 min. A rejected config, or one for another device, clears both the state and the cache; a failed fetch keeps them. UI flags may use the cached answer. Settings that send data off the phone (`live_positions`, `shift_trail_upload`) need a config fetched and verified in this process.
+  - **The fix is coarse:** the latest trail point, rounded to 4 decimals (~11 m), with the accuracy no finer than 11 m.
+  - **Errors.** A 429 waits `Retry-After` (30 s by default). Other non-retryable answers (404, 422) drop that report; the next change or heartbeat sends a fresh one.
+  - **App.** An assigned work order shows "On my way" during a shift (`en_route`; "Not going" undoes it). A home card shows the state dispatch last saw and a break toggle. Availability resets to free at shift end.
 
 ### T7.13 Roster and statistics — M
 - `GET /roster`: every scouter with display name, crew, roles/work functions, current state and since-when, position (per D1), current session or work order, battery, app version, and the stale flag. It joins `users`, `fleet` and `scouter_state`.
