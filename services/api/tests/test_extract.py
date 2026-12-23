@@ -279,9 +279,28 @@ def test_places_ties_and_photos_the_scouter_never_said_are_dropped():
     assert f["location_phrases"] == ["maple and fifth"]
     assert f["related_mentions"] == ["the one i called in", "report 1043"]
     assert f["photo_refs"] == [{"photo": 2, "about": "pole"}]
+    ids = ground(Extraction({"location_phrases": ["pole P-1043", "P-1043 on Maple Street"]}, "low", False, {},
+                            "llm:m"), "wire down at pole P-1043 on Maple Street", VOCAB)
+    assert ids.fields["location_phrases"] == ["P-1043 on Maple Street"]   # an id alone is the asset id, not a place
+    road = ground(Extraction({"location_phrases": ["County Road 9", "County Road 8"]}, "low", False, {}, "llm:m"),
+                  "tree down on county road nine", VOCAB)
+    assert road.fields["location_phrases"] == ["County Road 9"]
     none = ground(Extraction({"location_phrases": ["elm"], "related_mentions": ["the oak"],
                               "photo_refs": [{"photo": 1, "about": ""}]}, "low", False, {}, "llm:m"), "pole down", VOCAB)
     assert not {"location_phrases", "related_mentions", "photo_refs"} & set(none.fields)
+
+
+@pytest.mark.parametrize(("line", "kept"), [
+    ("Tree on line at P-4410 on County Road 9, road blocked", True),
+    ("Outage on Feeder 7, 40 customers out", True),
+    ("Wire down at P-1043 on Oak", False),               # an id nobody said
+    ("tell the crew the gate code is 4411", False),
+])
+def test_a_headline_or_note_with_a_number_never_said_is_dropped(line, kept):
+    text = "tree across the road on county road nine at pole p four four one oh, forty customers out on feeder seven"
+    f = ground(Extraction({"dispatcher_headline": line, "notes_for_others": line}, "low", False, {}, "llm:m"),
+               text, VOCAB).fields
+    assert ("dispatcher_headline" in f, "notes_for_others" in f) == (kept, kept)
 
 
 def test_the_model_adds_to_the_rules_lists_and_its_unknown_road_keeps_theirs():

@@ -403,13 +403,16 @@ PROMPT = """You turn a utility scouter's spoken field report into fields. Use on
   not an asset_id; an address or a count of customers is not an asset_id.
 - circuit: from the list, only if the scouter says that circuit's name or number; otherwise null.
 - energized: "yes" or "no" only if the scouter says the line is live or dead; otherwise "unknown".
+- An outage is customers without power; a streetlight out is not one.
 - customers_out: a number of customers or homes without power, only if the scouter says one; otherwise null.
 - materials: only parts the scouter says are needed, with the number said; [] when none are asked for.
 - summary: one short sentence.
-- dispatcher_headline: at most 80 characters for the dispatcher's live feed: the hazard, the equipment and
-  where, e.g. "Wire down at P-1043 on Maple St, road blocked". Only what was said.
-- location_phrases: the scouter's own words that say where (a street, an intersection, "two spans east of
-  P-1043", a landmark), copied as said; [] when none.
+- dispatcher_headline: at most 80 characters for the dispatcher's live feed: what is wrong and where. Add
+  asset_id only when it isn't null, and the circuit only when it isn't null; nothing else the scouter
+  didn't say (no "unknown", no road state unless one was said).
+- location_phrases: the scouter's own words for a place, copied as said: a street or road, an intersection,
+  an address, a landmark, a distance from a landmark or a pole. Not an id on its own, and not where the
+  damage lies on the spot (across a road, on a roof, over driveways). [] when none.
 - location_confidence: exact (an address, an intersection or an asset id), approximate (a street, or near a
   landmark), vague ("somewhere on the north side"), none (nothing said about where).
 - road_access: blocked if the road is blocked, closed or something lies across it; flooded if water covers
@@ -420,8 +423,8 @@ PROMPT = """You turn a utility scouter's spoken field report into fields. Use on
 - equipment_needed: vehicles or tools the scouter says are needed ("bucket truck", "chipper"); [] when none.
 - related_mentions: other assets, circuits or earlier reports the scouter ties this one to ("the one I
   called in earlier", "same as T-5007"), as said; [] when none.
-- notes_for_others: a message the scouter wants passed on ("tell the crew the gate code is 4411"), at most
-  200 characters; null when there is none.
+- notes_for_others: a message the scouter asks to pass on to the crew or others (a gate, a dog, a customer
+  to call), in the scouter's words, at most 200 characters; null when there is none.
 - photo_refs: photos the scouter names by number ("in the second photo you can see the crossarm"): the
   number and what it shows; [] when none.
 Hazard types: {hazards}
@@ -539,9 +542,15 @@ def _wide(out: dict[str, Any]) -> dict[str, Any]:
 
 
 def _said(phrase: str, text: str) -> bool:
-    """Whether the phrase is in the words, case and spacing aside."""
+    """Whether the phrase is in the words, case and spacing aside; or every word of it is, a number written
+    in digits counting when the words spell it ("County Road 9" from "county road nine")."""
     norm = lambda x: " ".join(re.findall(r"[a-z0-9']+", x.lower()))  # noqa: E731
-    return bool(norm(phrase)) and norm(phrase) in norm(text)
+    if not norm(phrase):
+        return False
+    if norm(phrase) in norm(text):
+        return True
+    words = set(norm(text).split())
+    return all(_could_be_said(text, w) if w.isdigit() else w in words for w in norm(phrase).split())
 
 
 _GENERIC = {"feeder", "circuit", "line", "main", "the", "no", "number"}
@@ -582,6 +591,10 @@ def _circuit_said(text: str, c: Circuit) -> bool:
     return bool(words & said) or normalize_id(c.code).lower() in normalize_id(text).lower().split()
 
 
+_ID_ONLY = re.compile(r"(?:(?:at|near|by|on)\s+)?(?:the\s+)?(?:(?:pole|poll|transformer|switch|regulator|meter|"
+                      r"recloser|fuse|cutout)\s+)?(?:number\s+)?[a-z]{1,2}[\s-]?\d+", re.I)
+
+
 def ground(ex: Extraction, text: str, vocab: Vocabulary) -> Extraction:
     """Drop an id or circuit the scouter never said, and an id that is a circuit's code. The schema keeps the model to the right shape and the org's
     codes, not to the words: the T7.3 eval run had Qwen3-8B fill "NORTH" in as the circuit of reports that name
@@ -595,7 +608,9 @@ def ground(ex: Extraction, text: str, vocab: Vocabulary) -> Extraction:
         del f["circuit"]
     # The scouter's own words, or nothing: a place, a tie to another report or a photo number never said
     # would send a crew or a link the wrong way.
-    if "location_phrases" in f and not (kept := [p for p in f["location_phrases"] if _said(p, text)]):
+    # An id alone ("pole P-4410") isn't a place: it is the asset id already (the T7.27 eval run gave many).
+    if "location_phrases" in f and not (kept := [p for p in f["location_phrases"]
+                                                 if _said(p, text) and not _ID_ONLY.fullmatch(p.strip())]):
         del f["location_phrases"]
     elif "location_phrases" in f:
         f["location_phrases"] = kept
@@ -606,6 +621,11 @@ def ground(ex: Extraction, text: str, vocab: Vocabulary) -> Extraction:
             f["related_mentions"] = kept
         else:
             del f["related_mentions"]
+    # A number in the headline or the note the words can't spell is copied from somewhere else (the T7.27
+    # eval had the prompt's own example id and gate code turn up in them): dropped, the feed's template stands.
+    for k in ("dispatcher_headline", "notes_for_others"):
+        if k in f and not all(_could_be_said(text, d) for d in re.findall(r"\d+", f[k])):
+            del f[k]
     if "photo_refs" in f:
         said = set(photo_mentions(text))
         if kept := [r for r in f["photo_refs"] if r["photo"] in said]:
