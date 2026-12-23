@@ -1,0 +1,36 @@
+{
+  "session": { "id": "01JF3Z8Q4K7M2N5P8R1S3T6V9X", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_7", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 600, "end_ms": 9800,
+      "text": "big oak across the road on county road nine, it's on the line at pole p four four one oh, need a bucket truck and a chipper, the second photo shows the wire, tell the crew there's a dog in the yard" }]
+  },
+  "reports": [{
+    "id": "rpt_7", "version": 1, "type": "utility.hazard@1.0.0", "severity": "high", "urgent": false,
+    "review_state": "machine_draft", "auto_accept_eligible": true, "title": "Tree on line",
+    "fields": {
+      "hazard": "tree_on_line", "asset_type": "pole", "asset_id": "P4410", "safety_hazard": false,
+      "dispatcher_headline": "Tree on line at P-4410 on County Road 9, road blocked",
+      "location_phrases": ["County Road 9"], "location_confidence": "approximate",
+      "road_access": "blocked", "crew_type_needed": "tree", "equipment_needed": ["bucket truck", "chipper"],
+      "related_mentions": [], "notes_for_others": "There's a dog in the yard.",
+      "photo_refs": [{ "photo": 2, "about": "the wire under the oak" }]
+    },
+    "slots": [
+      { "key": "hazard", "label": "Hazard", "display": "Tree on line", "confidence": 0.9,
+        "evidence": { "text": "on the line", "start_ms": 2400, "end_ms": 3100 }, "editable": true },
+      { "key": "asset_id", "label": "Asset", "display": "P4410", "confidence": 0.9, "editable": true },
+      { "key": "road_access", "label": "Road", "display": "blocked", "confidence": 0.9,
+        "evidence": { "text": "across the road", "start_ms": 900, "end_ms": 1600 }, "editable": true },
+      { "key": "crew_type_needed", "label": "Crew needed", "display": "tree", "confidence": 0.9, "editable": true },
+      { "key": "equipment_needed", "label": "Equipment", "display": "bucket truck, chipper", "confidence": 0.9, "editable": true },
+      { "key": "notes_for_others", "label": "Note for the crew", "display": "There's a dog in the yard.", "confidence": 0.9, "editable": true }
+    ],
+    "location": { "verdict": "pin", "point": { "type": "Point", "coordinates": [-87.6412, 41.8702] }, "radius68_m": 8, "radius95_m": 16,
+      "explanation": "Your position when you spoke." },
+    "confidence": { "asr_mean": 0.93, "overall": 0.85 },
+    "review_policy": { "kind": "implicit", "undo_seconds": 5 },
+    "spoken_summary": "Tree on line at pole P4410. Confirm?"
+  }],
+  "answer": null
+}
