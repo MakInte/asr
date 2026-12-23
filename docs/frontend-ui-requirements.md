@@ -327,19 +327,21 @@ console roles (`events.dashboard`). It has two modes:
 
 ### 6.1 Header (every page)
 
-- Product name (Birdseye), the org name (gap B2), and the **storm event selector**: the active storm
+- Product name (**Rscribe**), the org name (`getMe` `org.name`), and the **storm event selector**: the active storm
   events from `listStormEvents?status=active`, plus "No storm (day-to-day)" and "Closed events…".
   The selected storm scopes the map, queue, KPIs, reports and exports.
 - The live-updates state (§5).
-- User menu: name, roles, "Request temporary access" (break-glass, §7.18), Sign out.
+- An **attention counter** for things waiting on a dispatcher: urgent feed items not yet seen, link
+  suggestions, `dispatch_suggested` items (§7.22). It opens the feed filtered to them.
+- User menu: name, roles, "This browser" (web keys, §3.2), "Request temporary access" (break-glass,
+  §7.18), Sign out.
 
 ### 6.2 Banners, stacked in this order, above the page content
 
 1. **Exercise banner.** Shown while the selected storm event, or any active storm event the user is
    cast in, has `exercise: true`: "EXERCISE: <storm name>. Nothing here is real." Striped, high
    contrast, and it can't be dismissed.
-2. **Break-glass banner.** Shown while the user holds an active grant (`listBreakGlass?state=active` for
-   the caller, or gap B2's `GET /me`): "Temporary <role> access until <time> (<n> min left). Every action
+2. **Break-glass banner.** Shown while the user holds an active grant (`getMe` `break_glass`): "Temporary <role> access until <time> (<n> min left). Every action
    is recorded." It has an "End now" button (`revokeBreakGlass`). It counts down, and refetches `/me`
    when it reaches zero.
 3. **Licence banner.** From `getLicence`, fetched at sign-in and every 15 minutes:
@@ -350,12 +352,15 @@ console roles (`events.dashboard`). It has two modes:
 
 ### 6.3 Navigation
 
-Left rail, showing only sections the user's permissions allow:
+Left rail, showing only sections the user's permissions allow. A dispatcher lands on the live feed, a
+supervisor on the map, an admin or auditor on the map too unless they choose otherwise.
 
+- Dispatch: Live feed (§7.22), Roster (§7.23), Messages (§7.24)
 - Operations: Map, Queue, Reports, Work orders, Crews, Patrol, Crew alerts
 - Storm: Storm events, KPIs, Drills, Mutual aid
-- Insights: Summaries, Fleet, Accuracy, Exports & GIS
-- Admin: Setup, Data imports, Weather layers, Guides
+- Insights: Report analysis (§7.25), Summaries, Fleet, Accuracy, Exports & GIS
+- Admin: Setup, Data imports (public data too), Weather layers and pull, Imagery, Guides and protocol
+  questions
 - Governance: Access (break-glass), Retention & legal holds, Audit
 - System: Licence, Operations dashboards. The Grafana link (`/grafana/`) is shown to admins only, with
   the note "opens only from the operations network" (Caddy allows it only from `FV_OPS_ALLOW`).
@@ -371,7 +376,9 @@ tell the user before they act.
 
 Operations: `listTileLayers`, `getTile`, `getBasemap`, `listLayers`, `listWeatherLayers`,
 `getWeatherLayer`, `listCriticalLoads`, `listCustomerCounts`, `listPatrolZones`, `listCrewAlerts`,
-`getFaultSummaryForPolygon`, `getHazardFlag`, `getAsset`, `listAssetFaults`.
+`getFaultSummaryForPolygon`, `getHazardFlag`, `getAsset`, `listAssetFaults`; for Rscribe also
+`getRoster` (`format=geojson`), `listImagery`, `getImagery`, `getNewestImagery`, `getPublicData`,
+`getWeatherPull` and `getFaultTimeline`.
 
 **Basemap and data layers:**
 - MapLibre GL JS with the appliance's PMTiles basemap. `listTileLayers` returns `basemap` (href,
@@ -383,11 +390,21 @@ Operations: `listTileLayers`, `getTile`, `getBasemap`, `listLayers`, `listWeathe
   `fields`. Below `minzoom` its tiles are empty: say "zoom in to see <layer>".
 
 **Layer panel:**
-- Built from `listLayers` (title, group, count, sources with "as of" dates, categories).
+- Built from `listLayers` (title, group, count, sources with "as of" dates, categories) and
+  `listTileLayers` (the vector layers the caller may read; a layer they can't read isn't listed).
 - Each layer is a toggle with its "as of" date.
-- Defaults: faults on, assets on, everything else off.
+- Groups and defaults:
+  - **Operations:** faults (on), reports (on, T7.30), report clouds (on, T7.29), scouters (on for
+    dispatchers, T7.15), crew alerts (on), patrol zones.
+  - **Network:** assets (on), critical loads, customer counts (oversight only).
+  - **Weather:** each weather layer; pulled ones carry `pull` (T7.32).
+  - **Analysis:** fault density (T7.23).
+  - **Public data:** public customer estimate and outage history (T7.33).
+  - **Imagery:** each aerial imagery layer (T7.31), as a raster under the vector layers.
 - Weather layers show source and issue time ("NWS, issued 14:05"); when `valid_to` has passed, mark
-  them "expired".
+  them "expired". A **pulled** layer's `issued_at` is its "as of": show "Weather as of 14:05". When
+  `getWeatherPull` (supervisors, admins) says the last pull failed, show "Weather pull failing since
+  <time>; showing the last copy" with the error. The pull's on/off switch and its areas are in §7.17.
 
 **Faults:**
 - Status-coloured markers with a distinct shape per status (reported, assigned, in_progress, remediated,
@@ -409,8 +426,72 @@ Operations: `listTileLayers`, `getTile`, `getBasemap`, `listLayers`, `listWeathe
 - Critical loads show category, source and date.
 - Restricted critical loads never arrive for users who can't see them.
 
-**Uncertain locations:** a report's location may be a point with an accuracy radius. Draw the radius,
-not just a pin. (The research doc's corridor and cloud geometries are not produced by the API today.)
+**Scouters** (`scouters` tile layer, or `getRoster?format=geojson` for a small org; T7.15; `roster.read`):
+- One marker per scouter on shift who has a place, shaped and coloured by `state` (available, reporting,
+  verifying, en_route, on_job, unavailable), with a "stale" pattern when `stale` is true.
+- **Age ring:** `age_s` is the fix's age in seconds when the tile was made (at most 15 s old: tiles are
+  `max-age=15`). Draw a ring whose size or fading grows with age; the bands are the console's choice.
+- `position_source` says what the place is: `live` (a fix from the phone, only while the org's
+  `live_positions` is on) or `last_report` (where the scouter last reported). Label the marker
+  "last report, 40 min ago" for the second. With `live_positions` off (the default, decision D1),
+  **every** marker is a last-report place: say so in the legend. `getRoster` carries `live_positions`.
+- No trails on the map: a scouter's trail is shown only inside a report (§7.3) or exported (§7.11).
+- Click → the roster row (§7.23) with "Message" (§7.24).
+
+**Reports** (`reports` tile layer, T7.30; any role, field workers their own):
+- The last 7 days' reports that aren't withdrawn, at their most likely point. Attributes:
+  `review_state`, `verification` (`not_required`, `awaiting`, `pending_after`, `timed_out`, `verified`),
+  `severity`, `report_type`, `urgent`, `placeholder` (an urgent report whose words haven't arrived),
+  `verdict`, `fault_id`/`fault_status`, `group_id`/`group_primary` and `created_at`. A value that is absent is left out of the
+  feature (MVT has no null).
+- Mark `placeholder` and `urgent` strongly; mark `awaiting` and `timed_out` as "unchecked words".
+- Faults and reports are separate layers: a report that filed a fault sits next to its fault. When both
+  are on, the console may hide a report's marker behind its fault's and show the report in the fault's
+  popup.
+- Group members (`group_id` without `group_primary`) can be dimmed or collapsed into the primary.
+
+**Report clouds** (`report_clouds` tile layer, T7.29; from zoom 6):
+- Two polygons per report, the 95 % region first and then the 68 % region inside it, each with
+  `probability` (0.95, 0.68), `verdict` (`pin` or `cloud`), `severity`, `report_type`, `urgent` and
+  `created_at`.
+- A cloud can be a band along the road (a scouter said "two spans back" while driving), a ring (a
+  distance with no direction), or a disc. Holes are real: a ring's middle is where the hazard is
+  **not**. Draw polygon holes as holes.
+- Filter `verdict = cloud` to show only uncertain places; pins have small rings too.
+- Draw the 95 % lightly and the 68 % stronger. **Not verified:** whether dispatchers read a two-ring
+  gradient better than a single halo; test both with them (plan T7.29).
+- The report detail (§7.3) explains each cloud in words (`location.explanation`, `location.basis`).
+
+**Fault density** (`fault_density` tile layer, T7.23; `analysis.read`; from zoom 6): faults per km²
+on a 32 × 32 grid per tile, for the map's open and remediated faults, unfiltered. Draw it as a heat
+layer under the markers. Filtered density and hot spots are on the analysis page (§7.25).
+
+**Aerial imagery** (T7.31; `listImagery`, any role):
+- Each layer is a dated raster PMTiles archive (`href`, `captured`, `captured_from`, `attribution`,
+  `bounds`, zooms). Read it with the same signed PMTiles source as the basemap (§3.2); a layer never
+  changes, so its bytes may be cached in memory.
+- **Show each layer's `attribution`** whenever it is on, and its capture date ("Imagery 2024-06-12").
+- **Before/after swipe:** pick two layers and swipe between them (two raster sources, one clipped).
+  Offer it when there are at least two layers.
+- No layer is installed until an admin runs `birdseye imagery import` or `fetch` on the server; with
+  none, the Imagery group says so. Fetched USGS imagery stops at zoom 16.
+
+**Public customer data** (T7.33, any role; from zoom 4):
+- `public_customer_estimate`: counties below zoom 10, 2020 census blocks (points) from zoom 10, each
+  with `housing_units`, `population`, `estimate` and `basis` (`eaglei_modeled`, `housing_units`,
+  `housing_scaled_to_modeled`). **Always labelled "public estimate"**, never "customers", and never
+  added to or mixed with the utility's own customer counts.
+- `outage_history`: each county's EAGLE-I outages over the last 12 months imported (customer-hours,
+  peak, hours with anyone out, `hours_per_customer`). Draw as a county choropleth.
+- `getPublicData` gives the legend's facts: what is loaded and from which year, the EIA-861 utilities
+  serving those counties, and (for `customer_count.read`) the utility's own CIS total beside them, as a
+  comparison only. Show `attribution`.
+
+**Timeline brush** (T7.24): a histogram strip under the map from `getFaultTimeline` (`bucket` 15m, 1h or
+1d; the storm event selected, or a chosen window). Brushing a span filters the faults, reports and
+report clouds layers to it on the client, by each feature's `created_at` (UTC), and refetches nothing. Buckets
+are UTC (a "day" is a UTC day; there is no org time zone yet): label them in the browser's zone and say
+"days are UTC" at the `1d` setting.
 
 ### 7.2 Fault queue and fault detail
 
