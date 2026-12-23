@@ -275,3 +275,23 @@ def test_pipeline_stats_are_the_sizing_measurements(pclient, pg, store, org_p):
     assert stt["runs"] >= 1 and stt["audio_h"] > 0 and stt["real_time_factor"] is not None
     assert {s["stage"] for s in stats} == {"stt", "extract"}
     assert admin.pipeline_stats(None, 1, url=pg["migrate"])   # every org
+
+
+def test_a_safety_fault_near_an_open_one_is_filed_and_suggested_as_its_duplicate(pclient, pg, store, org_p, superuser):
+    """T7.20: the pipeline files a voice report's safety fault without the duplicate check a person gets
+    (a hazard must never wait), and suggests a duplicate link to the open fault already there instead."""
+    c = Caller(pclient, org="P")
+    here = (NEAR_P1001[0] + 0.2, NEAR_P1001[1] + 0.2)    # away from this module's other faults
+    first = pclient.post("/api/v1/hazard-flags", headers=c.read, json={
+        "hazard_type": "wire_down", "severity": "high", "point": {"type": "Point", "coordinates": list(here)}})
+    assert first.status_code == 201, first.text
+    sid = finished_session(c, audio(), where=(here[0] + 0.0001, here[1]))
+    run_pipeline(pg, store, org_p, sid, ScriptedEngine("wire down across the road and it's sparking"))
+    (rep,) = result(c, sid)["reports"]
+    fid = superuser.execute("SELECT id FROM app.hazard_flag WHERE report_id = %s", (rep["id"],)).fetchone()[0]
+    links = pclient.get(f"/api/v1/hazard-flags/{fid}/links", headers=c.read).json()["links"]
+    assert [(x["other"], x["kind"], x["state"]) for x in links] == [(first.json()["id"], "duplicate", "suggested")]
+    assert links[0]["reasons"][:2] == ["28 ft apart", "same hazard type: wire down"] and links[0]["score"] > 0.9
+    assert pclient.get(f"/api/v1/hazard-flags/{fid}", headers=c.read).json()["status"] == "reported"
+    assert superuser.execute("SELECT count(*) FROM app.feed_item WHERE type = 'link_suggested' AND refs->>'flag_id' = %s",
+                             (fid,)).fetchone()[0] == 1

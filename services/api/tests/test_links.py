@@ -39,6 +39,20 @@ def link(c: Caller, a: str, b: str, kind: str = "duplicate", **kw):
     return c.client.post("/api/v1/fault-links", headers=c.read, json={"a": a, "b": b, "kind": kind, **kw})
 
 
+def in_org(pg, superuser, fid: str, call):
+    org = superuser.execute("SELECT org_id FROM app.hazard_flag WHERE id = %s", (fid,)).fetchone()[0]
+
+    async def go():
+        db = Database(pg["app"])
+        await db.open()
+        try:
+            async with db.tx(org) as conn:
+                return await call(conn, org)
+        finally:
+            await db.close()
+    return asyncio.run(go())
+
+
 def suggest(pg, superuser, x: str, y: str, kind: str = "duplicate") -> str | None:
     org = superuser.execute("SELECT org_id FROM app.hazard_flag WHERE id = %s", (x,)).fetchone()[0]
 
@@ -235,3 +249,33 @@ def test_who_may_link(client, people):
     assert link(w, a["id"], b["id"], "related").status_code == 201      # field roles may
     assert client.get("/api/v1/fault-groups/grp_" + "0" * 32, headers=w.read).status_code == 404
     assert client.get("/api/v1/fault-links/lnk_" + "0" * 32, headers=w.read).status_code == 404
+
+
+def test_a_fault_from_a_report_is_suggested_as_a_duplicate_of_the_nearest_open_one(client, pg, superuser, people):
+    """T7.20 (links.suggest_duplicate): same type within the org's duplicate distance (150 ft), or any type
+    while one is unclassified; never a closed fault, a far one or another type."""
+    w, boss = people["worker"], people["boss"]
+    here = spot()
+    file(w, here)
+    nearer = file(w, here, dx=0.0002)
+    closed = file(w, here, dx=0.0003)
+    assert client.post(f"/api/v1/hazard-flags/{closed['id']}/transitions", headers={**boss.read, "If-Match": '"1"'},
+                       json={"to": "cancelled"}).status_code == 200
+    file(w, here, hazard="tree_on_line", dx=0.00025)
+    file(w, here, dx=0.001)                                         # ~250 ft: too far
+    new = file(w, here, dx=0.00028)
+    dup = lambda fid: in_org(pg, superuser, fid, lambda conn, org: links.suggest_duplicate(conn, org, fid))  # noqa: E731
+    lid = dup(new["id"])
+    got = client.get(f"/api/v1/fault-links/{lid}", headers=w.read).json()
+    assert {got["a"], got["b"]} == {new["id"], nearer["id"]} and got["state"] == "suggested"
+    assert got["reasons"][:2] == ["20 ft apart", "same hazard type: wire down"]
+    assert dup(new["id"]) is None                                   # once per pair
+
+    # An urgent report's fault is unclassified at first: any type near it is a candidate, at a lower score.
+    lone = spot()
+    tree = file(w, lone, hazard="tree_on_line")
+    urgent = file(w, lone, hazard="unclassified_hazard", dx=0.0001)
+    lid = dup(urgent["id"])
+    got = client.get(f"/api/v1/fault-links/{lid}", headers=w.read).json()
+    assert {got["a"], got["b"]} == {urgent["id"], tree["id"]} and got["reasons"][1] == "hazard type not yet known"
+    assert got["score"] < 0.8
