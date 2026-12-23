@@ -265,7 +265,8 @@ def _b64u(s: str) -> bytes:
 async def result_push_token(conn, request: Request, before, after) -> str | None:
     """The device to tell "fetch your result" (T4.2), when this request completed the Session: queues the
     `session_result` event for that device's stream (plan 0.4) and returns its FCM token for the legacy push.
-    Only the stub has results at completion; the pipeline will tell when it has one (separate server plan)."""
+    Only the stub has results at completion; the pipeline tells the device itself, with `transcript_ready`
+    when the words wait for its check and `session_result` when the report is made (pipeline/jobs.py)."""
     if request.app.state.fixtures is None or before["state"] != "receiving" or after["state"] != "queued":
         return None
     await emit(conn, after["org_id"], "device", "session_result", user_id=after["user_id"],
@@ -1230,9 +1231,9 @@ REVIEW_STATES = {"receiving", "queued", "processing", "processed", "failed"}
 @router.get("/sessions/{sid}/result", operation_id="getSessionResult")
 async def get_result(sid: Sid, request: Request, p: Principal = Depends(require(READ)),
                      database: Database = Depends(db)):
-    """The review bundle. No pipeline yet: in stub mode (plan 13 P7) the first fetch stores a canned
-    fixture as the result, chosen by `X-Stub-Fixture` or round robin, and later fetches return the stored
-    reports at their current versions. Otherwise "not ready, ask again", with any urgent placeholder."""
+    """The review bundle once extraction has stored it (pipeline/jobs.py); until then "not ready, ask
+    again", with any urgent placeholder. In development only (`FV_STUB_REPORTS`, plan 13 P7) the first fetch
+    of a session with no result stores a canned fixture, chosen by `X-Stub-Fixture` or round robin."""
     catalog = request.app.state.fixtures
     headers = {}
     committed: tuple[str | None] | None = None  # the stored bundle's outcome, when this request stored it
