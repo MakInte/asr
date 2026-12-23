@@ -620,6 +620,31 @@ Add to `FIELDS_SCHEMA`, keeping the llama.cpp subset (T7.3). Each field feeds a 
 - Captions are marked *machine-made*. They are shown in the report and feed, and are searchable. They never change severity.
 - Photos are decrypted in memory only, following the `sealed.py` pattern.
 - Skip this ticket if T7.4 shows the memory budget can't hold it.
+- **Done (2026-12-23).** `captions.py` (the `fv:caption` job, in the extract queue), migration 0047
+  `app.photo_caption`, `GET /photos/search`, `Photo.caption`, the `photo_captioned` feed item, birdseye and compose
+  `--mmproj`, `fieldvoice-caption-eval` with `evals/captions/` (14 Commons photos). Deviations and findings:
+  - **Budget:** it fits. The projector adds 1.1 GB (19.4 → 20.5 GB resident for the same 30B server), with
+    about 3 s per photo (p95 3.3 s). It runs on the same model and server as extraction. `FV_LLM_MMPROJ=` (empty)
+    runs a text-only model; the job then logs that images are refused and leaves the photo uncaptioned. It does
+    not retry.
+  - **Captions have their own table, not columns on `app.photo`.** There is one row per photo, keyed by
+    photo, with the model's name. A photo is captioned again only if the model changes.
+  - **Feed:** one `photo_captioned` item per caption, severity `info`. "Shown in the report" means
+    `Photo.caption` on the photo endpoints and the report view.
+  - **Search is Postgres full-text** over the caption and its tags (`websearch_to_tsquery`), not embeddings.
+    The tags are a closed list and the captions are short. It honours the same fault and session visibility
+    as `GET /photos`.
+  - **Retention deletes captions with the photo's file,** and their feed items too. A caption describes a
+    photo that is gone.
+  - **No backfill:** turning `photo_captions` on later captions only photos stored after that.
+  - **Drawing layers aren't captioned.**
+  - **Eval:** 10/10 damaged photos hit, 3/4 clean photos kept clean, 5 false damage tags, equipment recall
+    0.83 and precision 0.89. The prompt was tuned twice on the same 14 photos, so these numbers are optimistic.
+    The first prompt's tags contradicted its own captions ("flooded road" tagged `none_visible`); each damage
+    tag's meaning is now spelled out. Known misses: `vegetation_contact` on an undamaged pole in brush,
+    `tree_on_line` for felled trees near a line, and a `transformer` named where there is none.
+  - **The phone** shows nothing new. It only reads the upload's answer, where the caption is always still
+    null, and it ignores unknown keys.
 
 ### T7.29 Location clouds — M
 - The resolver already returns `verdict` pin/cloud/unresolved and `radius68_m`/`radius95_m` (`report_store.py:114-123`). Extend it to return **geometry**:
