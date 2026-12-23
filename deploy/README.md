@@ -111,6 +111,8 @@ copied from the install media into `FV_MODELS_DIR` (default `/srv/birdseye/model
     models/stt/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/   encoder, decoder, joiner .onnx + tokens.txt
     models/llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf
                                                               Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF (Apache-2.0, ungated)
+    models/embed/Qwen3-Embedding-0.6B-Q8_0/Qwen3-Embedding-0.6B-Q8_0.gguf
+                                                              Qwen/Qwen3-Embedding-0.6B-GGUF (Apache-2.0, ungated)
 
 The extraction model was chosen by the T7.4 bake-off (`evals/models/README.md`): 18.6 GB of weights and
 about 21 GB resident with its context, so a GPU needs at least 32 GB (an L4's 24 GB is too small next to
@@ -124,10 +126,18 @@ file: `FV_LLM_GGUF` (path under `models/llm/`) and `FV_LLM_MODEL` (the name it a
 extraction uses the rules alone (`FV_LLM_URL` unset). Accuracy: `evals/extract/README.md` (CI gates on it)
 and `evals/stt/README.md`.
 
+`embed` (T7.25) is a second `llama-server` on the same image with `--embedding --pooling last`: it turns each
+report's title and summary into a 1024-number vector (`app.text_embedding`, pgvector), which linking uses as a
+small bonus for similar descriptions. About 0.7 GB of GPU memory. `FV_EMBED_URL` unset: reports get no vectors
+and nothing else changes. After switching `FV_EMBED_MODEL`, run `fieldvoice-admin reembed` (one job per org;
+`--prune` drops the old model's vectors). Measurements: `evals/embed/result.json` (`fieldvoice-embed-eval`).
+
 On a Mac, Docker has no GPU: `birdseye ai install` runs Homebrew's `llama-server` natively under launchd,
 listening on 127.0.0.1 only (containers reach it as `host.docker.internal`; Caddy never routes to it), and
-sets `COMPOSE_PROFILES=ai-mac` (the worker without the `ai` container) and `FV_LLM_URL`. `birdseye preflight`
-then checks it answers and that the GGUF file matches the models artefact's manifest.
+sets `COMPOSE_PROFILES=ai-mac` (the worker without the `ai` container) and `FV_LLM_URL`. When the models
+artefact has `embed/…` it also runs the embedding model the same way (`com.birdseye.llama-embed`, port 18095,
+`FV_EMBED_URL`). `birdseye preflight` then checks both answer and that each GGUF file matches the models
+artefact's manifest.
 
 ## Photos, guides and storm guests (plan 3.4–3.7)
 

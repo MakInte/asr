@@ -20,6 +20,13 @@ runtime. Chosen in the T7.4 bake-off (`evals/models/README.md`).
 - Licence: **Apache License 2.0**, <https://www.apache.org/licenses/LICENSE-2.0>.
 - Changes: none.
 
+## Report vectors: `embed/Qwen3-Embedding-0.6B-Q8_0`
+
+- Model: **Qwen3-Embedding-0.6B** by the Qwen team, Alibaba Cloud, in the GGUF Q8_0 build Qwen publishes
+  (<https://huggingface.co/Qwen/Qwen3-Embedding-0.6B-GGUF>). Added in Rscribe T7.25 (`evals/embed/`).
+- Licence: **Apache License 2.0**, <https://www.apache.org/licenses/LICENSE-2.0>.
+- Changes: none.
+
 ## Not shipped
 
 Whisper large-v3-turbo (MIT) was measured in the bake-off and is not part of the artefact.

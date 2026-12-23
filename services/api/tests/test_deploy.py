@@ -131,6 +131,20 @@ def test_the_model_runs_on_llama_cpp_pinned_by_digest_offline_on_a_network_with_
     assert not any("vllm" in str(svc.get("image")) for c in (COMPOSE, APPLIANCE) for svc in c["services"].values())
 
 
+def test_the_embedding_model_is_a_second_llama_server_on_the_same_image_and_network():
+    """Rscribe T7.25: Qwen3-Embedding-0.6B with --embedding; the worker calls it as embed:8080."""
+    for c in (COMPOSE, APPLIANCE):
+        svc, ai = c["services"]["embed"], c["services"]["ai"]
+        assert svc["image"] == ai["image"] and svc["profiles"] == ["ai"] and svc["networks"] == ["ai"]
+        assert "ports" not in svc
+        cmd = svc["command"]
+        assert "--embedding" in cmd and cmd[cmd.index("--pooling") + 1] == "last"
+        assert "--offline" in cmd and "--no-webui" in cmd and cmd[cmd.index("-m") + 1].startswith("/models/embed/")
+        env = c["services"]["stt-worker"]["environment"]
+        assert env["FV_EMBED_URL"] == "${FV_EMBED_URL:-http://embed:8080/v1}"
+        assert cmd[cmd.index("--alias") + 1] == env["FV_EMBED_MODEL"] == "${FV_EMBED_MODEL:-qwen3-embedding-0.6b}"
+
+
 def test_routing_is_osrm_from_the_bundle_on_a_network_with_no_way_out():
     """Rscribe T7.18: the road graph is served on the appliance; the public OSRM server is never asked."""
     dev, app = COMPOSE["services"]["routing"], APPLIANCE["services"]["routing"]

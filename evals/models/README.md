@@ -17,6 +17,7 @@ transcripts, would change the ranking more than anything here.
 |---|---|---|
 | Extraction (and photo captions, T7.28) | **Qwen3-VL-30B-A3B-Instruct Q4_K_M** (Apache-2.0, ungated) | 41.0% of cases exactly right on every field, against 29.5% for Qwen3-8B. That is 3 cases short of Qwen3-32B, at 1/7 of its latency. It also reads photos, so one model does both jobs and the 20 GB budget isn't spent twice. |
 | Speech to text | **Parakeet TDT 0.6B v2 int8** (CC-BY-4.0, ungated), unchanged | Best on clean speech. Within 1 to 2.5 points of Whisper turbo in noise, at less than half the decode time, and it takes the org's hotwords. v3 adds languages the US-only pilot doesn't need, and wasn't better on English. |
+| Report vectors (T7.25) | **Qwen3-Embedding-0.6B Q8_0** (Apache-2.0, ungated) | Not part of the bake-off: picked for size (0.6 GB, about 13 ms a report on the Mac) and because it runs on the same llama.cpp image. Measured in `evals/embed/result.json`: it separates topics but not duplicates from near neighbours, so linking uses it as a small bonus only. |
 
 The new defaults are in `deploy/appliance/docker-compose.yml`, `deploy/docker-compose.yml`, `settings.py` and
 `birdseye ai install`. The gates moved too: `evals/extract/baseline.json` and `evals/stt/baseline.json`.

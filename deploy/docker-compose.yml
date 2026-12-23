@@ -173,6 +173,8 @@ services:
       FV_STT_THREADS: ${FV_STT_THREADS:-8}
       FV_LLM_URL: ${FV_LLM_URL:-http://ai:8080/v1}
       FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}
+      FV_EMBED_URL: ${FV_EMBED_URL:-http://embed:8080/v1}   # report vectors, T7.25
+      FV_EMBED_MODEL: ${FV_EMBED_MODEL:-qwen3-embedding-0.6b}
     volumes: ["${FV_MODELS_DIR:-/srv/birdseye/models}:/models:ro"]
     networks: [default, ai]
     depends_on:
@@ -188,6 +190,26 @@ services:
     command: ["-m", "/models/llm/${FV_LLM_GGUF:-Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf}",
               "--alias", "${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}", "--jinja", "-c", "16384", "-np", "2", "-ngl", "99",
               "--host", "0.0.0.0", "--port", "8080", "--no-webui", "--offline"]
+    environment:
+      DO_NOT_TRACK: "1"
+    volumes: ["${FV_MODELS_DIR:-/srv/birdseye/models}:/models:ro"]
+    networks: [ai]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
+
+  # The embedding model (Rscribe T7.25): Qwen3-Embedding-0.6B (GGUF Q8_0) on the same llama.cpp image as `ai`,
+  # a second llama-server with --embedding. About 0.7 GB of GPU memory; same rules: --offline, a local -m, and
+  # only the internal `ai` network.
+  embed:
+    profiles: [ai]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b10964@sha256:6cdceb771b5ab1b15acab46e9a235e4df4a138bfe1ca1ec9e531f061303b72b3
+    command: ["-m", "/models/embed/${FV_EMBED_GGUF:-Qwen3-Embedding-0.6B-Q8_0/Qwen3-Embedding-0.6B-Q8_0.gguf}",
+              "--alias", "${FV_EMBED_MODEL:-qwen3-embedding-0.6b}", "--embedding", "--pooling", "last",
+              "-c", "8192", "-ub", "8192", "-ngl", "99", "--host", "0.0.0.0", "--port", "8080", "--no-webui",
+              "--offline"]
     environment:
       DO_NOT_TRACK: "1"
     volumes: ["${FV_MODELS_DIR:-/srv/birdseye/models}:/models:ro"]
