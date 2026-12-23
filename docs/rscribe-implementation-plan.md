@@ -876,6 +876,17 @@ Mark each with the ticket that must land first. The user builds the frontend fro
     - All recall numbers are synthetic voices and weak (assets worst 0.33); re-pick on M1's recordings.
     - "Take photo" needs the app on screen; Android doesn't let a background service open the camera.
     - Asset hints need the points file, which appears at the next asset refresh (daily, on Wi-Fi).
+- **T8.8 — Done (2026-12-23).** Commits f3f5eec2 (sync), 590b8e2c (app), 590cfbfb (deploy README, feature docs).
+  - **Chosen:** the plan's second option. A passkey is only an extra on top of the password: nothing in the realm requires one, and the password always signs in. Fingerprint unlock of the app stays the app lock (T5.6).
+  - **Phone:**
+    - `PasskeySupport.maybe` doesn't offer fingerprint sign-in on a phone with neither Google Play services nor Android 14. Android 14 and later take any passkey manager, such as Samsung Pass or one set up through MDM.
+    - When a setup comes back without a passkey (cancelled, or `kc_action_status=error`, now `PasskeyDone.failed`), the offer screen says "No passkey was saved". It explains that a passkey needs a passkey manager and offers "Try again" and "Keep using my password". The second marks the person as unavailable on that phone, and the app stops asking.
+    - The sign-in-again banner says to use the fingerprint or the password.
+  - **Tests:** `SignInFlowTest` (the error status), `PasskeySupportTest`.
+  - **Deviations:**
+    - Device-bound keys through policy (resident key not required) weren't chosen. On Android they still go through Google Play services, and whether Play services keeps one with no Google account signed in is unconfirmed (reports disagree). It needs a test on a phone without a Google account [HW].
+    - Whether a passkey manager is set up isn't visible to an app, so on phones that might have one the setup itself is the test.
+    - The README's kcadm line now uses the realm's relying-party name, Rscribe.
 
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.
