@@ -1096,7 +1096,9 @@ paths:
         is 403 `forbidden`. `remediated` is 409 `after_photo_required` without an after photo of the
         fault while the org's `after_photo_required` is on (plan 3.4); `verified` is 409 `checklist_required`
         without a `safe_to_reenergize` sign-off for the fault or a work order it is on while the org's
-        `reenergize_checklist_required` is on (plan 3.5).
+        `reenergize_checklist_required` is on (plan 3.5). Rscribe T7.21: `duplicate` puts the fault in the
+        other's group of duplicates (made if needed) with a confirmed `duplicate` link, and `duplicate_of`
+        becomes the group's primary; a fault leading a group with members is 409 `group_primary`.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdemKey'
@@ -3529,6 +3531,201 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
+
+  /hazard-flags/{fid}/links:
+    parameters:
+      - $ref: '#/components/parameters/Fid'
+    get:
+      operationId: listFaultLinks
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: The fault's links to other faults and the group it is in
+      description: |
+        Rscribe T7.21. Anyone who can see the fault. Links whose other fault the caller can't see (territory
+        restrictions) are left out. Newest first; `state` narrows them.
+      parameters:
+        - { name: state, in: query, schema: { enum: [suggested, confirmed, rejected] } }
+      responses:
+        '200':
+          description: The links
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultLinks' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /fault-links:
+    post:
+      operationId: createFaultLink
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: Link two faults by hand
+      description: |
+        Rscribe T7.21. `fault.link` (field roles, dispatchers, supervisors, admins). A link made by hand is
+        confirmed at once; a suggested or rejected link between the same pair and kind is confirmed instead
+        (200). `duplicate` merges the two into a group, as confirming does (`confirmFaultLink`); `related`
+        merges nothing.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FaultLinkCreate' }
+      responses:
+        '200':
+          description: The pair was already linked; now confirmed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultLink' }
+        '201':
+          description: Linked
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultLink' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /fault-links/{link_id}:
+    parameters:
+      - { name: link_id, in: path, required: true, schema: { type: string, pattern: '^lnk_[0-9a-f]{32}$' } }
+    get:
+      operationId: getFaultLink
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: One fault link
+      responses:
+        '200':
+          description: The link
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultLink' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /fault-links/{link_id}/confirm:
+    parameters:
+      - { name: link_id, in: path, required: true, schema: { type: string, pattern: '^lnk_[0-9a-f]{32}$' } }
+    post:
+      operationId: confirmFaultLink
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: Confirm a suggested (or rejected) link
+      description: |
+        Rscribe T7.21. `fault.link`. Confirming a `duplicate` link merges the two faults into a group (Oracle
+        NMS style): when one is in a group the other joins it; otherwise the earlier-filed fault is the
+        primary, unless only the later one can be. The member moves to `duplicate` with `duplicate_of` = the
+        primary, as a revision of its own; each keeps its report and evidence. 409 `different_groups` when
+        the two are in different groups, `group_primary` when the member leads a group with members, and
+        `invalid_transition` when neither can be a duplicate of the other (e.g. both verified). Confirming a
+        confirmed link changes nothing.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FaultLinkDecision' }
+      responses:
+        '200':
+          description: Confirmed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultLink' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /fault-links/{link_id}/reject:
+    parameters:
+      - { name: link_id, in: path, required: true, schema: { type: string, pattern: '^lnk_[0-9a-f]{32}$' } }
+    post:
+      operationId: rejectFaultLink
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: Reject a suggested link (or undo a related one)
+      description: |
+        Rscribe T7.21. `fault.link`. A rejected pair is remembered and never suggested again. A confirmed
+        `duplicate` link is undone by splitting its group (409 `link_merged`).
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FaultLinkDecision' }
+      responses:
+        '200':
+          description: Rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultLink' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /fault-groups/{group_id}:
+    parameters:
+      - { name: group_id, in: path, required: true, schema: { type: string, pattern: '^grp_[0-9a-f]{32}$' } }
+    get:
+      operationId: getFaultGroup
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: A group of duplicate faults, primary first, with its links
+      responses:
+        '200':
+          description: The group
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultGroup' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+
+  /fault-groups/{group_id}/split:
+    parameters:
+      - { name: group_id, in: path, required: true, schema: { type: string, pattern: '^grp_[0-9a-f]{32}$' } }
+    post:
+      operationId: splitFaultGroup
+      security:
+        - oidc: [read]
+      tags: [faults]
+      summary: Take members out of a group
+      description: |
+        Rscribe T7.21. `fault.link`. Each member named (all of them when `flag_ids` is left out) goes back
+        to the status it had before it was marked a duplicate, as a revision of its own, and its confirmed
+        duplicate links in the group become `rejected`. The primary can't be taken out (422); a group left
+        with no members is dissolved (`dissolved_at`). 409 `group_dissolved` for a group already split up.
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FaultGroupSplit' }
+      responses:
+        '200':
+          description: What is left of the group
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultGroup' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
 
   /hazard-flags/{fid}/candidates:
     parameters:
@@ -6133,7 +6330,8 @@ components:
         point: { $ref: './review-bundle.schema.json#/$defs/point' }
         note: { type: ['string', 'null'] }
         report_id: { type: ['string', 'null'], description: 'the confirmed hazard Report it came from, if any' }
-        duplicate_of: { type: ['string', 'null'] }
+        duplicate_of: { type: ['string', 'null'], description: 'the primary of its group (Rscribe T7.21)' }
+        group_id: { type: ['string', 'null'], description: 'the group of duplicates it is in, the primary too (T7.21)' }
         identified_by: { type: string, format: uuid }
         resolved_by: { type: ['string', 'null'], format: uuid }
         verified_by: { type: ['string', 'null'], format: uuid }
@@ -7673,6 +7871,77 @@ components:
           properties:
             priority: { enum: [normal, urgent] }
             refs: { type: object, additionalProperties: { type: string } }
+    FaultLink:
+      type: object
+      additionalProperties: false
+      required: [id, a, b, kind, state, score, reasons, note, created_by, created_at, decided_by, decided_at]
+      properties:
+        id: { type: string, pattern: '^lnk_[0-9a-f]{32}$' }
+        a: { type: string, pattern: '^flt_[0-9a-f]{32}$', description: The pair is stored with a < b }
+        b: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+        other: { type: string, description: 'In `listFaultLinks`: the fault at the other end' }
+        kind: { enum: [duplicate, related] }
+        state: { enum: [suggested, confirmed, rejected] }
+        score: { type: [number, 'null'], minimum: 0, maximum: 1, description: The system's confidence (suggestions) }
+        reasons: { type: array, items: {}, description: Why the system suggested it }
+        note: { type: [string, 'null'] }
+        created_by: { type: [string, 'null'], format: uuid, description: Null when the system suggested it }
+        created_at: { type: string, format: date-time }
+        decided_by: { type: [string, 'null'], format: uuid }
+        decided_at: { type: [string, 'null'], format: date-time }
+    FaultLinkCreate:
+      type: object
+      additionalProperties: false
+      required: [a, b, kind]
+      properties:
+        a: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+        b: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+        kind: { enum: [duplicate, related] }
+        note: { type: string, maxLength: 500 }
+    FaultLinkDecision:
+      type: object
+      additionalProperties: false
+      properties:
+        note: { type: string, maxLength: 500 }
+    FaultLinks:
+      type: object
+      additionalProperties: false
+      required: [flag_id, group, links]
+      properties:
+        flag_id: { type: string }
+        group:
+          oneOf:
+            - { $ref: '#/components/schemas/FaultGroup' }
+            - { type: 'null' }
+        links: { type: array, items: { $ref: '#/components/schemas/FaultLink' } }
+    FaultGroup:
+      type: object
+      additionalProperties: false
+      required: [id, primary_flag_id, state, created_by, confirmed_by, confirmed_at, created_at, dissolved_at, members]
+      properties:
+        id: { type: string, pattern: '^grp_[0-9a-f]{32}$' }
+        primary_flag_id: { type: string }
+        state: { enum: [auto, confirmed], description: 'confirmed: a person made or confirmed it; never regrouped automatically' }
+        created_by: { type: [string, 'null'], format: uuid }
+        confirmed_by: { type: [string, 'null'], format: uuid }
+        confirmed_at: { type: [string, 'null'], format: date-time }
+        created_at: { type: string, format: date-time }
+        dissolved_at: { type: [string, 'null'], format: date-time }
+        members:
+          type: array
+          items: { $ref: '#/components/schemas/HazardFlag' }
+          description: Primary first; empty once dissolved
+        links: { type: array, items: { $ref: '#/components/schemas/FaultLink' }, description: 'only in `getFaultGroup`' }
+    FaultGroupSplit:
+      type: object
+      additionalProperties: false
+      properties:
+        flag_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+        note: { type: string, maxLength: 500 }
     Recommendation:
       type: object
       additionalProperties: false
@@ -8011,7 +8280,7 @@ components:
       enum: [report_submitted, transcript_verified, photo_added, fault_filed, fault_changed, scouter_state,
              message_sent, message_delivered, message_spoken, message_acknowledged, link_suggested, weather_alert,
              break_glass, dispatch_suggested]
-      description: "`message_*` from T7.16 (a reply comes as `message_acknowledged`); `link_suggested` comes with T7.21;
+      description: "`message_*` from T7.16 (a reply comes as `message_acknowledged`); `link_suggested` (T7.21): the system thinks two faults are one hazard or related (refs: the newer `flag_id`, `other_flag_id`, `link_id`);
         `dispatch_suggested` (T7.19): who could take a new safety fault, never sent to anyone"
     FeedSeverity:
       enum: [info, low, medium, high, critical]
@@ -8053,6 +8322,8 @@ components:
             break_glass: { type: string }
             message: { type: string }
             recommendation: { type: string }
+            link: { type: string }
+            other_flag: { type: string }
         audio_session_id: { type: [string, 'null'] }
         body: { type: object, description: The type's own detail (report type, fault status, state, ...) }
     FeedPage:

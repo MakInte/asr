@@ -153,6 +153,13 @@ EXPECTED = {
     ("get", "/hazard-flags/{fid}/candidates"): "getFaultCandidates",   # Rscribe T7.19
     ("post", "/reports/{rid}/notify-suggestions"): "suggestNotifications",
     ("get", "/recommendations/{rec_id}"): "getRecommendation",
+    ("get", "/hazard-flags/{fid}/links"): "listFaultLinks",
+    ("post", "/fault-links"): "createFaultLink",
+    ("get", "/fault-links/{link_id}"): "getFaultLink",
+    ("post", "/fault-links/{link_id}/confirm"): "confirmFaultLink",
+    ("post", "/fault-links/{link_id}/reject"): "rejectFaultLink",
+    ("get", "/fault-groups/{group_id}"): "getFaultGroup",
+    ("post", "/fault-groups/{group_id}/split"): "splitFaultGroup",
     ("get", "/layers"): "listLayers",
     ("post", "/weather-layers"): "importWeatherLayer",
     ("get", "/weather-layers"): "listWeatherLayers",
