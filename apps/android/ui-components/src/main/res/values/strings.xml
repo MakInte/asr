@@ -155,4 +155,25 @@
     <string name="review_asset_no_match">None nearby match. Save keeps what you typed; the server checks it.</string>
     <string name="review_asset_feet">%1$d ft</string>
     <string name="review_asset_miles">%1$.1f mi</string>
+    <!-- The ten-second assessment and checklists (T8.2) -->
+    <string name="assess_title">Quick assessment</string>
+    <string name="assess_say">Describe in one sentence</string>
+    <string name="assess_say_hint">Broken pole, wire down, two crossarms</string>
+    <string name="assess_understood">Understood: %1$s</string>
+    <string name="assess_nothing">Nothing recognised yet</string>
+    <string name="assess_severity_said">%1$s severity</string>
+    <string name="assess_condition">Condition</string>
+    <string name="assess_hazard">Hazard</string>
+    <string name="assess_safety">Safety hazard</string>
+    <string name="assess_materials">Materials</string>
+    <string name="assess_more_materials">%1$d more</string>
+    <string name="assess_more">One more: %1$s</string>
+    <string name="assess_fewer">One fewer: %1$s</string>
+    <string name="assess_selected">Selected</string>
+    <string name="assess_not_selected">Not selected</string>
+    <string name="assess_checklist_answered">%1$d of %2$d answered</string>
+    <string name="assess_checklist_left">Required still open: %1$d</string>
+    <string name="assess_yes">Yes</string>
+    <string name="assess_no">No</string>
+    <string name="assess_photo_hint">Take this photo with the camera</string>
 </resources>

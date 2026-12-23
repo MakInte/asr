@@ -73,6 +73,9 @@ import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.review.DraftPreview
 import fieldvoice.capture.sdk.review.ReportPhase
 import fieldvoice.capture.sdk.review.ReviewView
+import fieldvoice.core.assessment.Checklists
+import fieldvoice.core.assessment.QuickAssessment
+import fieldvoice.core.assessment.Template
 import fieldvoice.core.model.ReportId
 import fieldvoice.core.model.RevisionId
 import fieldvoice.core.model.review.GeoVerdict
@@ -193,6 +196,9 @@ fun ReviewScreen(
     var editing by remember { mutableStateOf<ChipModel?>(null) }
     var fixing by remember { mutableStateOf<Pair<Segment, Token>?>(null) }
     var discardPending by remember { mutableStateOf(false) }
+    var saying by remember { mutableStateOf(false) }
+    var checklist by remember { mutableStateOf<Template?>(null) }
+    val catalogue = LocalCatalogue.current
     var discardLeft by remember { mutableFloatStateOf(1f) }
     val submit by rememberUpdatedState(onRevision)
 
@@ -257,6 +263,15 @@ fun ReviewScreen(
                     }
                 }
             }
+            // The ten-second assessment (T8.2), once the org's catalogue is on the phone.
+            if (answer == null && canEdit && catalogue != null) item {
+                AssessmentSection(
+                    catalogue, report.type, report.fields, report.severity,
+                    onChanges = { changes -> changes.forEach { onRevision(Revision.FieldEdit(newId(), rid, view.version, it.path, it.value)) } },
+                    onSay = { saying = true },
+                    onChecklist = { checklist = it },
+                )
+            }
             val photos = report.details.photoRefs
             if (answer == null && photos.isNotEmpty()) item { PhotoRefsSection(photos) }
             if (answer == null) item {
@@ -308,6 +323,19 @@ fun ReviewScreen(
                 if (s != report.severity) onRevision(Revision.FieldEdit(newId(), rid, view.version, Revision.SEVERITY, JsonPrimitive(s.name.lowercase(Locale.US))))
             }
             else -> editing = null
+        }
+    }
+    if (saying && catalogue != null) {
+        SentenceDialog(catalogue, onDismiss = { saying = false }) { a ->
+            saying = false
+            QuickAssessment.changes(a, report.severity, report.fields).forEach { onRevision(Revision.FieldEdit(newId(), rid, view.version, it.path, it.value)) }
+        }
+    }
+    checklist?.let { t ->
+        ChecklistDialog(t, Checklists.answersOf(report.fields, t), onDismiss = { checklist = null }) { answers ->
+            checklist = null
+            val stored = Checklists.encode(t, answers)
+            if (stored != report.fields["checklist"]) onRevision(Revision.FieldEdit(newId(), rid, view.version, Checklists.PATH, stored))
         }
     }
     fixing?.let { (seg, tok) ->
