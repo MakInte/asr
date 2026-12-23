@@ -161,6 +161,13 @@ class Settings(BaseSettings):
     llm_model: str = "qwen3-vl-30b-a3b-q4_k_m"
     llm_timeout_s: float = 60.0
 
+    # Road routing (Rscribe T7.18): the appliance's OSRM, e.g. http://routing:5000 in Compose. Unset, down or
+    # without data: drive times are straight-line distance × 1.4 at routing_fallback_kmh, marked approximate.
+    routing_url: str | None = None
+    routing_timeout_s: float = 3.0
+    routing_max_snap_m: float = 1000.0     # a point further than this from a road is off the graph
+    routing_fallback_kmh: float = 40.0
+
     # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent
     # (no FCM sender until there is a Firebase project); `none` drops them.
     push_sender: Literal["log", "none"] = "log"
