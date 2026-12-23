@@ -15,6 +15,13 @@
         <item quantity="one">%d ready to review</item>
         <item quantity="other">%d ready to review</item>
     </plurals>
+    <!-- Rscribe T7.6 -->
+    <plurals name="home_checks">
+        <item quantity="one">%d transcript to check</item>
+        <item quantity="other">%d transcripts to check</item>
+    </plurals>
+    <string name="home_checks_sub">Check the words before the report is made</string>
+    <string name="home_checks_sub_parked">Park first: the words are hidden while driving</string>
     <string name="home_faults_sub">Active faults on a map, with the closest first</string>
     <string name="home_support_sub">Send an issue and check back for replies</string>
 </resources>

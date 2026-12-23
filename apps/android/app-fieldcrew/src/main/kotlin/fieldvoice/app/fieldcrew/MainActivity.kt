@@ -39,6 +39,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Radar
+import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.SupportAgent
 import androidx.compose.material3.MaterialTheme
 import fieldvoice.ui.components.NavCard
@@ -47,6 +48,7 @@ import fieldvoice.app.fieldcrew.auth.SignInPrompt
 import fieldvoice.app.fieldcrew.devtools.DevTools
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.StartResult
+import fieldvoice.sync.check.AndroidCheckNotifier
 import fieldvoice.core.security.GateState
 import fieldvoice.capture.sdk.onboarding.Onboarding
 import fieldvoice.capture.sdk.onboarding.OnboardingPlan
@@ -81,9 +83,13 @@ class MainActivity : ComponentActivity() {
     /** A dev-tools command (debug/bench only, T1.10), run once the Activity is visible. */
     private var devIntent: Intent? = null
 
+    /** A tapped "transcript ready" notification (T7.6): the Session whose check to open. */
+    private val openCheck = mutableStateOf<String?>(null)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         devIntent = intent
+        intent.getStringExtra(AndroidCheckNotifier.EXTRA_CHECK)?.let { openCheck.value = it }
     }
 
     override fun onResume() {
@@ -99,6 +105,7 @@ class MainActivity : ComponentActivity() {
         // Content screen: no screenshots, recording or Recents thumbnail (SEC-12, T2.10).
         SecureScreen.apply(this)
         devIntent = intent
+        if (savedInstanceState == null) intent.getStringExtra(AndroidCheckNotifier.EXTRA_CHECK)?.let { openCheck.value = it }
         highContrast.value = uiPrefs().getBoolean(PREF_HIGH_CONTRAST, false)
         enableEdgeToEdge()
         setContent {
@@ -129,10 +136,19 @@ class MainActivity : ComponentActivity() {
             // T4.6: the queue and review screens; home otherwise.
             var routeKey by rememberSaveable { mutableStateOf(Route.encode(Route.Home)) }
             val go: (Route) -> Unit = { routeKey = Route.encode(it) }
+            val tapped = openCheck.value
+            LaunchedEffect(tapped) {
+                if (tapped != null) {
+                    go(Route.Check(tapped))
+                    openCheck.value = null
+                }
+            }
             when (val route = Route.decode(routeKey)) {
                 // T5.6: the report list, transcript, playback and map are behind the read gate.
                 Route.Queue -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { QueueRoute(go, it) }
                 is Route.Review -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { ReviewRoute(route, go, it) }
+                // T7.6: a transcript is a recording's content, behind the read gate like the review.
+                is Route.Check -> ContentGate(refresh.intValue, onBack = { go(Route.Home) }, modifier) { CheckRoute(route, go, it) }
                 // The shift and its buttons first, then the way to the reports (T4.6).
                 // T6.21: not behind the read gate, so a worker locked out by a fault can still report it.
                 Route.Support -> SupportRoute(go, modifier)
@@ -143,7 +159,7 @@ class MainActivity : ComponentActivity() {
                 // T6.35: the pre-job briefing is org work data too: outside the read gate.
                 Route.Briefing -> BriefingRoute(go, modifier)
                 Route.Home -> Home(
-                    modifier, onReports = { go(Route.Queue) }, onSupport = { go(Route.Support) },
+                    modifier, onReports = { go(Route.Queue) }, onCheck = { go(Route.Check(it)) }, onSupport = { go(Route.Support) },
                     onFaults = { go(Route.Faults) }, onGuides = { go(Route.Guides) }, onBriefing = { go(Route.Briefing) },
                 )
             }
@@ -234,14 +250,28 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Transcripts waiting for the scouter's check (Rscribe T7.6). */
     @Composable
-    private fun Home(modifier: Modifier, onReports: () -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit, onBriefing: () -> Unit) {
+    private fun ChecksCard(n: Int, driving: Boolean, onClick: () -> Unit) {
+        NavCard(
+            title = pluralStringResource(R.plurals.home_checks, n, n),
+            subtitle = stringResource(if (driving) R.string.home_checks_sub_parked else R.string.home_checks_sub),
+            icon = Icons.Outlined.Spellcheck,
+            badge = n,
+            onClick = onClick,
+        )
+    }
+
+    @Composable
+    private fun Home(modifier: Modifier, onReports: () -> Unit, onCheck: (String) -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit, onBriefing: () -> Unit) {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
         var wifiOnly by remember { mutableStateOf(CaptureSdk.wifiOnlyUploads) }
         val conflicts by remember { CaptureSdk.revisionConflicts() }.collectAsState(emptyList())
         val queue by remember { CaptureSdk.reviewQueue() }.collectAsState(QueueSnapshot(emptyList(), null))
+        val checks by remember { CaptureSdk.checks() }.collectAsState(emptyList())
+        val driving by CaptureSdk.driving.collectAsState()
         // The conflict cards show report fields: only while the read gate is open (T5.6).
         val gate by rememberGateState(refresh.intValue)
         // Uploaded recordings are in Reports; home lists only those still on their way (or not yet known
@@ -382,6 +412,8 @@ class MainActivity : ComponentActivity() {
             onKeepMine = { CaptureSdk.resolveConflict(it, keepMine = true) },
             onTakeTheirs = { CaptureSdk.resolveConflict(it, keepMine = false) },
             afterActions = {
+                // T7.6: the soonest due first; a count only, so it can show outside the read gate.
+                checks.firstOrNull()?.let { first -> ChecksCard(checks.size, driving) { onCheck(first.sessionId) } }
                 ReportsCard(queue.needsReview.size, onReports)
                 NavCard(
                     title = stringResource(R.string.briefing_title),
