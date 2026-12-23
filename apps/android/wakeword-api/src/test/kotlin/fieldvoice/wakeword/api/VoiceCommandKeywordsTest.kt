@@ -23,12 +23,17 @@ class VoiceCommandKeywordsTest {
         assertEquals("ETR two hours", VoiceCommandKeywords.ETR.first { it.id == "command.etr_120" }.phrase)
     }
 
-    @Test fun `job commands are held to the stricter threshold`() {
+    @Test fun `each group carries its own threshold and boost (job commands, alerts, the rest)`() {
         VoiceCommandKeywords.ALL.forEach { k ->
-            val job = VoiceCommandKeywords.command(k)!!.endsReport
-            assertEquals(if (job) VoiceCommandKeywords.JOB_THRESHOLD else VoiceCommandKeywords.THRESHOLD, k.threshold, k.id)
+            val c = VoiceCommandKeywords.command(k)!!
+            val (t, b) = when {
+                c.endsReport -> VoiceCommandKeywords.JOB_THRESHOLD to VoiceCommandKeywords.JOB_BOOST
+                c is VoiceCommand.Alert -> VoiceCommandKeywords.ALERT_THRESHOLD to VoiceCommandKeywords.ALERT_BOOST
+                else -> VoiceCommandKeywords.THRESHOLD to VoiceCommandKeywords.BOOST
+            }
+            assertEquals(t, k.threshold, k.id)
+            assertEquals(b, k.boost, k.id)
         }
-        assertTrue(VoiceCommandKeywords.JOB_THRESHOLD > PilotKeywordSets.START.threshold)
     }
 
     @Test fun `assets as keywords`() {

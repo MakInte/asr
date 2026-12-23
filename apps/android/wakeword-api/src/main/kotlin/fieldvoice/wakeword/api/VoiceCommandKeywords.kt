@@ -9,25 +9,29 @@ import fieldvoice.core.voice.VoiceGrammar
  * each way [VoiceGrammar] says it. Ids are `command.<wire>` (`command.mark_fixed`), `command.etr_<minutes>`, and
  * `asset.<id>` for a register asset ([asset]); [command] reads one back.
  *
- * Thresholds: a job command acts at once (a work order moves, the crew's customers get an ETR), so it is held to
- * the stricter [JOB_THRESHOLD]; take photo and the alerts to the default. Picked by CommandPhraseEvalTest on
- * synthetic voices (evals/wakeword/commands-report.json) and re-picked on M1's recordings.
+ * Thresholds and boosts per group (job commands, alerts, take photo, assets) are CommandPhraseEvalTest's picks on
+ * synthetic voices (evals/wakeword/commands-report.json); re-pick them on M1's recordings.
  */
 object VoiceCommandKeywords {
     const val COMMAND = "command"
     const val ASSET = "asset"
-    const val JOB_THRESHOLD = 0.3f
-    const val THRESHOLD = 0.25f
-    /** Assets are many and near-alike ("pole four four one seven" vs "…one eight"): a miss beats the wrong pole. */
-    const val ASSET_THRESHOLD = 0.3f
+    const val JOB_THRESHOLD = 0.15f
+    const val THRESHOLD = 0.3f
+    /** Assets are many and near-alike ("pole four four one seven" vs "…one eight"); the pick fires no wrong pole among five. */
+    const val ASSET_THRESHOLD = 0.15f
+    const val JOB_BOOST = 1.5f
+    const val ALERT_THRESHOLD = 0.15f
+    const val ALERT_BOOST = 2.0f
+    const val BOOST = 1.5f
+    const val ASSET_BOOST = 1.5f
 
     val FIXED: List<Keyword> = VoiceGrammar.phrases.map { (cmd, said) ->
-        Keyword("$COMMAND.${cmd.wire}", KeywordRole.COMMAND, said.first(), threshold = threshold(cmd), sounds = said)
+        Keyword("$COMMAND.${cmd.wire}", KeywordRole.COMMAND, said.first(), threshold = threshold(cmd), boost = boost(cmd), sounds = said)
     }
 
     val ETR: List<Keyword> = VoiceGrammar.ETR_MINUTES.map { m ->
         val said = VoiceGrammar.etrPhrases(m)
-        Keyword("$COMMAND.etr_$m", KeywordRole.COMMAND, "ETR ${VoiceGrammar.durationForms(m).first()}", threshold = JOB_THRESHOLD, sounds = said)
+        Keyword("$COMMAND.etr_$m", KeywordRole.COMMAND, "ETR ${VoiceGrammar.durationForms(m).first()}", threshold = JOB_THRESHOLD, boost = JOB_BOOST, sounds = said)
     }
 
     val ALL: List<Keyword> = FIXED + ETR
@@ -36,7 +40,7 @@ object VoiceCommandKeywords {
     fun asset(id: String, type: String?): Keyword? {
         val said = VoiceGrammar.assetPhrases(id, type).ifEmpty { return null }
         val n = AssetIds.normalize(id)
-        return Keyword("$ASSET.${n.lowercase()}", KeywordRole.COMMAND, "${VoiceGrammar.assetWord(type)} $n", threshold = ASSET_THRESHOLD, sounds = said)
+        return Keyword("$ASSET.${n.lowercase()}", KeywordRole.COMMAND, "${VoiceGrammar.assetWord(type)} $n", threshold = ASSET_THRESHOLD, boost = ASSET_BOOST, sounds = said)
     }
 
     /** The command [k] stands for, or null when it isn't one of these. */
@@ -51,5 +55,15 @@ object VoiceCommandKeywords {
         }
     }
 
-    private fun threshold(c: VoiceCommand) = if (c.endsReport) JOB_THRESHOLD else THRESHOLD
+    private fun threshold(c: VoiceCommand) = when {
+        c.endsReport -> JOB_THRESHOLD
+        c is VoiceCommand.Alert -> ALERT_THRESHOLD
+        else -> THRESHOLD
+    }
+
+    private fun boost(c: VoiceCommand) = when {
+        c.endsReport -> JOB_BOOST
+        c is VoiceCommand.Alert -> ALERT_BOOST
+        else -> BOOST
+    }
 }

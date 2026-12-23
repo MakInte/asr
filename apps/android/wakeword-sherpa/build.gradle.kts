@@ -35,6 +35,9 @@ tasks.withType<Test>().configureEach {
     // T7.10's wake-phrase tuning (WakePhraseEvalTest) writes beside it, and holds minutes of audio per candidate.
     outputs.file(repoRoot.file("evals/wakeword/rscribe-report.json")).withPropertyName("rscribeReport").optional()
     inputs.files(files(repoRoot.file("evals/wakeword/neg_confusable_lines.txt"))).withPathSensitivity(PathSensitivity.NONE).withPropertyName("confusableLines")
+    // T8.5's voice commands (CommandPhraseEvalTest) at each candidate threshold.
+    outputs.file(repoRoot.file("evals/wakeword/commands-report.json")).withPropertyName("commandsReport").optional()
+    inputs.files(files(repoRoot.file("evals/wakeword/neg_command_lines.txt"))).withPathSensitivity(PathSensitivity.NONE).withPropertyName("commandLines")
     maxHeapSize = "2g"
 }
 

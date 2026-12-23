@@ -4,11 +4,15 @@
 #   pos/<keyword_id>__<voice>.wav   one keyword phrase
 #   neg/<n>__<voice>.wav            field-report speech that contains no keyword phrase
 #   confusable/<n>__<voice>.wav     speech that sounds near the wake phrase (T7.10), from neg_confusable_lines.txt
+#   pos/command.*__<voice>.wav      the voice commands (Rscribe T8.5), as keyword clips like the rest
+#   asset/<id>__<form>__<voice>.wav register assets said digit by digit or in pairs (T8.5)
+#   cmdneg/<n>__<voice>.wav         report speech near the commands (T8.5), from neg_command_lines.txt
 #   tts/<sha1[:10]>__<voice>.wav    the phone's read-back lines (T4.4 replay), one per line of
 #                                   evals/android-replay/tts_lines.txt, in the read-back voice,
 #                                   and .words: each word's start frame (measured from prefixes)
 # Synthetic TTS is a plumbing check, not the 200-utterance / 10-speaker set of 03 §2.2.
 # --tts-only: (re)render only the read-back lines, keeping the rest.
+# --commands-only: (re)render only the T8.5 command, asset and near-command clips, keeping the rest.
 set -euo pipefail
 command -v say >/dev/null || { echo "needs macOS say" >&2; exit 2; }
 root="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -43,10 +47,6 @@ PY
   done < "$root/evals/android-replay/tts_lines.txt"
   echo "$n read-back lines in $out/tts"
 }
-if [ "${1:-}" = "--tts-only" ]; then render_tts; exit 0; fi
-
-rm -rf "$out"; mkdir -p "$out/pos" "$out/neg" "$out/confusable"
-
 voices=("Samantha" "Fred" "Albert" "Kathy" "Ralph" "Junior"
         "Eddy (English (US))" "Flo (English (US))" "Reed (English (US))"
         "Shelley (English (US))" "Sandy (English (US))" "Rocko (English (US))")
@@ -64,6 +64,46 @@ keywords=(
   "cancel.cancel_report|cancel report" "urgent.urgent|urgent" "repeat.repeat|repeat"
   "later.later|later" "details.details|details"
 )
+# Rscribe T8.5: keep in sync with VoiceCommandKeywords (one clip per id; ETR said as its letters).
+commands=(
+  "command.mark_in_progress|mark in progress" "command.mark_fixed|mark fixed" "command.take_photo|take a photo"
+  "command.road_blocked|road blocked" "command.flooding|flooding here"
+  "command.etr_30|E T R thirty minutes" "command.etr_60|E T R one hour" "command.etr_90|E T R ninety minutes"
+  "command.etr_120|E T R two hours" "command.etr_180|E T R three hours" "command.etr_240|E T R four hours"
+  "command.etr_300|E T R five hours" "command.etr_360|E T R six hours" "command.etr_480|E T R eight hours"
+  "command.etr_720|E T R twelve hours"
+)
+# id|form|what is said: near ids on purpose (4417/4418/4471), so a wrong pole shows up as a cross-fire.
+assets=(
+  "4417|digits|pole four four one seven" "4417|pairs|pole forty four seventeen"
+  "4418|digits|pole four four one eight" "4471|digits|pole four four seven one"
+  "P1001|digits|pole P one zero zero one" "TX404|oh|transformer T X four oh four"
+)
+render_commands() {
+  rm -rf "$out/asset" "$out/cmdneg"; mkdir -p "$out/pos" "$out/asset" "$out/cmdneg"
+  rm -f "$out"/pos/command.*.wav
+  local cmdneg=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ""|"#"*) continue ;; esac
+    cmdneg+=("$line")
+  done < "$root/evals/wakeword/neg_command_lines.txt"
+  for v in "${voices[@]}"; do
+    tag="$(echo "${v%% *}" | tr '[:upper:]' '[:lower:]')"
+    probe="$out/.probe.wav"; say -v "$v" "${fmt[@]}" -o "$probe" "test" 2>/dev/null && rm -f "$probe" || continue
+    for kw in "${commands[@]}"; do say -v "$v" "${fmt[@]}" -o "$out/pos/${kw%%|*}__$tag.wav" "${kw#*|}"; done
+    for a in "${assets[@]}"; do
+      IFS='|' read -r id form said <<< "$a"
+      say -v "$v" "${fmt[@]}" -o "$out/asset/${id}__${form}__$tag.wav" "$said"
+    done
+    i=0; for s in "${cmdneg[@]}"; do i=$((i+1)); say -v "$v" "${fmt[@]}" -o "$out/cmdneg/$(printf %02d $i)__$tag.wav" "$s"; done
+  done
+  echo "$(ls "$out"/pos/command.* | wc -l | tr -d ' ') command clips, $(ls "$out/asset" | wc -l | tr -d ' ') asset clips, $(ls "$out/cmdneg" | wc -l | tr -d ' ') near-command clips"
+}
+if [ "${1:-}" = "--tts-only" ]; then render_tts; exit 0; fi
+if [ "${1:-}" = "--commands-only" ]; then render_commands; exit 0; fi
+
+rm -rf "$out"; mkdir -p "$out/pos" "$out/neg" "$out/confusable"
+
 # The lines live in evals/wakeword/neg_lines.txt (also the draft STT references, T5.16).
 negatives=()
 while IFS= read -r line || [ -n "$line" ]; do
@@ -83,4 +123,5 @@ for v in "${voices[@]}"; do
   i=0; for s in "${confusables[@]}"; do i=$((i+1)); say -v "$v" "${fmt[@]}" -o "$out/confusable/$(printf %02d $i)__$tag.wav" "$s"; done
 done
 echo "$(ls "$out/pos" | wc -l | tr -d ' ') keyword clips, $(ls "$out/neg" | wc -l | tr -d ' ') speech clips, $(ls "$out/confusable" | wc -l | tr -d ' ') confusable clips in $out"
+render_commands
 render_tts
