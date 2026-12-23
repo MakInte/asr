@@ -6,7 +6,8 @@ is accepted when:
 
 - every certificate is signed by the next, the last one has a Google attestation root's public key, and the
   certificates above the leaf are inside their validity (RKP certificates are short-lived);
-- no certificate is on Google's revocation list (`attestation/status`);
+- no certificate is on Google's revocation list (`attestation/status`), as an admin imported it onto the
+  appliance (T8.12, `ImportedRevocationList`); the verdict records which list was used and how old it was;
 - only the leaf carries the attestation extension (KeyDescription, OID 1.3.6.1.4.1.11129.2.1.17);
 - its `attestationChallenge` is a challenge this server issued and that hasn't expired;
 - the leaf's key is the SPKI being registered, and the key was generated in the Keystore (`origin`);
@@ -30,6 +31,7 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import secrets
 import struct
 import threading
@@ -285,6 +287,81 @@ class RevocationList:
                 log.warning("attestation status refresh failed, using the copy from %.0f s ago: %s", now - self._at, e)
             return self._entries
 
+    def describe(self) -> dict:
+        """What the last check used, kept in the verdict (T8.12)."""
+        return {"source": "url", "fetched_s_ago": round(self.clock() - self._at)} if self._entries is not None \
+            else {"source": "url"}
+
+
+#: The import's own record beside the list (`birdseye attestation import` writes it): when Google listed it.
+META_SUFFIX = ".meta.json"
+
+
+class ImportedRevocationList(RevocationList):
+    """Google's status list as an admin imported it onto the appliance (T8.12, `birdseye attestation import`).
+
+    - Read again whenever the file changes (a stat per check), so an import needs no restart.
+    - No file yet: revocation checking is off, logged, and each verdict says so; enrolment goes on.
+    - Its age is when the list was downloaded (`listed_at` in the import's `.meta.json`, else the file's
+      mtime), not when the api last read it: a list imported once and forgotten grows old.
+    - Older than `max_age_days`: still used (revocations are rarely withdrawn, so an old list misses only the
+      newest ones), with a warning and `stale` in every verdict; `birdseye preflight` warns too.
+    - A file that can't be read or parsed keeps the last good copy; with none, enrolment answers 503.
+    """
+
+    def __init__(self, path: str, max_age_days: int = 30, clock: Callable[[], float] = time.time) -> None:
+        super().__init__(path, fetch=file_fetch, clock=clock)
+        self.path, self.max_age_days = path, max_age_days
+        self._sig: tuple[float, int] | None = None
+        self._listed: float | None = None
+        self._missing_logged = False
+
+    def entries(self) -> dict[str, dict]:
+        with self._lock:
+            try:
+                st = os.stat(self.path)
+            except FileNotFoundError:
+                if not self._missing_logged:
+                    log.warning("attestation revocation checking is off: no list at %s "
+                                "(run `birdseye attestation import FILE`)", self.path)
+                    self._missing_logged = True
+                self._entries, self._sig, self._listed = None, None, None
+                return {}
+            sig = (st.st_mtime, st.st_size)
+            if sig != self._sig:
+                try:
+                    data = json.loads(self.fetch(self.path))
+                    self._entries = {k.lower(): v for k, v in data["entries"].items()}
+                    self._sig, self._listed = sig, self._listed_at(st.st_mtime)
+                    self._missing_logged = False
+                except Exception as e:  # noqa: BLE001 (JSON, shape, I/O: all mean "no good list")
+                    if self._entries is None:
+                        raise StatusUnavailable(f"attestation status list at {self.path} unreadable: {e}") from e
+                    log.warning("attestation status list at %s unreadable, using the last good copy: %s", self.path, e)
+            age = self._age_days()
+            if age is not None and age > self.max_age_days:
+                log.warning("attestation status list is %.0f days old: import a newer one", age)
+            return self._entries if self._entries is not None else {}
+
+    def _listed_at(self, mtime: float) -> float:
+        try:
+            with open(self.path + META_SUFFIX, "rb") as f:
+                return datetime.fromisoformat(json.loads(f.read(65536))["listed_at"]).timestamp()
+        except (OSError, ValueError, KeyError, TypeError):
+            return mtime
+
+    def _age_days(self) -> float | None:
+        return None if self._listed is None else (self.clock() - self._listed) / 86400
+
+    def describe(self) -> dict:
+        if self._entries is None:
+            return {"source": "off"}
+        age = self._age_days()
+        out = {"source": "import", "age_days": round(age, 1) if age is not None else None, "entries": len(self._entries)}
+        if age is not None and age > self.max_age_days:
+            out["stale"] = True
+        return out
+
 
 def file_fetch(path: str) -> bytes:
     """The status list as an admin copied it onto the appliance (offline import)."""
@@ -297,17 +374,23 @@ def revocation_list(status_file: str | None, status_url: str | None) -> Revocati
     copies in (`FV_ATTESTATION_STATUS_FILE`, re-read hourly), or is off. Fetching it from Google
     (`FV_ATTESTATION_STATUS_URL`) is an explicit opt-in for a deployment that is allowed to."""
     if status_file:
-        return RevocationList(status_file, fetch=file_fetch, max_stale=30 * 86400)
+        return ImportedRevocationList(status_file)
     if status_url:
         return RevocationList(status_url)
     log.warning("attestation revocation checking is off: set FV_ATTESTATION_STATUS_FILE to an imported copy")
-    return StaticRevocationList()
+    return StaticRevocationList(off=True)
 
 
 class StaticRevocationList(RevocationList):
-    def __init__(self, entries: dict[str, dict] | None = None) -> None:
+    """A fixed list (tests), or none at all ([off]: revocation checking is off)."""
+
+    def __init__(self, entries: dict[str, dict] | None = None, off: bool = False) -> None:
         super().__init__(fetch=lambda _: b"")
         self._entries, self._at, self.ttl = {k.lower(): v for k, v in (entries or {}).items()}, 0.0, float("inf")
+        self.off = off
+
+    def describe(self) -> dict:
+        return {"source": "off"} if self.off else {"source": "static", "entries": len(self._entries or {})}
 
 
 # ---- verification ------------------------------------------------------------------------------
@@ -353,6 +436,7 @@ class Verdict:
     device_locked: bool | None = None
     packages: list[str] = field(default_factory=list)
     dev_flag: bool = False              # passed only because software attestation is allowed
+    status_list: dict | None = None     # the revocation list this check used (T8.12): source, age, stale
 
     def summary(self) -> dict:
         return {k: v for k, v in asdict(self).items()
@@ -403,11 +487,12 @@ class Attestor:
                 return _fail("expired", f"certificate {cert.subject.rfc4514_string()} is outside its validity")
 
         revoked = self.status.entries()
+        listed = self.status.describe()
         for cert in certs:
             entry = revoked.get(format(cert.serial_number, "x"))
             if entry is not None and entry.get("status") in ("REVOKED", "SUSPENDED"):
                 return _fail("revoked", f"certificate {format(cert.serial_number, 'x')} is {entry.get('status')}"
-                             f" ({entry.get('reason', 'no reason')})")
+                             f" ({entry.get('reason', 'no reason')})", status_list=listed)
 
         exts = []
         for cert in certs:
@@ -428,7 +513,7 @@ class Attestor:
                      keymint_version=kd.keymint_version, os_version=kd.os_version, os_patch_level=kd.os_patch_level,
                      verified_boot_state=kd.root_of_trust.verified_boot_state if kd.root_of_trust else None,
                      device_locked=kd.root_of_trust.device_locked if kd.root_of_trust else None,
-                     packages=[p for p, _ in kd.app_id.packages] if kd.app_id else [])
+                     packages=[p for p, _ in kd.app_id.packages] if kd.app_id else [], status_list=listed)
 
         if (why := self.challenges.check(kd.challenge)) is not None:
             return _fail("challenge", why, **facts)

@@ -6,6 +6,8 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import json
+import os
+import types
 from pathlib import Path
 
 import psycopg
@@ -74,6 +76,7 @@ def test_a_hardware_chain_from_a_trusted_root_passes(ca, challenges):
         assert v.ok and v.code == "ok" and not v.dev_flag, v
         assert (v.security_level, v.root, v.verified_boot_state, v.device_locked) == (name, "google", "Verified", True)
         assert v.packages == [PACKAGE] and v.os_patch_level == 202611
+        assert v.summary()["status_list"] == {"source": "static", "entries": 0}, "the verdict names the list it used"
 
 
 @pytest.mark.parametrize("change, code", [
@@ -376,15 +379,64 @@ def test_when_attestation_isnt_required_a_failure_is_recorded_not_refused(client
 def test_the_status_list_comes_from_an_imported_file_or_is_off(tmp_path, caplog):
     """No outbound calls by default (plan §1 C): Google's list is a file an admin copies in, re-read when
     the cache expires; with no file and no explicit URL, revocation checking is off and says so."""
-    from fieldvoice_api.attestation import StaticRevocationList, revocation_list
+    from fieldvoice_api.attestation import ImportedRevocationList, StaticRevocationList, revocation_list
     from fieldvoice_api.settings import Settings
 
     assert Settings(receipt_key_secret="x").attestation_status_url is None
     path = tmp_path / "status.json"
     path.write_text(json.dumps({"entries": {"ABC123": {"status": "REVOKED"}}}))
     rl = revocation_list(str(path), None)
+    assert isinstance(rl, ImportedRevocationList)
     assert rl.entries() == {"abc123": {"status": "REVOKED"}}
     with caplog.at_level("WARNING"):
         off = revocation_list(None, None)
     assert isinstance(off, StaticRevocationList) and off.entries() == {}
+    assert off.describe() == {"source": "off"}
     assert "revocation checking is off" in caplog.text
+
+
+def test_an_imported_list_is_aged_from_its_listing_and_reread_when_it_changes(tmp_path, caplog):
+    """T8.12: the age is when Google listed it (the import's meta), not when the api last read it; a new import
+    is picked up without a restart; past 30 days it is still used, and every verdict says it is stale."""
+    from fieldvoice_api.attestation import ImportedRevocationList
+
+    path = tmp_path / "attestation-status.json"
+    clock = types.SimpleNamespace(t=dt.datetime(2026, 12, 23, tzinfo=dt.UTC).timestamp())
+    rl = ImportedRevocationList(str(path), clock=lambda: clock.t)
+    # Nothing imported yet: checking is off, said once, and enrolment goes on (no 503).
+    with caplog.at_level("WARNING"):
+        assert rl.entries() == {} and rl.entries() == {}
+    assert rl.describe() == {"source": "off"}
+    assert caplog.text.count("birdseye attestation import") == 1
+
+    path.write_text(json.dumps({"entries": {"AA": {"status": "REVOKED"}}}))
+    (tmp_path / "attestation-status.json.meta.json").write_text(json.dumps({"listed_at": "2026-12-20T00:00:00+00:00"}))
+    assert rl.entries() == {"aa": {"status": "REVOKED"}}
+    assert rl.describe() == {"source": "import", "age_days": 3.0, "entries": 1}
+
+    # Forty days on and never re-imported: still used, flagged stale, logged.
+    clock.t += 37 * 86400
+    with caplog.at_level("WARNING"):
+        assert "aa" in rl.entries()
+    assert rl.describe()["stale"] is True and rl.describe()["age_days"] == 40.0
+    assert "days old" in caplog.text
+
+    # A new import replaces it at once (size and mtime changed).
+    path.write_text(json.dumps({"entries": {"AA": {"status": "REVOKED"}, "BB": {"status": "SUSPENDED"}}}))
+    (tmp_path / "attestation-status.json.meta.json").write_text(json.dumps({"listed_at": "2027-01-29T00:00:00+00:00"}))
+    assert set(rl.entries()) == {"aa", "bb"}
+    assert "stale" not in rl.describe()
+
+    # A broken file keeps the last good copy; with no good copy ever, enrolment can't finish (503).
+    path.write_text("not json")
+    assert set(rl.entries()) == {"aa", "bb"}
+    with pytest.raises(StatusUnavailable):
+        ImportedRevocationList(str(path)).entries()
+
+    # Without the meta, the file's own time is the listing.
+    bare = tmp_path / "bare.json"
+    bare.write_text(json.dumps({"entries": {}}))
+    os.utime(bare, (clock.t - 2 * 86400, clock.t - 2 * 86400))
+    plain = ImportedRevocationList(str(bare), clock=lambda: clock.t)
+    plain.entries()
+    assert plain.describe()["age_days"] == 2.0
