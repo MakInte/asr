@@ -278,3 +278,39 @@ def test_the_stream_ends_when_the_device_is_revoked(server, client, pg, superuse
         frame = s.next()
     assert frame == {"event": "end", "data": {"t": "end", "reason": "device_revoked"}}
     s.close()
+
+
+def test_a_console_stream_ends_when_its_web_key_is_revoked(server, client, pg):
+    """T7.35: a browser signed with a registered web key gets the dashboard stream until the key is revoked,
+    then `end` with reason web_key_revoked (not device_revoked: the console has no device)."""
+    from .test_webkeys import Browser
+
+    b = Browser(client, org="C")
+    r = b.register()
+    assert r.status_code == 201, r.text
+    path = "/api/v1/events/dashboard"
+
+    def open_stream() -> Sse:
+        hdrs = {"Authorization": f"DPoP {b.tokens['read']}",
+                "DPoP": b.key.proof("GET", server + path, b.tokens["read"], b.nonce)}
+        return Sse(server, "/events/dashboard", hdrs)
+
+    s = open_stream()
+    assert s.next()["event"] == "ready"
+    emit_as_app(pg, org_id(pg, "org-c"), "dashboard", "break_glass", high=True)
+    frame = s.next()
+    while frame == {"comment": "hb"}:
+        frame = s.next()
+    assert frame["data"] == {"t": "sync", "type": "break_glass", "high": True}
+
+    assert b.call("DELETE", f"/api/v1/web-keys/{r.json()['id']}").status_code == 204
+    emit_as_app(pg, org_id(pg, "org-c"), "dashboard", "hazard_flag")
+    frame = s.next()
+    while frame == {"comment": "hb"}:
+        frame = s.next()
+    assert frame == {"event": "end", "data": {"t": "end", "reason": "web_key_revoked"}}
+    s.close()
+
+    again = open_stream()                      # and it can't come back with the same key
+    assert again.response.status_code == 403
+    again.close()
