@@ -147,4 +147,12 @@
     <string name="fv_markup_note_add">Add note</string>
     <string name="fv_markup_save">Save marks</string>
     <string name="fv_markup_skip">No marks</string>
+    <!-- The asset id picker on the review screen (Rscribe T8.1). -->
+    <string name="review_asset_hint">Tap the asset, or type or say its number</string>
+    <string name="review_asset_loading">Finding assets near the report…</string>
+    <string name="review_asset_offline">No connection: these are the last assets found here</string>
+    <string name="review_asset_none">No assets on record within half a mile</string>
+    <string name="review_asset_no_match">None nearby match. Save keeps what you typed; the server checks it.</string>
+    <string name="review_asset_feet">%1$d ft</string>
+    <string name="review_asset_miles">%1$.1f mi</string>
 </resources>

@@ -27,6 +27,8 @@ sealed interface PlaybackCommand {
 sealed interface ChipAction {
     /** A text field: `/fields/<key>` set to what the worker types ([current] prefilled). */
     data class EditText(val path: String, val current: String) : ChipAction
+    /** `/fields/asset_id`: picked from the register's assets nearby, or typed (Rscribe T8.1). [assetType] ranks the list. */
+    data class AssetId(val path: String, val current: String, val assetType: String?) : ChipAction
     data object Location : ChipAction
     data object Severity : ChipAction
     /** Not editable here: only its evidence can be heard. */
@@ -63,6 +65,9 @@ object ReviewModel {
 
     private val CANDIDATE = Regex("""\b([A-Z]),\s+([^,()]+?)\s*\(\d+\s*%\)""")
 
+    /** The field the asset picker edits; the server's verifier checks it against the register. */
+    const val ASSET_ID = "asset_id"
+
     /** Played from this long before a tapped word (04 §2.3 item 4). */
     const val PRE_ROLL_MS = 1000L
 
@@ -80,6 +85,8 @@ object ReviewModel {
             }
             val action = when {
                 s.key == "location" -> ChipAction.Location
+                s.key == ASSET_ID && text != null ->
+                    ChipAction.AssetId(path, text, (r.fields["asset_type"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
                 text != null -> ChipAction.EditText(path, text)
                 else -> ChipAction.None
             }

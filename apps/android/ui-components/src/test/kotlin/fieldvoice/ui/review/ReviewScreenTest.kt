@@ -49,8 +49,8 @@ class ReviewScreenTest {
     private val commands = mutableListOf<PlaybackCommand>()
 
     /** [basemap]: as if a tile host were configured (the tiles themselves aren't drawn under Robolectric). */
-    private fun show(v: ReviewView, fixture: String = "hazard-pin", basemap: Boolean = true) = compose.setContent {
-        CompositionLocalProvider(LocalMapStyleUrl provides (if (basemap) TEST_STYLE else null), LocalDrawBasemapTiles provides false) {
+    private fun show(v: ReviewView, fixture: String = "hazard-pin", basemap: Boolean = true, assets: AssetFinder? = null) = compose.setContent {
+        CompositionLocalProvider(LocalMapStyleUrl provides (if (basemap) TEST_STYLE else null), LocalDrawBasemapTiles provides false, LocalAssetFinder provides assets) {
             FieldVoiceTheme {
                 ReviewScreen(v, ReviewFixtures.PLAYBACK, ReviewFixtures.track(fixture), ReviewFixtures::newId, { revisions += it }, { commands += it }, {})
             }
@@ -261,6 +261,55 @@ class ReviewScreenTest {
         compose.onNodeWithText("Save").performClick()
         val f = assertIs<Revision.WordFix>(revisions.single())
         assertEquals(listOf(0, 9, 10, "seal is"), listOf(f.segment, f.fromWord, f.toWord, f.text))
+    }
+
+    /** Records where the picker asked from; answers with three streetlights nearest first. */
+    private class Finder(val fresh: Boolean = true) : AssetFinder {
+        val asked = mutableListOf<Triple<Double, Double, String?>>()
+        override suspend fun near(lat: Double, lon: Double, preferType: String?): AssetChoices {
+            asked += Triple(lat, lon, preferType)
+            return AssetChoices(
+                listOf(AssetChoice("SL-20817", "streetlight", null, 6.0), AssetChoice("SL-20818", "streetlight", "Oak & 3rd", 40.0), AssetChoice("SL-31002", "streetlight", null, 700.0)),
+                listOf("© OpenStreetMap contributors"), fresh,
+            )
+        }
+    }
+
+    @Test fun `the asset chip lists nearby assets from the report's pin and a tap saves one`() {
+        val finder = Finder()
+        show(ReviewFixtures.view("implicit"), assets = finder)
+        scrollTo(ReviewTags.CHIP + "asset_id").performClick()
+        compose.waitForIdle()
+        assertEquals(Triple(39.96547, -82.99316, null), finder.asked.single())
+        compose.onNodeWithText("✓ SL-20817").assertExists()
+        compose.onNodeWithText("2,300 ft").assertDoesNotExist()
+        compose.onNodeWithText("© OpenStreetMap contributors").assertExists()
+        compose.onNodeWithTag(AssetPickerTags.row("SL-20818")).performClick()
+        val e = assertIs<Revision.FieldEdit>(revisions.single())
+        assertEquals("/fields/asset_id", e.path)
+        assertEquals(JsonPrimitive("SL-20818"), e.value)
+    }
+
+    @Test fun `saying or typing the number narrows the list, and an unknown id can still be saved`() {
+        show(ReviewFixtures.view("implicit"), assets = Finder(fresh = false))
+        scrollTo(ReviewTags.CHIP + "asset_id").performClick()
+        compose.onNodeWithText("No connection: these are the last assets found here").assertExists()
+        compose.onNodeWithTag(AssetPickerTags.FIELD).performTextReplacement("three one oh oh two")
+        compose.onNodeWithTag(AssetPickerTags.row("SL-31002")).assertExists()
+        compose.onNodeWithTag(AssetPickerTags.row("SL-20817")).assertDoesNotExist()
+        compose.onNodeWithTag(AssetPickerTags.FIELD).performTextReplacement("SL-99999")
+        compose.onNodeWithText("None nearby match. Save keeps what you typed; the server checks it.").assertExists()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(JsonPrimitive("SL-99999"), assertIs<Revision.FieldEdit>(revisions.single()).value)
+    }
+
+    @Test fun `without a finder the asset id is a plain text field`() {
+        show(ReviewFixtures.view("implicit"))
+        scrollTo(ReviewTags.CHIP + "asset_id").performClick()
+        compose.onNodeWithTag(AssetPickerTags.FIELD).assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("SL-1")
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(JsonPrimitive("SL-1"), assertIs<Revision.FieldEdit>(revisions.single()).value)
     }
 
     private companion object {

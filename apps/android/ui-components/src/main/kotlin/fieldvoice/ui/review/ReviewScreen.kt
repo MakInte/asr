@@ -288,6 +288,21 @@ fun ReviewScreen(
                     onRevision(Revision.FieldEdit(newId(), rid, view.version, a.path, value))
                 }
             }
+            is ChipAction.AssetId -> {
+                val finder = LocalAssetFinder.current
+                val save: (String) -> Unit = { text ->
+                    editing = null
+                    if (text != a.current) {
+                        val value = if (text.isBlank()) JsonNull else JsonPrimitive(text.trim())
+                        onRevision(Revision.FieldEdit(newId(), rid, view.version, a.path, value))
+                    }
+                }
+                if (finder == null) {
+                    TextEditDialog(c.label, a.current, evidence = c.evidenceMs, onPlayback = onPlayback, onDismiss = { editing = null }, onSave = save)
+                } else {
+                    AssetPickerDialog(c.label, a.current, geometry.anchor, a.assetType, finder, c.evidenceMs, onPlayback, onDismiss = { editing = null }, onSave = save)
+                }
+            }
             ChipAction.Severity -> SeverityDialog(report.severity, onDismiss = { editing = null }) { s ->
                 editing = null
                 if (s != report.severity) onRevision(Revision.FieldEdit(newId(), rid, view.version, Revision.SEVERITY, JsonPrimitive(s.name.lowercase(Locale.US))))
