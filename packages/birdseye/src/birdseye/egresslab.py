@@ -2,6 +2,7 @@
 lookup of a name outside the appliance fails the run.
 
     birdseye-egress-lab [--soak 600] [--api-image fieldvoice/api:dev] [--db-image fieldvoice/db:dev] [--out evals/egress-lab] [--keep]
+                        [--ai-gguf SMALL.gguf --ai-stt PARAKEET_DIR]
 
 What it runs is the release bundle's compose directory (`birdseye-release`'s stage_compose, the same files a
 utility gets), resolved with `docker compose config` and changed only where the lab needs to:
@@ -19,7 +20,13 @@ self-checks keep a pass honest: a canary lookup from the api container must reac
 there), and a direct connection to a public IP address must fail (so traffic really can't leave). After
 --soak seconds the log is read: every lookup except the canary and the site's own address fails the run.
 
-Limits, written into the result: the `ai` profile (GPU, llama.cpp) isn't run; timers longer than the soak (daily
+With --ai-gguf and --ai-stt the `ai` profile runs too (Rscribe T8.14): llama-server for `ai` and `embed` on the
+CPU build of the same llama.cpp tag (the CUDA image needs an NVIDIA GPU), both serving the small GGUF given, and
+the stt-worker on the CPU with the Parakeet directory given. The GPU exporter (dcgm) is left out. The lab then
+asks each llama-server for a completion or an embedding from inside the stt-worker.
+
+Limits, written into the result: without --ai-gguf the `ai` profile (GPU, llama.cpp) isn't run; with it, the
+CUDA image, the production model and dcgm aren't; timers longer than the soak (daily
 anchors, Grafana's daily checks if they were on) don't fire; connections to literal IP addresses are blocked,
 not logged. The result goes to evals/egress-lab/<date>-<commit>.json.
 """
@@ -47,6 +54,9 @@ VERSION = "lab"
 # Directories under /srv/birdseye the lab provides as host directories (the rest become named volumes).
 REALM = "http://idp:8080/auth/realms/fieldvoice/.well-known/openid-configuration"
 HOST_DIRS = {"tls", "basemap"}
+AI_SERVERS = ("ai", "embed")
+# The lab's llama-server settings on a CPU: no GPU layers, small contexts for a 4 GB Docker VM.
+AI_ARGS = {"-ngl": "0", "-c": "2048", "-ub": "2048", "-np": "1"}
 
 CANARY = """
 import socket, sys
@@ -82,6 +92,19 @@ import sys, urllib.request
 print(urllib.request.urlopen(sys.argv[1], timeout=10).status)
 """
 
+# From the stt-worker (on the `ai` network): one completion from `ai`, one embedding from `embed`.
+AI_ASK = """
+import json, urllib.request
+def post(url, body):
+    req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(req, timeout=120))
+done = post("http://ai:8080/v1/chat/completions",
+            {"messages": [{"role": "user", "content": "Say OK."}], "max_tokens": 4})
+vec = post("http://embed:8080/v1/embeddings", {"input": "downed line on County Road 12"})
+print(json.dumps({"completion_tokens": done["usage"]["completion_tokens"],
+                  "embedding_dims": len(vec["data"][0]["embedding"])}))
+"""
+
 
 def run(*args: str, timeout: float = 600, check: bool = True, input: str | None = None) -> str:
     r = subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=input)
@@ -113,14 +136,41 @@ def self_signed(tls: Path) -> None:
     (tls / "key.pem").chmod(0o644)       # Caddy reads it as another uid in the lab; a throwaway key
 
 
+def cpu_image(image: str) -> str:
+    """llama.cpp's CPU build of the same release: server-cuda-bNNNN -> server-bNNNN."""
+    assert ":server-cuda-" in image, image
+    return image.replace(":server-cuda-", ":server-")
+
+
+def ai_on_cpu(c: dict[str, Any]) -> None:
+    """The `ai` profile changed to run on a lab host with no GPU: the llama-servers on the CPU build of the same
+    tag with AI_ARGS, the stt-worker on the CPU, and no GPU exporter."""
+    c["services"].pop("dcgm", None)
+    for name in AI_SERVERS:
+        svc = c["services"][name]
+        svc["image"] = cpu_image(svc["image"])
+        svc.pop("deploy", None)
+        cmd = list(svc["command"])
+        for flag, value in AI_ARGS.items():
+            if flag in cmd:
+                cmd[cmd.index(flag) + 1] = value
+        svc["command"] = cmd
+    env = c["services"]["stt-worker"].setdefault("environment", {})
+    env.update({"FV_STT_PROVIDER": "cpu", "FV_STT_THREADS": "2"})
+
+
 def lab_config(resolved: dict[str, Any], lab: Path, backup_dir: str, docker_logs: str,
-               kc_heap: str | None = None) -> dict[str, Any]:
+               kc_heap: str | None = None, ai: bool = False) -> dict[str, Any]:
     """The appliance's resolved compose config, changed for the lab (see the module docstring). kc_heap caps
     Keycloak's heap on a small lab host: by default it takes 70% of the host's memory, and a JVM killed during
-    its first schema migration leaves a database it can't start on."""
+    its first schema migration leaves a database it can't start on. ai: the config was resolved with the `ai`
+    profile, which runs on the CPU (ai_on_cpu) with the models from the lab's srv/models."""
     c = {k: v for k, v in resolved.items() if not k.startswith("x-") and k != "name"}
     if kc_heap:
         c["services"]["idp"].setdefault("environment", {})["JAVA_OPTS_KC_HEAP"] = kc_heap
+    if ai:
+        ai_on_cpu(c)
+    host_dirs = HOST_DIRS | ({"models"} if ai else set())
     volumes = dict(c.get("volumes") or {})
     for name, svc in c["services"].items():
         svc.pop("ports", None)
@@ -133,7 +183,7 @@ def lab_config(resolved: dict[str, Any], lab: Path, backup_dir: str, docker_logs
                 m["source"] = str(lab / "etc")
             elif m["type"] == "bind" and src.startswith("/srv/birdseye/"):
                 sub = src.split("/", 4)[3]
-                if sub in HOST_DIRS:
+                if sub in host_dirs:
                     m["source"] = str(lab / "srv" / sub)
                 else:
                     m = {"type": "volume", "source": f"srv-{sub}", "target": m["target"],
@@ -173,24 +223,37 @@ def lab_config(resolved: dict[str, Any], lab: Path, backup_dir: str, docker_logs
     return c
 
 
-def outside_lookups(lines: list[dict[str, Any]], canary: str, ips: dict[str, str]) -> list[dict[str, Any]]:
-    """The log lines that fail the run: every lookup except the canary and the site's own address."""
+def outside_lookups(lines: list[dict[str, Any]], canary: str, ips: dict[str, str],
+                    services: frozenset[str] = frozenset()) -> list[dict[str, Any]]:
+    """The log lines that fail the run: every lookup except the canary, the site's own address and the
+    appliance's own service names (service_name_lookups)."""
     out = []
     for e in lines:
         name = e.get("name", "")
-        if name == canary or name == SITE or name.endswith("." + SITE):
+        if name == canary or name == SITE or name.endswith("." + SITE) or name in services:
             continue
         out.append({**e, "service": ips.get(e.get("client", ""), "?")})
     return out
+
+
+def service_name_lookups(lines: list[dict[str, Any]], ips: dict[str, str],
+                         services: frozenset[str]) -> list[dict[str, Any]]:
+    """Lookups of one of the appliance's own service names that reached the logger. Docker answers a service
+    name itself only while that container exists; before it starts, or while it restarts, Docker forwards the
+    bare name to the host's resolver. No data goes with it, but the site's DNS server sees the name. Recorded,
+    not failed."""
+    return [{**e, "service": ips.get(e.get("client", ""), "?")} for e in lines if e.get("name") in services]
 
 
 # ---- the run ----
 
 class Lab:
     def __init__(self, work: Path, project: str, api_image: str, kc_heap: str | None = None,
-                 db_image: str = "fieldvoice/db:dev"):
+                 db_image: str = "fieldvoice/db:dev", ai_gguf: Path | None = None, ai_stt: Path | None = None):
         self.work, self.project, self.api_image, self.kc_heap = work, project, api_image, kc_heap
         self.db_image = db_image
+        self.ai_gguf, self.ai_stt = ai_gguf, ai_stt
+        self.ai = ai_gguf is not None
         self.file = work / "lab.json"
 
     def compose(self, *args: str, timeout: float = 600, check: bool = True) -> str:
@@ -205,6 +268,8 @@ class Lab:
         build.stage_compose(REPO, stage)
         backup_dir = str(self.work / "backup-disk")
         env = {**lifecycle.new_env(SITE, backup_dir, "lab.birdseye:" + "0" * 64), "BIRDSEYE_VERSION": VERSION}
+        if self.ai:
+            env.update(self.link_models())
         (self.work / "birdseye.env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
         for d in ("etc/keys", "srv/basemap", "out", "docker-logs"):
             (self.work / d).mkdir(parents=True, exist_ok=True)
@@ -212,10 +277,29 @@ class Lab:
         self_signed(self.work / "srv" / "tls")
         run("docker", "tag", self.api_image, f"fieldvoice/api:{VERSION}")
         run("docker", "tag", self.db_image, f"fieldvoice/db:{VERSION}")
+        profile = ["--profile", "ai"] if self.ai else []
         resolved = json.loads(run("docker", "compose", "-p", self.project, "-f", str(stage / "docker-compose.yml"),
-                                  "--env-file", str(self.work / "birdseye.env"), "config", "--format", "json"))
+                                  "--env-file", str(self.work / "birdseye.env"), *profile, "config", "--format",
+                                  "json"))
         logs = "/var/lib/docker/containers" if platform.system() == "Linux" else str(self.work / "docker-logs")
-        self.file.write_text(json.dumps(lab_config(resolved, self.work, backup_dir, logs, self.kc_heap), indent=1))
+        self.file.write_text(json.dumps(lab_config(resolved, self.work, backup_dir, logs, self.kc_heap, self.ai),
+                                        indent=1))
+
+    def link_models(self) -> dict[str, str]:
+        """Hard links (no copy) of the small GGUF, as both the chat and the embedding model, and of the Parakeet
+        directory into the lab's srv/models; returns the env that points the services at them."""
+        assert self.ai_gguf and self.ai_stt
+        models = self.work / "srv" / "models"
+        for sub in ("llm", "embed"):
+            (models / sub).mkdir(parents=True, exist_ok=True)
+            link_or_copy(self.ai_gguf, models / sub / self.ai_gguf.name)
+        stt = models / "stt" / self.ai_stt.name
+        stt.mkdir(parents=True)
+        for f in self.ai_stt.iterdir():
+            if f.is_file():
+                link_or_copy(f, stt / f.name)
+        return {"FV_LLM_GGUF": self.ai_gguf.name, "FV_EMBED_GGUF": self.ai_gguf.name, "FV_LLM_MMPROJ": "",
+                "FV_STT_MODEL": self.ai_stt.name, "FV_GPU_METRICS": "false"}
 
     def wait_healthy(self, service: str, timeout: float) -> float:
         t0 = time.monotonic()
@@ -312,14 +396,45 @@ class Lab:
             assert lines and all(ln.startswith("blocked") for ln in lines), lines
             return {"attempts": lines}
 
-        for name, fn in (("https_via_caddy", https), ("keycloak_realm", realm), ("ops_exporter", exporter),
+        def ai_servers():
+            return json.loads(self.py("stt-worker", AI_ASK, timeout=300))
+
+        def ai_blocked():
+            lines = self.py("stt-worker", DIRECT, timeout=60).splitlines()
+            assert lines and all(ln.startswith("blocked") for ln in lines), lines
+            return {"attempts": lines}
+
+        checks_to_run = [("https_via_caddy", https), ("keycloak_realm", realm), ("ops_exporter", exporter),
                          ("prometheus_targets", targets), ("grafana", grafana), ("canary_lookup", canary_check),
-                         ("direct_ip_blocked", blocked)):
+                         ("direct_ip_blocked", blocked)]
+        if self.ai:
+            checks_to_run += [("ai_servers", ai_servers), ("ai_direct_ip_blocked", ai_blocked)]
+        for name, fn in checks_to_run:
             check(name, fn)
         return checks
 
     def down(self) -> None:
         self.compose("down", "-v", "--remove-orphans", "--timeout", "20", check=False, timeout=900)
+
+
+def link_or_copy(src: Path, dst: Path) -> None:
+    try:
+        dst.hardlink_to(src)
+    except OSError:                  # another filesystem
+        shutil.copy2(src, dst)
+
+
+def wait_ai(lab: "Lab", timeout: float) -> float:
+    """Both llama-servers answer /health with 200 once their model is loaded."""
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < timeout:
+        try:
+            if all(lab.py("stt-worker", URL, f"http://{s}:8080/health", timeout=30) == "200" for s in AI_SERVERS):
+                return time.monotonic() - t0
+        except RuntimeError:
+            pass
+        time.sleep(5)
+    raise RuntimeError(f"llama-server not ready after {timeout:.0f} s:\n" + lab.compose("ps", check=False))
 
 
 def git_commit() -> str:
@@ -341,12 +456,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--keep", action="store_true", help="leave the containers and files for a look")
     ap.add_argument("--kc-heap", default="-Xms128m -Xmx384m",
                     help="Keycloak heap options for a small lab host; '' keeps Keycloak's default (70%% of memory)")
+    ap.add_argument("--ai-gguf", type=Path, help="run the ai profile on the CPU, serving this small GGUF from "
+                                                    "both llama-servers (e.g. Qwen3-Embedding-0.6B-Q8_0.gguf)")
+    ap.add_argument("--ai-stt", type=Path, help="the Parakeet model directory for the stt-worker (with --ai-gguf)")
     a = ap.parse_args(argv)
+    if bool(a.ai_gguf) != bool(a.ai_stt):
+        ap.error("--ai-gguf and --ai-stt go together")
 
     lab_id = uuid.uuid4().hex[:6]
     work = a.work / lab_id
     work.mkdir(parents=True)
-    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None, a.db_image)
+    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None, a.db_image, a.ai_gguf, a.ai_stt)
     canary = f"canary-{lab_id}.egress-lab.invalid"
     started = datetime.now(UTC)
     result: dict[str, Any] = {"lab": lab_id, "started_at": started.isoformat(timespec="seconds"),
@@ -354,12 +474,17 @@ def main(argv: list[str] | None = None) -> int:
                               "api_image": run("docker", "image", "inspect", "--format", "{{.Id}}",
                                                a.api_image).strip(),
                               "soak_s": a.soak, "site": SITE, "keycloak_heap": a.kc_heap or "default"}
+    if lab.ai:
+        result["ai"] = {"llama_image": None, "gguf": a.ai_gguf.name, "stt_model": a.ai_stt.name}
     try:
         lab.prepare()
         print(f"lab {lab_id}: starting the appliance on an internal network", flush=True)
         lab.compose("up", "-d", timeout=a.start_timeout)
         result["api_healthy_after_s"] = round(lab.wait_healthy("api", a.start_timeout), 1)
         result["keycloak_ready_after_s"] = round(lab.wait_realm(a.start_timeout), 1)
+        if lab.ai:
+            result["ai"]["llama_image"] = json.loads(lab.file.read_text())["services"]["ai"]["image"]
+            result["ai"]["ready_after_s"] = round(wait_ai(lab, a.start_timeout), 1)
         time.sleep(60)                                     # first base backup, object mirror, first scrapes
         result["checks"] = lab.exercise(canary)
         print(f"lab {lab_id}: checks {json.dumps({k: v['ok'] for k, v in result['checks'].items()})}; "
@@ -376,7 +501,9 @@ def main(argv: list[str] | None = None) -> int:
         result["dns_queries"] = len(lines)
         result["canary_logged"] = any(e.get("name") == canary for e in lines)
         result["site_lookups"] = sum(1 for e in lines if e.get("name", "").endswith(SITE))
-        result["outside_lookups"] = outside_lookups(lines, canary, ips)
+        names = frozenset(json.loads(lab.file.read_text())["services"]) if lab.file.exists() else frozenset()
+        result["outside_lookups"] = outside_lookups(lines, canary, ips, names)
+        result["service_name_lookups"] = service_name_lookups(lines, ips, names)
         if not a.keep:
             lab.down()
             shutil.rmtree(work, ignore_errors=True)
@@ -384,7 +511,9 @@ def main(argv: list[str] | None = None) -> int:
     result["pass"] = (checks_ok and result.get("canary_logged", False) and not result.get("outside_lookups")
                       and "error" not in result)
     result["finished_at"] = datetime.now(UTC).isoformat(timespec="seconds")
-    result["limits"] = ["the ai profile (GPU, llama.cpp, dcgm) was not run",
+    result["limits"] = [("the ai profile ran on the CPU: llama.cpp's CPU build of the same tag with a small GGUF, "
+                         "not the CUDA image or the production model; dcgm was not run") if lab.ai
+                        else "the ai profile (GPU, llama.cpp, dcgm) was not run",
                         f"timers longer than the {a.soak} s soak did not fire",
                         "connections to literal IP addresses are blocked by the internal network, not logged",
                         "synthetic environment: generated secrets, self-signed certificate, no licence, no users"]

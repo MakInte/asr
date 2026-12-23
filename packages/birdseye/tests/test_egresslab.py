@@ -76,6 +76,41 @@ def test_only_the_canary_and_the_site_are_not_failures():
     assert [(e.get("name"), e["service"]) for e in out] == [("grafana.com", "grafana"), (None, "?")]
 
 
+def test_a_forwarded_service_name_is_recorded_but_does_not_fail_the_run():
+    lines = [{"name": "ops-exporter", "client": "172.30.253.6", "type": "A"},
+             {"name": "ops-exporter.example.com", "client": "172.30.253.6", "type": "A"}]
+    ips, names = {"172.30.253.6": "prometheus"}, frozenset({"ops-exporter", "prometheus"})
+    out = egresslab.outside_lookups(lines, "canary", ips, names)
+    assert [e["name"] for e in out] == ["ops-exporter.example.com"]
+    assert [(e["name"], e["service"]) for e in egresslab.service_name_lookups(lines, ips, names)] == \
+        [("ops-exporter", "prometheus")]
+
+
+def test_the_ai_profile_runs_on_the_cpu_build_of_the_same_tag(tmp_path):
+    example = resolved_example()
+    gpu = {"resources": {"reservations": {"devices": [{"driver": "nvidia"}]}}}
+    example["services"].update({
+        "ai": {"image": "ghcr.io/ggml-org/llama.cpp:server-cuda-b10964", "deploy": gpu,
+               "command": ["-m", "/models/llm/x.gguf", "-c", "16384", "-np", "2", "-ngl", "99", "--offline"],
+               "volumes": [{"type": "bind", "source": "/srv/birdseye/models", "target": "/models",
+                            "read_only": True}]},
+        "embed": {"image": "ghcr.io/ggml-org/llama.cpp:server-cuda-b10964", "deploy": gpu,
+                  "command": ["-m", "/models/embed/x.gguf", "--embedding", "-c", "8192", "-ub", "8192", "-ngl", "99"]},
+        "stt-worker": {"image": "fieldvoice/api:lab", "environment": {"FV_STT_PROVIDER": "cuda"}},
+        "dcgm": {"image": "nvcr.io/nvidia/k8s/dcgm-exporter"},
+    })
+    c = egresslab.lab_config(example, tmp_path, BACKUP, "/x", ai=True)
+    assert "dcgm" not in c["services"]
+    for name in ("ai", "embed"):
+        svc = c["services"][name]
+        assert svc["image"] == "ghcr.io/ggml-org/llama.cpp:server-b10964" and "deploy" not in svc
+        assert svc["command"][svc["command"].index("-ngl") + 1] == "0"
+        assert svc["command"][svc["command"].index("-c") + 1] == "2048"
+    assert "--offline" in c["services"]["ai"]["command"]
+    assert c["services"]["stt-worker"]["environment"]["FV_STT_PROVIDER"] == "cpu"
+    assert c["services"]["ai"]["volumes"][0]["source"] == str(tmp_path / "srv" / "models")
+
+
 def test_the_real_appliance_compose_file_gets_no_host_paths_or_ports(tmp_path):
     """Resolves deploy/appliance as the bundle ships it, the way the lab does."""
     if not shutil.which("docker"):
