@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from fieldvoice_core.review import GeoPoint
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from . import access, audit, config, fastpath
+from . import access, audit, config, fastpath, feed
 from .access import allows
 from .auth import READ
 from .db import Database, Principal
@@ -179,6 +179,7 @@ async def file_flag(conn, p: Principal, *, hazard_type: str, severity: str, lon:
     await audit.record(conn, p.org_id, str(p.user_id), "fault.reported", row["id"],
                        {"hazard_type": hazard_type, "report_id": report_id}, request_id)
     flag = await load(conn, row["id"])
+    await feed.fault_filed(conn, p.org_id, row["id"])   # T7.14
     await emit_both(conn, p.org_id, "hazard_flag")  # every map refetches (plan 0.4); last write
     return flag
 
@@ -336,6 +337,8 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
         await audit.record(conn, p.org_id, str(p.user_id), f"fault.{to}", fid, {"from": frm, "version": row["version"] + 1},
                            request.state.request_id)
         new = await load(conn, fid)
+        await feed.fault_changed(conn, p.org_id, fid, p.user_id, f"moved to {to.replace('_', ' ')}",
+                                 from_status=frm)   # T7.14
         await emit_both(conn, p.org_id, "hazard_flag")
     return respond(new, p.user_id)
 

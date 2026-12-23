@@ -31,7 +31,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, ValidationError
 
-from . import audit, sealed
+from . import audit, feed, sealed
 from .access import permit
 from .auth import READ, UPLOAD
 from .db import Principal
@@ -205,6 +205,7 @@ async def put_photo(photo_id: PhotoId, request: Request,
                            request.state.request_id)
         if m.flag_id:
             await emit_both(conn, p.org_id, "hazard_flag")
+        await feed.photo_added(conn, p.org_id, row, p.user_id)   # T7.14
     return JSONResponse(view(row), status_code=201)
 
 

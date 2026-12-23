@@ -23,7 +23,7 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
-from . import audit, jobqueue
+from . import audit, feed, jobqueue
 from .db import Principal
 from .events import emit_both
 from .report_store import latest_fix, placeholder_location
@@ -144,5 +144,8 @@ async def classify(conn, session: dict, report_id: str, hazard_type: str | None,
     await audit.record(conn, session["org_id"], actor, "fault.classified", flag["id"],
                        {"hazard_type": new_type, "severity": new_sev, **({"moved_m": round(flag["off_m"])} if move else {})},
                        "")
+    await feed.fault_changed(conn, session["org_id"], flag["id"], None,
+                             "classified from the voice report" + (", moved to the confirmed pin" if move else ""),
+                             from_status=flag["status"])   # T7.14
     await emit_both(conn, session["org_id"], "hazard_flag")
     return {**flag, "hazard_type": new_type, "severity": new_sev}

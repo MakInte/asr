@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import audit
+from . import audit, feed
 from .auth import READ
 from .db import Database, Principal
 from .deps import db, require
@@ -197,6 +197,8 @@ async def record_submission(conn, p: Principal, session, body: SubmitBody, diges
                        {"mode": mode, "edits": len(body.word_edits), "errors": errors, "ref_words": ref_words,
                         "photos": len(body.photo_ids)}, request_id)
     await emit(conn, p.org_id, "dashboard", "transcript_verified")
+    await feed.transcript_verified(conn, p.org_id, sid, session["user_id"], mode=mode, edits=len(body.word_edits),
+                                   photos=len(body.photo_ids))   # T7.14
     return view(session, tr, v), False
 
 

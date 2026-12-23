@@ -36,7 +36,7 @@ from fastapi import APIRouter, Depends, Path, Request
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from . import config, jobqueue
+from . import config, feed, jobqueue
 from .auth import READ
 from .db import Database, Principal
 from .deps import db, require
@@ -175,6 +175,7 @@ async def write(conn, org_id: UUID | str, user_id: UUID | str, cur: dict | None,
         await conn.execute(EVENT_SQL, {"at": at, "prev": cur["state"] if cur else None, "user": user_id})
         if announce_now:
             await emit(conn, org_id, "dashboard", "scouter_state")
+            await feed.scouter_state(conn, org_id, user_id)   # T7.14: one item per announcement
         else:   # one trailing event at the window's end carries this change (and any after it)
             await jobqueue.enqueue(conn, "fv:scouter_state_event", queue="notify",
                                    at=row["event_at"] + timedelta(seconds=EVENT_EVERY_S),
@@ -189,6 +190,7 @@ async def scouter_state_event(org_id: str, user_id: str) -> None:
     async with res.db.tx(UUID(org_id)) as conn:
         await conn.execute("UPDATE app.scouter_state SET event_at = now() WHERE user_id = %s", (user_id,))
         await emit(conn, org_id, "dashboard", "scouter_state")
+        await feed.scouter_state(conn, org_id, user_id)   # T7.14
 
 
 # ---- the phone ---------------------------------------------------------------------------------

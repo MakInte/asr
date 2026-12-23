@@ -12,6 +12,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from . import feed
+
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 PLACEHOLDER_TYPE = "generic.hazard@1.0.0"
 PIN_MAX_ACCURACY_M = 25.0          # a better fix is shown as a pin, a worse one as a cloud (04 §3.3 rule 3)
@@ -87,6 +89,7 @@ async def create_result(conn, session: dict[str, Any], source: str, bundle: dict
                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id""",
             (session["org_id"], sid, session["user_id"], ord_, rtype, severity, urgent, state, Jsonb(body)))).fetchone()
         ids.append(row["id"])
+    await feed.report_submitted(conn, session["org_id"], ids)   # T7.14
     return ids
 
 
@@ -145,8 +148,9 @@ async def create_placeholder(conn, session: dict[str, Any], opened, *, throttled
         "review_policy": {"kind": "explicit", "offer_escalation": True},
         "spoken_summary": "Urgent hazard flagged. Supervisors can see it as unconfirmed until your report is processed.",
     }
-    await conn.execute(
+    cur = await conn.execute(
         """INSERT INTO app.report (org_id, session_id, user_id, report_type, severity, urgent, review_state,
                placeholder, notify, body)
-           VALUES (%s, %s, %s, %s, 'high', true, 'machine_draft', true, %s, %s)""",
+           VALUES (%s, %s, %s, %s, 'high', true, 'machine_draft', true, %s, %s) RETURNING id""",
         (session["org_id"], session["id"], session["user_id"], PLACEHOLDER_TYPE, not throttled, Jsonb(body)))
+    await feed.report_submitted(conn, session["org_id"], [(await cur.fetchone())["id"]])   # T7.14

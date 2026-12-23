@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, Field
 
-from . import audit
+from . import audit, feed
 from .access import allows, permit
 from .assets import parse_bbox
 from .db import Principal
@@ -158,6 +158,7 @@ async def import_weather(request: Request, p: Principal = Depends(permit("weathe
                            {"name": body.name, "kind": body.kind, "source": body.source,
                             "issued_at": body.issued_at.isoformat(), "features": len(feats)},
                            request.state.request_id)
+        await feed.weather_alert(conn, p.org_id, row, p.user_id)   # T7.14
     return JSONResponse(layer_view(row), status_code=201)
 
 

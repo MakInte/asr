@@ -174,7 +174,8 @@ def test_the_dashboard_stream_is_for_supervisors_and_gets_dashboard_events(serve
     s = Sse(server, "/events/dashboard", headers(f"u-{uuid.uuid4()}", roles=("supervisor",)))
     s.next()
     file_fault(client, Caller(client), -96.6)
-    assert [f["data"] for f in s.syncs_for()] == [{"t": "sync", "type": "hazard_flag"}]
+    # The fault's feed item (T7.14) is announced first: its event is written before the map's.
+    assert [f["data"] for f in s.syncs_for()] == [{"t": "sync", "type": "feed"}, {"t": "sync", "type": "hazard_flag"}]
     s.close()
 
 

@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, Header, Path, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from . import audit, scouterstate
+from . import audit, feed, scouterstate
 from .access import allows, permit
 from .db import Principal
 from .events import emit, emit_both
@@ -369,6 +369,8 @@ async def _assign_flags(conn, p: Principal, flag_ids: list[str], sha: bytes) -> 
                                                      request_sha256)
                VALUES (%s, %s, %s, 'reported', 'assigned', %s, 'assigned with a work order', %s)""",
             (p.org_id, f["id"], f["version"] + 1, p.user_id, sha))
+        await feed.fault_changed(conn, p.org_id, f["id"], p.user_id, "assigned with a work order",
+                                 from_status="reported")   # T7.14
     if rows:
         await emit_both(conn, p.org_id, "hazard_flag")
 
