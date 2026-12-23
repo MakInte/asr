@@ -180,3 +180,30 @@ def test_grants_run_out_and_undecided_requests_lapse_each_noted_once(bclient, pg
     assert close(pg, org_b) == 0
     assert [a for a, _ in events(superuser, g["id"])][-1] == "break_glass.expired"
     assert [a for a, _ in events(superuser, late["id"])][-1] == "break_glass.lapsed"
+
+
+def dashboard_events(superuser, org_id) -> list[tuple[str, bool]]:
+    return superuser.execute("""SELECT type, high FROM app.event WHERE org_id = %s AND audience = 'dashboard'
+                                AND type = 'break_glass' ORDER BY seq""", (org_id,)).fetchall()
+
+
+def test_every_change_tells_the_consoles(bclient, pg, org_b, superuser):
+    """T7.35 B4: a request is a high-priority dashboard event; a decision, revocation or lapse is an ordinary one.
+    None names the grant: the console fetches the list."""
+    worker, boss = Caller(bclient, org="BG"), Caller(bclient, org="BG", roles=("admin",))
+    close(pg, org_b)
+    before = len(dashboard_events(superuser, org_b))
+    g = ask(worker, role="auditor").json()
+    assert dashboard_events(superuser, org_b)[before:] == [("break_glass", True)]
+    assert decide(boss, g["id"]).status_code == 200
+    assert bclient.post(f"/api/v1/break-glass/{g['id']}/revocation", headers=boss.read).status_code == 200
+    assert dashboard_events(superuser, org_b)[before + 1:] == [("break_glass", False)] * 2
+
+    late = ask(worker, role="auditor").json()
+    superuser.execute("UPDATE app.break_glass SET requested_at = now() - interval '61 minutes' WHERE id = %s",
+                      (late["id"],))
+    n = len(dashboard_events(superuser, org_b))
+    assert close(pg, org_b) == 1
+    assert len(dashboard_events(superuser, org_b)) == n + 1    # one event however many lapse
+    assert close(pg, org_b) == 0
+    assert len(dashboard_events(superuser, org_b)) == n + 1    # nothing lapsed, nothing said
