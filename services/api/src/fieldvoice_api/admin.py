@@ -47,6 +47,15 @@
                                                  JSON file of column names; prints counts and rejects
   fieldvoice-admin import-data SLUG KIND FILE SOURCE MAPPING [--dry-run] [--full]
                                                  the same for KIND customer_counts or critical_loads (1.5)
+  fieldvoice-admin public-data-import SLUG KIND FILE [--states KS,MO] [--year YYYY] [--dry-run]
+                                                 a public file (Rscribe T7.33): KIND census_counties,
+                                                 census_blocks, eia861, eaglei_outages (eaglei_outages_YYYY
+                                                 .csv[.gz], too big to upload) or eaglei_customers (MCC.csv);
+                                                 counties first
+  fieldvoice-admin public-data-fetch SLUG --states KS,MO [--dry-run]
+                                                 download the newest TIGER/Line counties, the states' 2020
+                                                 blocks and the newest EIA-861 zip, and import them; the
+                                                 appliance needs to reach www2.census.gov and www.eia.gov
   fieldvoice-admin datapack-import SLUG PACK.fvpack.zip [--dry-run]
                                                  verify a signed public data pack against the keys in
                                                  FV_DATAPACK_KEYS_FILE and import it (replaces its older
@@ -869,6 +878,46 @@ def main(argv: list[str] | None = None) -> int:
             print(f"refused: {e}", file=sys.stderr)
             return 1
         print(json.dumps(out, indent=2))
+    elif args[:1] in (["public-data-import"], ["public-data-fetch"]) and len(args) >= 2:
+        import json
+        import tempfile
+
+        from . import publicdata
+        from .dataimport import MappingError
+
+        opts, rest, i = {}, [], 1
+        while i < len(args):
+            if args[i] in ("--states", "--year") and i + 1 < len(args):
+                opts[args[i][2:]] = args[i + 1]
+                i += 2
+            else:
+                rest.append(args[i])
+                i += 1
+        dry = "--dry-run" in rest
+        rest = [a for a in rest if a != "--dry-run"]
+        states = opts["states"].upper().split(",") if "states" in opts else None
+        year = int(opts["year"]) if "year" in opts else None
+        try:
+            if args[0] == "public-data-import":
+                if len(rest) != 3 or rest[1] not in publicdata.KINDS:
+                    print(__doc__, file=sys.stderr)
+                    return 2
+                slug, kind, path = rest
+                print(json.dumps(import_data(slug, kind, path, publicdata.KINDS[kind][0],
+                                             {"states": states, "year": year}, dry), indent=2, default=str))
+            else:
+                if len(rest) != 1 or not states:
+                    print(__doc__, file=sys.stderr)
+                    return 2
+                with tempfile.TemporaryDirectory(prefix="fv-public-") as d:
+                    for kind, path in publicdata.fetch(states, Path(d)):
+                        print(f"{kind}: {path.name}", file=sys.stderr)
+                        out = import_data(rest[0], kind, str(path), publicdata.KINDS[kind][0],
+                                          {"states": states}, dry)
+                        print(json.dumps({"kind": kind, "file": path.name, **out}, indent=2, default=str))
+        except MappingError as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
     elif args[:1] == ["datapack-import"] and len(args) in (3, 4):
         import json
 
