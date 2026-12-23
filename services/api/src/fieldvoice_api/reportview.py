@@ -121,6 +121,9 @@ async def get_report(rid: Rid, request: Request, p: Principal = Depends(permit("
         pics = await (await conn.execute(
             f"SELECT {photos.COLS} FROM app.photo WHERE session_id = %s ORDER BY taken_at, id",
             (r["session_id"],))).fetchall()
+        checked = await (await conn.execute(
+            "SELECT photo_ids FROM app.session_verification WHERE session_id = %s AND submitted_at IS NOT NULL",
+            (r["session_id"],))).fetchone()
         chunks = await (await conn.execute(
             "SELECT seq, bytes, codec, offset_ms, dur_ms, encrypted FROM app.audio_chunk WHERE session_id = %s "
             "ORDER BY seq", (r["session_id"],))).fetchall()
@@ -151,7 +154,10 @@ async def get_report(rid: Rid, request: Request, p: Principal = Depends(permit("
             "stage": s["stage"], "outcome": s["outcome"],
             "completed_at": s["completed_at"].isoformat() if s["completed_at"] else None},
         "transcript": transcript,
-        "photos": [photos.view(x) for x in pics],
+        # T7.7: each photo's own signed fix; `kept` is the scouter's choice at the transcript check (T7.6),
+        # null when they didn't check it. A photo left out stays in the record, as evidence is never dropped.
+        "photos": [{**photos.view(x), "kept": None if checked is None else x["id"] in checked["photo_ids"]}
+                   for x in pics],
         "audio": [{"seq": c["seq"], "bytes": c["bytes"], "codec": c["codec"], "offset_ms": c["offset_ms"],
                    "dur_ms": c["dur_ms"], "encrypted": c["encrypted"]} for c in chunks],
         "trail": [{"t": t["t_utc"].isoformat(), "point": {"type": "Point", "coordinates": [t["lon"], t["lat"]]},

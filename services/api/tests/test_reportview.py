@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .conftest import Caller, flac
+from .conftest import Caller, flac, photo_put
 from .test_api import open_session, put_chunk
 from .test_reports import confirm, conforms, result
 
@@ -81,6 +81,32 @@ def test_the_detail_carries_the_transcript_trail_photos_audio_and_revisions(swor
     assert len(d["trail"]) == 1 and d["trail"][0]["point"]["coordinates"] == [-105.0, 40.0]
     assert [v["kind"] for v in d["revisions"]] == ["confirmation"]
     assert "flags" in d["verification"]
+
+
+def test_the_detail_lists_photos_from_the_recording_and_which_the_scouter_kept(sworker, boss, superuser):
+    """Rscribe T7.7: each photo with its own signed fix; `kept` follows the transcript check (T7.6)."""
+    sid, rep, device = report(sworker)
+    taken = [photo_put(sworker, device, session_id=sid, kind="during", where=w)
+             for w in ((-105.01, 40.01), (-105.02, 40.02))]
+    assert all(t.status_code == 201 for t in taken), [t.text for t in taken]
+    ids = [t.json()["id"] for t in taken]
+
+    def photos() -> list[dict]:
+        r = boss.client.get(f"/api/v1/reports/{rep['id']}", headers=boss.read)
+        assert r.status_code == 200, r.text
+        conforms(r.json(), "ReportDetail")
+        return r.json()["photos"]
+
+    before = {p["id"]: p for p in photos()}
+    assert {i: p["kept"] for i, p in before.items()} == {ids[0]: None, ids[1]: None}, "not checked yet"
+    assert before[ids[0]]["point"]["coordinates"] == [-105.01, 40.01] and before[ids[0]]["acc_m"] == 5
+    superuser.execute(
+        """INSERT INTO app.session_verification (org_id, session_id, user_id, mode, verified_text, photo_ids,
+                                                 submitted_at, submitted_by, request_sha256)
+           SELECT org_id, id, user_id, 'scouter', 'pole down', %s, now(), user_id, sha256('x')
+           FROM app.session WHERE id = %s""", ([ids[1]], sid))
+    assert {p["id"]: p["kept"] for p in photos()} == {ids[0]: False, ids[1]: True}, \
+        "a photo left out at the check is still listed"
 
 
 def test_only_oversight_plays_audio_and_each_playback_is_audited(sworker, boss, superuser):
