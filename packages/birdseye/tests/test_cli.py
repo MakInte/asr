@@ -168,9 +168,13 @@ def test_upgrade_snapshots_migrates_then_swaps(site):
              [(d.release_of(a), a[a.index("--env-file", a.index("--env-file") + 2) + 2:])
               for a in d.calls if a[0] == "compose"]]
     snap = order.index(("1.3.0", "exec", "backup"))
+    db_up = order.index(("1.4.0", "up", "--no-deps"))
+    ext = next(i for i, a in enumerate(d.calls) if a[0] == "compose" and "CREATE EXTENSION" in a[-1])
+    ext = [a for a in d.calls if a[0] == "compose"].index(d.calls[ext])
     mig = next(i for i, o in enumerate(order) if o[:2] == ("1.4.0", "run"))
-    up = next(i for i, o in enumerate(order) if o[:2] == ("1.4.0", "up"))
-    assert snap < mig < up, order
+    up = next(i for i, o in enumerate(order) if o[:2] == ("1.4.0", "up") and i != db_up)
+    assert snap < db_up < ext < mig < up, order
+    assert [r for r in d.compose_calls("up") if r[0] == "1.4.0"][0][1][-1] == "db"
     assert json.loads((layout.keys / "licence.jwks").read_text())["release"] == "1.4.0"
     last = json.loads(layout.history.read_text().splitlines()[-1])
     assert last["event"] == "upgrade" and last["ok"] and last["snapshot"] == "20261219T000000Z"
@@ -200,7 +204,8 @@ def test_a_failed_migration_leaves_the_old_release_running(site):
     with pytest.raises(OpError, match="still running unchanged"):
         lifecycle.upgrade(layout, d, make_bundle(site["dist"], "1.4.0", "1.3.0", site["key"]), say=lambda *_: None)
     assert layout.installed_version() == "1.3.0"
-    assert [r for r, _ in d.compose_calls("up")] == ["1.3.0"]           # never swapped
+    # never swapped; only db moved to the new image, which the old release runs on (a superset of the old one)
+    assert [(r, rest[-1]) for r, rest in d.compose_calls("up")] == [("1.3.0", "--remove-orphans"), ("1.4.0", "db")]
     assert json.loads((layout.keys / "licence.jwks").read_text())["release"] == "1.3.0"
 
 
@@ -211,7 +216,7 @@ def test_an_unhealthy_upgrade_rolls_back(site):
     with pytest.raises(OpError, match="rolled back"):
         lifecycle.upgrade(layout, d, make_bundle(site["dist"], "1.4.0", "1.3.0", site["key"]), say=lambda *_: None)
     assert layout.installed_version() == "1.3.0"
-    assert [r for r, _ in d.compose_calls("up")] == ["1.3.0", "1.4.0", "1.3.0"]
+    assert [r for r, rest in d.compose_calls("up") if rest[-1] != "db"] == ["1.3.0", "1.4.0", "1.3.0"]
     assert json.loads((layout.keys / "licence.jwks").read_text())["release"] == "1.3.0"
     events = [json.loads(x) for x in layout.history.read_text().splitlines()]
     assert [e["event"] for e in events] == ["install", "rollback", "upgrade"]

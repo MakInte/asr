@@ -26,6 +26,9 @@ from pathlib import Path
 
 PROJECT = "birdseye"
 DATA_DIRS = ("pg", "objects", "tls", "caddy", "models", "unwrap-keys", "basemap", "routing")
+# Extensions only the superuser can create, which a release's migrations need (sql/bootstrap.sql makes them on
+# a new install). vector: pgvector, for embeddings (Rscribe T7.25); the db image carries it from that release.
+EXTENSIONS_SQL = "CREATE EXTENSION IF NOT EXISTS vector"
 LEAKPROOF_SQL = "ALTER FUNCTION geography_overlaps(geography, geography) LEAKPROOF"
 LEAKPROOF_CHECK = ("SELECT proleakproof FROM pg_proc "
                    "WHERE oid = 'geography_overlaps(geography, geography)'::regprocedure")

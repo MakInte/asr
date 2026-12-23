@@ -6,7 +6,10 @@ upgrade BUNDLE.tar, in order, stopping at the first failure:
   3. `docker load` its images and check each image id against the signed manifest;
   4. snapshot Postgres: a base backup now (plan 6.3), so a point-in-time restore to just before the upgrade
      is there whatever happens next;
-  5. migrate with the new release's image while the old release keeps serving: the run is one transaction
+  5. move `db` to the new release's image (a restart only if it changed) and create the extensions only the
+     superuser can (host.EXTENSIONS_SQL: pgvector from the release that brought it). A rollback later puts the
+     old image back: the old release never reads a vector column, and the physical backups don't load one;
+  5b. migrate with the new release's image while the old release keeps serving: the run is one transaction
      under an advisory lock, and migrations only expand (N-1's code runs on N's schema), so a failed migrate
      changes nothing and the old release never notices a good one;
   6. swap: current → the new release, its keys into /etc/birdseye/keys, `compose up -d`;
@@ -26,7 +29,7 @@ import uuid
 from pathlib import Path
 
 from . import manifest, sig
-from .host import DATA_DIRS, LEAKPROOF_CHECK, LEAKPROOF_SQL, Compose, Docker, Layout, OpError
+from .host import DATA_DIRS, EXTENSIONS_SQL, LEAKPROOF_CHECK, LEAKPROOF_SQL, Compose, Docker, Layout, OpError
 
 # The api image's uid (deploy/api.Dockerfile) and the postgres image's: the owners of what each writes.
 API_UID, PG_UID = 10001, 999
@@ -207,6 +210,11 @@ def upgrade(layout: Layout, docker: Docker, bundle: Path, *, health_timeout: flo
     add_new_secrets(layout, say)
     old_c, new_c = Compose(docker, layout, old), Compose(docker, layout, v.root)
     snap = snapshot(old_c, say)
+    # The new release's db image (a no-op when it is the same) and the extensions its migrations need, which
+    # fv_migrate can't create. The database restarts if the image changed; the old release reconnects.
+    say("database: the release's image and extensions")
+    new_c("up", "-d", "--no-deps", "--wait", "db", timeout=900)
+    new_c.psql(EXTENSIONS_SQL)
     say(f"migrating the schema to {v.manifest['schema_head']} with {to}'s image; {installed} keeps serving")
     code, _ = new_c("run", "--rm", "--no-deps", "migrate", check=False, interactive=True, timeout=4 * 3600)
     if code:
