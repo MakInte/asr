@@ -1,0 +1,23 @@
+# Words the bundled voice must say that sherpa-onnx's lexicon-en-us.txt lacks (Rscribe T7.9). Same format:
+# word || space-separated phones (the misaki IPA set the base lexicon uses); built from the base entries of
+# their parts. BundledVoiceEvalTest fails on any spoken word missing from both files: add it here.
+or || ˈ ɔː ɹ
+rscribe || ˈ ɑː ɹ s k ɹ a ɪ b
+earbud || ˈ ɪ ɹ b ʌ d
+earbuds || ˈ ɪ ɹ b ʌ d z
+crossarm || k ɹˈ ɔ s ɑː ɹ m
+crossarms || k ɹˈ ɔ s ɑː ɹ m z
+streetlight || s t ɹˈ iː t l a ɪ t
+streetlights || s t ɹˈ iː t l a ɪ t s
+arcing || ˈ ɑː ɹ k ɪ ŋ
+substations || s ʌ b s tˈ e ɪ ʃ ə n z
+company's || kˈ ʌ m p ə n i z
+recloser || ɹ iː k lˈ o ʊ z ɚ
+reclosers || ɹ iː k lˈ o ʊ z ɚ z
+switchgear || s wˈ ɪ t ʃ ɡ ɪ ɹ
+pothead || pˈ ɑː t h ɛ d
+padmount || pˈ æ d m a ʊ n t
+pedmount || pˈ ɛ d m a ʊ n t
+geofence || d ʒˈ iː o ʊ f ɛ n s
+deenergized || d iː ˈ ɛ n ɚ d ʒˌ a ɪ z d
+culverts || kˈ ʌ l v ɜː t s
