@@ -243,14 +243,6 @@ data class DraftTranscriptEntity(
 /** A draft's text alone (the queue's preview line, T5.17). */
 data class DraftText(val sessionId: String, val text: String)
 
-@Entity(tableName = "push_token")
-data class PushTokenEntity(
-    @PrimaryKey val id: Int = 1,
-    val token: String,
-    val registeredUtcMs: Long?,
-    val serverAck: Boolean,
-)
-
 /**
  * One measurement waiting to be exported (T5.18): kept here so metrics taken offline, or before a process
  * death, still go out once the phone is online. [metric] is a `PhoneMetric` constant name and [attrsJson]

@@ -583,23 +583,6 @@ class SessionRepository(
     /** Sessions a result fetch can still change (T4.2): waiting for one, or with a report not yet done. */
     suspend fun fetchable(): List<SessionEntity> = sessions.inStatus(FETCHABLE.toList())
 
-    // ---- push token (T4.2, 08 §6.6) ------------------------------------------------------------------
-
-    suspend fun pushToken(): PushTokenEntity? = db.pushTokens().get()
-
-    /** FCM issued [token]: store it unacknowledged unless it is the one the server already has. True if it changed. */
-    suspend fun savePushToken(token: String): Boolean = db.withTransaction {
-        val stored = db.pushTokens().get()
-        if (stored?.token == token) {
-            false
-        } else {
-            db.pushTokens().upsert(PushTokenEntity(token = token, registeredUtcMs = null, serverAck = false))
-            true
-        }
-    }
-
-    suspend fun markPushTokenAcked(token: String): Boolean = db.pushTokens().markAcked(token, nowUtcMs()) == 1
-
     // ---- content columns (red team, hardened mode) ---------------------------------------------------
 
     /**

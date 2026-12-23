@@ -3,12 +3,21 @@ package fieldvoice.storage.db
 import android.content.Context
 import androidx.room.AutoMigration
 import androidx.room.Database
+import androidx.room.DeleteTable
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import java.io.File
+
+/**
+ * v14 drops `push_token` (Rscribe T8.9): the FCM token store. FCM was replaced by the appliance's event
+ * stream (plan 0.4), so nothing wrote or read it.
+ */
+@DeleteTable(tableName = "push_token")
+class DropPushToken : AutoMigrationSpec
 
 /**
  * The local index (08 §3). One SQLCipher-encrypted database, `fieldvoice.db` under `noBackupFilesDir`.
@@ -24,7 +33,7 @@ import java.io.File
     entities = [
         ShiftEntity::class, SessionEntity::class, AudioChunkEntity::class, SessionFileEntity::class,
         TrailPointEntity::class, ReportEntity::class, RevisionOutboxEntity::class, DraftTranscriptEntity::class,
-        PushTokenEntity::class, MetricPointEntity::class, FaultCacheEntity::class, PhotoEntity::class,
+        MetricPointEntity::class, FaultCacheEntity::class, PhotoEntity::class,
         CrewAlertCacheEntity::class, WorkOrderCacheEntity::class, BriefingCacheEntity::class,
         SubmissionOutboxEntity::class, DispatchMessageEntity::class,
     ],
@@ -41,6 +50,7 @@ import java.io.File
         AutoMigration(from = 10, to = 11), // briefing_cache (T6.35)
         AutoMigration(from = 11, to = 12), // submission_outbox (Rscribe T7.6)
         AutoMigration(from = 12, to = 13), // dispatch_message (Rscribe T7.17)
+        AutoMigration(from = 13, to = 14, spec = DropPushToken::class), // Rscribe T8.9
     ],
 )
 abstract class FieldVoiceDatabase : RoomDatabase() {
@@ -52,7 +62,6 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun revisions(): RevisionDao
     abstract fun shifts(): ShiftDao
     abstract fun drafts(): DraftTranscriptDao
-    abstract fun pushTokens(): PushTokenDao
     abstract fun metrics(): MetricPointDao
     abstract fun faults(): FaultCacheDao
     abstract fun photos(): PhotoDao
@@ -63,7 +72,7 @@ abstract class FieldVoiceDatabase : RoomDatabase() {
     abstract fun messages(): DispatchMessageDao
 
     companion object {
-        const val VERSION = 13
+        const val VERSION = 14
         const val NAME = "fieldvoice.db"
 
         /** Hand-written migrations, in order. Auto-migrations are declared on [Database]. */

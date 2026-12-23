@@ -466,19 +466,6 @@ interface DraftTranscriptDao {
 }
 
 @Dao
-interface PushTokenDao {
-    @Upsert
-    suspend fun upsert(t: PushTokenEntity)
-
-    @Query("SELECT * FROM push_token WHERE id = 1")
-    suspend fun get(): PushTokenEntity?
-
-    /** The server stored [token]; a newer token that arrived meanwhile stays unacknowledged. */
-    @Query("UPDATE push_token SET serverAck = 1, registeredUtcMs = :now WHERE id = 1 AND token = :token")
-    suspend fun markAcked(token: String, now: Long): Int
-}
-
-@Dao
 interface MetricPointDao {
     @Insert
     suspend fun insert(p: MetricPointEntity): Long

@@ -61,7 +61,7 @@ class OpenApiCoverageTest {
             // Capture upload (T0.7, T5.17, red team round 2) and the result fetch (T4.2).
             "putSession", "cancelSession", "getSession", "putChunk", "headChunk", "putEvents", "putPartialEvents",
             "putDraft", "discardSession", "finalizeSession", "getSessionResult",
-            // Device registration (T2.5, T5.3), the location trail, the FCM token (T4.2).
+            // Device registration (T2.5, T5.3), the location trail, the event stream (plan 0.4).
             "getAttestationChallenge", "registerDevice", "putTrailBatch", "streamDeviceEvents",
             // The effective settings, signed (plan 0.6): shift_trail_upload (SEC-29).
             "getConfig",

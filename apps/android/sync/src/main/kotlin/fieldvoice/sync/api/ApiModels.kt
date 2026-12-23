@@ -169,7 +169,6 @@ data class DeviceRegistration(
     /** Base64 SubjectPublicKeyInfo of the Keystore key. */
     val publicKeySpki: String,
     val attestationChain: List<String>? = null,
-    val fcmToken: String? = null,
 )
 
 @Serializable data class Device(

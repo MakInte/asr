@@ -418,17 +418,4 @@ open class SessionRepositoryTest {
         assertEquals(DONE, repo.get(s.id)!!.status)
         assertEquals(listOf(other.id), repo.fetchable().map { it.id })
     }
-
-    @Test fun `a push token is stored unacknowledged until the server has it`() = runBlocking {
-        assertNull(repo.pushToken())
-        assertTrue(repo.savePushToken("t1"))
-        assertFalse(repo.pushToken()!!.serverAck)
-        assertTrue(repo.markPushTokenAcked("t1"))
-        assertTrue(repo.pushToken()!!.serverAck)
-        assertFalse(repo.savePushToken("t1"), "the same token stays acknowledged")
-        assertTrue(repo.pushToken()!!.serverAck)
-        assertTrue(repo.savePushToken("t2"))
-        assertFalse(repo.markPushTokenAcked("t1"), "an ack for a replaced token is stale")
-        assertFalse(repo.pushToken()!!.serverAck)
-    }
 }
