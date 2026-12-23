@@ -66,6 +66,24 @@ class ReviewScreenTest {
         assertIs<Revision.PinMove>(revisions.single())
     }
 
+    @Test fun `the wider fields show the dispatcher's line, road, crew, equipment, the note and the photos named`() {
+        show(ReviewFixtures.view("hazard-wide"), "hazard-wide")
+        compose.onNodeWithTag(ReviewTags.HEADLINE).assertTextEquals("Tree on line at P-4410 on County Road 9, road blocked")
+        for (text in listOf("Road", "blocked", "Crew needed", "Equipment", "bucket truck, chipper", "Note for the crew")) {
+            compose.onNodeWithTag(ReviewTags.LIST).performScrollToNode(hasText(text))
+        }
+        scrollTo(ReviewTags.PHOTO_REFS)
+        compose.onNodeWithText("Photos you mentioned").assertExists()
+        compose.onNodeWithText("Photo 2").assertExists()
+        compose.onNodeWithText("the wire under the oak").assertExists()
+    }
+
+    @Test fun `a report without them shows no headline and no photos named`() {
+        show(ReviewFixtures.view("hazard-pin"))
+        compose.onNodeWithTag(ReviewTags.HEADLINE).assertDoesNotExist()
+        compose.onNodeWithTag(ReviewTags.PHOTO_REFS).assertDoesNotExist()
+    }
+
     @Test fun `without a basemap an unclear location says who can set it`() {
         show(ReviewFixtures.view("unresolved"), "unresolved", basemap = false)
         compose.onNodeWithTag(ReviewTags.ADJUST).assertDoesNotExist()

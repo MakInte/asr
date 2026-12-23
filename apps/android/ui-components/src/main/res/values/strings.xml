@@ -53,6 +53,9 @@
     <string name="review_acknowledged">Seen by your manager</string>
     <string name="review_answer">Answer</string>
     <string name="review_answer_source">Source: %1$s</string>
+    <!-- T7.27: the photos the scouter named while speaking ("the second photo"), counted in the order taken. -->
+    <string name="review_photos_named">Photos you mentioned</string>
+    <string name="review_photo_number">Photo %1$d</string>
     <string name="review_conflict">Updated by your manager. See the home screen.</string>
     <string name="review_urgent">Urgent</string>
     <string name="review_best_guess">Best guess · check it</string>

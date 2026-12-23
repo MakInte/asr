@@ -76,10 +76,12 @@ import fieldvoice.capture.sdk.review.ReviewView
 import fieldvoice.core.model.ReportId
 import fieldvoice.core.model.RevisionId
 import fieldvoice.core.model.review.GeoVerdict
+import fieldvoice.core.model.review.PhotoRef
 import fieldvoice.core.model.review.PlaybackState
 import fieldvoice.core.model.review.Revision
 import fieldvoice.core.model.review.Segment
 import fieldvoice.core.model.review.Severity
+import fieldvoice.core.model.review.details
 import fieldvoice.core.model.review.Token
 import fieldvoice.core.model.review.TranscriptTokens
 import fieldvoice.core.model.session.TrailPoint
@@ -149,6 +151,10 @@ object ReviewTags {
     const val LIST = "review_list"
     const val HOLD_HINT = "review_hold_hint"
     const val LOCATION = "review_location"
+    /** The dispatcher's one line, under the title (T7.27). */
+    const val HEADLINE = "review_headline"
+    /** The photos the scouter named (T7.27). */
+    const val PHOTO_REFS = "review_photo_refs"
 }
 
 /** 04 §2.1: 72 dp for the primary action, 56 dp for secondary ones (gloves). */
@@ -251,6 +257,8 @@ fun ReviewScreen(
                     }
                 }
             }
+            val photos = report.details.photoRefs
+            if (answer == null && photos.isNotEmpty()) item { PhotoRefsSection(photos) }
             if (answer == null) item {
                 LocationSection(geometry, canEdit, onAdjust = { adjusting = true }, onPick = { i ->
                     val c = geometry.candidates[i]
@@ -345,6 +353,10 @@ private fun Header(v: ReviewView, movedMeters: Double?, onClose: () -> Unit) {
                     color = cs.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
+                // The one line the dispatcher's feed shows (T7.27), when it says more than the title.
+                r.details.headline?.takeIf { it != r.title }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant, modifier = Modifier.testTag(ReviewTags.HEADLINE))
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     v.recordedUtcMs?.let {
                         Text(DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)), style = MonoSmall, color = cs.onSurfaceVariant)
@@ -385,6 +397,26 @@ private fun AnswerSection(text: String, source: String) {
             if (text.isNotEmpty()) Text(text, style = MaterialTheme.typography.bodyLarge, color = cs.onSurface)
             if (source.isNotEmpty()) {
                 Text(stringResource(R.string.review_answer_source, source), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/**
+ * The photos the scouter named while speaking ("the second photo shows the wire"), by their number in the
+ * order taken, and what the scouter said each shows (T7.27). The office sees them on the report page.
+ */
+@Composable
+private fun PhotoRefsSection(refs: List<PhotoRef>) {
+    val cs = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm), modifier = Modifier.testTag(ReviewTags.PHOTO_REFS)) {
+        SectionHeader(stringResource(R.string.review_photos_named), modifier = Modifier.semantics { heading() })
+        FieldCard {
+            refs.forEach { p ->
+                Column(Modifier.semantics(mergeDescendants = true) {}) {
+                    Text(stringResource(R.string.review_photo_number, p.photo), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                    if (p.about.isNotEmpty()) Text(p.about, style = MaterialTheme.typography.titleMedium, color = cs.onSurface)
+                }
             }
         }
     }
