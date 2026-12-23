@@ -139,6 +139,12 @@ EXPECTED = {
     ("get", "/fleet"): "getFleetHealth",
     ("get", "/roster"): "getRoster",            # Rscribe T7.13
     ("get", "/roster/stats"): "getRosterStats",
+    ("get", "/feed"): "listFeed",                # Rscribe T7.14
+    ("post", "/feed-filters"): "createFeedFilter",
+    ("get", "/feed-filters"): "listFeedFilters",
+    ("get", "/feed-filters/{filter_id}"): "getFeedFilter",
+    ("patch", "/feed-filters/{filter_id}"): "updateFeedFilter",
+    ("delete", "/feed-filters/{filter_id}"): "deleteFeedFilter",
     ("get", "/layers"): "listLayers",
     ("post", "/weather-layers"): "importWeatherLayer",
     ("get", "/weather-layers"): "listWeatherLayers",
@@ -359,8 +365,11 @@ def test_stream_events_only_ask_the_client_to_fetch():
     """Plan 0.4: the SSE frames are as closed as the push message. Any new field or value needs an R10 review."""
     ev = SPEC["components"]["schemas"]["StreamEvent"]
     assert ev["additionalProperties"] is False
-    assert set(ev["properties"]) == {"t", "type", "high", "reason"}, "stream content needs an R10 review"
-    assert set(ev["properties"]["t"]["enum"]) == {"sync", "ready", "reset", "end"}
+    # R10 review, Rscribe T7.14: `t: feed` with `item` goes only to the console's dashboard stream, and only
+    # when it asks (`feed=1`); a phone's device stream never carries it. The item is data to show, never a
+    # command, and the console holds no microphone. The device stream stays fetch-only (events.Stream).
+    assert set(ev["properties"]) == {"t", "type", "high", "reason", "item"}, "stream content needs an R10 review"
+    assert set(ev["properties"]["t"]["enum"]) == {"sync", "ready", "reset", "end", "feed"}
     for values in (ev["properties"]["t"]["enum"], ev["properties"]["type"]["enum"], ev["properties"]["reason"]["enum"]):
         for v in values:
             assert not words(v) & FORBIDDEN, v

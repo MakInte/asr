@@ -1139,8 +1139,15 @@ paths:
         dashboard reads the stream with `fetch` and parses the frames itself. Besides the device stream's
         types it carries `break_glass` (high when a request waits for a decision; Rscribe T7.35 B4). Signed
         with a web key, it ends (`reason: web_key_revoked`) once that key is revoked.
+
+        `feed=1` (Rscribe T7.14, `feed.read`): each feed item comes whole, `event: feed` with
+        `{"t": "feed", "item": FeedItem}`, in place of its fetch notice; items the caller may not see (as
+        `listFeed`) or that don't match the saved filter `filter_id` are left out. Without it, a feed item is a
+        `sync` of type `feed`: fetch `listFeed` with `after`.
       parameters:
         - $ref: '#/components/parameters/LastEventId'
+        - { name: feed, in: query, schema: { type: boolean, default: false } }
+        - { name: filter_id, in: query, schema: { type: string, pattern: '^ff_[0-9a-f]{32}$' }, description: A saved feed filter of the caller's (implies feed=1) }
       responses:
         '200':
           description: The stream
@@ -3554,6 +3561,157 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /feed:
+    get:
+      operationId: listFeed
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: The live feed, newest first, filtered
+      description: |
+        Rscribe T7.14. Console users (`feed.read`). One item per thing a dispatcher should see go by: a report
+        submitted, a transcript checked, a photo added, a fault filed or changed, a scouter's change of state
+        (at most one per scouter per 10 s), a weather layer imported, a break-glass request or decision. Newest
+        first, paged with `before` (`next.before`); with `after`, the items after that seq, oldest first
+        (`next.after`), for catching up after `head`.
+
+        What a caller sees: their territories' items (and any about themself; an item with no place is hidden
+        from a territory-restricted user); a guest only items about themself; break-glass items only admins and
+        auditors, others their own; `audio_session_id` only supervisors and admins (`feed.audio`). A saved
+        filter (`filter_id`) and the query's own fields both apply. `types` is a comma-separated list;
+        `severity` is the least severity shown (items without one are left out); `bbox` is
+        min_lon,min_lat,max_lon,max_lat (items with no place are left out); `q` matches the headline.
+      parameters:
+        - { name: filter_id, in: query, schema: { type: string, pattern: '^ff_[0-9a-f]{32}$' }, description: A saved filter of the caller's }
+        - { name: types, in: query, schema: { type: string, maxLength: 400 } }
+        - { name: severity, in: query, schema: { $ref: '#/components/schemas/FeedSeverity' } }
+        - { name: bbox, in: query, schema: { type: string, maxLength: 100 } }
+        - { name: user, in: query, schema: { type: string, format: uuid } }
+        - { name: q, in: query, schema: { type: string, minLength: 1, maxLength: 200 } }
+        - { name: after, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: before, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: A page of items
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedPage' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /feed-filters:
+    post:
+      operationId: createFeedFilter
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Save a feed filter of one's own
+      description: |
+        Rscribe T7.14. `feed.read`. Each user keeps up to 50, with distinct names (409 `filter_name_taken`,
+        409 `too_many_filters`). Nobody else sees them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedFilterBody' }
+      responses:
+        '201':
+          description: Saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedFilter' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listFeedFilters
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: The caller's saved feed filters
+      description: Rscribe T7.14. By name.
+      responses:
+        '200':
+          description: The filters
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedFilterList' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /feed-filters/{filter_id}:
+    parameters:
+      - { name: filter_id, in: path, required: true, schema: { type: string, pattern: '^ff_[0-9a-f]{32}$' } }
+    get:
+      operationId: getFeedFilter
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: One of the caller's saved feed filters
+      description: Rscribe T7.14. Another user's filter is 404.
+      responses:
+        '200':
+          description: The filter
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedFilter' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    patch:
+      operationId: updateFeedFilter
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Rename a saved feed filter or replace its rule
+      description: Rscribe T7.14. The rule given replaces the whole rule.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FeedFilterPatch' }
+      responses:
+        '200':
+          description: The filter
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FeedFilter' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '413': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    delete:
+      operationId: deleteFeedFilter
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Delete a saved feed filter
+      description: Rscribe T7.14. A stream using it keeps the rule it read when it opened.
+      responses:
+        '204':
+          description: Deleted
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /layers:
     get:
       operationId: listLayers
@@ -5956,17 +6114,21 @@ components:
       required: [t]
       additionalProperties: false
       properties:
-        t: { enum: [sync, ready, reset, end] }
+        t: { enum: [sync, ready, reset, end, feed] }
         type:
           enum: [session_result, report, hazard_flag, crew_alert, work_order, guide, break_glass,
-                 transcript_ready, transcript_verified, scouter_state]
+                 transcript_ready, transcript_verified, scouter_state, feed]
           description: |
             `break_glass` comes on the dashboard stream only (Rscribe T7.35 B4): fetch `listBreakGlass`.
             `transcript_ready` on the device stream only (T7.5): a transcript waits for its scouter's check
             (fetch `getSessionTranscript` for the sessions waiting). `transcript_verified` on the dashboard
             stream only: a scouter checked one. `scouter_state` on the dashboard stream only (T7.11): a
-            scouter's state changed (at most one per scouter per 10 s; fetch the roster).
+            scouter's state changed (at most one per scouter per 10 s; fetch the roster). `feed` on the
+            dashboard stream only (T7.14): a feed item was added (fetch `listFeed` with `after`).
         high: { const: true }
+        item:
+          $ref: '#/components/schemas/FeedItem'
+          description: "`t: feed` only, on a dashboard stream opened with `feed=1` (T7.14): the item itself"
         reason:
           enum: [token_expired, device_revoked, web_key_revoked]
           description: "`web_key_revoked`: the console browser's key was revoked (T7.35 B1); sign in again"
@@ -7296,6 +7458,121 @@ components:
                 properties:
                   user_id: { type: string, format: uuid }
                   display_name: { type: string }
+    FeedType:
+      enum: [report_submitted, transcript_verified, photo_added, fault_filed, fault_changed, scouter_state,
+             message_sent, message_acknowledged, link_suggested, weather_alert, break_glass]
+      description: "`message_sent`, `message_acknowledged` (T7.16) and `link_suggested` (T7.21) come with their tickets"
+    FeedSeverity:
+      enum: [info, low, medium, high, critical]
+    FeedItem:
+      type: object
+      description: |
+        Rscribe T7.14. One feed item. `seq` orders items (and is the stream's event id). `headline` is fixed
+        when the item is written: a report's `dispatcher_headline` when it has one, else a template with the
+        scouter's name. `geometry`: GeoJSON (a point, or a weather layer's bounding box), or null. `refs`: the
+        ids it refers to (`report_id`, `session_id`, `flag_id`, `photo_id`, `work_order_id`,
+        `weather_layer_id`, `storm_event_id`, `break_glass_id`); `links`: API paths for them. `audio_session_id`:
+        the session whose audio a supervisor or admin can play (`getSessionAudio`); null for everyone else.
+      additionalProperties: false
+      required: [seq, at, type, severity, headline, user_id, user_name, geometry, refs, links, audio_session_id, body]
+      properties:
+        seq: { type: integer, minimum: 1 }
+        at: { type: string, format: date-time }
+        type: { $ref: '#/components/schemas/FeedType' }
+        severity:
+          oneOf:
+            - { $ref: '#/components/schemas/FeedSeverity' }
+            - { type: 'null' }
+        headline: { type: string, minLength: 1, maxLength: 300 }
+        user_id: { type: [string, 'null'], format: uuid, description: Whom it is about (the scouter, or who acted) }
+        user_name: { type: [string, 'null'] }
+        geometry: { type: [object, 'null'] }
+        refs:
+          type: object
+          additionalProperties: { type: string }
+        links:
+          type: object
+          additionalProperties: false
+          properties:
+            report: { type: string }
+            flag: { type: string }
+            photo: { type: string }
+            work_order: { type: string }
+            weather_layer: { type: string }
+            break_glass: { type: string }
+        audio_session_id: { type: [string, 'null'] }
+        body: { type: object, description: The type's own detail (report type, fault status, state, ...) }
+    FeedPage:
+      type: object
+      additionalProperties: false
+      required: [items, next, head]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/FeedItem' }
+        next:
+          description: The query for the next page (`before`, or with `after` given, `after`); null at the end
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              additionalProperties: false
+              properties:
+                after: { type: integer }
+                before: { type: integer }
+        head: { type: integer, minimum: 0, description: "The org's event head: open the stream with Last-Event-ID = head" }
+    FeedFilterRule:
+      type: object
+      additionalProperties: false
+      description: Every field given must match. `bbox` is [min_lon, min_lat, max_lon, max_lat].
+      properties:
+        types:
+          type: array
+          minItems: 1
+          maxItems: 11
+          items: { $ref: '#/components/schemas/FeedType' }
+        min_severity: { $ref: '#/components/schemas/FeedSeverity' }
+        bbox:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: { type: number }
+        user_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { type: string, format: uuid }
+        q: { type: string, minLength: 1, maxLength: 200 }
+    FeedFilterBody:
+      type: object
+      additionalProperties: false
+      required: [name, rule]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        rule: { $ref: '#/components/schemas/FeedFilterRule' }
+    FeedFilterPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        rule: { $ref: '#/components/schemas/FeedFilterRule' }
+    FeedFilter:
+      type: object
+      additionalProperties: false
+      required: [id, name, rule, created_at, updated_at]
+      properties:
+        id: { type: string, pattern: '^ff_[0-9a-f]{32}$' }
+        name: { type: string }
+        rule: { $ref: '#/components/schemas/FeedFilterRule' }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    FeedFilterList:
+      type: object
+      additionalProperties: false
+      required: [filters]
+      properties:
+        filters:
+          type: array
+          items: { $ref: '#/components/schemas/FeedFilter' }
     WeatherLayerUpload:
       type: object
       additionalProperties: false
