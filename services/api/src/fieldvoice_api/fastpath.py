@@ -150,5 +150,8 @@ async def classify(conn, session: dict, report_id: str, hazard_type: str | None,
     from .links import suggest_duplicate   # T7.20: now that its type or place is known
 
     await suggest_duplicate(conn, session["org_id"], flag["id"])
+    from .linking import enqueue as find_links   # T7.22
+
+    await find_links(conn, session["org_id"], flag["id"])
     await emit_both(conn, session["org_id"], "hazard_flag")
     return {**flag, "hazard_type": new_type, "severity": new_sev}

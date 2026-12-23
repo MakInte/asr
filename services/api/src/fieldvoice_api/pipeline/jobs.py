@@ -351,6 +351,11 @@ async def reextract(org_id: str, session_id: str, actor: str, cause: str) -> Non
         await save(conn, p, row, kind="revision", raw=raw, key=f"rerun:{cause}"[:64], before=current,
                    digest=hashlib.sha256(f"rerun:{sid}:{cause}".encode()).digest(),
                    body=body, severity=severity, review_state=state)
+        fault = await (await conn.execute("SELECT id FROM app.hazard_flag WHERE report_id = %s", (row["id"],))).fetchone()
+        if fault is not None:
+            from ..linking import enqueue as find_links   # T7.22: its asset or circuit may have changed
+
+            await find_links(conn, org, fault["id"])
         await _run(conn, org, sid, "extract", f"{engine} (rerun)", started, None)
         await emit(conn, org, "device", "report", user_id=session["user_id"], device_id=session["device_id"])
         await emit(conn, org, "dashboard", "report")

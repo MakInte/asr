@@ -187,6 +187,9 @@ async def file_flag(conn, p: Principal, *, hazard_type: str, severity: str, lon:
         from .links import suggest_duplicate
 
         await suggest_duplicate(conn, p.org_id, row["id"])
+    from .linking import enqueue as find_links   # T7.22: duplicates and related faults, scored, after commit
+
+    await find_links(conn, p.org_id, row["id"])
     from .recommend import enqueue as suggest   # T7.19: who could take it (recommend imports this module)
 
     await suggest(conn, p.org_id, row["id"], severity)
