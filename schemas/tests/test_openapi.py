@@ -150,6 +150,9 @@ EXPECTED = {
     ("get", "/messages/{message_id}"): "getMessage",
     ("post", "/messages/{message_id}/receipts"): "postMessageReceipt",
     ("get", "/devices/{id}/messages"): "listDeviceMessages",
+    ("get", "/hazard-flags/{fid}/candidates"): "getFaultCandidates",   # Rscribe T7.19
+    ("post", "/reports/{rid}/notify-suggestions"): "suggestNotifications",
+    ("get", "/recommendations/{rec_id}"): "getRecommendation",
     ("get", "/layers"): "listLayers",
     ("post", "/weather-layers"): "importWeatherLayer",
     ("get", "/weather-layers"): "listWeatherLayers",

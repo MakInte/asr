@@ -3530,6 +3530,100 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /hazard-flags/{fid}/candidates:
+    parameters:
+      - $ref: '#/components/parameters/Fid'
+    get:
+      operationId: getFaultCandidates
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Who could take this fault, best first, with why
+      description: |
+        Rscribe T7.19. `recommend.read` (dispatchers, supervisors, admins). Scouters who are `available`,
+        finishing a report (`reporting`, `verifying`: +5) or `on_job` (+30), ranked by a score in minutes,
+        lower first: the drive (road ETA from the routing service, or a straight-line estimate,
+        `approximate`; no place counts as 60), +20 when the org has said which work functions are qualified
+        for the hazard type and theirs isn't, +10 per open work order on their crews, +15 when the shift
+        (`shift_length_h` from its start) ends before the drive plus an hour, +15 for a stale phone, and up
+        to +20 for a place that is only their last report's, by its age. `reasons` says each part in words.
+        Positions follow D1 as on the roster. Every answer is kept (`recommendation_id`): send a dispatch
+        message with it as `source_recommendation_id`. 409 `fault_closed` for a fault no longer open.
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 5 } }
+      responses:
+        '200':
+          description: The candidates
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaultCandidates' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /reports/{rid}/notify-suggestions:
+    parameters:
+      - { name: rid, in: path, required: true, schema: { type: string, pattern: '^rpt_[0-9a-f]{32}$' } }
+    post:
+      operationId: suggestNotifications
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Who should hear about this report, each with a draft note
+      description: |
+        Rscribe T7.19. `recommend.read`. Scouters on shift, other than the report's author, who are within
+        the org's `notify_radius_mi` of it (`notify_radius_wide_mi` for a wire down, a blocked road or
+        flooding), in a crew patrolling a zone it lies in, or heading to or working a work order with a fault
+        within that radius. Each gets a draft `text`: the template (what, how far and which way from them,
+        what to watch), or with `draft=auto` and a local model configured, the model's rewrite of it from the
+        same facts (`drafted_by: llm:...`); a model draft that adds a number the facts don't have keeps the
+        template. Nothing is sent: the dispatcher edits and sends through `sendMessage`, with `message`'s
+        refs and priority and `source_recommendation_id`. 409 `no_location` for a report with no place yet.
+      parameters:
+        - { name: draft, in: query, schema: { enum: [auto, template], default: auto } }
+      responses:
+        '200':
+          description: The recipients and drafts
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotifySuggestions' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /recommendations/{rec_id}:
+    parameters:
+      - { name: rec_id, in: path, required: true, schema: { type: string, pattern: '^rec_[0-9a-f]{32}$' } }
+    get:
+      operationId: getRecommendation
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: A kept recommendation, and the messages sent from it
+      description: |
+        Rscribe T7.19. `recommend.read`. `body` is the answer as it was given (a `FaultCandidates` or
+        `NotifySuggestions` without its id); `created_by` is null for one the server made itself when the
+        fault was filed (`dispatch_suggested` feed items link here).
+      responses:
+        '200':
+          description: The recommendation
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Recommendation' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /roster:
     get:
       operationId: getRoster
@@ -7488,6 +7582,101 @@ components:
                   app_version: { type: string }
                   devices: { type: integer, minimum: 1 }
         devices: { type: array, items: { $ref: '#/components/schemas/FleetDevice' } }
+    Candidate:
+      type: object
+      additionalProperties: false
+      required: [user_id, display_name, state, crews, work_functions, position, position_source, eta_s, distance_m,
+                 approximate, qualified, open_orders, shift_left_s, stale, score, score_parts, reasons]
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: [string, 'null'] }
+        state: { enum: [available, reporting, verifying, on_job] }
+        crews: { type: array, items: { type: object } }
+        work_functions: { type: array, items: { type: string } }
+        position:
+          oneOf:
+            - { type: 'null' }
+            - type: object
+              additionalProperties: false
+              required: [lat, lon]
+              properties: { lat: { type: number }, lon: { type: number } }
+        position_source: { enum: [live, last_report, none] }
+        eta_s: { type: [integer, 'null'], description: The drive in seconds; null with no place }
+        distance_m: { type: [integer, 'null'] }
+        approximate: { type: [boolean, 'null'], description: A straight-line estimate, not a road route }
+        qualified: { type: [boolean, 'null'], description: null when the org hasn't said who is qualified for the hazard }
+        open_orders: { type: integer, minimum: 0 }
+        shift_left_s: { type: [integer, 'null'] }
+        stale: { type: boolean }
+        score: { type: number, description: Minutes; lower is better }
+        score_parts:
+          type: object
+          additionalProperties: { type: number }
+          description: "Of `drive`, `state`, `skill`, `load`, `shift`, `stale`, `place_age`: those that apply"
+        reasons: { type: array, items: { type: string } }
+    FaultCandidates:
+      type: object
+      additionalProperties: false
+      required: [recommendation_id, created_at, kind, flag_id, hazard_type, severity, as_of, routing, considered, candidates]
+      properties:
+        recommendation_id: { type: string, pattern: '^rec_[0-9a-f]{32}$' }
+        created_at: { type: string, format: date-time }
+        kind: { const: candidates }
+        flag_id: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+        hazard_type: { type: string }
+        severity: { type: string }
+        as_of: { type: string, format: date-time }
+        routing: { enum: [osrm, estimate], description: "`estimate`: no drive came from the road graph" }
+        considered: { type: integer, minimum: 0, description: Scouters in a state that can take it }
+        candidates: { type: array, maxItems: 50, items: { $ref: '#/components/schemas/Candidate' } }
+    NotifyRecipient:
+      type: object
+      additionalProperties: false
+      required: [user_id, display_name, state, position, position_source, distance_m, reasons, text, drafted_by]
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: [string, 'null'] }
+        state: { type: string }
+        position: { type: [object, 'null'] }
+        position_source: { enum: [live, last_report, none] }
+        distance_m: { type: [integer, 'null'], description: Straight line from them to the report }
+        reasons: { type: array, minItems: 1, items: { type: string } }
+        text: { type: string, minLength: 1, maxLength: 300 }
+        drafted_by: { type: string, description: "`template`, or `llm:<model>`" }
+    NotifySuggestions:
+      type: object
+      additionalProperties: false
+      required: [recommendation_id, created_at, kind, report_id, flag_id, hazard, as_of, radius_m, recipients, message]
+      properties:
+        recommendation_id: { type: string, pattern: '^rec_[0-9a-f]{32}$' }
+        created_at: { type: string, format: date-time }
+        kind: { const: notify }
+        report_id: { type: string }
+        flag_id: { type: [string, 'null'] }
+        hazard: { type: [string, 'null'] }
+        as_of: { type: string, format: date-time }
+        radius_m: { type: integer }
+        recipients: { type: array, items: { $ref: '#/components/schemas/NotifyRecipient' } }
+        message:
+          type: object
+          additionalProperties: false
+          required: [priority, refs]
+          description: What to send the drafts with (`sendMessage`)
+          properties:
+            priority: { enum: [normal, urgent] }
+            refs: { type: object, additionalProperties: { type: string } }
+    Recommendation:
+      type: object
+      additionalProperties: false
+      required: [recommendation_id, kind, subject_id, created_at, created_by, body, message_ids]
+      properties:
+        recommendation_id: { type: string, pattern: '^rec_[0-9a-f]{32}$' }
+        kind: { enum: [candidates, notify] }
+        subject_id: { type: string, description: The fault or report }
+        created_at: { type: string, format: date-time }
+        created_by: { type: [string, 'null'], format: uuid }
+        body: { type: object }
+        message_ids: { type: array, items: { type: string } }
     Roster:
       type: object
       additionalProperties: false
