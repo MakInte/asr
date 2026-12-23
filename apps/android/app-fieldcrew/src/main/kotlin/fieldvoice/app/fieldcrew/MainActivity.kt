@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
+import kotlinx.coroutines.flow.flowOf
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.SupportAgent
@@ -175,9 +177,12 @@ class MainActivity : ComponentActivity() {
                 Route.Guides -> GuidesRoute(go, modifier)
                 // T6.35: the pre-job briefing is org work data too: outside the read gate.
                 Route.Briefing -> BriefingRoute(go, modifier)
+                // T7.17: dispatch messages are org work data too: outside the read gate.
+                Route.Messages -> MessagesRoute(go, modifier)
                 Route.Home -> Home(
                     modifier, onReports = { go(Route.Queue) }, onCheck = { go(Route.Check(it)) }, onSupport = { go(Route.Support) },
                     onFaults = { go(Route.Faults) }, onGuides = { go(Route.Guides) }, onBriefing = { go(Route.Briefing) },
+                    onMessages = { go(Route.Messages) },
                 )
             }
         } else {
@@ -267,6 +272,18 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Dispatch messages (Rscribe T7.17), with [n] not yet acknowledged. */
+    @Composable
+    private fun MessagesCard(n: Int, onClick: () -> Unit) {
+        NavCard(
+            title = stringResource(R.string.messages_title),
+            subtitle = if (n > 0) pluralStringResource(R.plurals.home_messages_unread, n, n) else stringResource(R.string.home_messages_sub),
+            icon = Icons.Outlined.Forum,
+            badge = n,
+            onClick = onClick,
+        )
+    }
+
     /** Transcripts waiting for the scouter's check (Rscribe T7.6). */
     @Composable
     private fun ChecksCard(n: Int, driving: Boolean, onClick: () -> Unit) {
@@ -298,7 +315,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Home(modifier: Modifier, onReports: () -> Unit, onCheck: (String) -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit, onBriefing: () -> Unit) {
+    private fun Home(modifier: Modifier, onReports: () -> Unit, onCheck: (String) -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit, onBriefing: () -> Unit, onMessages: () -> Unit) {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
@@ -307,6 +324,7 @@ class MainActivity : ComponentActivity() {
         val queue by remember { CaptureSdk.reviewQueue() }.collectAsState(QueueSnapshot(emptyList(), null))
         val checks by remember { CaptureSdk.checks() }.collectAsState(emptyList())
         val driving by CaptureSdk.driving.collectAsState()
+        val unreadMessages by remember { CaptureSdk.messages?.unread() ?: flowOf(0) }.collectAsState(0)
         // T7.9: which voice says the phone's lines. Checked until one is found (a voice installed while the app
         // was away shows on return); NONE warns in the settings.
         val voice by CaptureSdk.speechVoice.collectAsState()
@@ -496,6 +514,7 @@ class MainActivity : ComponentActivity() {
                 // T7.6: the soonest due first; a count only, so it can show outside the read gate.
                 checks.firstOrNull()?.let { first -> ChecksCard(checks.size, driving) { onCheck(first.sessionId) } }
                 ReportsCard(queue.needsReview.size, onReports)
+                MessagesCard(unreadMessages, onMessages) // T7.17: a count only, outside the read gate
                 NavCard(
                     title = stringResource(R.string.briefing_title),
                     subtitle = stringResource(R.string.home_briefing_sub),
