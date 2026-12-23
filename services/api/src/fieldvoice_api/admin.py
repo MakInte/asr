@@ -25,6 +25,9 @@
   fieldvoice-admin integrity SLUG                per device, as JSON: seal seqs never received (gaps),
                                                  discarded seqs, broken hash links, clock flags
   fieldvoice-admin work-function SLUG CODE NAME…  add or rename a work function (plan 0.5)
+  fieldvoice-admin work-function-hazards SLUG CODE HAZARDS
+                                                 the fault hazard types CODE is qualified for, comma-separated
+                                                 (`*` any, `-` none said); recommendations rank by it (T7.19)
   fieldvoice-admin territory SLUG NAME GEOJSON   add or replace a territory from a GeoJSON file (Polygon,
                                                  MultiPolygon, Feature or FeatureCollection); prints its id
   fieldvoice-admin access SLUG KC_SUB FUNCTIONS TERRITORIES [EXPIRES]
@@ -85,6 +88,7 @@
 from __future__ import annotations
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -361,6 +365,22 @@ def add_work_function(slug: str, code: str, name: str, url: str | None = None) -
         conn.execute("""INSERT INTO app.work_function (org_id, code, name) VALUES (%s, %s, %s)
                         ON CONFLICT (org_id, code) DO UPDATE SET name = EXCLUDED.name""", (org, code, name))
         audit.record_sync(conn, org, operator(), "access.work_function_set", code, {"name": name})
+
+
+def set_work_function_hazards(slug: str, code: str, hazards: list[str], url: str | None = None) -> None:
+    """Which fault hazard types a work function is qualified for (Rscribe T7.19); `*` is any."""
+    bad = [h for h in hazards if h != "*" and not re.fullmatch(r"[a-z][a-z0-9_]{0,47}", h)]
+    if bad:
+        raise SystemExit(f"not a hazard type code: {', '.join(bad)}")
+    with psycopg.connect(_url(url)) as conn, conn.transaction():
+        conn.execute("SET LOCAL ROLE fv_owner")
+        org = _org(conn, slug)
+        done = conn.execute("UPDATE app.work_function SET hazard_types = %s WHERE org_id = %s AND code = %s",
+                            (sorted(set(hazards)), org, code)).rowcount
+        if not done:
+            raise SystemExit(f"no work function {code!r}; add it with `work-function` first")
+        audit.record_sync(conn, org, operator(), "access.work_function_hazards_set", code,
+                          {"hazard_types": sorted(set(hazards))})
 
 
 def _multipolygon(geojson: dict) -> str:
@@ -747,6 +767,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"created {', '.join(made)}" if made else "buckets ready")
     elif args[:1] == ["work-function"] and len(args) >= 4:
         add_work_function(args[1], args[2], " ".join(args[3:]))
+    elif args[:1] == ["work-function-hazards"] and len(args) == 4:
+        set_work_function_hazards(args[1], args[2], [] if args[3] == "-" else [h for h in args[3].split(",") if h])
     elif args[:1] == ["territory"] and len(args) == 4:
         import json
 
