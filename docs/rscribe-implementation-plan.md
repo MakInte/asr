@@ -728,6 +728,12 @@ Tile layer `reports`: submitted reports with verification state, severity and gr
 
 ### T7.34 GPX export — S
 Add `gpx` to `geoformats.py` and `exports.py` for trails and reports (the T6.27 leftover).
+- **Done 2026-12-23** (commits 43559de, 7e2a46a, 8c4acda, 7dc7531, f796b11, 95e127d, 27d2f6d) with `test_gpx` (5 tests) and GPX golden files in `test_exports`. Every file shape it writes was checked once by hand against topografix's GPX 1.1 XSD (no validator ships with the api, so the tests check structure). Where the build differs from the text above:
+  - **GPX for every export layer.** A point is a waypoint, a line a track, a polygon a track of its closed rings (`<type>polygon</type>`), since GPX has no polygons. Values are in each `desc` (a GPS shows them) and again as `rs:field` extensions (namespace `https://rscribe.invalid/gpx/1`, a name only). Rows with no geometry are left out of GPX.
+  - **A new `reports` export layer** (and OGC collection): the report pins, withdrawn ones left out, field workers their own (RLS), the author's name with `user.read`.
+  - **`GET /exports/trails`** for device trails. Trails show where people were, so: a new action `trail.export` for oversight roles only; a `from`/`to` window of at most 7 days, required; refused (403) to a user limited to some territories, since trails aren't kept by territory. GPX gives one track per device, a new segment after 5 minutes without a fix or a phone restart; the other formats one point per fix. Audited. What a trail holds still depends on `shift_trail_upload` (SEC-29).
+  - **`GET /reports/{rid}/gpx`**: one report for a GPS, with its pin, its photos with fixes as waypoints, and `getReport`'s trail window as a track. Whoever may read the report may have it; audited as `report.gpx`.
+  - **Found on the way:** the repo-wide `*.csv`/`*.kml`/`*.gpx` ignore rules had kept test_exports' CSV and KML golden files out of git, so the test failed on a fresh checkout; the fixtures folder is now excepted. test_api's read-slot list lacked T7.32's and T7.33's operations, and a weather-pull assertion read another org's zone in a full run; both fixed.
 
 ---
 
