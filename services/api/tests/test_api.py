@@ -454,6 +454,7 @@ READ_ONLY_OPERATIONS = {op: (m, p) for op, (m, p, scopes) in AUTHENTICATED.items
 READ_BODIES = {
     "registerDevice": lambda: registration(),
     "putPushToken": lambda: {"fcm_token": "t"},
+    "putScouterState": lambda: {"state": "available", "at": "2026-12-23T12:00:00Z"},
     "confirmReport": lambda: {"action": "confirm", "channel": "voice"},
     "reviseReport": lambda: {"ops": []},
     "postSupportTicket": lambda: json.loads((SCHEMAS / "examples" / "support-ticket.json").read_text()),
@@ -569,7 +570,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "closeStormEvent", "createCrew", "listCrews", "getMyCrew", "getCrew",
                                          "putCrewMember", "deleteCrewMember", "createWorkOrder", "listWorkOrders",
                                          "getWorkOrder", "updateWorkOrder", "listPhotos", "listSessionPhotos", "getPhoto",
-                                         "getPhotoContent", "createSignOff", "listSignOffs", "getSignOff",
+                                         "getPhotoContent", "putScouterState", "createSignOff", "listSignOffs", "getSignOff",
                                          "createGuide", "listGuides", "getGuideManifest", "updateGuide",
                                          "putGuideFile", "getGuideContent", "createEnrolmentCode",
                                          "listEnrolmentCodes", "revokeEnrolmentCode", "listGuests", "endGuest",
