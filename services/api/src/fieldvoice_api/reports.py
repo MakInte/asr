@@ -158,6 +158,10 @@ async def save(conn, p: Principal, row, *, kind: str, raw: Any, digest: bytes, k
 
     if embed.report_text(before) != embed.report_text(new["body"]):   # T7.25: a new title or summary
         await embed.enqueue(conn, row["org_id"], "report", row["id"])
+    from . import protocols
+
+    if protocols.report_query(before) != protocols.report_query(new["body"]):   # T7.26: what it asks the guides
+        await protocols.enqueue_refs(conn, row["org_id"], row["id"])
     return new, rev["id"]
 
 

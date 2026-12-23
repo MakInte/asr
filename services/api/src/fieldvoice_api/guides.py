@@ -7,6 +7,8 @@
   its SHA-256 and size, and an `etag` over the whole list. With `If-None-Match` equal to it, 304. A
   version bump, a new or retired guide, or a change of work functions changes the etag.
 * Retiring a guide (`PATCH`, `retired: true`) drops it from manifests; its files stay.
+* Each version's text is indexed for protocol retrieval (`fv:index_guide`, protocols.py, T7.26); its index
+  state is in the version's `index` (null until the job has run).
 * A new file or a change tells every phone and dashboard of the org with a `guide` event (no ids), so
   phones re-sync the manifest while they have signal.
 """
@@ -20,7 +22,7 @@ from fastapi import APIRouter, Depends, Path, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from . import audit, sealed
+from . import audit, protocols, sealed
 from .events import emit_both
 from .access import allows, permit
 from .db import Principal
@@ -56,11 +58,14 @@ GUIDE_COLS = "id, title, work_functions, current_version, retired_at, created_at
 
 async def _versions(conn, gid: str) -> list[dict]:
     rows = await (await conn.execute(
-        "SELECT version, sha256, size, content_type, created_by, created_at FROM app.guide_version "
-        "WHERE guide_id = %s ORDER BY version", (gid,))).fetchall()
+        "SELECT version, sha256, size, content_type, created_by, created_at, indexed_at, index_chunks, index_note "
+        "FROM app.guide_version WHERE guide_id = %s ORDER BY version", (gid,))).fetchall()
     return [{"version": r["version"], "sha256": bytes(r["sha256"]).hex(), "size": r["size"],
              "content_type": r["content_type"], "created_by": str(r["created_by"]) if r["created_by"] else None,
-             "created_at": r["created_at"].isoformat()} for r in rows]
+             "created_at": r["created_at"].isoformat(),
+             "index": None if r["indexed_at"] is None else {
+                 "at": r["indexed_at"].isoformat(), "chunks": r["index_chunks"], "note": r["index_note"]}}
+            for r in rows]
 
 
 async def guide_view(conn, g: dict) -> dict:
@@ -128,6 +133,7 @@ async def put_guide_file(gid: GuideId, request: Request, p: Principal = Depends(
                                       (version, gid))).fetchone()
         await audit.record(conn, p.org_id, str(p.user_id), "guide.version_added", gid,
                            {"version": version, "size": len(data)}, request.state.request_id)
+        await protocols.enqueue_index(conn, p.org_id, gid, version)   # T7.26: its text, for retrieval
         out = await guide_view(conn, g)
         await emit_both(conn, p.org_id, "guide")
     return JSONResponse(out, status_code=201)

@@ -92,8 +92,11 @@ async def create_result(conn, session: dict[str, Any], source: str, bundle: dict
     await feed.report_submitted(conn, session["org_id"], ids)   # T7.14
     from . import embed
 
+    from . import protocols
+
     for rid in ids:                                             # T7.25: its vector, once this commits
         await embed.enqueue(conn, session["org_id"], "report", rid)
+        await protocols.enqueue_refs(conn, session["org_id"], rid)   # T7.26: the procedures that apply
     return ids
 
 
