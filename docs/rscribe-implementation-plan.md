@@ -1,0 +1,565 @@
+# Rscribe implementation plan (M7–M8)
+
+2026-12-22, written against `android-app` at `517e43f`. This plan covers every feature still to build in the phone app and the server:
+
+- The Rscribe spec from 2026-12-22. The gap analysis is in `~/Projects/asr/reports/Rscribe gap and reconciliation.md`, cited below as **GAP §n**.
+- Every open item found in docs 13, 14 and 15, the server plans (SP, OP) and `frontend-ui-requirements.md` (FUR).
+
+Work already done is not re-planned; the list is in Appendix A. Nothing here has been built or measured yet.
+
+## 0. Ground rules
+
+- **Numbering.** New tickets are **M7 / T7.n** for the Rscribe spec and **M8 / T8.n** for the rest of pilot readiness. Commit subjects follow `area: text (T7.n)`. Each ticket gets several small logical commits, never squashed. Alembic continues at **0037**, Room at **v12**. OP's own decision ids are written **OP-D1…** to avoid clashing with doc 15's D1–D14.
+- **Rules every ticket must keep.**
+  - *On-prem only.* An outside service is allowed only if it is free and needs no credentials, and the feature keeps working when that service is down: cache the last copy, and allow a file import. Every new outbound host goes into the `tools/check-egress.py` baseline with a reason.
+  - *AI runs on the user's Mac.* The target is an M5 Pro with 48 GB, and the same software runs on Linux with NVIDIA. Weights must be ungated.
+  - *Human in the loop.* Recommendations, duplicate suggestions and drafted messages are shown to a dispatcher and never acted on automatically.
+- **Every new API router** is added to:
+  - test_contract's module list, test_openapi EXPECTED, and test_api's READ_ONLY / READ_BODIES / ADMIN_ONLY / concrete();
+  - test_rls's `seeded` fixture, with rows for every new tenant table;
+  - the PHONE op set, if the phone calls it.
+
+  Contract text avoids the forbidden words. Query validation errors are 400. Times come from the DB's `now()`.
+- **Sizes.** S ≤ 1 day, M 2–4 days, L 1–2 weeks, each for one developer with an agent.
+
+### Decisions this plan assumes (change them and the marked tickets change)
+
+| Id | Assumption used here | Tickets affected |
+|---|---|---|
+| D1 live positions | Built behind the org setting `live_positions` (default **off**). With it off, scouter "position" means the location of their last report. Turning it on waits for legal review. | T7.11, T7.12, T7.15, T7.19 |
+| D2 verify first | Every report waits for the scouter to verify its transcript, **except** urgent/hazard sessions, which extract at once and are verified afterwards. After `verify_timeout_min` (default 60 min), the server extracts from the raw transcript and marks the report `unverified`. | T7.5, T7.6 |
+| D3 TTS | On the phone, with an offline voice | T7.9, T7.17 |
+| D4 outside data | Decided: free, no credentials, must work when the service is down | T7.31–T7.33 |
+| D5 FUR §8 | Reversed for ask-the-worker (now dispatch messages), auto-dedup suggestions, live positions (behind D1), cloud geometry and the timeline | T7.36 |
+
+---
+
+## 1. Critical path and lanes
+
+```
+Wave 0  T7.1 rename ─┐  T7.2 extract eval ─► T7.3 llama.cpp ─► T7.4 model bake-off
+Wave 1  T7.5 pipeline split ─► T7.6 phone verify ; T7.7 session photos ; T7.8 busy gate ; T7.9 offline TTS
+Wave 2  T7.11 scouter state ─► T7.12 phone heartbeat ─► T7.13 roster ; T7.14 live feed ; T7.15 scouter layer
+Wave 3  T7.16 messages ─► T7.17 phone inbox ; T7.18 routing ─► T7.19 recommendations
+Wave 4  T7.20 dedup bypass fix ─► T7.21 links/groups ─► T7.22 link suggestions ; T7.23 hotspots ; T7.24 timeline
+Wave 5  T7.25 embeddings+pgvector ─► T7.26 protocol RAG ; T7.27 wider schema ; T7.28 photo captions ; T7.29 clouds
+Wave 6  T7.30 reports layer ; T7.31 imagery ; T7.32 weather pull ; T7.33 public customer data ; T7.34 GPX
+Wave 7  T7.35 console enablers (B1–B4) ; T7.36 FUR rewrite   ← start B1–B3 early: the user's frontend waits on them
+M8      pilot readiness (§9), in parallel wherever it isn't blocked
+```
+
+Server lane: T7.3, T7.5, T7.11, T7.13, T7.14, T7.16, T7.18–T7.35.
+Phone lane: T7.1 (strings), T7.6–T7.10, T7.12, T7.17 and the M8 phone tickets.
+
+The two lanes meet only at API contracts. Land the contract commit first in every ticket that has one.
+
+Recommended start: **T7.35 B1–B3** (so the frontend can begin) → **T7.2 → T7.5/T7.6** (the core spec mismatch) → Wave 2.
+
+---
+
+## 2. Wave 0: foundations
+
+### T7.1 Rename to Rscribe (user-visible only), plus the glossary — S
+- Phone: app label "Field Crew" becomes "Rscribe" (`app-fieldcrew/src/main/res/values/strings.xml:2`), along with notification channel names, the widget, the tile, the About screen and the "Birdseye" strings in `auth_strings.xml`.
+- Server and appliance: product name in OpenAPI `info.title`, email and anchor text, the PDF storm summary header, and Grafana dashboard titles. The `birdseye` CLI keeps its command name and gets an `rscribe` alias that prints "Rscribe".
+- **Don't** rename Kotlin packages (`fieldvoice.*`), the Python package, DB schemas, the JWS `typ` values or Keycloak client ids. Renaming them breaks migrations, signatures and enrolled devices.
+- `GLOSSARY.md`:
+  - add **Scouter**: a `field_worker` whose work function is `patrol`, as opposed to repair crews;
+  - add **Verification**: the scouter's check of the transcript before extraction;
+  - add **Dispatch message**, **Link** (duplicate | related) and **Group**.
+- The wake phrase moves in T7.10, not here.
+
+### T7.2 Extraction eval set and CI gate — M
+- New `evals/extract/`:
+  - `cases/*.json`: transcript text, the org vocabulary, the expected fields, and expected `protocol_refs` where relevant.
+  - 60–100 cases: 20 written from realistic scouter speech (pole numbers, "two spans east of", numbers as words, self-corrections), plus variants with injected STT errors. **Ask the user for real transcripts**; they beat synthetic ones.
+  - Duplicate pairs and related pairs for T7.22.
+- `tools/extract-gate.py`, mirroring `tools/wer-gate.py`, reports:
+  - per-field exact/normalised accuracy;
+  - a hard 0-tolerance check that severity is never below the rule floor;
+  - JSON validity rate;
+  - p50/p95 latency.
+
+  It compares against `evals/extract/baseline.json`.
+- It runs against any OpenAI-compatible URL (`FV_LLM_URL`, `FV_LLM_MODEL`), so the same gate scores vLLM, llama.cpp and Ollama.
+- Done when: the baseline is recorded for today's Qwen3-8B + rules, and CI runs the rules-only part without a model.
+
+### T7.3 Model runtime: llama.cpp on Mac and Linux — M
+- Why: vLLM needs NVIDIA. llama-server supports `response_format: {type: json_schema, json_schema: {schema}}` and enforces it with a GBNF grammar ([llama.cpp grammars README](https://raw.githubusercontent.com/ggml-org/llama.cpp/HEAD/grammars/README.md)).
+- **Schema subset.** llama.cpp **silently drops** unsupported schema features. The known gaps:
+  - `properties` mixed with `anyOf`/`oneOf`;
+  - `prefixItems`;
+  - non-integer min/max;
+  - nested `$ref`;
+  - `format`;
+  - `patternProperties`;
+  - unanchored patterns;
+  - `uniqueItems`, `contains`, `not`, `if/then/else`.
+
+  Work:
+  1. Rewrite `extract.py` `fields_schema()` to flat objects, enums, integer bounds and anchored patterns.
+  2. Add `tests/test_schema_subset.py`, which walks every schema sent to a model and fails on any of those keywords.
+  3. Keep full server-side validation of the model's answer. `verify.py` already checks fields; add a JSON-Schema validation of the whole object first.
+- **Linux.** The Compose `ai` profile swaps `vllm/vllm-openai` for the llama.cpp CUDA server image, pinned by digest. It reads GGUF files from `FV_MODELS_DIR`, on the same `internal: true` network. dcgm stays.
+- **Mac.** Docker on macOS can't use the GPU, so:
+  - `birdseye ai install` writes a launchd plist that runs Homebrew `llama-server` natively;
+  - it binds 127.0.0.1 plus the Compose bridge address only, and Caddy does not expose it;
+  - `birdseye preflight` checks that it answers and that the model hash matches the manifest.
+- Embeddings (T7.25) use a second llama-server with `--embedding`; the vision model (T7.28) uses `--mmproj`.
+- `LlmExtractor` (`extract.py:313`) is unchanged apart from the URL and model name.
+- Done when:
+  - `evals/extract` passes on Qwen3-8B Q4 GGUF via llama.cpp on the Mac at no worse than the vLLM baseline;
+  - the egress lab (T8.14) still passes with the new image.
+
+### T7.4 Model bake-off on the Mac — M
+- **LLM**, through T7.2 on the Mac, scoring accuracy, latency and memory:
+  - Qwen3-8B;
+  - Qwen3-30B-A3B (MoE);
+  - Qwen3-32B (dense);
+  - **Qwen3-VL-30B-A3B-Instruct** (Apache-2.0, ungated, Q4_K_M 18.6 GB + mmproj ~1 GB; [card](https://huggingface.co/Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF)).
+
+  If the VL model's text extraction is as good as the best text-only model, **use one model for both extraction and photo captions** (T7.28). That saves ~18 GB.
+- **STT**, through `evals/stt` on synthetic audio plus any real field recordings:
+  - the current engine;
+  - **Parakeet TDT 0.6B v3** (CC-BY-4.0, ungated, Open ASR average 6.34% WER, 11.66% at 0 dB MUSAN noise; [card](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3));
+  - Whisper large-v3-turbo on whisper.cpp with Metal.
+
+  None of these has been measured on Apple Silicon yet; this ticket produces the first numbers.
+- **Memory budget** (48 GB, keeping ~12 GB for Postgres, Keycloak, SeaweedFS and the OS):
+  - LLM/VL ≤ 20 GB;
+  - embeddings ≤ 2 GB;
+  - STT ≤ 2 GB;
+  - reranker optional ≤ 2 GB.
+
+  Record measured resident memory, not file size.
+- Output: `evals/models/README.md` with the table and the choice. Update `evals/stt/baseline.json`, `evals/extract/baseline.json` and the release bundle's model manifest. Attribution for CC-BY models goes in the licence notice.
+
+---
+
+## 3. Wave 1: field workflow to spec (GAP §1)
+
+### T7.5 Server: split transcription from extraction; verification and submit — L
+Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`).
+
+- **Migration 0037.**
+  - New session `state` value `awaiting_verify`. This is an expand-only change, so it needs a check-constraint update.
+  - Table `app.session_verification`: org_id, session_id (PK), raw_transcript_id, verified_text, word_edits jsonb, photo_ids uuid[], submitted_at, submitted_by, mode (`scouter`|`timeout`|`urgent_after`), with RLS.
+  - Org setting `verify_timeout_min` (default 60) and `verify_required` (default true) in the layered config.
+- **Flow.**
+  1. `transcribe` writes `session_transcript`.
+     - Urgent sessions (the fast path) or `verify_required=false`: queue `fv:extract` as today, and mark the session for after-the-fact verification.
+     - Otherwise: set `state='awaiting_verify'` and emit the device event `transcript_ready` (high).
+  2. `GET /sessions/{sid}/transcript` returns the segments with word timings and confidence, so the phone can highlight low-confidence words.
+  3. `POST /sessions/{sid}/submit {verified_text, word_edits[], photo_ids[]}`. It is idempotent by key, owner only, and only valid in `awaiting_verify`. It stores `session_verification`, links the photos (T7.7), and queues `fv:extract` on the **verified** text.
+  4. `fv:verify_timeout`, a periodic job, extracts from the raw text after the timeout, sets `mode='timeout'`, and the report carries `verification:"unverified"`.
+- **Accuracy loop for free.** `word_edits` become transcript corrections automatically. They feed the WER report and the boost list in place of the separate `PUT /sessions/{sid}/transcript-correction`, which is kept for compatibility.
+- **Fix:** `fix_words` revisions on an already-extracted report now really re-run extraction. Today the `rerun:"extract"` flag is stored and never acted on.
+- **Events:**
+  - device: `transcript_ready`;
+  - dashboard: `transcript_verified`, a new type in `events.py:50`. This is also a feed item (T7.14).
+- **Tests:**
+  - state machine (normal, urgent, timeout, double submit, submit after abandon);
+  - RLS;
+  - contract;
+  - extraction uses the verified text;
+  - after a timeout, extraction runs exactly once.
+- Also delete the stale "stub mode" docstring (`sessions.py:1234`), and make the pipeline the default in the appliance compose (fixtures only in dev).
+
+### T7.6 Phone: verify transcript, then submit — L
+- **New screen "Check transcript"**, before the existing review:
+  - shows the server transcript, with low-confidence words underlined and tap-to-edit;
+  - lists the Session's photos (T7.7) with remove/keep;
+  - offers **Submit**.
+
+  The phone's draft transcript (`DraftStt`) is shown, marked "draft", until `transcript_ready` arrives.
+- **Driving safety.** When the drive detector says the vehicle is moving, don't show the editor. Instead:
+  - a notification "Transcript ready — check when parked";
+  - or the voice path: read the transcript back with TTS, and accept "submit" / "change that" / "later". This reuses `ReviewDialog` and the `ReviewCoordinator` busy logic.
+- **Storage.** Room **v12**: `submission_outbox(session_id, verified_text, edits, photo_ids, state)`. A WorkManager worker sends it, using the same retry and conflict pattern as the revision outbox.
+- **After submit**, the existing review screen shows the extracted Report as today. Its Confirm is optional, since verification already happened.
+- **Tests:**
+  - JVM tests for the outbox and state;
+  - a Compose UI test;
+  - the drive e2e suite extended with "record → transcript_ready → submit while parked".
+
+### T7.7 Photos during a recording — M
+- **Phone.**
+  - Add a camera button on the recording screen and notification that calls `CaptureSdk.savePhoto(sessionId = current)`. `PhotoManifest.sessionId` and `PhotoOutbox.add(sessionId)` already exist (`PhotoManifest.kt:33`, `PhotoOutbox.kt:66`).
+  - Make the fault id optional in `savePhoto`.
+  - New `CaptureModel` events `CameraOpened`/`CameraClosed` pause the silence timeout (`CaptureModel.kt:404-405`); the max-length cap still applies. The 1 Hz location stays on.
+  - The voice command "take photo" opens the camera (part of X3).
+- **Server.**
+  - `photos.py` accepts and stores `session_id` from the manifest, and checks it belongs to the same user and device.
+  - `GET /sessions/{sid}/photos`.
+  - The report view lists session photos with their own fixes. The trail cross-check already exists (`photos.py:1-17`).
+- Each photo's own GPS fix is already in the signed manifest; this ticket only surfaces it in the report and feed.
+
+### T7.8 Busy gate for all speech — S
+- One `SpeechScheduler` in capture-sdk owns all TTS: review read-back, crew alerts, approach alerts, the briefing, ETR reminders and dispatch messages (T7.17).
+- **Gate:** speak only in `Idle`, 2 s after the last speech, not in a call, not while the camera is open, and not in quiet mode. This lifts the existing rule from `ReviewCoordinator.kt:83-84,263-271`.
+- **Queue:** ordered by priority, with expiry per message (an approach alert expires once it is passed).
+- **Urgent safety alerts** (hazard approach, `priority=urgent` dispatch) may interrupt only *between* sessions. During a recording they play a short tone and wait. They never speak over a recording, because that would end up in the evidence audio.
+- Fixes `CrewAlertWatcher.kt:40-51`, which speaks mid-recording today.
+- The scheduler reports `busy` reasons to T7.12.
+
+### T7.9 Offline TTS guarantee — M
+- **Short term:** pick a system voice whose `Voice.isNetworkConnectionRequired()` is false. If none exists, fall back to tones plus on-screen text, and warn in Settings.
+- **Then:** bundle an offline voice through the sherpa-onnx the app already ships.
+  - **Kokoro** is Apache-2.0.
+  - **Piper**'s engine and voice licences were *not* verified; the research refuted one claim about the GPL status of `piper1-gpl`. Do a licence check before choosing Piper.
+  - Measure latency and APK size on the Samsung test phone.
+- Done when: every spoken path works in airplane mode.
+
+### T7.10 Wake phrase "okay Rscribe" — M
+- Add the keyword to `wakeword-api/.../Keywords.kt:53`, tune the sherpa KWS threshold, and keep "okay field voice" as an alias for one release.
+- Re-run `evals/wakeword` for false triggers on cab-noise and radio-chatter clips, and for hit rate with synthetic `say` voices plus recordings by the user.
+- "Rscribe" may be transcribed as "are scribe"/"our scribe". Add it to the STT boost list and the phrase vocabulary.
+
+---
+
+## 4. Wave 2: scouter state, roster, live feed (GAP §2.2, §2.3, §2.7)
+
+### T7.11 Server: scouter state model — M
+- **Migration 0038.**
+  - `app.scouter_state`: current row per user. Fields: state, since, device_id, shift_id, session_id, work_order_id, last_fix_at, position geography NULL, position_source (`live`|`last_report`), battery.
+  - `app.scouter_state_event`: append-only history, with retention rules like the trail.
+- **States:** `off_shift | available | recording | verifying | en_route | on_job | unavailable`. `stale` is derived when there has been no heartbeat for 5 min while on shift.
+- **API.**
+  - `PUT /devices/{id}/state {state, at, reason?, position?}`: owner device only, rate-limited, idempotent by `at`.
+  - Position is stored only when the org setting `live_positions` is on (D1). Otherwise `position_source='last_report'`, filled from the latest report fix.
+- **Events:** dashboard type `scouter_state` (throttled to one per user per 10 s).
+- **Server-side transitions.** Shift start/stop is already known. Work-order acceptance sets `en_route`/`on_job` (`operations.py`). `awaiting_verify` sessions set `verifying`.
+- Tests: transitions, RLS, D1 off means no live position is ever stored, retention.
+
+### T7.12 Phone: state heartbeat — S
+- Send the state on every `CaptureModel`/shift/work-order transition and every 60 s during a shift, with battery level. When `live_positions` is on, attach a coarse fix (the latest 30 s batch fix).
+- Use the signed `/config` to learn the setting. This also completes **T6.25 (phone)**: fetch and verify the signed config, cache it, and expose feature flags to the UI.
+- Queue the heartbeat offline but send only the latest one (no backlog flood).
+
+### T7.13 Roster and statistics — M
+- `GET /roster`: every scouter with display name, crew, roles/work functions, current state and since-when, position (per D1), current session or work order, battery, app version, and the stale flag. It joins `users`, `fleet` and `scouter_state`.
+- `GET /roster/stats?from&to&storm`: per scouter and totals.
+  - Time in each state.
+  - Reports per on-shift hour.
+  - Time to first report after shift start.
+  - Verify turnaround (from `transcript_ready` to submit).
+  - Messages acknowledged and the share acknowledged.
+  - Faults found, and faults resolved.
+- Use golden fixtures like `kpis.py` (`FV_UPDATE_GOLDEN=1`). Permission: `roster.read` = supervisor, dispatcher, admin.
+
+### T7.14 Live data feed with saved filters — M
+- **Migration 0039:**
+  - `app.feed_item`: id, at, type, severity, area geography, user_id, ref ids, headline, body jsonb, written in the same transaction as the event it mirrors;
+  - `app.feed_filter`: user_id, name, rule jsonb.
+- **Item types:** report submitted, transcript verified, photo added, fault filed or changed, scouter state change (throttled), message sent or acknowledged, link suggested, weather alert, and break-glass (B4).
+- **API.**
+  - `GET /feed?filter_id|types&severity&bbox&user&q&after` (cursor paging).
+  - `POST/GET/PATCH/DELETE /feed-filters`.
+  - `GET /events/dashboard?feed=1` streams **full feed items**, not sync nudges, filtered server-side by the client's active filter.
+- **Columns by role**, as in `exports.py`: auditors see no audio links, guests see only their own items.
+- The **headline** is `dispatcher_headline` from T7.27 when present, and otherwise a template.
+
+### T7.15 Scouter position layer — S
+- Tile layer `scouters` (and a `GET /roster` GeoJSON variant): live positions only when `live_positions` is on. Otherwise the last-report location, drawn with an age ring.
+- No history trails on the map; per-report trails stay in the report view.
+
+---
+
+## 5. Wave 3: dispatch messages and recommendations (GAP §2.4–2.6)
+
+### T7.16 Server: dispatch messages — M
+- **Migration 0040:**
+  - `app.dispatch_message`: id, from_user, to_user[] or crew, text ≤ 500, priority `normal|urgent`, ref_fault/report, source_recommendation_id, expires_at;
+  - `app.message_receipt`: message_id, user_id, delivered_at, spoken_at, acknowledged_at, reply.
+- **API.**
+  - `POST /messages` (perm `message.send` = supervisor/dispatcher), `GET /messages?to|from|ref`, `GET /messages/{id}`.
+  - Device side: `GET /devices/{id}/messages?after` and `POST /messages/{id}/receipts`.
+- **Delivery:** device SSE event `message` (high), which already exists as a stream. The phone fetches the full message by id. The dashboard gets feed items for sent, delivered, spoken and acknowledged.
+- **Audit:** messages are evidence (who told whom what, and when), so they are included in the audit chain and in evidence packs for the linked work order.
+
+### T7.17 Phone: messages inbox and speech — M
+- Room v12 (same migration as T7.6): `message(id, text, priority, received_at, spoken_at, acked_at)`.
+- On the SSE `message` event: fetch, store, send the `delivered` receipt, and queue the message in `SpeechScheduler` (T7.8). Speaking it sends `spoken`.
+- **Acknowledge** by voice ("got it", "copy") within 10 s of speaking, or with a button in the inbox. That sends `acknowledged`.
+- **Reply** by voice: a short dictated reply, transcribed by the phone's draft STT and sent as text. This is optional; build it behind a flag.
+- Inbox screen with unread badges.
+
+### T7.18 Routing service on the appliance — M
+- An OSRM container built from an OSM road extract the admin imports as a file: `birdseye routing import territory.osm.pbf`. This reuses the `.osm.pbf` path of the OSM power seed. Geofabrik extracts are free and need no credentials.
+- **Not verified:** arm64 images, and memory and build time for a state-sized extract. Measure on the Mac first. If OSRM is too heavy, try Valhalla.
+- **When routing is down:** the recommender falls back to straight-line distance × 1.4 and labels its answer "approximate".
+- **Never** call the public OSRM demo server.
+- `ops` preflight checks that the routing data is present and how old it is.
+
+### T7.19 Recommendation engine — L
+New `recommend.py`, perm `recommend.read`.
+
+1. **`GET /faults/{id}/candidates`.** Ranks scouters who are `available` (or `on_job` with a lower score).
+   - Score = ETA (OSRM table/many-to-one, scouters → fault) + work-function/skill match + current load + shift time left + stale penalty.
+   - Every candidate carries a `reasons[]` list, e.g. "12 min drive", "qualified: line patrol", "on shift 6 h of 10".
+   - For multi-fault planning later, use VROOM (BSD-2) on the same OSRM ([VROOM](https://github.com/VROOM-Project/vroom)). VROOM priority only drops jobs; urgency must be a time window.
+2. **`POST /reports/{id}/notify-suggestions`.** Decides who should be told about a new report.
+   - Rules: scouters whose position or route is within R of the report, scouters in the same patrol zone, and anyone heading there (`en_route` with a work order nearby). Hazard types `road_blocked`/`flooding`/`wire_down` widen R.
+   - The LLM drafts one short note per recipient from the report's `notes_for_others` (T7.27) and the recipient's context ("you're 2 mi north; avoid Elm Rd").
+   - Returns a draft list. The dispatcher edits and sends it through T7.16, and `source_recommendation_id` links them.
+3. **Proactive:** on each new safety fault, `fv:recommend` precomputes both lists and posts a feed item "3 scouters could take this". It never sends anything itself.
+4. **Eval:** extend the drill scenarios (`schemas/drill-scenario.schema.json`) with expected candidates and recipients. Results are deterministic like `drill.py`, and become golden tests.
+
+---
+
+## 6. Wave 4: report analysis (GAP §2.8)
+
+### T7.20 Fix the duplicate-check bypass — S
+`file_safety_fault` (`pipeline/jobs.py:188-197`) and the fast path skip the `duplicate_distance_ft` check that hand-filed faults get.
+
+- They still file the fault, because a hazard must never be blocked.
+- They also create a **suggested** `duplicate` link (T7.21) to the nearby open fault.
+
+Add a test for it.
+
+### T7.21 Links and groups — M
+- **Migration 0041:**
+  - `app.fault_group`: id, primary_flag_id, state `auto|confirmed`, confirmed_by, at;
+  - `app.fault_link`: a, b, kind `duplicate|related`, state `suggested|confirmed|rejected`, score, reasons jsonb, by, at, unique (a, b, kind).
+- **Rules,** following Oracle NMS ([grouping](https://docs.oracle.com/en/industries/energy-water/network-management-system/2502/nms-users-guide/NMS_USER_25025/03_WT_EventMgmt.04.27.html)):
+  - `duplicate` merges into a group with one primary. Members get the existing `duplicate` status with `duplicate_of=primary`, which reuses the transition in `faults.py:267`. Each report keeps its own id and evidence.
+  - `related` links two faults without merging them; both keep their status.
+  - A **confirmed** group is never regrouped automatically, but new reports may still be *suggested* into it.
+  - Rejected suggestions are remembered, so the same pair is not suggested again.
+- **API:**
+  - `GET /faults/{id}/links`, `GET /fault-groups/{id}`;
+  - `POST /fault-links` (manual);
+  - `POST /fault-links/{id}/confirm|reject`;
+  - `POST /fault-groups/{id}/split`.
+- Evidence packs include group members. KPIs count a group once.
+
+### T7.22 Link suggestion job — M
+`fv:link` runs after extract and suggests candidates in stages:
+
+1. **Spatial:** the same org, open or recent faults, within D metres (projected) and Δt. Use PostGIS `ST_DWithin` on projected geometry, or `ST_ClusterDBSCAN` partitioned by time window ([docs](https://postgis.net/docs/manual-dev/ST_ClusterDBSCAN.html)).
+2. **Score:** same hazard type, same asset id or circuit, and `related_mentions` overlap (T7.27). When T7.25 has landed, add embedding cosine similarity of the summaries. Use pgvector 0.8 iterative HNSW scans, so filtered queries don't come back short.
+3. **Split candidate groups** with modularity graph clustering. On civic reports this beat ST-DBSCAN (F 0.648 vs 0.599; [Budde 2014](https://www.teco.edu/~budde/publications/KDDUrbcompWorkshop2014.pdf)).
+4. Score ≥ a threshold gives a suggested link with `reasons`. Start with D = 100 m, Δt = 72 h for duplicates, and wider for related. **Tune them on the T7.2 duplicate pairs**: the published 60 m / 20 days came from 311 data, not grid faults.
+
+Each suggestion also becomes a feed item.
+
+### T7.23 Spatial trends: hotspots and density — M
+- `GET /analysis/hotspots?from&to&storm&hazard&cell_m=500`:
+  1. count faults per square cell in the org's projected CRS (or per feeder segment when assets have circuits);
+  2. run PySAL `esda.G_Local(star=True)` with permutation p-values;
+  3. return the cells with z, p and class hot/cold/ns ([PySAL](https://pysal.org/esda/stable/user-guide/local_getisord.html)).
+- `GET /analysis/density`: kernel-density grid, served as a tile layer `fault_density`.
+- Dependencies: `esda` and `libpysal` (numpy/scipy). Pin them, and update the SBOM and the egress check.
+- Results are cached per (filter hash, data version), because analysis runs are slow-ish.
+
+### T7.24 Timeline aggregation — S
+`GET /analysis/timeline?bucket=15m|1h|1d&filters…` returns counts by type and severity, for the brush-the-map histogram that FUR §8 had excluded.
+
+---
+
+## 7. Wave 5: AI depth (GAP §2.9, §2.10)
+
+### T7.25 Embeddings and pgvector — M
+- **DB image.** `postgis/postgis:18-3.7` has no pgvector. Build `fieldvoice/db` FROM it plus `postgresql-18-pgvector` (≥ 0.8). Pin the digest, and cover it in the SBOM and the release manifest. Update the test DB image the same way.
+- **Migration 0042:**
+  - `CREATE EXTENSION vector`, in `sql/bootstrap.sql`, since fv_owner can't create it;
+  - `app.text_embedding`: owner_kind (`report`|`guide_chunk`), owner_id, model, dim, vec vector(1024);
+  - an HNSW index.
+- **Model:** Qwen3-Embedding-0.6B (Apache-2.0, ungated; 1024-dim, MRL; MMTEB 64.33 vs bge-m3 59.56; [paper](https://arxiv.org/abs/2506.05176v3)). Serve it with a llama-server `--embedding` instance. Moving to the 4B model is a config change; it needs a re-embed job.
+- **Job:** `fv:embed` on report extract and on guide index.
+
+### T7.26 Protocol retrieval (RAG) — L
+- **Indexing.** `guides.py` uploads are indexed by `fv:index_guide`:
+  1. extract text (PDF via pypdf, which must be added; Markdown as is);
+  2. chunk it by heading, ~400 tokens with overlap;
+  3. store `guide_chunk(guide_id, version, section_path, text, char_start, char_end)`;
+  4. embed it.
+
+  A new guide version re-indexes; old chunks stay for old reports.
+- **Retrieval in `fv:extract`.** Query = summary + hazard + asset type. Take the top-k chunks (k = 8); optionally rerank with Qwen3-Reranker-0.6B. Pass them to the LLM with ids.
+- **Grounding.** The model must cite inline as literal quotes tagged with a chunk id. The server **checks that each quote is an exact substring** of its chunk and drops any that aren't ([Pleias-RAG](https://arxiv.org/pdf/2504.18225)).
+  - Output: `protocol_refs[{guide_id, version, section, quote, char_start, char_end}]`.
+  - It feeds the report, the feed and the phone read-back ("Procedure 4.2 says: …").
+- **Also:** `POST /protocols/ask {question}` answers the spoken questions that are already Reports per the glossary, with the same grounding.
+- **Eval:** protocol cases in `evals/extract` check retrieval recall@k and the quote-validity rate (must be 100% after the check).
+
+### T7.27 Wider extraction schema — M
+Add to `FIELDS_SCHEMA`, keeping the llama.cpp subset (T7.3). Each field feeds a feature:
+
+| Field | Feeds |
+|---|---|
+| `dispatcher_headline` ≤ 80 chars | feed |
+| `location_phrases[]` + `location_confidence` enum | clouds (T7.29) |
+| `road_access` enum clear/blocked/flooded/unknown | recommendations, notify |
+| `crew_type_needed` enum | candidates |
+| `equipment_needed[]` | materials and candidates |
+| `related_mentions[]` (asset ids, circuits, "the one I reported earlier") | linking |
+| `notes_for_others` ≤ 200 | notify drafts |
+| `protocol_refs` | from T7.26 |
+| `photo_refs[]` (which photos the speaker mentioned) | report page |
+
+- Update `schemas/review-bundle.schema.json`, `build_bundle`, the phone review display (core-model + ReviewScreen) and the eval labels.
+- `merge()` rules: severity is never lowered; rule-found ids are never dropped.
+
+### T7.28 Photo captions — M (optional, per org setting `photo_captions`)
+- `fv:caption` per photo: a VL model through llama-server `--mmproj` (Qwen3-VL-30B-A3B if T7.4 chose it). It produces a short caption plus tags (equipment visible, damage type).
+- Captions are marked *machine-made*. They are shown in the report and feed, and are searchable. They never change severity.
+- Photos are decrypted in memory only, following the `sealed.py` pattern.
+- Skip this ticket if T7.4 shows the memory budget can't hold it.
+
+### T7.29 Location clouds — M
+- The resolver already returns `verdict` pin/cloud/unresolved and `radius68_m`/`radius95_m` (`report_store.py:114-123`). Extend it to return **geometry**:
+  - a 68% and 95% polygon, as an ellipse elongated along the trail heading over the last N seconds;
+  - when `location_phrases` say "two spans behind me" or similar, shift and stretch the polygon along the trail (the geo engine from research 05, FL:115-117).
+- New tile layer `report_clouds` holding both rings, with the probability per ring as a property, so the frontend can draw a gradient.
+- **Not verified:** cartography guidance on how best to draw these. The frontend should test a two-ring gradient against a single halo with dispatchers.
+
+---
+
+## 8. Wave 6: layers and data (GAP §2.1)
+
+### T7.30 Reports layer — S
+Tile layer `reports`: submitted reports with verification state, severity and group membership. It sits alongside the existing `faults` layer.
+
+### T7.31 Aerial imagery — M
+- `birdseye imagery import <GeoTIFF/COG dir>` builds a raster PMTiles file (GDAL + `pmtiles convert`) for the territory bbox. It is served at `/imagery.pmtiles` with an attribution entry in `/layers`.
+- **Optional online fetch:** `birdseye imagery fetch --bbox`, from the USGS National Map `USGSImageryOnly` service (mostly NAIP), or from NAIP COGs on Microsoft Planetary Computer with an anonymous SAS token.
+- **Not verified:** the USGS terms of use, key requirement and bulk-download policy. **Read their terms before enabling `fetch`.** File import is always available.
+- **Don't** use the AWS NAIP bucket: it is Requester Pays, so it needs an AWS account.
+- This also covers **X15** (before/after imagery): keep each import as a dated layer and offer a swipe between dates.
+
+### T7.32 Weather pull — M
+- `fv:weather_pull`, every 5 min when the org setting `weather_pull` is on:
+  - NWS `/alerts/active?area=` and the latest observations for configured stations;
+  - IEM Local Storm Reports for the territory.
+
+  Both are free and need no key; NWS needs a User-Agent and is rate-limited ([weather.gov](https://www.weather.gov/documentation/services-web-API)). The User-Agent is generic ("Rscribe appliance") with **no customer details**.
+- Write into the existing weather tables (migration 0031) as new versions. **Archive** them, since NWS keeps only 7 days.
+- New alerts become feed items.
+- **When the pull fails:** keep serving the last copy. `/layers` reports `as_of`, the console shows "weather as of …", and manual upload (`layers.py:129`) still works.
+- Egress baseline entries: `api.weather.gov` and `mesonet.agron.iastate.edu`.
+
+### T7.33 Public customer and outage-history data — M
+- **Importers,** through `dataimport.py`, from the free bulk files only (the EIA *API* needs a key):
+  - EIA-861 bulk (utility customer totals);
+  - Census block population/housing (TIGER + decennial);
+  - EAGLE-I county outage history (ORNL DOI 10.13139/ORNLNCCS/1975203).
+- **Layers:** `public_customer_estimate`, clearly labelled as public estimates and kept separate from the utility's CIS `customer_counts`; and `outage_history`.
+- Yearly data, refreshed by fetch or file import.
+
+### T7.34 GPX export — S
+Add `gpx` to `geoformats.py` and `exports.py` for trails and reports (the T6.27 leftover).
+
+---
+
+## 9. Wave 7: console enablers and docs
+
+### T7.35 Console backend gaps B1–B4 — M (start early)
+These come from FUR §9.
+
+- **B1:** Keycloak public client `fieldvoice-web` (PKCE S256, DPoP). `POST/GET/DELETE /web-keys` for browser WebCrypto keys, for oversight roles only. Needs a fresh sign-in, a per-user limit, and an audit entry for every registration.
+- **B2:** `GET /me`.
+- **B3:**
+  - Caddy serves `/console/*` from `deploy/appliance/console/` with the CSP in FUR §1.2; `/` redirects to `/console/`;
+  - `birdseye-release` takes the built console as input;
+  - the egress check scans it.
+- **B4:** `break_glass` dashboard stream type.
+- **B5** still needs the user's choice.
+- Add a **dispatcher** role (between field_worker and supervisor) carrying `message.send`, `recommend.read`, `roster.read` and `feed.read`. This also settles T6.4's open `crew_lead`/`ops_analyst` question if the user agrees.
+
+### T7.36 Rewrite the frontend requirements doc — M
+Update `docs/frontend-ui-requirements.md` with:
+- §8 reversed (D5);
+- new screens and their APIs:
+  - live feed and filters (T7.14);
+  - roster and stats (T7.13);
+  - recommendations and message composer (T7.16, T7.19);
+  - report analysis page: groups, links, hotspots, density, timeline (T7.21–T7.24);
+  - layer panel: satellite, clouds, scouters, reports, weather as-of, public customer data (T7.29–T7.33);
+  - protocol references in report detail (T7.26).
+
+Mark each with the ticket that must land first. The user builds the frontend from this doc.
+
+---
+
+## 10. M8: pilot readiness (the rest of the open inventory)
+
+| Id | Work | Size | Blocker |
+|---|---|---|---|
+| T8.1 (= T6.16 phone) | Pick a nearby asset or say its number on the review screen (server API done) | M | — |
+| T8.2 (= T6.17 phone) | Damage checklist and severity forms from the setup templates; the 10-second assessment | L | — |
+| T8.3 (= T6.39, T6.24 phone) | Offline territory map on the phone: PMTiles basemap, assets, faults, the crew's patrol zone | L | — |
+| T8.4 (= T6.12 rest) | Long-press to drop a pin; colour-blind screenshot tests | S | — |
+| T8.5 (= X3) | Voice commands: "mark in progress", "fixed", "ETR two hours", "take photo", "pole 4417" | M | — |
+| T8.6 (= T6.9) | Noise handling A/B: NoiseSuppressor vs UNPROCESSED vs VOICE_RECOGNITION; keep raw audio for STT | M | field audio helps |
+| T8.7 (= T6.20 phone) | Closeout checklist and signature screen (server done) | M | the utility's re-energize procedure |
+| T8.8 | Passkeys must not need a Google account: device-bound passkeys through Keycloak policy, or passkeys only as an extra on top of password + fingerprint | S | — |
+| T8.9 | Remove the dead `push_token` Room table (v12 migration) and the `push.py` stub | S | — |
+| T8.10 (= T5.13 / T6.30) | Distribution: install the LOB APK through the utility's MDM, or by sideload; no Managed Play | M | customer MDM |
+| T8.11 (= T6.7) | In-app "update available" check against the appliance's release manifest; CI runs on GitHub | S | GitHub account |
+| T8.12 (= T5.3) | Mirrored attestation revocation list import | S | — |
+| T8.13 (= T5.9 rest) | TLS minimum, pin-failure tests, the customer's CA pin | S | customer PKI |
+| T8.14 (= plan 6.7) | Egress lab passing run (needs ~4 GB Docker VM), including the llama.cpp image | S | raise the Docker memory |
+| T8.15 (= T6.31, plan 2.4) | Accuracy loop on real field audio; shadow STT engine | M | field recordings |
+| T8.16 (= plan 2.5) | Sizing figures on the Mac (from T7.4) and on any NVIDIA server; the "95% on the map within 5 min" test | M | hardware |
+| T8.17 (= OPS-SEC-1) | Security pack for buyers: control mapping, pen-test summary, egress lab results | M | — |
+| T8.18 (= B6.1) | Demo script on a drill scenario that exercises the full Rscribe flow (record → verify → feed → recommend → message → link → hotspot) | M | — |
+| T8.19 | Remote wipe; reproducible builds and SBOM gates for the APK | M | — |
+| T8.20 (= T6.27 rest) | covered by T7.34 | — | — |
+
+**Blocked; plan only when unblocked**
+- **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.
+- **[EXT]:** T6.28 webhooks/ERP, T6.33 OMS bridge, T6.42 AD/LDAP/SCIM, T6.29 iOS.
+- **[LEGAL]:** G5.0 consent and retention sign-off, T6.36 nearby crews (subsumed by D1 / T7.15), and enabling `live_positions` and `shift_trail_upload`.
+- **[BIZ]:** B6.2 website, B6.3 data sheet, T6.45 gas restoration.
+- **User decisions:** D1–D5 above; doc 15 D1–D14; OP-D2 (Compose vs Quadlets), OP-D3 (HA tier), OP-D4 (ship hardware or a parts list), OP-D6; Q1–Q5; FUR B5; SRV-OPS-3 Helm (only if an IOU asks); APP-PHO-6 gallery import (D11); X19 ESP32 recorder (after the pilot); T6.44 drone imagery (fits T7.31's importer once wanted).
+
+---
+
+## 11. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Verification delays slow the map during storms | Urgent sessions skip it (D2), the timeout extracts from the raw transcript, and the dashboard shows "unverified" |
+| Scouters edit transcripts while driving | The editor is blocked while moving; voice read-back instead (T7.6) |
+| llama.cpp drops schema features silently | The subset test plus full server-side validation (T7.3) |
+| The Mac can't hold STT + LLM + VL + embeddings | The bake-off measures resident memory; one VL model for both jobs; captions optional (T7.4, T7.28) |
+| Live positions are not legally cleared | Everything works on last-report positions; the setting stays off by default (D1) |
+| Routing build too heavy for the appliance | Fall back to straight-line distance, labelled approximate; try Valhalla (T7.18) |
+| Duplicate thresholds tuned on non-grid data | Tune on our own labelled pairs; suggestions only, never automatic merges (T7.22) |
+| Outside data feeds go down or change terms | Last copy + `as_of` + file import; check the terms before enabling a fetch (T7.31, T7.32) |
+| Speech over a recording ends up in the evidence | `SpeechScheduler` never speaks during a session (T7.8) |
+
+---
+
+## Appendix A: done, not re-planned
+
+- **Phone:** T0.1–T0.7, T1.1–T1.7, T1.9, T1.10, T2.1–T2.10, T3.1–T3.7, T4.1–T4.7, T5.1–T5.8, T5.16–T5.18, T6.8, T6.10–T6.15, T6.18, T6.19, T6.21, T6.35, T6.37, X5. T5.15 was superseded by SSE.
+- **Server plan:** 0.1–0.6, 1.1–1.6, 2.2, 2.3, 3.1–3.7, 4.1–4.3 (APIs), 4.5–4.8, 5.1–5.5, 6.1–6.6, 6.8. Ticket equivalents: T6.5, T6.6, T6.25 (server), T6.26, T6.27 (except GPX), T6.32 API, T6.34, T6.38, T6.40, T6.41, T6.43, T6.46, X14, X16, OGC/GIS keys.
+
+## Appendix B: research status
+
+**Verified** on 2026-12-22, each by adversarial vote:
+- llama.cpp json_schema support and its gaps;
+- Ollama `format`/`response_format`;
+- the Qwen3-VL-30B-A3B GGUF size and licence;
+- the Qwen3-Embedding licence and scores;
+- pgvector 0.8 iterative scans;
+- inline-quote grounding;
+- Parakeet v3 WER and licence;
+- Oracle NMS grouping;
+- ST-DBSCAN vs graph clustering;
+- PySAL Gi*;
+- the OSRM/Valhalla matrix APIs and VROOM;
+- NWS terms and retention;
+- NAIP on AWS being Requester Pays.
+
+**Not verified; measure or check inside the named ticket:**
+- Metal throughput of Qwen3 30B-A3B vs 32B (T7.4);
+- which text LLM is best for extraction (T7.4);
+- Whisper-turbo on Metal (T7.4);
+- the Piper licence and Kokoro on Android (T7.9);
+- `isNetworkConnectionRequired` behaviour (T7.9);
+- MapLibre uncertainty rendering (T7.29);
+- the USGS imagery terms (T7.31);
+- OSRM/Valhalla arm64 memory and build time (T7.18).
