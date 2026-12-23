@@ -372,6 +372,11 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
 ### T7.15 Scouter position layer — S
 - Tile layer `scouters` (and a `GET /roster` GeoJSON variant): live positions only when `live_positions` is on. Otherwise the last-report location, drawn with an age ring.
 - No history trails on the map; per-report trails stay in the report view.
+- **Done 2026-12-23** (commits a956f8d…87f5bd1). Tests: api 917 passed, 12 skipped (new `test_scouter_layer` 4); schemas 111. Where the build differs from the text above:
+  - **Tile layer `scouters`** is for `roster.read` (dispatchers, supervisors, admins), minzoom 0. It draws only scouters on shift who have a place. It applies D1 when the tile is read, as the roster does: a live fix stored before `live_positions` went off gives way to the latest report's place, or to none.
+  - **Age ring:** each feature carries `fix_at` and `age_s` (the fix's age in seconds at tile time), plus `state`, `stale` and `position_source`. The console draws the ring; the server sends no age bands. Tiles stay `private, max-age=15`, so ages are at most 15 s old.
+  - **GeoJSON variant:** `GET /roster?format=geojson` (`application/geo+json`). It uses the roster's own filters, so off-shift scouters are in it unless `off_shift=false`; the tile layer always leaves them out. Each Point's `properties` is the roster row less `position`, plus `age_s`; scouters with no place are left out.
+  - The age comes from the stored `last_fix_at`. Each phone state report sets the place again (T7.11): the live fix, the newest report's place, or none.
 
 ---
 
