@@ -80,6 +80,10 @@ import fieldvoice.sync.guides.GuideApi
 import fieldvoice.sync.guides.GuideRepository
 import fieldvoice.sync.guides.GuideSyncScheduler
 import fieldvoice.sync.guides.GuideWorkers
+import fieldvoice.sync.map.OfflineMapApi
+import fieldvoice.sync.map.OfflineMapRepository
+import fieldvoice.sync.map.OfflineMapScheduler
+import fieldvoice.sync.map.OfflineMapWorkers
 import fieldvoice.storage.PhotoFiles
 import fieldvoice.sync.trail.ShiftTrailPolicy
 import fieldvoice.sync.config.FileSettingsCache
@@ -400,6 +404,16 @@ object CaptureSdk {
         val catalogue: CatalogueRepository by lazy {
             CatalogueRepository(File(app.noBackupFilesDir, "catalogue"), { config.readClient()?.let(CatalogueApi::of) })
         }
+
+        /** The territory map kept on the phone: basemap, assets, the crew's zones (Rscribe T8.3). */
+        val offlineMap: OfflineMapRepository by lazy {
+            OfflineMapRepository(
+                File(app.noBackupFilesDir, "map"),
+                { config.readClient()?.let(OfflineMapApi::of) },
+                { GuideSyncScheduler.unmetered(app) },
+            )
+        }
+        val mapWork: OfflineMapScheduler by lazy { OfflineMapScheduler.forContext(app) }
 
         /** The day's briefing, the last one kept in Room for the screen offline (T6.35). */
         val briefing: BriefingRepository by lazy {
@@ -770,6 +784,7 @@ object CaptureSdk {
         MetricsWorkers.exporter = { uploads.exporter }
         PhotoWorkers.outbox = { uploads.photos }
         GuideWorkers.repo = { rt.guides }
+        OfflineMapWorkers.repo = { rt.offlineMap }
         // The event stream is open while the app is on screen or a shift runs.
         val gate = EventStreamGate(open = { uploads.events.start() }, close = { uploads.events.stop() })
         app.registerActivityLifecycleCallbacks(ForegroundTracker(gate::foreground))
@@ -790,6 +805,13 @@ object CaptureSdk {
         streamScope.launch {
             runCatching { rt.catalogue.sync() }
             serverChanges.filter { it == "catalogue" || it == RESYNC }.collect { runCatching { rt.catalogue.sync() } }
+        }
+        // The offline map (T8.3): what is on the phone at once, then a sync at start, when a patrol zone changes and
+        // after a reconnect. The worker holds the large downloads for Wi-Fi.
+        streamScope.launch {
+            runCatching { rt.offlineMap.load() }
+            rt.mapWork.kick()
+            serverChanges.filter { it == "patrol_zone" || it == RESYNC }.collect { rt.mapWork.kick() }
         }
         // Dispatch messages (T7.17): at start, when one is sent, and after a reconnect (which also sends the receipts
         // of steps taken offline).
@@ -1214,6 +1236,14 @@ object CaptureSdk {
 
     /** The org's how-to guides kept on the phone (T6.18); null before [configure]. */
     val guides: GuideRepository? get() = runtime?.guides
+
+    /** The offline territory map (Rscribe T8.3); null before [configure]. */
+    val offlineMap: OfflineMapRepository? get() = runtime?.offlineMap
+
+    /** Syncs the offline map now (the map screen's Refresh); large downloads still wait for Wi-Fi. */
+    fun syncOfflineMap() {
+        runtime?.mapWork?.kick()
+    }
 
     /** One fresh position for the fault screen; null without permission or a fix within [timeoutMs]. */
     suspend fun currentPosition(context: android.content.Context, timeoutMs: Long = 15_000): Position? =
