@@ -216,6 +216,12 @@ def seed_core_entities(pg, org, kc_sub):
         # Recommendations (0043): one candidate list
         q("INSERT INTO app.recommendation (org_id, kind, subject_id, body) VALUES (%s, 'candidates', %s, '{}') "
           "RETURNING 1", f"flt_{uuid.uuid4().hex}")
+        # Fault links and groups (0044): a second fault, a related link to it, and a group led by the first
+        other = q("INSERT INTO app.hazard_flag (org_id, hazard_type, severity, geom, identified_by) "
+                  "VALUES (%s, 'flooding', 'low', 'SRID=4326;POINT(-100.5 35.5)', %s) RETURNING id", user)[0]
+        q("INSERT INTO app.fault_link (org_id, a, b, kind, state) VALUES (%s, %s, %s, 'related', 'suggested') "
+          "RETURNING 1", *sorted((flag, other)))
+        q("INSERT INTO app.fault_group (org_id, primary_flag_id, state) VALUES (%s, %s, 'auto') ON CONFLICT DO NOTHING RETURNING 1", flag)
 
 
 @pytest.fixture
