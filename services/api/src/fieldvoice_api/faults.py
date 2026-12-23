@@ -111,7 +111,7 @@ def lonlat(p: GeoPoint) -> tuple[float, float]:
 # ---- rows --------------------------------------------------------------------------------------
 
 COLUMNS = """id, version, hazard_type, severity, status, ST_X(geom::geometry) AS lon, ST_Y(geom::geometry) AS lat,
-             note, report_id, duplicate_of, identified_by, resolved_by, verified_by, create_sha256,
+             note, report_id, duplicate_of, group_id, identified_by, resolved_by, verified_by, create_sha256,
              created_at, updated_at"""
 POINT_SQL = "ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography"
 
@@ -122,6 +122,7 @@ def render(row: dict[str, Any], me: Any = None) -> dict[str, Any]:
         "id": row["id"], "version": row["version"], "hazard_type": row["hazard_type"], "severity": row["severity"],
         "status": row["status"], "point": {"type": "Point", "coordinates": [row["lon"], row["lat"]]},
         "note": row["note"], "report_id": row["report_id"], "duplicate_of": row["duplicate_of"],
+        "group_id": row["group_id"],
         "identified_by": str(row["identified_by"]),
         "resolved_by": str(row["resolved_by"]) if row["resolved_by"] else None,
         "verified_by": str(row["verified_by"]) if row["verified_by"] else None,
@@ -294,7 +295,7 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
         mine = await access.load(conn, p)
         if not may_move(p.roles, frm, to, own=row["identified_by"] == p.user_id, work_functions=mine.work_functions):
             raise ApiError(403, "forbidden", f"your role can't move a fault to {to}")
-        changes: dict[str, Any] = {"status": to}
+        changes: dict[str, Any] = {}
         if to == "remediated":
             if (config.merge(await config.layers_for(conn, p.org_id)).settings["after_photo_required"]
                     and await (await conn.execute(
@@ -315,35 +316,47 @@ async def transition_hazard_flag(fid: Fid, request: Request, p: Principal = Depe
                 raise ApiError(409, "checklist_required",
                                "sign the Safe to Re-Energize checklist for this fault first (plan 3.5)")
             changes["verified_by"] = p.user_id
-        if to == "duplicate":
-            if body.duplicate_of == fid:
-                raise ApiError(409, "invalid_transition", "a fault can't duplicate itself")
-            target = await (await conn.execute("SELECT status FROM app.hazard_flag WHERE id = %s",
-                                               (body.duplicate_of,))).fetchone()
-            if target is None:
-                raise not_found("no such fault to be a duplicate of")
-            if target["status"] in ("cancelled", "duplicate"):
-                raise ApiError(409, "invalid_transition", "the other fault is cancelled or itself a duplicate")
-            changes["duplicate_of"] = body.duplicate_of
-        sets = ", ".join(f"{k} = %s" for k in changes)
-        await conn.execute(
-            f"UPDATE app.hazard_flag SET {sets}, version = version + 1, updated_at = now() WHERE id = %s",
-            (*changes.values(), fid))
         lon, lat = lonlat(body.point) if body.point else (None, None)
-        await conn.execute(
-            """INSERT INTO app.hazard_flag_revision (org_id, flag_id, version, from_status, to_status, actor, geom,
-                                                      note, idempotency_key, request_sha256)
-               VALUES (%s, %s, %s, %s, %s, %s,
-                       CASE WHEN %s::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography END,
-                       %s, %s, %s)""",
-            (p.org_id, fid, row["version"] + 1, frm, to, p.user_id, lon, lon, lat, body.note, key, sha))
-        await audit.record(conn, p.org_id, str(p.user_id), f"fault.{to}", fid, {"from": frm, "version": row["version"] + 1},
-                           request.state.request_id)
+        if to == "duplicate":
+            # T7.21: marking a duplicate is confirming a duplicate link; the fault joins the other's group, and
+            # `duplicate_of` is that group's primary.
+            from . import links   # links imports this module
+
+            await links.mark_duplicate(conn, p, row, body.duplicate_of, note=body.note, point=(lon, lat), key=key,
+                                       sha=sha, request_id=request.state.request_id)
+        else:
+            await apply_move(conn, p, row, to, changes, note=body.note, point=(lon, lat), key=key, sha=sha,
+                             request_id=request.state.request_id)
         new = await load(conn, fid)
-        await feed.fault_changed(conn, p.org_id, fid, p.user_id, f"moved to {to.replace('_', ' ')}",
-                                 from_status=frm)   # T7.14
         await emit_both(conn, p.org_id, "hazard_flag")
     return respond(new, p.user_id)
+
+
+async def apply_move(conn, p: Principal, row: dict[str, Any], to: str, changes: dict[str, Any], *,
+                     note: str | None = None, point: tuple[float | None, float | None] = (None, None),
+                     key: str | None = None, sha: bytes, request_id: str, action: str | None = None,
+                     what: str | None = None) -> None:
+    """Apply a checked move of fault [row] to status [to] with the column [changes]: the next version, its
+    revision, the audit event (`fault.<to>` unless [action]) and the feed item. The caller emits the event."""
+    fid, frm = row["id"], row["status"]
+    changes = {"status": to, **changes}
+    sets = ", ".join(f"{k} = %s" for k in changes)
+    await conn.execute(f"UPDATE app.hazard_flag SET {sets}, version = version + 1, updated_at = now() WHERE id = %s",
+                       (*changes.values(), fid))
+    lon, lat = point
+    await conn.execute(
+        """INSERT INTO app.hazard_flag_revision (org_id, flag_id, version, from_status, to_status, actor, geom,
+                                                  note, idempotency_key, request_sha256)
+           VALUES (%s, %s, %s, %s, %s, %s,
+                   CASE WHEN %s::float8 IS NULL THEN NULL ELSE ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography END,
+                   %s, %s, %s)""",
+        (p.org_id, fid, row["version"] + 1, frm, to, p.user_id, lon, lon, lat, note, key, sha))
+    detail = {"from": frm, "version": row["version"] + 1}
+    if changes.get("duplicate_of"):
+        detail["duplicate_of"] = changes["duplicate_of"]
+    await audit.record(conn, p.org_id, str(p.user_id), action or f"fault.{to}", fid, detail, request_id)
+    await feed.fault_changed(conn, p.org_id, fid, p.user_id, what or f"moved to {to.replace('_', ' ')}",
+                             from_status=frm)   # T7.14
 
 
 # ---- from a confirmed hazard Report ------------------------------------------------------------

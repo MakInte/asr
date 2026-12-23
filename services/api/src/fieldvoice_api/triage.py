@@ -27,7 +27,7 @@ Severity = Literal["info", "low", "medium", "high", "critical"]
 QUEUE_LIMIT = 500
 
 COLS = """f.id, f.version, f.hazard_type, f.severity, f.status, ST_X(f.geom::geometry) AS lon,
-          ST_Y(f.geom::geometry) AS lat, f.note, f.report_id, f.duplicate_of, f.identified_by, f.resolved_by,
+          ST_Y(f.geom::geometry) AS lat, f.note, f.report_id, f.duplicate_of, f.group_id, f.identified_by, f.resolved_by,
           f.verified_by, f.create_sha256, f.created_at, f.updated_at, f.asset_id, f.storm_event_id"""
 
 
