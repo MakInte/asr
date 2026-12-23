@@ -568,7 +568,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "listUsers", "createStormEvent", "listStormEvents", "getStormEvent",
                                          "closeStormEvent", "createCrew", "listCrews", "getMyCrew", "getCrew",
                                          "putCrewMember", "deleteCrewMember", "createWorkOrder", "listWorkOrders",
-                                         "getWorkOrder", "updateWorkOrder", "listPhotos", "getPhoto",
+                                         "getWorkOrder", "updateWorkOrder", "listPhotos", "listSessionPhotos", "getPhoto",
                                          "getPhotoContent", "createSignOff", "listSignOffs", "getSignOff",
                                          "createGuide", "listGuides", "getGuideManifest", "updateGuide",
                                          "putGuideFile", "getGuideContent", "createEnrolmentCode",
