@@ -57,6 +57,11 @@ def now() -> str:
     return datetime.now(UTC).replace(microsecond=0).isoformat()
 
 
+#: Images no compose service names that birdseye commands run with `docker run --network none`: the
+#: appliance has no registry to pull them from (`birdseye imagery`, Rscribe T7.31).
+TOOL_IMAGES = ["ghcr.io/osgeo/gdal:alpine-small-3.10.3", "protomaps/go-pmtiles:v1.28.0"]
+
+
 def compose_images(compose: Path, version: str) -> list[str]:
     """The image references in a compose file, with ${BIRDSEYE_VERSION…} set and ${X:-default} defaulted."""
     out = []
@@ -179,7 +184,8 @@ def build(version: str, min_from: str, key: Path, out: Path, *, repo: Path = REP
           licence_keys: Path | None = None, datapack_keys: Path | None = None,
           skip: tuple[str, ...] = (), console: Path | None = None,
           console_allow: tuple[str, ...] = ()) -> tuple[Path, dict[str, Any]]:
-    """Stages, signs and tars a release. `images` None: every image the appliance compose names.
+    """Stages, signs and tars a release. `images` None: every image the appliance compose names, and the
+    TOOL_IMAGES the birdseye commands run.
     `console` None: the placeholder console in deploy/appliance/console."""
     mf.parse_version(version)
     stage = out / f"birdseye-{version}"
@@ -193,7 +199,8 @@ def build(version: str, min_from: str, key: Path, out: Path, *, repo: Path = REP
     for src, name in ((licence_keys, "licence.jwks"), (datapack_keys, "datapack.jwks")):
         if src:
             _copy(src, stage / "keys" / name)
-    refs = compose_images(stage / "compose" / "docker-compose.yml", version) if images is None else images
+    refs = (compose_images(stage / "compose" / "docker-compose.yml", version) + TOOL_IMAGES
+            if images is None else images)
     saved = save_images([r for r in refs if r not in skip], stage / "images")
     created = now()
     doc = sbom.document("release", version, created, sbom.python_components(repo / "services" / "api" / "uv.lock")

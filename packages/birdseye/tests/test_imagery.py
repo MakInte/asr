@@ -316,3 +316,8 @@ def test_layers_list_newest_capture_first_and_remove(layout, capsys):
 def test_preflight_says_imagery_is_optional(layout):
     assert imagery.checks(layout) == [("imagery", "ok", "no aerial imagery (optional): birdseye imagery import DIR, "
                                                         "or fetch --bbox")]
+
+
+def test_the_release_bundle_carries_the_build_images():
+    from birdseye import build
+    assert {imagery.GDAL_IMAGE, imagery.PMTILES_IMAGE} <= set(build.TOOL_IMAGES)
