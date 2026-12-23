@@ -146,6 +146,8 @@ def ai_on_cpu(c: dict[str, Any]) -> None:
     """The `ai` profile changed to run on a lab host with no GPU: the llama-servers on the CPU build of the same
     tag with AI_ARGS, the stt-worker on the CPU, and no GPU exporter."""
     c["services"].pop("dcgm", None)
+    for svc in c["services"].values():
+        svc.pop("profiles", None)      # the lab file is run without --profile: every service in it starts
     for name in AI_SERVERS:
         svc = c["services"][name]
         svc["image"] = cpu_image(svc["image"])

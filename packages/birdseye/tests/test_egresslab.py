@@ -96,11 +96,13 @@ def test_the_ai_profile_runs_on_the_cpu_build_of_the_same_tag(tmp_path):
                             "read_only": True}]},
         "embed": {"image": "ghcr.io/ggml-org/llama.cpp:server-cuda-b10964", "deploy": gpu,
                   "command": ["-m", "/models/embed/x.gguf", "--embedding", "-c", "8192", "-ub", "8192", "-ngl", "99"]},
-        "stt-worker": {"image": "fieldvoice/api:lab", "environment": {"FV_STT_PROVIDER": "cuda"}},
+        "stt-worker": {"image": "fieldvoice/api:lab", "environment": {"FV_STT_PROVIDER": "cuda"},
+                       "profiles": ["ai", "ai-mac"]},
         "dcgm": {"image": "nvcr.io/nvidia/k8s/dcgm-exporter"},
     })
     c = egresslab.lab_config(example, tmp_path, BACKUP, "/x", ai=True)
     assert "dcgm" not in c["services"]
+    assert not any("profiles" in svc for svc in c["services"].values())
     for name in ("ai", "embed"):
         svc = c["services"][name]
         assert svc["image"] == "ghcr.io/ggml-org/llama.cpp:server-b10964" and "deploy" not in svc
