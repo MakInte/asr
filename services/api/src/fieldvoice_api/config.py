@@ -75,6 +75,13 @@ SETTINGS: dict[str, Setting] = {
     "live_positions": Setting("bool", False, tighten="off",
                               doc="dispatch sees scouters' live positions, not only where they last reported "
                                   "(needs a notice to workers and legal review)"),
+    # Rscribe T7.19: the recommendation engine. A shift's length gives "time left" from when it started; the
+    # notify radius is who hears about a new report, wider for hazards that block or endanger the road.
+    "shift_length_h": Setting("number", 12.0, 1.0, 24.0, None, "how long a scouter's shift lasts, for time left"),
+    "notify_radius_mi": Setting("number", 2.0, 0.1, 50.0, None,
+                                "scouters this close to a new report are suggested to be told about it"),
+    "notify_radius_wide_mi": Setting("number", 5.0, 0.1, 50.0, None,
+                                     "the same for a wire down, a blocked road or flooding"),
     "guest_access_hours": Setting("int", 72, 1, 720, "down", "how long a storm guest account lasts at most"),
     "mfa_required": Setting("bool", True, tighten="on", doc="local accounts need a second factor"),
 }

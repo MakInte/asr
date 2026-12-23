@@ -7813,8 +7813,9 @@ components:
     FeedType:
       enum: [report_submitted, transcript_verified, photo_added, fault_filed, fault_changed, scouter_state,
              message_sent, message_delivered, message_spoken, message_acknowledged, link_suggested, weather_alert,
-             break_glass]
-      description: "`message_*` from T7.16 (a reply comes as `message_acknowledged`); `link_suggested` comes with T7.21"
+             break_glass, dispatch_suggested]
+      description: "`message_*` from T7.16 (a reply comes as `message_acknowledged`); `link_suggested` comes with T7.21;
+        `dispatch_suggested` (T7.19): who could take a new safety fault, never sent to anyone"
     FeedSeverity:
       enum: [info, low, medium, high, critical]
     FeedItem:
@@ -7824,7 +7825,7 @@ components:
         when the item is written: a report's `dispatcher_headline` when it has one, else a template with the
         scouter's name. `geometry`: GeoJSON (a point, or a weather layer's bounding box), or null. `refs`: the
         ids it refers to (`report_id`, `session_id`, `flag_id`, `photo_id`, `work_order_id`,
-        `weather_layer_id`, `storm_event_id`, `break_glass_id`, `message_id`); `links`: API paths for them. `audio_session_id`:
+        `weather_layer_id`, `storm_event_id`, `break_glass_id`, `message_id`, `recommendation_id`); `links`: API paths for them. `audio_session_id`:
         the session whose audio a supervisor or admin can play (`getSessionAudio`); null for everyone else.
       additionalProperties: false
       required: [seq, at, type, severity, headline, user_id, user_name, geometry, refs, links, audio_session_id, body]
@@ -7854,6 +7855,7 @@ components:
             weather_layer: { type: string }
             break_glass: { type: string }
             message: { type: string }
+            recommendation: { type: string }
         audio_session_id: { type: [string, 'null'] }
         body: { type: object, description: The type's own detail (report type, fault status, state, ...) }
     FeedPage:

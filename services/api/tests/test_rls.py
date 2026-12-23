@@ -213,6 +213,9 @@ def seed_core_entities(pg, org, kc_sub):
                 "VALUES (%s, %s, ARRAY[%s::uuid], 'Check Elm', %s) RETURNING id", user, user, bytes(32))[0]
         q("INSERT INTO app.message_receipt (org_id, message_id, user_id) VALUES (%s, %s, %s) RETURNING 1",
           msg, user)
+        # Recommendations (0043): one candidate list
+        q("INSERT INTO app.recommendation (org_id, kind, subject_id, body) VALUES (%s, 'candidates', %s, '{}') "
+          "RETURNING 1", f"flt_{uuid.uuid4().hex}")
 
 
 @pytest.fixture
