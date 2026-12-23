@@ -73,6 +73,7 @@ EXPECTED = {
     ("get", "/setup/templates/{code}"): "getTemplate",
     ("post", "/setup/templates/{code}"): "saveTemplate",
     ("get", "/setup/catalogue"): "getCatalogue",
+    ("get", "/sessions/{sid}/photos"): "listSessionPhotos",
     ("get", "/sessions/{sid}/transcript"): "getSessionTranscript",
     ("post", "/sessions/{sid}/submit"): "submitSession",
     ("put", "/sessions/{sid}/transcript-correction"): "putTranscriptCorrection",

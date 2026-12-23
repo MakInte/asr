@@ -2445,7 +2445,7 @@ paths:
       security:
         - oidc: [read]
       tags: [photos]
-      summary: The photos taken during a Session's recording (Rscribe T7.7)
+      summary: The photos taken during a Session (Rscribe T7.7)
       description: |
         The same as `listPhotos?session_id=`. Each photo carries its own signed fix (`point`, `acc_m`) and how
         that fix compares with the device's trail (`trail_check`). A Session photo must come from the device
