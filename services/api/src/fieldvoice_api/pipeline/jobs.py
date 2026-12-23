@@ -1,7 +1,16 @@
-"""The session pipeline's jobs (plan 2.1–2.3). A session the phone has finished uploading is `queued`; then
+"""The session pipeline's jobs (plan 2.1–2.3, Rscribe T7.5). A session the phone has finished uploading is
+`queued`; then
 
-    fv:transcribe (queue `stt`)      queued → processing/stt: audio → `app.session_transcript`
-    fv:extract    (queue `extract`)  processing/extract → processed: transcript → fields → verifier → reports
+    fv:transcribe     (queue `stt`)      queued → processing/stt: audio → `app.session_transcript`
+                                         → processing/verify: waits for the scouter's check (T7.5), or
+                                         → processing/extract at once (urgent, a safety hazard heard,
+                                           silence, or an org with `verify_required` off)
+    POST /submit      (verification.py)  processing/verify → processing/extract, on the checked text
+    fv:verify_timeout (queue `ingest`)   processing/verify → processing/extract after `verify_timeout_min`,
+                                         on the text as heard; the report says `unverified`
+    fv:extract        (queue `extract`)  processing/extract → processed: transcript → fields → verifier → reports
+    fv:reextract      (queue `extract`)  a processed report again, after its transcript changed: an urgent
+                                         session's late check, or a `fix_words` revision
 
 Each stage commits its output, its `job_step` mark and the next job together (jobqueue.step), so a
 redelivered job skips work already done. A stage that fails leaves the session `failed` with the stage
@@ -17,16 +26,17 @@ import asyncio
 import hashlib
 import logging
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
 from fieldvoice_core.session import SessionOpen
 
-from .. import audit, jobqueue
+from .. import audit, config, jobqueue
 from ..db import Principal
 from ..events import emit
 from ..fastpath import classify
-from ..report_store import create_result, latest_fix, placeholder_location
+from ..report_store import SEVERITY_RANK, create_result, latest_fix, placeholder_location, render
 from . import verify
 from .extract import ExtractorUnavailable, Extraction, RuleExtractor, Vocabulary, load_vocabulary, merge
 from .stt import AudioError, Transcript, decode_flac
@@ -61,6 +71,60 @@ async def _run(conn, org_id, sid, stage, engine, started, audio_ms, error=None) 
 async def enqueue_transcribe(conn, org_id, sid: str) -> None:
     await jobqueue.enqueue(conn, "fv:transcribe", queue="stt", args={"org_id": str(org_id), "session_id": sid},
                            key=f"stt:{sid}")
+
+
+async def start_extract(conn, org_id, sid: str) -> None:
+    """processing/<anything> → processing/extract, with its job, in the caller's transaction."""
+    await conn.execute("UPDATE app.session SET stage = 'extract' WHERE id = %s", (sid,))
+    await jobqueue.enqueue(conn, "fv:extract", queue="extract", args={"org_id": str(org_id), "session_id": sid},
+                           key=f"extract:{sid}")
+
+
+async def enqueue_reextract(conn, org_id, sid: str, actor, cause: str, at=None) -> None:
+    """Re-extract a processed session's report from its current transcript (T7.5). `cause` names what
+    changed it (a revision id, or `verify`); one run per cause."""
+    await jobqueue.enqueue(conn, "fv:reextract", queue="extract", at=at,
+                           args={"org_id": str(org_id), "session_id": sid, "actor": str(actor), "cause": cause},
+                           key=f"reextract:{sid}:{cause}"[:200])
+
+
+async def session_settings(conn, session: dict) -> dict[str, Any]:
+    """The session's worker's effective settings on that device (config.py layers)."""
+    wfs = await config._work_functions(conn, session["org_id"], session["user_id"])
+    layers = await config.layers_for(conn, session["org_id"], user_id=session["user_id"],
+                                     device_id=session["device_id"], work_functions=wfs)
+    return config.merge(layers).settings
+
+
+async def route_transcript(conn, session: dict, text: str, vocab: Vocabulary) -> str:
+    """After speech to text (T7.5, D2): wait for the scouter's check, or extract now. Returns the stage.
+
+    Extracted at once, with the check afterwards: an urgent session, or one whose words the rules already
+    read as a safety hazard (it goes on every map now, plan 2.2). Extracted at once with no check: silence
+    (nothing to check) and orgs that turned `verify_required` off. Otherwise the session waits at stage
+    `verify` until the scouter submits or `verify_timeout_min` passes."""
+    org, sid = session["org_id"], session["id"]
+    eff = await session_settings(conn, session)
+    if not eff["verify_required"] or not text.strip():
+        await start_extract(conn, org, sid)
+        return "extract"
+    if session["urgent_hint"] or session["urgent"] or RuleExtractor().run(text, vocab).safety:
+        await conn.execute(
+            "INSERT INTO app.session_verification (org_id, session_id, user_id) VALUES (%s, %s, %s)",
+            (org, sid, session["user_id"]))
+        await start_extract(conn, org, sid)
+        await emit(conn, org, "device", "transcript_ready", user_id=session["user_id"], device_id=session["device_id"])
+        return "extract"
+    due = (await (await conn.execute(
+        """INSERT INTO app.session_verification (org_id, session_id, user_id, due_at)
+           VALUES (%s, %s, %s, now() + make_interval(mins => %s)) RETURNING due_at""",
+        (org, sid, session["user_id"], eff["verify_timeout_min"]))).fetchone())["due_at"]
+    await conn.execute("UPDATE app.session SET stage = 'verify' WHERE id = %s", (sid,))
+    await jobqueue.enqueue(conn, "fv:verify_timeout", queue="ingest", at=due,
+                           args={"org_id": str(org), "session_id": sid}, key=f"verify-timeout:{sid}")
+    await emit(conn, org, "device", "transcript_ready", user_id=session["user_id"], device_id=session["device_id"],
+               high=True)
+    return "verify"
 
 
 # ---- stage 1: speech to text -------------------------------------------------------------------
@@ -109,7 +173,8 @@ async def transcribe(org_id: str, session_id: str) -> None:
         chunks = await (await conn.execute(
             "SELECT seq, object_key, encrypted FROM app.audio_chunk WHERE session_id = %s ORDER BY seq",
             (sid,))).fetchall()
-        phrases = await boost_phrases(conn, org, await load_vocabulary(conn, org))
+        vocab = await load_vocabulary(conn, org)
+        phrases = await boost_phrases(conn, org, vocab)
     try:
         pcm = decode_flac(await chunk_audio(res, row, chunks))
         t: Transcript = await asyncio.to_thread(res.stt.transcribe, pcm, phrases)
@@ -123,10 +188,36 @@ async def transcribe(org_id: str, session_id: str) -> None:
             """INSERT INTO app.session_transcript (org_id, session_id, engine, body, text, hotwords, audio_ms)
                VALUES (%s, %s, %s, %s, %s, %s, %s)""",
             (org, sid, t.engine, _json(t.as_dict(f"trn_{sid}")), t.text, len(phrases), t.audio_ms))
-        await conn.execute("UPDATE app.session SET stage = 'extract' WHERE id = %s", (sid,))
         await _run(conn, org, sid, "stt", t.engine, started, t.audio_ms)
-        await jobqueue.enqueue(conn, "fv:extract", queue="extract", args={"org_id": org_id, "session_id": sid},
-                               key=f"extract:{sid}")
+        now = await (await conn.execute("SELECT * FROM app.session WHERE id = %s FOR UPDATE", (sid,))).fetchone()
+        if now["state"] == "processing":   # not abandoned while it was being transcribed
+            await route_transcript(conn, now, t.text, vocab)
+
+
+@jobqueue.tasks.task(name="verify_timeout", queue="ingest")
+async def verify_timeout(org_id: str, session_id: str) -> None:
+    """No check by `due_at` (T7.5): extract from the text as heard; the report says `unverified`. Nothing
+    if the scouter submitted first, or the session was abandoned meanwhile."""
+    res = jobqueue.resources()
+    org, sid = UUID(org_id), session_id
+    async with res.db.tx(org) as conn:
+        s = await (await conn.execute("SELECT * FROM app.session WHERE id = %s FOR UPDATE", (sid,))).fetchone()
+        if s is None or s["state"] != "processing" or s["stage"] != "verify":
+            return
+        v = await (await conn.execute(
+            "SELECT *, due_at > now() AS early FROM app.session_verification WHERE session_id = %s FOR UPDATE",
+            (sid,))).fetchone()
+        if v is None or v["submitted_at"] is not None:
+            return
+        if v["early"]:   # run before its time (a clock step, a manual run): come back when it is due
+            await jobqueue.enqueue(conn, "fv:verify_timeout", queue="ingest", at=v["due_at"],
+                                   args={"org_id": org_id, "session_id": sid}, key=f"verify-timeout:{sid}:{v['due_at'].isoformat()}")
+            return
+        await conn.execute(
+            "UPDATE app.session_verification SET mode = 'timeout', submitted_at = now() WHERE session_id = %s", (sid,))
+        await start_extract(conn, org, sid)
+        await audit.record(conn, org, "system:pipeline", "session.verify_timed_out", sid,
+                           {"due_at": v["due_at"].isoformat()}, "")
 
 
 def _json(v):
@@ -147,21 +238,13 @@ async def extract(org_id: str, session_id: str) -> None:
         tr = await (await conn.execute("SELECT * FROM app.session_transcript WHERE session_id = %s", (sid,))).fetchone()
         if row is None or tr is None or row["state"] != "processing" or row["stage"] != "extract":
             return
+        v = await (await conn.execute("SELECT * FROM app.session_verification WHERE session_id = %s",
+                                      (sid,))).fetchone()
         vocab = await load_vocabulary(conn, org)
         opened = SessionOpen.model_validate(row["open_body"])
         fix = await latest_fix(conn, row["device_id"], opened.boot, opened.start.mono_ns)
-    text = tr["text"]
-    rules = RuleExtractor().run(text, vocab)
-    model, engine = None, "rules"
-    if res.extractor is not None and text.strip():
-        try:
-            model = await res.extractor.extract(text, vocab)
-            engine = f"rules+{res.extractor.name}"
-        except ExtractorUnavailable as e:
-            # The rules still make a report; the worker reviews it. Logged, and counted in pipeline_run.
-            log.warning("session %s: %s; using the rules alone", sid, e)
-            engine = f"rules ({res.extractor.name} unavailable)"
-    ex = merge(rules, model)
+    text, body, checked = checked_transcript(tr, v)
+    ex, engine = await run_extractors(res, sid, text, vocab)
     async with res.db.tx(org) as conn:
         if not await jobqueue.step(conn, org, sid, "extract"):
             return
@@ -170,7 +253,7 @@ async def extract(org_id: str, session_id: str) -> None:
         known = await verify.lookup(conn, org, ex.fields.get("asset_id"), lon, lat)
         flags = verify.check(ex.fields, text, id_formats=vocab.id_formats, known=known)
         asset = known.get(verify.normalize_id(ex.fields["asset_id"])) if ex.fields.get("asset_id") else None
-        bundle = build_bundle(session, tr["body"], ex, flags, asset, placeholder_location(fix), vocab)
+        bundle = build_bundle(session, body, ex, flags, asset, placeholder_location(fix), vocab, checked)
         ids = await create_result(conn, session, f"pipeline:{tr['engine']}|{engine}", bundle)
         await conn.execute("UPDATE app.session SET state = 'processed', stage = NULL, outcome = %s WHERE id = %s",
                            (bundle["session"]["outcome"], sid))
@@ -185,6 +268,97 @@ async def extract(org_id: str, session_id: str) -> None:
         await emit(conn, org, "dashboard", "report")
 
 
+@jobqueue.tasks.task(name="reextract", queue="extract")
+async def reextract(org_id: str, session_id: str, actor: str, cause: str) -> None:
+    """The session's report again, from its transcript as it now stands (T7.5): after an urgent session's
+    late check (`cause` `verify`), or a `fix_words` revision (`cause` the revision id). Applied as a revision
+    by `actor`, who changed the words. What a person set stays: fields set by `set_field`, the title they
+    gave, the type they chose, a severity above the new one (the AI may raise it, never lower it, 09 R5)
+    and their review. One run per cause. Nothing for a stub result or an empty one."""
+    res = jobqueue.resources()
+    org, sid, started = UUID(org_id), session_id, time.monotonic()
+    async with res.db.tx(org) as conn:
+        session = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
+        result = await (await conn.execute("SELECT * FROM app.session_result WHERE session_id = %s", (sid,))).fetchone()
+        if session is not None and session["state"] == "processing" and result is None:
+            # The first extraction hasn't committed yet. It may have read the transcript before the change, so
+            # look again in a while (a failed session ends this: it is no longer `processing`).
+            await enqueue_reextract(conn, org, sid, actor, cause, at=datetime.now(UTC) + timedelta(seconds=30))
+            return
+        if session is None or result is None or not result["source"].startswith("pipeline:") or not result["transcript"]:
+            return
+        v = await (await conn.execute("SELECT * FROM app.session_verification WHERE session_id = %s",
+                                      (sid,))).fetchone()
+        vocab = await load_vocabulary(conn, org)
+        opened = SessionOpen.model_validate(session["open_body"])
+        fix = await latest_fix(conn, session["device_id"], opened.boot, opened.start.mono_ns)
+    transcript = result["transcript"]
+    text = " ".join(s_["text"] for s_ in transcript["segments"] if s_["text"]).strip()
+    ex, engine = await run_extractors(res, sid, text, vocab)
+    async with res.db.tx(org) as conn:
+        if not await jobqueue.step(conn, org, f"{sid}:{cause}", "reextract"):
+            return
+        row = await (await conn.execute(
+            "SELECT * FROM app.report WHERE session_id = %s AND NOT placeholder ORDER BY ord, created_at LIMIT 1 FOR UPDATE",
+            (sid,))).fetchone()
+        if row is None or row["review_state"] == "withdrawn":
+            return
+        kept = await person_set(conn, row["id"])
+        current = render(row)
+        for key in kept - {"title"}:
+            if key in current["fields"]:
+                ex.fields[key] = current["fields"][key]
+            else:
+                ex.fields.pop(key, None)
+        lon, lat = (fix["lon"], fix["lat"]) if fix else (None, None)
+        known = await verify.lookup(conn, org, ex.fields.get("asset_id"), lon, lat)
+        flags = [f for f in verify.check(ex.fields, text, id_formats=vocab.id_formats, known=known)
+                 if f.field.split("/")[1] not in kept]
+        asset = known.get(verify.normalize_id(ex.fields["asset_id"])) if ex.fields.get("asset_id") else None
+        checked = "verified" if v is not None and v["mode"] in ("scouter", "urgent_after") else (
+            current.get("transcript_verification"))
+        new = build_bundle(session, transcript, ex, flags, asset, current["location"], vocab, checked)["reports"]
+        if not new:
+            return
+        fresh = new[0]
+        body = {k: v_ for k, v_ in current.items() if k not in ("id", "version", "type", "severity", "urgent",
+                                                                 "review_state")}
+        for key in ("fields", "slots", "confidence", "spoken_summary", "auto_accept_eligible"):
+            body[key] = fresh[key]
+        if checked is not None:
+            body["transcript_verification"] = checked
+        if "title" not in kept:
+            body["title"] = fresh["title"]
+        severity = max(row["severity"], fresh["severity"], key=SEVERITY_RANK.get)
+        state = "pending_review" if flags and row["review_state"] == "machine_draft" else row["review_state"]
+        raw = {"rerun": "extract", "cause": cause, "engine": engine}
+        from ..reports import save
+
+        p = Principal(org, UUID(actor), ("field_worker",), frozenset(), "")
+        await save(conn, p, row, kind="revision", raw=raw, key=f"rerun:{cause}"[:64], before=current,
+                   digest=hashlib.sha256(f"rerun:{sid}:{cause}".encode()).digest(),
+                   body=body, severity=severity, review_state=state)
+        await _run(conn, org, sid, "extract", f"{engine} (rerun)", started, None)
+        await emit(conn, org, "device", "report", user_id=session["user_id"], device_id=session["device_id"])
+        await emit(conn, org, "dashboard", "report")
+
+
+async def person_set(conn, report_id: str) -> set[str]:
+    """The fields (and `title`) a person set on this report with `set_field` revisions."""
+    rows = await (await conn.execute(
+        """SELECT op->>'path' AS path FROM app.report_revision r, jsonb_array_elements(
+               CASE WHEN jsonb_typeof(r.request->'ops') = 'array' THEN r.request->'ops' ELSE '[]' END) op
+           WHERE r.report_id = %s AND op->>'op' = 'set_field'""", (report_id,))).fetchall()
+    out = set()
+    for r in rows:
+        parts = (r["path"] or "").split("/")
+        if r["path"] == "/title":
+            out.add("title")
+        elif len(parts) >= 3 and parts[1] == "fields":
+            out.add(parts[2].replace("~1", "/").replace("~0", "~"))
+    return out
+
+
 async def file_safety_fault(conn, session: dict, ex: Extraction, report_id: str, fix: dict) -> None:
     """Plan 2.2: a safety hazard goes on every map now, as `reported` (unconfirmed), linked to its report."""
     from ..faults import file_flag
@@ -197,9 +371,35 @@ async def file_safety_fault(conn, session: dict, ex: Extraction, report_id: str,
                     request_sha256=hashlib.sha256(f"pipeline:{session['id']}".encode()).digest(), request_id="")
 
 
+def checked_transcript(tr: dict, v: dict | None) -> tuple[str, dict, str | None]:
+    """What extraction reads (T7.5): the scouter's checked text when there is one, else what speech
+    recognition heard; with the transcript to show and the report's `transcript_verification`."""
+    if v is None:
+        return tr["text"], tr["body"], None
+    if v["mode"] in ("scouter", "urgent_after"):
+        return v["verified_text"], v["verified_body"], "verified"
+    return tr["text"], tr["body"], "unverified" if v["mode"] == "timeout" else "pending"
+
+
+async def run_extractors(res, sid: str, text: str, vocab: Vocabulary) -> tuple[Extraction, str]:
+    rules = RuleExtractor().run(text, vocab)
+    model, engine = None, "rules"
+    if res.extractor is not None and text.strip():
+        try:
+            model = await res.extractor.extract(text, vocab)
+            engine = f"rules+{res.extractor.name}"
+        except ExtractorUnavailable as e:
+            # The rules still make a report; the worker reviews it. Logged, and counted in pipeline_run.
+            log.warning("session %s: %s; using the rules alone", sid, e)
+            engine = f"rules ({res.extractor.name} unavailable)"
+    return merge(rules, model), engine
+
+
 def build_bundle(session: dict, transcript: dict, ex: Extraction, flags: list[verify.Flag],
-                 asset: verify.KnownAsset | None, location: dict, vocab: Vocabulary) -> dict[str, Any]:
-    """The review bundle (schemas/review-bundle.schema.json) for one extracted report."""
+                 asset: verify.KnownAsset | None, location: dict, vocab: Vocabulary,
+                 checked: str | None = None) -> dict[str, Any]:
+    """The review bundle (schemas/review-bundle.schema.json) for one extracted report. `checked`: the
+    report's `transcript_verification` (T7.5); a report from an unchecked transcript is never auto-accepted."""
     text = " ".join(s["text"] for s in transcript["segments"]).strip()
     if not text:
         return {"session": {"id": session["id"], "outcome": "empty"}, "transcript": transcript, "reports": [],
@@ -231,13 +431,15 @@ def build_bundle(session: dict, transcript: dict, ex: Extraction, flags: list[ve
     report = {
         "id": "", "version": 1, "type": REPORT_TYPE, "severity": ex.severity, "urgent": urgent,
         "review_state": "pending_review" if flags else "machine_draft",
-        "auto_accept_eligible": not flags and not urgent,
+        "auto_accept_eligible": not flags and not urgent and checked != "unverified",
         "title": hazard.name if hazard else "Field report",
         "fields": fields, "slots": slots, "location": location,
         "confidence": {"overall": 0.5 if flags else 0.85},
         "review_policy": policy,
         "spoken_summary": spoken_summary(fields, hazard.name if hazard else None, flags),
     }
+    if checked is not None:
+        report["transcript_verification"] = checked
     return {"session": {"id": session["id"], "outcome": "report"}, "transcript": transcript, "reports": [report],
             "answer": None}
 
