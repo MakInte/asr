@@ -147,5 +147,8 @@ async def classify(conn, session: dict, report_id: str, hazard_type: str | None,
     await feed.fault_changed(conn, session["org_id"], flag["id"], None,
                              "classified from the voice report" + (", moved to the confirmed pin" if move else ""),
                              from_status=flag["status"])   # T7.14
+    from .links import suggest_duplicate   # T7.20: now that its type or place is known
+
+    await suggest_duplicate(conn, session["org_id"], flag["id"])
     await emit_both(conn, session["org_id"], "hazard_flag")
     return {**flag, "hazard_type": new_type, "severity": new_sev}

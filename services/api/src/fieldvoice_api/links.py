@@ -142,6 +142,43 @@ async def suggest(conn, org_id: Any, x: str, y: str, kind: str, *, score: float 
     return row["id"]
 
 
+async def suggest_duplicate(conn, org_id: Any, flag_id: str) -> str | None:
+    """T7.20: a fault filed from a report (the pipeline, the urgent fast path, a confirmed hazard report) skips
+    the `duplicate_distance_ft` check a person filing by hand gets, because a hazard must never wait. It is
+    still filed; this then suggests a `duplicate` link to the nearest open fault within that distance of the
+    same hazard type, or of any type while either is still unclassified. Called again once the fast path's
+    fault is classified or moved. None when there is nothing near or the pair was already linked."""
+    from .config import layers_for, merge as merged
+    from .faults import FT, OPEN
+    from .fastpath import UNCLASSIFIED
+
+    me = await (await conn.execute("SELECT id, hazard_type, status, group_id FROM app.hazard_flag WHERE id = %s",
+                                   (flag_id,))).fetchone()
+    if me is None or me["status"] not in OPEN:
+        return None
+    dup_m = merged(await layers_for(conn, org_id)).settings["duplicate_distance_ft"] * FT
+    near = await (await conn.execute(
+        """SELECT f.id, f.hazard_type, ST_Distance(f.geom, m.geom) AS distance_m,
+                  abs(extract(epoch FROM f.created_at - m.created_at)) AS apart_s
+           FROM app.hazard_flag f, app.hazard_flag m
+           WHERE m.id = %s AND f.id <> m.id AND f.status = ANY(%s) AND ST_DWithin(f.geom, m.geom, %s)
+             AND (f.hazard_type = m.hazard_type OR %s IN (f.hazard_type, m.hazard_type))
+             AND (m.group_id IS NULL OR f.group_id IS DISTINCT FROM m.group_id)
+           ORDER BY distance_m, f.created_at, f.id LIMIT 1""",
+        (flag_id, list(OPEN), dup_m, UNCLASSIFIED))).fetchone()
+    if near is None:
+        return None
+    ft = round(float(near["distance_m"]) / FT)
+    same = near["hazard_type"] == me["hazard_type"] and me["hazard_type"] != UNCLASSIFIED
+    # Closer is likelier: 1.0 on the spot, 0.5 at the org's distance; a type not yet known counts for less.
+    score = round((1 - float(near["distance_m"]) / (2 * dup_m)) * (1.0 if same else 0.8), 2)
+    minutes = int(float(near["apart_s"]) // 60)
+    reasons = [f"{ft} ft apart",
+               f"same hazard type: {me['hazard_type'].replace('_', ' ')}" if same else "hazard type not yet known",
+               f"filed {minutes} min apart" if minutes else "filed within a minute of each other"]
+    return await suggest(conn, org_id, flag_id, near["id"], "duplicate", score=score, reasons=reasons)
+
+
 def _json(v: Any) -> str:
     import json
 

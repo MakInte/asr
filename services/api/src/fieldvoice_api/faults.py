@@ -181,6 +181,12 @@ async def file_flag(conn, p: Principal, *, hazard_type: str, severity: str, lon:
                        {"hazard_type": hazard_type, "report_id": report_id}, request_id)
     flag = await load(conn, row["id"])
     await feed.fault_filed(conn, p.org_id, row["id"])   # T7.14
+    if report_id is not None:
+        # T7.20: filed from a report without the duplicate check (a hazard must never wait); a nearby open
+        # fault becomes a suggested duplicate link instead. A person filing by hand got the check already.
+        from .links import suggest_duplicate
+
+        await suggest_duplicate(conn, p.org_id, row["id"])
     from .recommend import enqueue as suggest   # T7.19: who could take it (recommend imports this module)
 
     await suggest(conn, p.org_id, row["id"], severity)
