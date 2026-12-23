@@ -16,6 +16,7 @@ import androidx.work.workDataOf
 import fieldvoice.core.model.session.SessionStatus
 import fieldvoice.storage.db.SessionRepository
 import fieldvoice.sync.api.RetryAfter
+import fieldvoice.sync.check.CheckNotifier
 import fieldvoice.sync.upload.QuietForeground
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,8 @@ object ResultWorkers {
         val fetcher: ResultFetcher,
         val scheduler: ResultFetchScheduler,
         val notifier: ReviewNotifier,
+        /** "Transcript ready" (Rscribe T7.6). */
+        val checks: CheckNotifier = CheckNotifier.NONE,
     )
 
     /** Built lazily on the worker's thread (opening the encrypted database unwraps a Keystore key). */
@@ -134,9 +137,11 @@ class FetchResultWorker(context: Context, params: WorkerParameters) : CoroutineW
         return when (val out = graph.fetcher.fetchOnce(sid)) {
             is FetchOutcome.Stored -> {
                 if (out.needReview.isNotEmpty()) graph.notifier.reportsReady(out.needReview.size)
+                if (out.newCheck) graph.checks.transcriptReady(sid)
                 Result.success()
             }
             is FetchOutcome.NotReady -> {
+                if (out.newCheck) graph.checks.transcriptReady(sid)
                 if (polls < MAX_POLLS) graph.scheduler.poll(sid, pollDelayMs(out.pollAfterMs, polls), polls + 1)
                 Result.success()
             }
