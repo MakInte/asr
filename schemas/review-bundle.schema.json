@@ -143,6 +143,25 @@
         { "type": "object", "required": ["kind", "citation"], "properties": { "kind": { "const": "answer" }, "citation": { "type": "string" } } }
       ]
     },
+    "fields": {
+      "type": "object",
+      "description": "validated server-side against the report type's schema. The fields below are the extraction's wider ones (Rscribe T7.27), each present only when said or inferred; the rest stay open.",
+      "properties": {
+        "dispatcher_headline": { "type": "string", "maxLength": 80, "description": "one line for the dispatcher's live feed" },
+        "location_phrases": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 120 }, "description": "the scouter's own words for where, each found in the transcript" },
+        "location_confidence": { "enum": ["exact", "approximate", "vague", "none"] },
+        "road_access": { "enum": ["clear", "blocked", "flooded", "unknown"] },
+        "crew_type_needed": { "enum": ["line", "tree", "pole", "transformer", "substation", "underground", "service", "none", "unknown"] },
+        "equipment_needed": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 60 } },
+        "related_mentions": { "type": "array", "maxItems": 6, "items": { "type": "string", "maxLength": 60 }, "description": "other assets, circuits or earlier reports the scouter ties this one to, as said" },
+        "notes_for_others": { "type": "string", "maxLength": 200, "description": "a message the scouter wants passed on" },
+        "photo_refs": {
+          "type": "array", "maxItems": 5,
+          "description": "photos the scouter named by number: `photo` counts the session's photos in the order they were taken, from 1",
+          "items": { "type": "object", "required": ["photo", "about"], "properties": { "photo": { "type": "integer", "minimum": 1, "maximum": 20 }, "about": { "type": "string", "maxLength": 80 } } }
+        }
+      }
+    },
     "report": {
       "type": "object",
       "required": ["id", "version", "type", "severity", "urgent", "review_state", "fields", "slots", "confidence", "review_policy", "spoken_summary"],
@@ -155,7 +174,7 @@
         "review_state": { "enum": ["machine_draft", "pending_review", "confirmed", "auto_accepted", "withdrawn"] },
         "auto_accept_eligible": { "type": "boolean", "default": false },
         "title": { "type": "string" },
-        "fields": { "type": "object", "description": "validated server-side against the report type's schema" },
+        "fields": { "$ref": "#/$defs/fields" },
         "slots": { "type": "array", "items": { "$ref": "#/$defs/slot" } },
         "location": { "$ref": "#/$defs/location" },
         "confidence": { "$ref": "#/$defs/confidence" },
