@@ -136,4 +136,13 @@ class ScreenCheckTest {
         assertEquals(CheckPhase.EXPIRED, v.phase)
         assertEquals("server: timed_out", v.lastError)
     }
+
+    @Test fun `the voice path reads a waiting check as its words`() {
+        waiting("s1")
+        val c = AndroidReviewHost.candidate(runBlocking { repo.check("s1") }!!)!!
+        assertEquals("check:s1", c.subject.id.value)
+        assertEquals("broken cross arm on pole", c.subject.summary)
+        assertTrue(c.subject.transcriptCheck)
+    }
+
 }

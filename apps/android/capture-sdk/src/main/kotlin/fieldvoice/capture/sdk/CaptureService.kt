@@ -42,6 +42,7 @@ import fieldvoice.core.model.session.Trigger
 import fieldvoice.storage.DraftAttacher
 import fieldvoice.storage.SealResult
 import fieldvoice.sync.result.AndroidReviewNotifier
+import fieldvoice.sync.check.AndroidCheckNotifier
 import fieldvoice.sync.upload.InServiceUploader
 import fieldvoice.sync.upload.UploadScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
@@ -381,6 +383,8 @@ class CaptureService : Service(), CaptureHost {
             shiftLog = { controller.logReviewEvent(it) },
             telemetryOut = rt.config.telemetry,
             sendRevisions = { expedited -> rt.uploads.outbox.kick(expedited) },
+            confirmCheck = { sid -> rt.uploads.checkScreen.confirmAsHeard(sid) },
+            checkNotifier = AndroidCheckNotifier(this) { CaptureSdk.driving.value },
         )
         return ReviewCoordinator(ReviewDialog(DialogParams(slotAnswers = false), UlidGenerator(rt.clock)), host)
     }
@@ -388,11 +392,15 @@ class CaptureService : Service(), CaptureHost {
     /** Room's voice queue, each time it changes, to the coordinator on the capture thread. */
     private fun watchVoiceQueue(rt: CaptureSdk.Runtime) {
         // Opening Room unwraps the SQLCipher key: on the io dispatcher, never here on the main thread.
-        flow { emitAll(rt.uploads.repo.observeVoiceQueue()) }
-            .map { rows ->
+        // Reports to review and transcripts to check (Rscribe T7.6) share the one voice dialog.
+        flow { emitAll(rt.uploads.repo.observeVoiceQueue().combine(rt.uploads.repo.observeCheckVoiceQueue()) { a, b -> a to b }) }
+            .map { (rows, checks) ->
                 rows.mapNotNull { row ->
                     AndroidReviewHost.candidate(row)
                         ?: null.also { rt.config.telemetry.event("review_row_undecodable", mapOf("report" to row.reportId)) }
+                } + checks.mapNotNull { c ->
+                    AndroidReviewHost.candidate(c)
+                        ?: null.also { rt.config.telemetry.event("review_check_undecodable") }
                 }
             }
             .distinctUntilChanged()
