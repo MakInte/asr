@@ -70,6 +70,11 @@ SETTINGS: dict[str, Setting] = {
     "verify_required": Setting("bool", True, doc="scouters check the transcript before a report is made"),
     "verify_timeout_min": Setting("int", 60, 5, 1440, None,
                                   "minutes a transcript waits for its check before it is used as heard"),
+    # Rscribe T7.11 (D1): the roster and map show where scouters are now, from their phones' heartbeat. Off,
+    # the server never stores a phone's live fix: a scouter is shown at their latest report's location.
+    "live_positions": Setting("bool", False, tighten="off",
+                              doc="dispatch sees scouters' live positions, not only where they last reported "
+                                  "(needs a notice to workers and legal review)"),
     "guest_access_hours": Setting("int", 72, 1, 720, "down", "how long a storm guest account lasts at most"),
     "mfa_required": Setting("bool", True, tighten="on", doc="local accounts need a second factor"),
 }

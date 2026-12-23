@@ -49,7 +49,8 @@ Audience = Literal["device", "dashboard"]
 TYPES = frozenset({"session_result", "report", "hazard_flag", "crew_alert", "work_order", "guide",
                    "break_glass",           # dashboard only (T7.35 B4): a request, decision, revocation or lapse
                    "transcript_ready",      # device only (T7.5): a transcript waits for its scouter's check
-                   "transcript_verified"})  # dashboard only (T7.5): a scouter checked one (a feed item, T7.14)
+                   "transcript_verified",   # dashboard only (T7.5): a scouter checked one (a feed item, T7.14)
+                   "scouter_state"})        # dashboard only (T7.11): a scouter's state changed (throttled)
 PAGE = 500
 KEEP_DAYS = 7  # how long events stay replayable
 
