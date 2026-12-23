@@ -135,6 +135,24 @@ Photos and guide files are encrypted by the api before they reach SeaweedFS, wit
 
 Storm guest accounts (mutual aid, plan 3.7) are made in the local Keycloak by the confidential client `fieldvoice-guests`, whose secret is `FV_KC_GUESTS_SECRET` (the realm import reads it, and so does the api). Its service account has the realm-management roles `manage-users`, `view-users`, `query-users`, `view-realm` and `manage-realm`; Keycloak 26 needs `manage-realm` to add a user to an organization. Only the api holds the secret. Check on the first install that a test enrolment adds the guest to the org (Admin console → Organizations → Members). Without the secret, codes can be made but redeeming one answers 503. Accounts end after the code's `guest_hours`, capped by the org's `guest_access_hours`; the hourly `guest_expiry` job turns ended accounts off.
 
+## Road routing (Rscribe T7.18)
+
+`routing` is OSRM serving a road graph built from an OpenStreetMap extract. The api and worker reach it as
+`http://routing:5000` on an internal network; it never reaches out, and nothing calls the public OSRM server.
+Without a graph it waits, and drive times are straight-line distance × 1.4 at 40 km/h, marked approximate.
+
+```sh
+# a Geofabrik state extract: free, no account (fetch it yourself; the stack downloads nothing)
+curl -fL -A curl -o ~/Downloads/delaware-latest.osm.pbf https://download.geofabrik.de/north-america/us/delaware-latest.osm.pbf
+(cd packages/birdseye && uv run birdseye routing import ~/Downloads/delaware-latest.osm.pbf --data-dir ../../deploy/routing-data)
+docker compose up -d --force-recreate routing
+```
+
+On the appliance it is `birdseye routing import FILE.osm.pbf` (data under /srv/birdseye/routing, routing
+restarted for you) and `birdseye routing status`; preflight warns when the graph is missing, over 180 days
+old, or not answering. Memory: osrm-extract peaks at about 9× the extract (Colorado's 373 MB took 3.2 GB
+and 130 s on 2 vCPUs); Docker Desktop's default 4 GB VM can't build a state that size with the stack running.
+
 ## Tunnel
 
 Quick tunnels (`trycloudflare.com`) change hostname every run, which breaks the token issuer, so `tunnel.sh` supports only a **named Cloudflare Tunnel** (runs `cloudflared` as the Compose `tunnel` profile) or **Tailscale Funnel** (`https://<machine>.<tailnet>.ts.net`, runs on the Mac). Set `FV_PUBLIC_URL` first, then `up.sh`, then `tunnel.sh`.

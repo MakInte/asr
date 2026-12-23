@@ -426,6 +426,14 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
 - **When routing is down:** the recommender falls back to straight-line distance × 1.4 and labels its answer "approximate".
 - **Never** call the public OSRM demo server.
 - `ops` preflight checks that the routing data is present and how old it is.
+- **Done 2026-12-23** (commits 962eb6c…453f1fd, egress baseline 92d7ff2). Tests: api `test_routing` 11 (one against a live OSRM when `FV_TEST_ROUTING_URL` is set), `test_deploy` +1; birdseye 57 (new `test_routing` 8). Measured on the Mac, Docker VM 4 GB / 2 vCPU, osrm-backend v6.0.0 (it ships arm64), car profile:
+  - Delaware, 21 MB extract: 13 s, 0.5 GB peak, 0.15 GB graph.
+  - Colorado, 373 MB extract: 130 s, 3.2 GB peak in osrm-extract, 1.2 GB graph. Serving takes 0.85 GB; a table of 200 scouters to one fault answers in about 55 ms. With the e2e stack running in the same 4 GB VM, the extract was killed for memory (exit 137). Budget about 9× the extract size for the build. OSRM is light enough, so Valhalla was not tried.
+  - **OSRM snaps any point to the nearest road, however far.** A Denver point on the Delaware graph came back 2,500 km off with a normal duration. The client treats a snap over 1 km as off the graph, and also an unreachable (`null`) pair; both are estimated.
+  - **Fallback:** straight line × 1.4 at 40 km/h (`FV_ROUTING_FALLBACK_KMH`), marked `approximate`. After a failed call the client skips OSRM for 30 s, so an outage costs one 3 s timeout, not one per request.
+  - **Layout:** `/srv/birdseye/routing/current → graph-<time>/territory.osrm.*` plus `meta.json` (source, sha256, OSM data date from the .osm.pbf header, build time). The build runs with `--network none` next to the served graph and replaces it only once complete; `previous` keeps the last one. The data is rebuilt from the extract, so it isn't backed up.
+  - **Service:** `routing` on a new internal network that only the api and worker also join; with no graph it waits and logs the import command. `birdseye routing status` and preflight (`routing-data` warns past 180 days; `routing` warns when it doesn't answer). In development, `--data-dir deploy/routing-data`.
+  - Not built: truck profiles (line trucks route as cars) and turn-by-turn routes. Only the many-to-one `table` that T7.19 needs is built.
 
 ### T7.19 Recommendation engine — L
 New `recommend.py`, perm `recommend.read`.
