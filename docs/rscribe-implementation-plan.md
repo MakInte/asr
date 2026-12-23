@@ -222,6 +222,13 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
   - `GET /sessions/{sid}/photos`.
   - The report view lists session photos with their own fixes. The trail cross-check already exists (`photos.py:1-17`).
 - Each photo's own GPS fix is already in the signed manifest; this ticket only surfaces it in the report and feed.
+- **Done 2026-12-23** (commits fdf2099…a215dac). Tests: api `test_photos`, `test_reportview` and `test_verification` (full suite 874 passed); capture-sdk `CaptureTimersTest` and the reducer property test; sync `PhotoOutboxTest`; ui-components `ShiftHomeTest` and its recording screenshots. Where the build differs from the text above:
+  - **Same device.** `PUT /photos/{id}` answers 422 `unknown_session` when the Session was recorded on another device, not just by another user.
+  - **Report view.** Each photo in `ReportDetail.photos` has `kept`: null until the scouter submits the check, then whether they kept it. The API contract tests now resolve `review-bundle.schema.json`, which no earlier response with a photo had exercised.
+  - **Outbox hold.** A photo for a Session the server doesn't have yet stays queued (`session_not_uploaded`), and is sent when the Session opens (`SessionUploader.afterOpen` kicks the photo worker), so the server never refuses it as `unknown_session`.
+  - **Camera hold.** While the camera is open the silence stop is held for at most 2 min (`cameraHoldMaxMs`); closing the camera counts as speech, so the 8 s warning starts again from then. The max-length cap still applies.
+  - **Phone UI.** A Photo button on the home screen while recording; the in-app camera (`PhotoCapture`, T6.10) opens after the camera permission. There is no camera action on the notification: a notification can't open a camera over the lock screen without starting the activity, and the button is one tap away.
+  - **Not done here.** The voice "take photo" waits for X3. Photos in the live feed wait for T7.14.
 
 ### T7.8 Busy gate for all speech — S
 - One `SpeechScheduler` in capture-sdk owns all TTS: review read-back, crew alerts, approach alerts, the briefing, ETR reminders and dispatch messages (T7.17).
