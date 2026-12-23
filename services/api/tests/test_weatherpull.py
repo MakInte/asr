@@ -212,3 +212,14 @@ def test_the_job_is_registered_every_five_minutes():
     assert "fv:weather_pull" in app.tasks and "fv:weather_pull_all" in app.tasks
     assert any(p.periodic_id == "weather_pull" and p.cron == "*/5 * * * *"
                for p in app.periodic_registry.periodic_tasks.values())
+
+
+def test_v4_first_orders_ipv4_before_ipv6():
+    import socket
+
+    from fieldvoice_api import weatherpull as wp
+
+    v6 = (socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("2001:db8::1", 443, 0, 0))
+    v4 = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.0.2.1", 443))
+    assert wp.v4_first([v6, v4]) == [v4, v6]
+    assert wp.v4_first([v6]) == [v6]

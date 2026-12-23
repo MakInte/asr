@@ -31,9 +31,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import http.client
 import json
 import logging
 import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -87,11 +89,43 @@ class PullError(Exception):
 Fetch = Callable[[str], Any]   # url → parsed JSON; raises PullError
 
 
+def v4_first(infos: list) -> list:
+    """getaddrinfo results, IPv4 first. Measured 2026-12-23: over a network whose IPv6 route is broken,
+    mesonet.agron.iastate.edu hangs on IPv6 until the timeout while IPv4 answers in 0.2 s; urllib tries
+    IPv6 first and gives up. Many utility networks are IPv4-only anyway."""
+    return sorted(infos, key=lambda i: i[0] != socket.AF_INET)
+
+
+class _V4FirstHTTPS(http.client.HTTPSConnection):
+    def connect(self) -> None:
+        err: OSError | None = None
+        for family, kind, proto, _, addr in v4_first(socket.getaddrinfo(self.host, self.port, type=socket.SOCK_STREAM)):
+            sock = socket.socket(family, kind, proto)
+            sock.settimeout(self.timeout)
+            try:
+                sock.connect(addr)
+            except OSError as e:
+                sock.close()
+                err = e
+                continue
+            self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+            return
+        raise err or OSError(f"no address for {self.host}")
+
+
+class _V4FirstHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_V4FirstHTTPS, req, context=self._context)
+
+
+_opener = urllib.request.build_opener(_V4FirstHandler())
+
+
 def fetch_json(url: str) -> Any:
     """GET a JSON document with the generic User-Agent; 404 → None. Runs in a thread (urllib)."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/geo+json"})
     try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+        with _opener.open(req, timeout=TIMEOUT_S) as r:
             return json.loads(r.read(32 * 1024 * 1024))
     except urllib.error.HTTPError as e:
         if e.code == 404:
