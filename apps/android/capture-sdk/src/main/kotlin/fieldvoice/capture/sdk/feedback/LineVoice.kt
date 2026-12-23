@@ -180,9 +180,12 @@ internal class BundledLineVoice(
                     written += n
                 }
             }
-            // MODE_STREAM: stop() plays what was written, then stops.
+            // MODE_STREAM: stop() plays what was written, then stops. The head position can't tell when: it resets to 0
+            // at stop() on some builds (the emulator's API 36 does), so wait out what was still queued by the clock.
+            val queued = (written - track.playbackHeadPosition.toLong()).coerceAtLeast(0)
+            val drained = System.nanoTime() + (queued * 1_000_000_000L / rate) + DRAIN_SLACK_MS * 1_000_000
             track.stop()
-            while (track.playbackHeadPosition < written && !halted() && System.nanoTime() < deadline) Thread.sleep(DRAIN_POLL_MS)
+            while (System.nanoTime() < drained && !halted() && System.nanoTime() < deadline) Thread.sleep(DRAIN_POLL_MS)
             return when {
                 halted() -> LineVoice.Outcome.STOPPED
                 System.nanoTime() >= deadline -> LineVoice.Outcome.TIMEOUT
@@ -210,6 +213,9 @@ internal class BundledLineVoice(
 
     private companion object {
         const val DRAIN_POLL_MS = 20L
+
+        /** Past the queued audio's length, for the mixer's own buffer. */
+        const val DRAIN_SLACK_MS = 60L
 
         /** (sample index, offset in the original line) of each word of [sentence], for [total] samples of audio. */
         fun wordStarts(sentence: List<SpokenText.Span>, total: Int): List<Pair<Int, Int>> {
