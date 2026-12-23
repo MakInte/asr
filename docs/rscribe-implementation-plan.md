@@ -205,7 +205,7 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
   - **The outbox row holds more than the plan lists.** The fetched transcript, due time, idempotency key, attempts, last error and voice state are in the row too, so the screen and the voice path work offline. States: AWAITING, PENDING, SENDING, ACKED, EXPIRED, FAILED.
   - **Photos.** A check whose kept photos are still uploading waits 30 s and tries again. If the server answers `unknown_photo`, the check is sent again without photos, so the words aren't lost.
   - **Server fix.** `submit` now compares the words with single spaces, so a transcript with double spaces no longer gives `verified_text_mismatch`.
-  - **Not done here.** The review's Confirm is still asked for after a check ("optional" above). Making it optional changes the review flow (08 §6.4) and the dashboard's review state, so it belongs with T7.8.
+  - **Not done here.** The review's Confirm was still asked for after a check ("optional" above). T7.8 made it optional.
   - **Home.** There is a "N transcripts to check" card that opens the soonest due. The Reports queue does not list checks.
   - **Drive e2e** (`tools/e2e-drive.sh`, passed 2026-12-23, patrol coverage 24/27). The detector assertions pass: off in the yard, on during the 45 mph leg, off again at the stop sign.
     - The voice-check step needs the real pipeline (`deploy --profile ai`). The default stack uses the stub pipeline, which never transcribes, so `/transcript` answers 409 `not_transcribed`. The step then records `transcript_check: skipped` in `drive-report.json` and the run goes on.
@@ -237,6 +237,14 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
 - **Urgent safety alerts** (hazard approach, `priority=urgent` dispatch) may interrupt only *between* sessions. During a recording they play a short tone and wait. They never speak over a recording, because that would end up in the evidence audio.
 - Fixes `CrewAlertWatcher.kt:40-51`, which speaks mid-recording today.
 - The scheduler reports `busy` reasons to T7.12.
+- **Done 2026-12-23** (commits ba9287b…dee28be). Tests: capture-sdk `SpeechSchedulerTest`, `ReviewCoordinatorTest` (the camera and a message hold the review; an urgent line cuts in) and `CaptureControllerTest` (a crew alert and an approach alert offered during a report); api `test_verification` and `test_pipeline` (full suite 876 passed). Where the build differs from the text above:
+  - **Which speech it owns.** `SpeechScheduler` (capture-sdk `speech/`) queues the phone's own lines: the four watchers' (crew alerts, approach alerts, ETR reminders, the briefing) and later dispatch (T7.17). The reducer's status lines ("still recording", "saved", "paused for 15 minutes") still go straight to the player: they describe the capture state itself and some must play during a report.
+  - **Review.** It keeps its own dialog and listening rules, but shares the gate (`SpeechGate`, lifted from `ReviewCoordinator.channelFree`, now also closed while the camera is open). It starts no report while a message plays, and messages wait while it runs.
+  - **Priorities.** URGENT (a fault ahead), HIGH (a crew alert), NORMAL (an ETR reminder), LOW (the briefing). Lifetimes: 45 s, 5 min, 5 min and 30 min. A line with the same tag replaces the waiting one; `withdraw(tag)` drops one.
+  - **Urgent lines.** They skip the 2 s quiet gap and cut in ahead of a review dialog (it is interrupted and voiced again later), in Idle or paused, never in a call. During a report the watcher's earcon has already played, so the scheduler adds one buzz (no sound in the evidence audio) and waits.
+  - **Quiet mode** drops waiting ordinary lines; urgent ones are still said.
+  - **Busy reasons** for T7.12: `CaptureController.speechBusy()` gives `off`, `recording`, `paused`, `in_call`, `camera`, `scouter_speaking`, `settling`, `phone_speaking` and `review`.
+  - **The review's Confirm after a check (from T7.6).** When the scouter checked the words and the checks flagged nothing on a non-urgent report, extraction accepts it as the scouter's confirmation (`auto_accepted`, revision channel `transcript_check`). The phone stores it as confirmed and doesn't read it back. It files its fault like any confirmed hazard and can still be revised or confirmed on the screen. Flagged and urgent reports still need the Confirm.
 
 ### T7.9 Offline TTS guarantee — M
 - **Short term:** pick a system voice whose `Voice.isNetworkConnectionRequired()` is false. If none exists, fall back to tones plus on-screen text, and warn in Settings.
