@@ -13,7 +13,11 @@ import com.k2fsa.sherpa.onnx.OfflineTtsKittenModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * One voice that says the phone's lines (Rscribe T7.9): the system engine with an offline voice
@@ -90,8 +94,10 @@ internal class SystemLineVoice(private val tts: TextToSpeech, voice: Voice) : Li
  * phone's CPU. The model loads on first use (≈ 1–3 s) and stays loaded until [release].
  *
  * The line is said a sentence at a time ([SpokenText.sentences]): a sentence is synthesized, then written to a
- * streaming AudioTrack in 100 ms pieces; word starts are reported as their share of the sentence's audio is
- * written. [stop] takes effect at the next piece.
+ * streaming AudioTrack in 100 ms pieces while the next one is synthesized (so only the first one's synthesis is
+ * a wait); word starts are reported as their share of the sentence's audio is written. [stop] takes effect at
+ * the next piece. The model runs only on its own [synth] thread, so a synthesis left running by a cut line can't
+ * overlap the next or [release].
  */
 internal class BundledLineVoice(
     private val files: BundledVoice.Files,
@@ -102,6 +108,7 @@ internal class BundledLineVoice(
     override val name: String = BundledVoice.MODEL
     private var tts: OfflineTts? = null
     @Volatile private var stopped = false
+    private val synth = Executors.newSingleThreadExecutor { r -> Thread(r, "fv-tts-bundled") }
 
     /** Loads the model (feedback thread); false if it can't be. */
     fun load(): Boolean {
@@ -132,7 +139,7 @@ internal class BundledLineVoice(
     override fun say(text: String, utterance: String, scoLeadMs: Int, timeoutMs: Long, cut: () -> Boolean, progress: (Int) -> Unit): LineVoice.Outcome {
         stopped = false
         val halted = { stopped || cut() }
-        if (!load()) return LineVoice.Outcome.ERROR
+        if (synth.isShutdown || !load()) return LineVoice.Outcome.ERROR
         val engine = tts!!
         val rate = engine.sampleRate()
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
@@ -149,19 +156,29 @@ internal class BundledLineVoice(
         try {
             track.play()
             if (scoLeadMs > 0) written += write(track, FloatArray(rate * scoLeadMs / 1000))
-            for ((i, sentence) in SpokenText.sentences(text).withIndex()) {
+            val sentences = SpokenText.sentences(text)
+            val t0 = System.nanoTime()
+            fun start(i: Int): Future<FloatArray>? =
+                if (i < sentences.size) synth.submit<FloatArray> { engine.generate(SpokenText.join(sentences[i]), BundledVoice.SPEAKER, 1.0f).samples } else null
+            pending = start(0)
+            for ((i, sentence) in sentences.withIndex()) {
                 if (halted()) return abort(track)
-                if (System.nanoTime() > deadline) return abort(track, LineVoice.Outcome.TIMEOUT)
-                val t0 = System.nanoTime()
-                val spoken = SpokenText.join(sentence)
                 val samples = try {
-                    engine.generate(spoken, BundledVoice.SPEAKER, 1.0f).samples
-                } catch (t: RuntimeException) {
-                    log("tts_bundled_failed", mapOf("error" to t.javaClass.simpleName))
+                    // Polls, so a stop or cut isn't held up by the synthesis.
+                    var got: FloatArray? = null
+                    while (got == null) {
+                        if (halted()) return abort(track)
+                        if (System.nanoTime() > deadline) return abort(track, LineVoice.Outcome.TIMEOUT)
+                        got = try { pending!!.get(DRAIN_POLL_MS, TimeUnit.MILLISECONDS) } catch (_: TimeoutException) { null }
+                    }
+                    got
+                } catch (e: ExecutionException) {
+                    log("tts_bundled_failed", mapOf("error" to (e.cause ?: e).javaClass.simpleName))
                     return abort(track, LineVoice.Outcome.ERROR)
                 }
                 if (samples.isEmpty()) return abort(track, LineVoice.Outcome.ERROR)
-                if (i == 0) log("tts_bundled_first_audio", mapOf("synth_ms" to (System.nanoTime() - t0) / 1_000_000, "chars" to spoken.length))
+                if (i == 0) log("tts_bundled_first_audio", mapOf("synth_ms" to (System.nanoTime() - t0) / 1_000_000, "chars" to SpokenText.join(sentence).length))
+                pending = start(i + 1)
                 // Where each word starts in this sentence's audio: its share of the spoken characters.
                 val starts = wordStarts(sentence, samples.size)
                 var next = 0
@@ -192,15 +209,23 @@ internal class BundledLineVoice(
                 else -> LineVoice.Outcome.DONE
             }
         } finally {
+            pending?.cancel(false)
+            pending = null
             track.release()
         }
     }
 
+    /** The next sentence's synthesis, cancelled (if not started) when the line ends early. */
+    private var pending: Future<FloatArray>? = null
+
     override fun stop() { stopped = true }
 
+    /** On the synthesis thread, after any synthesis still running. */
     override fun release() {
-        tts?.release()
+        val engine = tts
         tts = null
+        synth.execute { engine?.release() }
+        synth.shutdown()
     }
 
     private fun write(track: AudioTrack, silence: FloatArray): Int = track.write(silence, 0, silence.size, AudioTrack.WRITE_BLOCKING).coerceAtLeast(0)
