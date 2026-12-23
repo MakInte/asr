@@ -71,7 +71,7 @@ def file_table(root: Path) -> dict[str, dict[str, Any]]:
 
 def check_manifest(m: Any) -> None:
     if not isinstance(m, dict) or m.get("format") != FORMAT or m.get("product") != "birdseye":
-        raise BundleError("not a Birdseye bundle manifest (format 1)")
+        raise BundleError("not an Rscribe bundle manifest (format 1)")
     if m.get("kind") not in KINDS:
         raise BundleError(f"kind must be one of {', '.join(KINDS)}")
     parse_version(m.get("version", ""))

@@ -98,7 +98,7 @@ def restore(layout: Layout, docker: Docker, *, backup: str = "latest", target_ti
     aside, not deleted. The object store comes back as of its last mirror pass, whatever the target time."""
     c = running(layout, docker)
     when = f"as of {target_time}" if target_time else "to the newest point in the WAL archive"
-    say(f"This stops Birdseye, moves /srv/birdseye/pg and /srv/birdseye/objects aside and restores the database "
+    say(f"This stops Rscribe, moves /srv/birdseye/pg and /srv/birdseye/objects aside and restores the database "
         f"from base backup {backup} {when}, and the object store from its last mirror pass.")
     if ask("Type RESTORE to go on: ").strip() != "RESTORE":
         raise OpError("nothing changed")
@@ -132,8 +132,8 @@ def restore(layout: Layout, docker: Docker, *, backup: str = "latest", target_ti
     took = time.monotonic() - t0
     layout.log("restore", backup=backup, target_time=target_time, ok=ok, seconds=round(took), moved_aside=stamp)
     if not ok:
-        raise OpError(f"restored, but Birdseye is not healthy: {why}")
-    say(f"Birdseye is back ({took / 60:.0f} min). The old data is in /srv/birdseye/*.before-restore-{stamp}; "
+        raise OpError(f"restored, but Rscribe is not healthy: {why}")
+    say(f"Rscribe is back ({took / 60:.0f} min). The old data is in /srv/birdseye/*.before-restore-{stamp}; "
         "delete it once you are satisfied")
 
 

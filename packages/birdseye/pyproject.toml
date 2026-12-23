@@ -8,6 +8,7 @@ dependencies = ["cryptography>=44"]
 
 [project.scripts]
 birdseye = "birdseye.cli:main"
+rscribe = "birdseye.cli:main"   # the product's name since Rscribe T7.1; same command
 birdseye-release = "birdseye.build:main"
 birdseye-restore-drill = "birdseye.restoredrill:main"
 birdseye-egress-lab = "birdseye.egresslab:main"

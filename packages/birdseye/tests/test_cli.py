@@ -348,3 +348,18 @@ def test_phone_setup_warns_when_the_pinned_certificate_is_the_servers_own(site, 
     cert(layout.srv / "tls", ["birdseye.utility.example"], days=200)  # a lone certificate: the phone pins it
     assert cli.run(["phone-setup"], layout, site["docker"]) == 0
     assert "changes every time the certificate is renewed" in capsys.readouterr().out
+
+
+def test_the_rscribe_alias_is_the_same_command_under_the_products_name(monkeypatch, capsys):
+    """Rscribe T7.1: `rscribe` runs the same CLI; its help and errors name Rscribe, and the files keep `birdseye`."""
+    import tomllib
+
+    from birdseye import cli
+
+    scripts = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]["scripts"]
+    assert scripts["rscribe"] == scripts["birdseye"] == "birdseye.cli:main"
+    assert cli.parser("rscribe").format_usage().startswith("usage: rscribe")
+    monkeypatch.setattr("sys.argv", ["/usr/local/bin/rscribe"])
+    monkeypatch.setattr(cli, "run", lambda *a, **k: (_ for _ in ()).throw(cli.OpError("no bundle")))
+    assert cli.main([]) == 1
+    assert capsys.readouterr().err == "rscribe: no bundle\n"

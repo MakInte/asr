@@ -1,5 +1,6 @@
-"""birdseye: install and run the Birdseye appliance on the utility's own server (plan 6.1). Nothing it does
-reaches outside the server: releases come as signed files, never from a registry.
+"""Rscribe: install and run the Rscribe server on the utility's own server (plan 6.1). Nothing it does
+reaches outside the server: releases come as signed files, never from a registry. The command is `birdseye`,
+and `rscribe` is the same command (Rscribe T7.1): paths, the env file and the bundle format keep "birdseye".
 
   birdseye install BUNDLE.tar --site HOST --backup-dir DIR --apps PKG:SHA256[,…]
                                     first install: check and unpack the bundle, write birdseye.env with fresh
@@ -35,8 +36,8 @@ from . import ai, lifecycle, ops
 from .host import Compose, Docker, Layout, OpError
 
 
-def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="birdseye", description=__doc__.split("\n\n")[0],
+def parser(prog: str = "birdseye") -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog=prog, description=__doc__.split("\n\n")[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter,
                                 epilog=__doc__.split("\n\n", 1)[1])
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -73,8 +74,8 @@ def parser() -> argparse.ArgumentParser:
     return p
 
 
-def run(argv: list[str], layout: Layout, docker: Docker, ask=input) -> int:
-    a = parser().parse_args(argv)
+def run(argv: list[str], layout: Layout, docker: Docker, ask=input, prog: str = "birdseye") -> int:
+    a = parser(prog).parse_args(argv)
     if a.cmd == "install":
         lifecycle.install(layout, docker, a.bundle, site=a.site, backup_dir=a.backup_dir, apps=a.apps)
     elif a.cmd == "upgrade":
@@ -122,16 +123,17 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input) -> int:
     elif a.cmd == "version":
         prev = layout.previous / "manifest.json"
         previous = json.loads(prev.read_text())["version"] if layout.previous.is_symlink() else None
-        print(json.dumps({"installed": layout.installed_version(), "previous": previous}))
+        print(json.dumps({"product": "Rscribe", "installed": layout.installed_version(), "previous": previous}))
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     layout = Layout(Path(os.environ.get("BIRDSEYE_ROOT", "/")))
+    prog = "rscribe" if Path(sys.argv[0]).name == "rscribe" else "birdseye"
     try:
-        return run(sys.argv[1:] if argv is None else argv, layout, Docker())
+        return run(sys.argv[1:] if argv is None else argv, layout, Docker(), prog=prog)
     except OpError as e:
-        print(f"birdseye: {e}", file=sys.stderr)
+        print(f"{prog}: {e}", file=sys.stderr)
         return 1
 
 

@@ -126,7 +126,7 @@ def add_new_secrets(layout: Layout, say=print) -> list[str]:
 
 def write_env(path: Path, env: dict[str, str]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = ("# Birdseye site settings and secrets, written by `birdseye install`. Keep a copy offline: the\n"
+    body = ("# Rscribe site settings and secrets, written by `birdseye install`. Keep a copy offline: the\n"
             "# receipt and content keys can't be changed without breaking pinned phones and stored photos.\n"
             + "".join(f"{k}={v}\n" for k, v in env.items()))
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -178,7 +178,7 @@ def install(layout: Layout, docker: Docker, bundle: Path, *, site: str, backup_d
     if not leakproof(compose, fix=True):
         raise OpError("geography_overlaps is still not LEAKPROOF after ALTER FUNCTION: map tiles will be slow")
     layout.log("install", version=v.manifest["version"], ok=True)
-    say(f"Birdseye {v.manifest['version']} is up at https://{site}/")
+    say(f"Rscribe {v.manifest['version']} is up at https://{site}/")
     return v.manifest["version"]
 
 
