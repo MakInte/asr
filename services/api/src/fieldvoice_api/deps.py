@@ -10,11 +10,13 @@ from uuid import UUID
 from fastapi import Depends, Request
 
 from . import audit
-from .auth import KNOWN_ROLES, Token, Verifier
+from .auth import KNOWN_ROLES, WEB_ROLES, Token, Verifier
 from .db import Database, Principal
 from .dpop import CHALLENGE, error
 from .problems import ApiError
 from .store import ObjectStore
+
+WEB_KEY_USED_EVERY_S = 300   # a web key's last_used_at is updated at most this often
 
 
 def db(request: Request) -> Database:
@@ -91,6 +93,7 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
                                headers={"WWW-Authenticate": f'{CHALLENGE}, error="invalid_token"'})
         else:
             await use_jti(conn, org_id, tok)
+        web_key_id = None
         if tok.jkt is not None and not enrolment:
             # A revoked key stays revoked: enrolling it again under a new install doesn't bring it back.
             device = await (await conn.execute(
@@ -100,9 +103,28 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
             if device["revoked"]:
                 raise ApiError(403, "device_revoked", "the device holding this DPoP key was revoked")
             if not device["live"]:
-                raise ApiError(403, "device_key_unknown", "no device of this user is enrolled with this DPoP key")
+                web_key_id = await web_key(conn, user, tok.jkt)
     return Principal(org_id=org_id, user_id=user["id"], roles=tuple(user["roles"]), scopes=tok.scopes, sub=tok.sub,
-                     jkt=tok.jkt, auth_time=tok.auth_time)
+                     jkt=tok.jkt, auth_time=tok.auth_time, web_key_id=web_key_id)
+
+
+async def web_key(conn, user: dict, jkt: str) -> str:
+    """No device holds this DPoP key: a browser key the user registered (T7.35 B1, webkeys.py) may.
+    Only while the user holds an oversight role: a supervisor made a field worker loses the console at once,
+    though the key stays theirs. `last_used_at` is updated at most every few minutes."""
+    row = await (await conn.execute(
+        """SELECT id, user_id, revoked_at IS NOT NULL AS revoked,
+                  extract(epoch FROM now() - last_used_at) AS idle_s
+           FROM app.web_key WHERE jkt = %s""", (jkt,))).fetchone()
+    if row is None or row["user_id"] != user["id"]:
+        raise ApiError(403, "device_key_unknown", "no device of this user is enrolled with this DPoP key")
+    if row["revoked"]:
+        raise ApiError(403, "web_key_revoked", "this browser's key was revoked; sign in again")
+    if not WEB_ROLES & set(user["roles"]):
+        raise ApiError(403, "web_key_role", "the console is for supervisors, admins and auditors")
+    if row["idle_s"] is None or row["idle_s"] >= WEB_KEY_USED_EVERY_S:
+        await conn.execute("UPDATE app.web_key SET last_used_at = now() WHERE id = %s", (row["id"],))
+    return row["id"]
 
 
 async def use_jti(conn, org_id: UUID, tok: Token) -> None:

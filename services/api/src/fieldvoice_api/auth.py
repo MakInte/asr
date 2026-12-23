@@ -24,6 +24,8 @@ from .problems import ApiError, unavailable
 READ = "read"
 UPLOAD = "upload"
 KNOWN_ROLES = ("field_worker", "supervisor", "admin", "auditor")
+#: Roles that may sign in to the console from a browser with a web key (T7.35 B1): the oversight roles.
+WEB_ROLES = frozenset({"supervisor", "admin", "auditor"})
 
 
 @dataclass(frozen=True)

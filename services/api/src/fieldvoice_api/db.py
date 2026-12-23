@@ -33,6 +33,7 @@ class Principal:
     gis_key_id: str | None = None   # set when the caller used a GIS key (plan 5.2, giskeys.py), not a token
     auth_time: int | None = None    # the token's auth_time: when the user last signed in (step-up)
     break_glass: str | None = None  # the break-glass grant that gave a role for this request (access.permit)
+    web_key_id: str | None = None   # set when the DPoP key is a browser's web key (T7.35 B1), not a device's
 
 
 class Database:
