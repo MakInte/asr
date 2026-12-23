@@ -244,6 +244,56 @@ def test_report_clouds_are_valid_rings_with_their_probability(client, org_w, sup
                       "(SELECT session_id FROM app.report WHERE id = ANY(%s))", (reports,))
 
 
+def test_reports_layer_has_verification_fault_and_group(client, pg, store, org_w, superuser, tag):
+    """T7.30: a report at its point with its check's state, the fault it filed and that fault's group."""
+    from .test_crewalerts import run_fast_path
+
+    worker, other, sup = Caller(client, "W"), Caller(client, "W"), Caller(client, "W", ("supervisor",))
+    device = worker.enrol()
+    sids, reports = [], []
+    for i in range(3):
+        sid = ulid()
+        body = open_body(sid, device, urgent=True, user_id=worker.sub)
+        assert client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json=body).status_code == 201
+        rid = superuser.execute("SELECT id FROM app.report WHERE session_id = %s AND placeholder", (sid,)).fetchone()[0]
+        if i < 2:   # the third stays unplaced: no point, not on the map
+            pin = {"verdict": "pin", "point": {"type": "Point", "coordinates": [LON + i * 0.001, LAT]}, "radius68_m": 8}
+            superuser.execute("UPDATE app.report SET body = jsonb_set(body, '{location}', %s::jsonb) WHERE id = %s",
+                              (json.dumps(pin), rid))
+        sids.append(sid)
+        reports.append(rid)
+    run_fast_path(pg, store, org_w, sids[0])
+    flag = superuser.execute("SELECT id FROM app.hazard_flag WHERE report_id = %s", (reports[0],)).fetchone()[0]
+    group = superuser.execute("INSERT INTO app.fault_group (org_id, primary_flag_id, state) VALUES (%s, %s, 'auto') "
+                              "RETURNING id", (str(org_w), flag)).fetchone()[0]
+    superuser.execute("UPDATE app.hazard_flag SET group_id = %s WHERE id = %s", (group, flag))
+    superuser.execute("INSERT INTO app.session_verification (org_id, session_id, user_id, due_at) "
+                      "SELECT org_id, session_id, user_id, now() + interval '2 minutes' FROM app.report WHERE id = %s",
+                      (reports[1],))
+
+    def features(caller):
+        return {f["id"]: f for f in decode(get(client, caller, "reports", 13).content).get("reports", [])
+                if f["id"] in reports}
+
+    mine = features(worker)
+    assert set(mine) == set(reports[:2])
+    a, b = mine[reports[0]], mine[reports[1]]
+    assert (a["fault_id"], a["fault_status"], a["group_id"], a["group_primary"]) == (flag, "reported", group, True)
+    assert (a["verification"], a["urgent"], a["placeholder"], a["verdict"]) == ("not_required", True, True, "pin")
+    assert a["review_state"] and a["severity"] and a["report_type"] and a["created_at"].endswith("Z")
+    assert b["verification"] == "awaiting" and "fault_id" not in b and "group_id" not in b   # NULLs are left out
+    assert features(other) == {} and set(features(sup)) == set(reports[:2])
+
+    superuser.execute("UPDATE app.session_verification SET mode = 'timeout', submitted_at = now() "
+                      "WHERE session_id = %s", (sids[1],))
+    superuser.execute("UPDATE app.fault_group SET dissolved_at = now() WHERE id = %s", (group,))
+    mine = features(worker)
+    assert mine[reports[1]]["verification"] == "timed_out" and "group_id" not in mine[reports[0]]
+    superuser.execute("UPDATE app.report SET review_state = 'withdrawn' WHERE id = %s", (reports[1],))
+    assert set(features(sup)) == {reports[0]}
+    superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE args->>'session_id' = ANY(%s)", (sids,))
+
+
 def test_basemap_is_a_local_file_read_in_ranges(pg, store, pushes, org_w, tmp_path):
     path = tmp_path / "basemap.pmtiles"
     path.write_bytes(b"PMTiles" + bytes(range(256)) * 4)

@@ -4572,7 +4572,7 @@ paths:
       - name: layer
         in: path
         required: true
-        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density, report_clouds] }
+        schema: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density, reports, report_clouds] }
       - { name: z, in: path, required: true, schema: { type: integer, minimum: 0, maximum: 22 } }
       - { name: x, in: path, required: true, schema: { type: integer, minimum: 0 } }
       - { name: y, in: path, required: true, schema: { type: integer, minimum: 0 } }
@@ -4590,7 +4590,10 @@ paths:
         `customer_counts` is for supervisors, admins and auditors (403 otherwise). `scouters` (Rscribe
         T7.15) is for `roster.read` (dispatchers, supervisors, admins): scouters on shift, at a live fix only
         while the org's `live_positions` is on, otherwise at their latest report; `age_s` is the fix's age
-        for an age ring. `report_clouds` (Rscribe T7.29, any role; from zoom 6) is each report's location
+        for an age ring. `reports` (Rscribe T7.30, any role) is the last 7 days' reports at their most likely
+        point, withdrawn ones left out: `review_state`, `verification` (not_required, awaiting, pending_after,
+        timed_out or verified, as on the session's verification), severity, type, `urgent`, `placeholder`,
+        and the fault it filed with that fault's live group (`group_id`, `group_primary`). `report_clouds` (Rscribe T7.29, any role; from zoom 6) is each report's location
         cloud from the last 7 days as two polygons, the 95 % region then the 68 % one inside it, with
         `probability` 0.95 / 0.68 for a gradient and `verdict` (pin or cloud) to filter on; withdrawn reports
         and pins moved by hand have none. 400 `invalid_tile`
@@ -8848,7 +8851,7 @@ components:
             type: object
             required: [id, minzoom, maxzoom, tiles, fields]
             properties:
-              id: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density, report_clouds] }
+              id: { enum: [assets, faults, critical_loads, customer_counts, crew_alerts, patrol_zones, weather, scouters, fault_density, reports, report_clouds] }
               minzoom: { type: integer, minimum: 0 }
               maxzoom: { type: integer, maximum: 22 }
               tiles: { type: array, items: { type: string } }
