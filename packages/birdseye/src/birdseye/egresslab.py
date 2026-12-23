@@ -23,7 +23,9 @@ there), and a direct connection to a public IP address must fail (so traffic rea
 With --ai-gguf and --ai-stt the `ai` profile runs too (Rscribe T8.14): llama-server for `ai` and `embed` on the
 CPU build of the same llama.cpp tag (the CUDA image needs an NVIDIA GPU), both serving the small GGUF given, and
 the stt-worker on the CPU with the Parakeet directory given. The GPU exporter (dcgm) is left out. The lab then
-asks each llama-server for a completion or an embedding from inside the stt-worker.
+asks each llama-server for a completion or an embedding from the api (on the `ai` network since T7.26, and it stays
+up when a small lab host OOM-kills the stt-worker), and tries the direct addresses from the `ai` llama-server's own
+container, with bash's /dev/tcp (the image has no Python or curl).
 
 Limits, written into the result: without --ai-gguf the `ai` profile (GPU, llama.cpp) isn't run; with it, the
 CUDA image, the production model and dcgm aren't; timers longer than the soak (daily
@@ -92,7 +94,11 @@ import sys, urllib.request
 print(urllib.request.urlopen(sys.argv[1], timeout=10).status)
 """
 
-# From the stt-worker (on the `ai` network): one completion from `ai`, one embedding from `embed`.
+# The container the AI servers are asked from: the api is on the `ai` network (T7.26) and is the appliance's
+# own client of `ai` and `embed`.
+AI_PROBE = "api"
+
+# From AI_PROBE: one completion from `ai`, one embedding from `embed`.
 AI_ASK = """
 import json, urllib.request
 def post(url, body):
@@ -103,6 +109,18 @@ done = post("http://ai:8080/v1/chat/completions",
 vec = post("http://embed:8080/v1/embeddings", {"input": "downed line on County Road 12"})
 print(json.dumps({"completion_tokens": done["usage"]["completion_tokens"],
                   "embedding_dims": len(vec["data"][0]["embedding"])}))
+"""
+
+
+# From the `ai` llama-server's container (bash, no Python): each direct address must fail, and `embed` on the same
+# network must connect, so a broken probe can't pass as "blocked".
+AI_DIRECT = """
+for ip in 1.1.1.1 8.8.8.8 140.82.112.3; do
+  if (exec 3<>/dev/tcp/$ip/443) 2>/tmp/probe.err; then echo "open $ip"
+  else echo "blocked $ip $(tr -d '\\n' </tmp/probe.err | sed 's/.*: //')"; fi
+done
+if (exec 3<>/dev/tcp/embed/8080) 2>/dev/null; then echo "control embed:8080 connected"
+else echo "control embed:8080 failed"; fi
 """
 
 
@@ -357,6 +375,20 @@ class Lab:
                     out[r["Service"]] = r.get("Status", r.get("State", ""))
         return out
 
+    def restarts(self) -> dict[str, dict[str, Any]]:
+        """Containers Docker restarted during the run, with whether the last exit was an OOM kill (a small lab
+        host; the services have no memory limits, so the VM's OOM killer picks one)."""
+        ids = self.compose("ps", "-a", "-q", check=False).split()
+        out: dict[str, dict[str, Any]] = {}
+        if not ids:
+            return out
+        fmt = '{{index .Config.Labels "com.docker.compose.service"}}\t{{.RestartCount}}\t{{.State.OOMKilled}}'
+        for line in run("docker", "inspect", "--format", fmt, *ids, check=False).splitlines():
+            service, count, oom = line.split("\t")
+            if int(count):
+                out[service] = {"restarts": int(count), "oom_killed": oom == "true"}
+        return out
+
     def exercise(self, canary: str) -> dict[str, Any]:
         checks: dict[str, Any] = {}
 
@@ -414,12 +446,14 @@ class Lab:
             return {"attempts": lines}
 
         def ai_servers():
-            return json.loads(self.py("stt-worker", AI_ASK, timeout=300))
+            return json.loads(self.py(AI_PROBE, AI_ASK, timeout=300))
 
         def ai_blocked():
-            lines = self.py("stt-worker", DIRECT, timeout=60).splitlines()
-            assert lines and all(ln.startswith("blocked") for ln in lines), lines
-            return {"attempts": lines}
+            lines = self.compose("exec", "-T", "ai", "bash", "-c", AI_DIRECT, timeout=60).strip().splitlines()
+            attempts, control = lines[:-1], lines[-1:]
+            assert attempts and all(ln.startswith("blocked") for ln in attempts), lines
+            assert control == ["control embed:8080 connected"], lines
+            return {"from": "ai", "attempts": attempts, "control": control[0]}
 
         checks_to_run = [("https_via_caddy", https), ("keycloak_realm", realm), ("ops_exporter", exporter),
                          ("prometheus_targets", targets), ("grafana", grafana), ("canary_lookup", canary_check),
@@ -450,7 +484,7 @@ def wait_ai(lab: "Lab", timeout: float) -> float:
     t0 = time.monotonic()
     while time.monotonic() - t0 < timeout:
         try:
-            if all(lab.py("stt-worker", URL, f"http://{s}:8080/health", timeout=30) == "200" for s in AI_SERVERS):
+            if all(lab.py(AI_PROBE, URL, f"http://{s}:8080/health", timeout=30) == "200" for s in AI_SERVERS):
                 return time.monotonic() - t0
         except RuntimeError:
             pass
@@ -523,6 +557,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         # Lookups made before a failure still count.
         result["services"] = lab.services() if lab.file.exists() else {}
+        result["restarted"] = lab.restarts() if lab.file.exists() else {}
         log = work / "out" / "dns.jsonl"
         lines = [json.loads(ln) for ln in log.read_text().splitlines()] if log.exists() else []
         ips = lab.ips() if lab.file.exists() else {}
@@ -546,6 +581,10 @@ def main(argv: list[str] | None = None) -> int:
                         f"timers longer than the {a.soak} s soak did not fire",
                         "connections to literal IP addresses are blocked by the internal network, not logged",
                         "synthetic environment: generated secrets, self-signed certificate, no licence, no users"]
+    for service, r in sorted(result.get("restarted", {}).items()):
+        result["limits"].append(f"{service} was restarted {r['restarts']} times"
+                                + (" (OOM-killed on the lab host)" if r["oom_killed"] else "")
+                                + "; its lookups while starting are in the log, its work after start-up is not")
     if without:
         result["limits"].append(f"left out to fit the lab host: {', '.join(sorted(without))}")
     a.out.mkdir(parents=True, exist_ok=True)

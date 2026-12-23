@@ -145,3 +145,34 @@ def test_services_can_be_left_out_and_others_stop_waiting_for_them(tmp_path):
     assert set(c["services"]["alloy"]["depends_on"]) == {"dnslog"}
     with pytest.raises(AssertionError):
         egresslab.lab_config(resolved_example(), tmp_path, BACKUP, "/x", without=frozenset({"nope"}))
+
+
+def test_the_ai_probe_container_is_on_the_ai_network(tmp_path):
+    """The lab asks `ai` and `embed` from AI_PROBE, so it must share their network in the shipped file."""
+    if not shutil.which("docker"):
+        pytest.skip("no docker")
+    stage = tmp_path / "compose"
+    build.stage_compose(egresslab.REPO, stage)
+    env = {**lifecycle.new_env(egresslab.SITE, str(tmp_path / "b"), "lab:" + "0" * 64), "BIRDSEYE_VERSION": "lab"}
+    (tmp_path / "env").write_text("".join(f"{k}={v}\n" for k, v in env.items()))
+    r = subprocess.run(["docker", "compose", "-f", str(stage / "docker-compose.yml"), "--env-file",
+                        str(tmp_path / "env"), "--profile", "ai", "config", "--format", "json"],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    services = json.loads(r.stdout)["services"]
+    for name in egresslab.AI_SERVERS:
+        assert set(services[name]["networks"]) & set(services[egresslab.AI_PROBE]["networks"]), name
+
+
+def test_the_ai_direct_probe_fails_when_its_control_does_not_connect():
+    """AI_DIRECT's last line is a control: with nothing listening on `embed`, a probe that can't connect anywhere
+    must not read as a clean pass."""
+    if not shutil.which("bash"):
+        pytest.skip("no bash")
+    script = egresslab.AI_DIRECT.replace("1.1.1.1 8.8.8.8 140.82.112.3", "127.0.0.1").replace("/tmp/probe.err",
+                                                                                                "/dev/null")
+    script = script.replace("/dev/tcp/$ip/443", "/dev/tcp/$ip/9").replace("/dev/tcp/embed/8080",
+                                                                          "/dev/tcp/127.0.0.1/9")
+    lines = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30).stdout.splitlines()
+    assert lines[0].startswith("blocked 127.0.0.1")
+    assert lines[-1] == "control embed:8080 failed"
