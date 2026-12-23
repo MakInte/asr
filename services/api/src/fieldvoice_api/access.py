@@ -118,6 +118,7 @@ PERMISSIONS: dict[str, Rule] = {
     "roster.read": Rule(DISPATCH),                       # T7.13 roster and stats
     "recommend.read": Rule(DISPATCH),                    # T7.17 who should go, what to tell whom
     "message.send": Rule(frozenset({"dispatcher", "supervisor"})),  # T7.16 TTS messages to scouters
+    "message.read": Rule(CONSOLE),                       # T7.16: messages are evidence; auditors read them
 }
 
 #: Actions a break-glass grant never gives: they need the role itself (breakglass.refuse_break_glass and the

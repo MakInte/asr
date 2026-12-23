@@ -51,8 +51,8 @@ from .problems import ApiError, not_found
 router = APIRouter(tags=["dispatch"])
 
 FeedType = Literal["report_submitted", "transcript_verified", "photo_added", "fault_filed", "fault_changed",
-                   "scouter_state", "message_sent", "message_acknowledged", "link_suggested", "weather_alert",
-                   "break_glass"]
+                   "scouter_state", "message_sent", "message_delivered", "message_spoken", "message_acknowledged",
+                   "link_suggested", "weather_alert", "break_glass"]
 TYPES: tuple[str, ...] = FeedType.__args__  # type: ignore[attr-defined]
 Severity = Literal["info", "low", "medium", "high", "critical"]
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
@@ -308,7 +308,7 @@ FROM_ITEMS = "FROM app.feed_item i LEFT JOIN app.app_user u ON u.id = i.user_id"
 
 LINKS = {"report_id": "/api/v1/reports/{}", "flag_id": "/api/v1/hazard-flags/{}", "photo_id": "/api/v1/photos/{}",
          "work_order_id": "/api/v1/work-orders/{}", "weather_layer_id": "/api/v1/weather-layers/{}",
-         "break_glass_id": "/api/v1/break-glass"}
+         "break_glass_id": "/api/v1/break-glass", "message_id": "/api/v1/messages/{}"}
 
 
 def render(r: dict[str, Any], *, audio: bool) -> dict[str, Any]:

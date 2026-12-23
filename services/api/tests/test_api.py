@@ -510,6 +510,9 @@ READ_BODIES["revokeBreakGlass"] = lambda: None
 READ_BODIES["createFeedFilter"] = lambda: {"name": f"probe {ulid()}", "rule": {"min_severity": "high"}}
 READ_BODIES["updateFeedFilter"] = lambda: {"name": "probe"}
 READ_BODIES["deleteFeedFilter"] = lambda: None
+READ_BODIES["sendMessage"] = lambda: {"to_user_ids": ["00000000-0000-0000-0000-000000000000"], "text": "probe"}
+READ_BODIES["postMessageReceipt"] = lambda: {"device_id": "00000000-0000-0000-0000-000000000000",
+                                           "delivered_at": "2026-12-23T00:00:00Z"}
 READ_BODIES["setRetentionRule"] = lambda: {"days": 90}
 READ_BODIES["createLegalHold"] = lambda: {"scope": "session", "subject": "probe", "reason": "probe"}
 READ_BODIES["releaseLegalHold"] = lambda: {"reason": "probe"}
@@ -531,7 +534,9 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "setRetentionRule", "listLegalHolds", "createLegalHold", "releaseLegalHold",
               "createDrill", "getDrillResult", "registerWebKey", "listWebKeys", "revokeWebKey",
               "getRoster", "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters", "getFeedFilter",
-              "updateFeedFilter", "deleteFeedFilter"}
+              "updateFeedFilter", "deleteFeedFilter", "sendMessage", "listMessages", "getMessage"}
+# Console operations an admin may not use: probed with this role's token instead.
+PROBE_ROLE = {"sendMessage": "supervisor"}
 
 
 # Event streams never end, so the test client can't read one: test_events reads them with the read slot.
@@ -555,7 +560,8 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{day}", "2026-01-01").replace("{grant_id}", "bg_" + "0" * 20)
             .replace("{run_id}", "rr_" + "0" * 20).replace("{hold_id}", "lh_" + "0" * 20)
             .replace("{data_type}", "audio").replace("{drill_id}", "drl_" + "0" * 20)
-            .replace("{web_key_id}", "wk_" + "0" * 32).replace("{filter_id}", "ff_" + "0" * 32))
+            .replace("{web_key_id}", "wk_" + "0" * 32).replace("{filter_id}", "ff_" + "0" * 32)
+            .replace("{message_id}", "msg_" + "0" * 32))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -600,7 +606,9 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "registerWebKey", "listWebKeys", "revokeWebKey", "getMe",
                                          "getSessionTranscript", "submitSession", "getRoster",
                                          "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters",
-                                         "getFeedFilter", "updateFeedFilter", "deleteFeedFilter"}
+                                         "getFeedFilter", "updateFeedFilter", "deleteFeedFilter", "sendMessage",
+                                         "listMessages", "getMessage", "postMessageReceipt",
+                                         "listDeviceMessages"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
@@ -615,7 +623,7 @@ def test_upload_only_token_is_rejected_on_every_read_endpoint(worker, scopes):
         assert (r.status_code, r.json()["code"]) == (403, "forbidden"), (op, scopes)
         # The same call with the read slot gets past authorization: the 403 above is the scope, not the call.
         read = worker.read if op not in ADMIN_ONLY else {
-            "Authorization": f"Bearer {mint(worker.sub, 'A', 'openid read', ('admin',), auth_time=int(time.time()))}"}
+            "Authorization": f"Bearer {mint(worker.sub, 'A', 'openid read', (PROBE_ROLE.get(op, 'admin'),), auth_time=int(time.time()))}"}
         if op not in STREAMS:
             assert worker.client.request(method, path, headers=read, json=body).status_code not in (401, 403), op
 
