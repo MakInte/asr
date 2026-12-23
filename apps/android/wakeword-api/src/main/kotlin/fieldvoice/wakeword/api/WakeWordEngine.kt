@@ -58,6 +58,12 @@ interface WakeWordEngine : AutoCloseable {
 
     /** Raises every keyword's threshold by [delta] (e.g. +0.10 while TTS plays); 0 restores. */
     fun setThresholdBoost(delta: Float)
+
+    /**
+     * Whether [prepare] can take [k]: the engine knows how to spell every way it is said. Keywords made at run time
+     * (Rscribe T8.5: the register's assets near the scouter) are checked here first, so one odd id can't fail a set.
+     */
+    fun canSpell(k: Keyword): Boolean = true
 }
 
 /** Sample rate every engine consumes. */

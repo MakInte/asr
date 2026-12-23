@@ -80,11 +80,18 @@ class GatedSpotter(
     /** True while the spotter is being fed. */
     val isOpen: Boolean get() = open || !config.enabled
 
-    /** Activates [setName] on the engine; the gate state stays (a set switch mid-speech keeps listening). */
-    fun activate(setName: String, at: FramePos, epoch: Int) {
+    /**
+     * Activates [setName] on the engine; the gate state stays (a set switch mid-speech keeps listening).
+     *
+     * [rehear] (Rscribe T8.5): while the gate is open, the new set hears again from there, out of the kept history,
+     * on the next [accept]. A wake phrase is reported a moment after it ends, and the audio read since went to the
+     * old set; "okay Rscribe, mark fixed" in one breath would otherwise lose the start of "mark fixed".
+     */
+    fun activate(setName: String, at: FramePos, epoch: Int, rehear: FramePos? = null) {
         if (next != at) restartGate(at)
-        engine.activate(setName, at, epoch)
-        fedUpTo = at.value
+        val from = rehear?.takeIf { open && config.enabled && it < at && it.value >= historyStart } ?: at
+        engine.activate(setName, from, epoch)
+        fedUpTo = from.value
     }
 
     fun accept(pcm: ShortArray, off: Int, frames: Int, firstFrame: FramePos): List<ListenEvent> {

@@ -180,5 +180,36 @@ class GatedSpotterTest {
         assertEquals(39_001L - 8_000, kw.startFrame.value, "utterance 1 began before the engine's window; utterance 2 is after")
     }
 
+    @Test fun `a set switch with rehear has the new set hear again from there out of the history (T8_5)`() {
+        spotter.activate("idle", FramePos(0), 0)
+        val pcm = audio(4, 16_000L until 64_000L)   // speech from 1 s to 4 s: the gate is open at 2 s
+        feed(pcm.copyOfRange(0, 32_000))
+        val heardBefore = engine.heard.size
+        spotter.activate("recording", FramePos(32_000), 0, rehear = FramePos(24_000))
+        assertEquals("recording", engine.activeSet)
+        spotter.accept(pcm, 32_000, 640, FramePos(32_000))
+        val after = engine.heard.drop(heardBefore)
+        assertEquals((24_000L until 32_640L).toList(), after, "the half second before the switch, then the new block")
+    }
+
+    @Test fun `no rehear while the gate is closed, or from before the history`() {
+        spotter.activate("idle", FramePos(0), 0)
+        val pcm = audio(3, LongRange.EMPTY)
+        feed(pcm.copyOfRange(0, 32_000))
+        spotter.activate("recording", FramePos(32_000), 0, rehear = FramePos(24_000))
+        spotter.accept(pcm, 32_000, 640, FramePos(32_000))
+        assertTrue(engine.heard.isEmpty(), "silence: nothing to hear again")
+
+        val open = GatedSpotter(engine, EnergyVad(), GateConfig(hangoverMs = 1_000, backfillMs = 300))
+        open.activate("idle", FramePos(100_000), 0)
+        val speech = audio(2, 0L until 32_000L)
+        var f = 0
+        while (f < 16_000) { open.accept(speech, f, 640, FramePos(100_000L + f)); f += 640 }
+        val before = engine.heard.size
+        open.activate("recording", FramePos(116_000), 0, rehear = FramePos(90_000)) // before this spotter's first frame
+        open.accept(speech, 16_000, 640, FramePos(116_000))
+        assertEquals((116_000L until 116_640L).toList(), engine.heard.drop(before))
+    }
+
     private companion object { const val MARK: Short = 7_777 }
 }

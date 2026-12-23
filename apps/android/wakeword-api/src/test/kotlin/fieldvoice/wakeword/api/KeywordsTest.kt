@@ -10,7 +10,9 @@ class KeywordsTest {
     @Test fun `pilot sets cover the 08 §4_4 roles and are English`() {
         val roles = PilotKeywordSets.ALL.associate { set -> set.name to set.keywords.map { it.role }.toSet() }
         assertEquals(setOf(KeywordRole.START), roles["idle"])
-        assertEquals(setOf(KeywordRole.END, KeywordRole.CANCEL, KeywordRole.URGENT_HINT), roles["recording"])
+        assertEquals(setOf(KeywordRole.END, KeywordRole.CANCEL, KeywordRole.URGENT_HINT, KeywordRole.COMMAND), roles["recording"])
+        assertTrue(PilotKeywordSets.ALL.filter { it.name != "recording" }.none { s -> s.keywords.any { it.role == KeywordRole.COMMAND } },
+            "T8.5: commands only after the wake phrase")
         assertEquals(setOf(KeywordRole.CONTINUE, KeywordRole.START, KeywordRole.CANCEL), roles["closing"])
         assertTrue(roles.getValue("review").containsAll(setOf(KeywordRole.CONFIRM, KeywordRole.CHANGE, KeywordRole.REPEAT)))
         assertTrue(KeywordRole.START in roles.getValue("review"), "a wake ends the review dialog (08 §6.1)")
@@ -28,7 +30,7 @@ class KeywordsTest {
         // and review (prompted dialog) sets are live only briefly, so "continue" and "confirm" stay; so does
         // "understood" in the 10 s after a dispatch message (T7.17).
         listOf(PilotKeywordSets.IDLE, PilotKeywordSets.RECORDING).flatMap { it.keywords }.forEach { k ->
-            assertTrue(k.phrase.trim().split(' ').size >= 2, "${k.id}: '${k.phrase}' is a single word")
+            k.spoken.forEach { said -> assertTrue(said.trim().split(' ').size >= 2, "${k.id}: '$said' is a single word") }
         }
         assertTrue(PilotKeywordSets.CANCEL.threshold > PilotKeywordSets.START.threshold, "CANCEL discards: stricter (08 §4.4)")
     }

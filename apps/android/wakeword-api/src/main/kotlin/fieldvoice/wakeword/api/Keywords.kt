@@ -1,7 +1,7 @@
 package fieldvoice.wakeword.api
 
 /** What a keyword does when it fires (08 §4.4). */
-enum class KeywordRole { START, END, CANCEL, CONTINUE, URGENT_HINT, PAUSE, CONFIRM, CHANGE, REPEAT, LATER, DETAILS, ACK }
+enum class KeywordRole { START, END, CANCEL, CONTINUE, URGENT_HINT, PAUSE, CONFIRM, CHANGE, REPEAT, LATER, DETAILS, ACK, COMMAND }
 
 /**
  * One phrase an engine listens for.
@@ -100,7 +100,15 @@ object PilotKeywordSets {
     val UNDERSTOOD = Keyword("ack.understood", KeywordRole.ACK, "understood")
 
     val IDLE = KeywordSet("idle", listOf(START, START_LEGACY))
-    val RECORDING = KeywordSet("recording", listOf(STOP_RECORDING, FINISH_REPORT, CANCEL, THIS_IS_URGENT, URGENT_REPORT))
+    /**
+     * Rscribe T8.5: the voice commands are heard in a report, so the scouter says them after the wake phrase ("okay
+     * Rscribe, mark fixed"); idle talk never acts on a job. The register's assets near the scouter join this set at
+     * run time ([VoiceCommandKeywords.asset]).
+     */
+    val RECORDING = KeywordSet(
+        "recording",
+        listOf(STOP_RECORDING, FINISH_REPORT, CANCEL, THIS_IS_URGENT, URGENT_REPORT) + VoiceCommandKeywords.ALL,
+    )
     val CLOSING = KeywordSet("closing", listOf(CONTINUE, START, START_LEGACY, CANCEL))
     /** The voice review dialog (T4.4). START too: a wake during the dialog ends it and starts a report (08 §6.1). */
     val REVIEW = KeywordSet("review", listOf(START, START_LEGACY, CONFIRM, THATS_CORRECT, CHANGE_LOCATION, WRONG_LOCATION, CANCEL, REPEAT, LATER, DETAILS))
