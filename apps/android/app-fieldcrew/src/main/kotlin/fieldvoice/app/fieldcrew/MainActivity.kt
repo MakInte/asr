@@ -37,6 +37,10 @@ import androidx.core.content.ContextCompat
 import fieldvoice.sync.photos.PhotoKind
 import fieldvoice.sync.photos.PhotoSend
 import kotlinx.coroutines.launch
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import fieldvoice.capture.sdk.feedback.VoiceSource
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -114,6 +118,12 @@ class MainActivity : ComponentActivity() {
         devIntent = intent
         if (savedInstanceState == null) intent.getStringExtra(AndroidCheckNotifier.EXTRA_CHECK)?.let { openCheck.value = it }
         highContrast.value = uiPrefs().getBoolean(PREF_HIGH_CONTRAST, false)
+        // T7.9: with no offline voice the phone's lines are shown instead of said, while the app is on screen.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                CaptureSdk.unspokenLines.collect { Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
+            }
+        }
         enableEdgeToEdge()
         setContent {
             // 04 §2.1: high contrast for sunlight when the worker turns it on (home screen); otherwise
@@ -297,6 +307,12 @@ class MainActivity : ComponentActivity() {
         val queue by remember { CaptureSdk.reviewQueue() }.collectAsState(QueueSnapshot(emptyList(), null))
         val checks by remember { CaptureSdk.checks() }.collectAsState(emptyList())
         val driving by CaptureSdk.driving.collectAsState()
+        // T7.9: which voice says the phone's lines. Checked until one is found (a voice installed while the app
+        // was away shows on return); NONE warns in the settings.
+        val voice by CaptureSdk.speechVoice.collectAsState()
+        LaunchedEffect(refresh.intValue) {
+            if (voice != VoiceSource.SYSTEM && voice != VoiceSource.BUNDLED) runCatching { CaptureSdk.checkSpeechVoice() }
+        }
         // The conflict cards show report fields: only while the read gate is open (T5.6).
         val gate by rememberGateState(refresh.intValue)
         // Uploaded recordings are in Reports; home lists only those still on their way (or not yet known
@@ -416,6 +432,7 @@ class MainActivity : ComponentActivity() {
                 sessionsNote = stringResource(R.string.home_sessions_note),
                 navigateTitle = stringResource(R.string.home_navigate),
                 settingsTitle = stringResource(R.string.home_settings),
+                voiceWarning = stringResource(R.string.home_no_voice),
                 photo = stringResource(R.string.record_photo),
             ),
             urgentSessions = queue.items.filter { it.urgent }.mapTo(HashSet()) { it.sessionId },
@@ -506,6 +523,7 @@ class MainActivity : ComponentActivity() {
                 )
             },
             highContrast = highContrast.value,
+            noVoice = voice == VoiceSource.NONE,
             onHighContrast = { on ->
                 highContrast.value = on
                 uiPrefs().edit().putBoolean(PREF_HIGH_CONTRAST, on).apply()

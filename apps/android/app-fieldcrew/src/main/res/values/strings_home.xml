@@ -10,6 +10,8 @@
     <string name="home_sessions_note">Urgent recordings upload while you\'re talking. Others wait for Wi-Fi if that setting is on.</string>
     <string name="home_navigate">Navigate</string>
     <string name="home_settings">Settings</string>
+    <!-- T7.9: the phone has no offline voice, so the phone's lines are tones plus on-screen text. -->
+    <string name="home_no_voice">No offline voice on this phone, so spoken prompts play as tones and show on screen. Install an English voice in the phone\'s text-to-speech settings, or ask your admin to load the Rscribe voice.</string>
     <string name="home_reports_none">Reports made from your recordings</string>
     <plurals name="home_reports_to_review">
         <item quantity="one">%d ready to review</item>
