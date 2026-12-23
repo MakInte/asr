@@ -7,7 +7,7 @@
     /etc/birdseye/trusted/*.pub               the vendor's release-signing public keys (from the install media)
     /etc/birdseye/keys/                       the running release's keys/ (licence and data-pack trust roots)
     /etc/birdseye/licence.json                the licence (`birdseye licence install`)
-    /srv/birdseye/…                           data: pg, objects, tls, caddy, models, unwrap-keys, basemap
+    /srv/birdseye/…                           data: pg, objects, tls, caddy, models, unwrap-keys, basemap, routing
     $BIRDSEYE_BACKUP_DIR                      backups, on a second disk or the NAS (plan 6.3)
 
 Every path hangs off `root` (default /) so the tests run the CLI against a temporary directory, and every
@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 PROJECT = "birdseye"
-DATA_DIRS = ("pg", "objects", "tls", "caddy", "models", "unwrap-keys", "basemap")
+DATA_DIRS = ("pg", "objects", "tls", "caddy", "models", "unwrap-keys", "basemap", "routing")
 LEAKPROOF_SQL = "ALTER FUNCTION geography_overlaps(geography, geography) LEAKPROOF"
 LEAKPROOF_CHECK = ("SELECT proleakproof FROM pg_proc "
                    "WHERE oid = 'geography_overlaps(geography, geography)'::regprocedure")

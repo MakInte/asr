@@ -20,6 +20,10 @@ and `rscribe` is the same command (Rscribe T7.1): paths, the env file and the bu
   birdseye version                  the running release
   birdseye ai install [--model GGUF] [--port N]
                                     on a Mac: run the extraction model natively under launchd (ai.py)
+  birdseye routing import FILE.osm.pbf
+                                    build the road graph for drive times from an OpenStreetMap extract
+                                    (routing.py); the served graph changes only once the build succeeds
+  birdseye routing status           the road graph's source and the age of its data
 
 BIRDSEYE_ROOT (default /) moves every path, for tests.
 """
@@ -32,7 +36,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import ai, lifecycle, ops
+from . import ai, lifecycle, ops, routing
 from .host import Compose, Docker, Layout, OpError
 
 
@@ -71,6 +75,12 @@ def parser(prog: str = "birdseye") -> argparse.ArgumentParser:
     a.add_argument("--model", type=Path, help="the GGUF file (default: the models artefact's Qwen3-VL-30B-A3B Q4_K_M)")
     a.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
     a.add_argument("--server", type=Path, help="llama-server (default: Homebrew's)")
+    rt = sub.add_parser("routing")
+    rt.add_argument("action", choices=["import", "status"])
+    rt.add_argument("file", nargs="?", type=Path, help="an .osm.pbf extract, e.g. a Geofabrik state file")
+    rt.add_argument("--data-dir", type=Path, help="where the graphs go (default /srv/birdseye/routing; the "
+                                                  "development stack uses deploy/routing-data)")
+    rt.add_argument("--image", default=routing.IMAGE)
     return p
 
 
@@ -120,6 +130,22 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input, prog: str = 
                 Compose(docker, layout, layout.current.resolve())("up", "-d", "--remove-orphans", interactive=True)
 
         ai.install(layout, model=a.model, port=a.port, server=a.server, restart=restart)
+    elif a.cmd == "routing":
+        if a.action == "import":
+            if not a.file:
+                raise OpError("birdseye routing import FILE.osm.pbf")
+            installed = layout.installed_version() is not None and a.data_dir is None
+
+            def restart_routing() -> None:
+                Compose(docker, layout, layout.current.resolve())("up", "-d", "--force-recreate", "routing")
+
+            routing.import_pbf(layout, docker, a.file, data_dir=a.data_dir, image=a.image,
+                               restart=restart_routing if installed else None)
+        else:
+            compose = ops.running(layout, docker) if layout.installed_version() else None
+            text, code = ops.report([ops.Check(*c) for c in routing.checks(layout, compose)])
+            print(text.rsplit("\n", 1)[0])
+            return code
     elif a.cmd == "version":
         prev = layout.previous / "manifest.json"
         previous = json.loads(prev.read_text())["version"] if layout.previous.is_symlink() else None
