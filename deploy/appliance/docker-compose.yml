@@ -51,6 +51,8 @@ x-api: &api
     FV_OTEL_ENDPOINT: http://otel:4318
     # On by default (Rscribe T7.5): a finished session is queued for speech to text even before the models
     # are in; the jobs run once a worker with the ai or ai-mac profile starts. Stub results are development only.
+    # Road routing (Rscribe T7.18): OSRM on the internal `routing` network; down or empty, drive times are estimated.
+    FV_ROUTING_URL: http://routing:5000
     FV_PIPELINE: ${FV_PIPELINE:-true}
     FV_TSA_KEY_FILE: ${FV_TSA_KEY_FILE:-}
     FV_TSA_CERT_FILE: ${FV_TSA_CERT_FILE:-}
@@ -193,6 +195,7 @@ services:
 
   api:
     <<: *api
+    networks: [default, routing]
     depends_on:
       db: { condition: service_healthy }
       pgbouncer: { condition: service_started }
@@ -206,6 +209,7 @@ services:
 
   worker:
     <<: *api
+    networks: [default, routing]
     command: ["sh", "-c", "exec fieldvoice-worker ${FV_WORKER_CLASSES:-safety,notify,ingest,geo,export,import,maint}"]
     depends_on:
       pgbouncer: { condition: service_started }
@@ -250,6 +254,24 @@ services:
       resources:
         reservations:
           devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
+
+  # Road routing (Rscribe T7.18): OSRM on the road graph `birdseye routing import FILE.osm.pbf` builds from an
+  # OpenStreetMap extract. Only on the internal `routing` network: it never reaches out, and nothing calls the
+  # public OSRM server. By tag in the appliance (the bundle carries the image); by digest in development.
+  routing:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    pull_policy: never
+    logging: *logging
+    # No data yet: it waits (the api estimates straight-line × 1.4) until the import restarts it.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        if [ -e /data/current/territory.osrm.mldgr ]; then
+        exec osrm-routed --algorithm mld --max-table-size 1000 --ip 0.0.0.0 --port 5000 /data/current/territory.osrm;
+        fi; echo "no road graph: run birdseye routing import FILE.osm.pbf"; exec sleep infinity
+    volumes: ["/srv/birdseye/routing:/data:ro"]
+    networks: [routing]
     restart: unless-stopped
 
   unwrap:
@@ -427,3 +449,4 @@ volumes:
 networks:
   default: {}
   ai: { internal: true }   # the extraction model and the worker that calls it; no way out
+  routing: { internal: true }   # OSRM and the api and worker that ask it; no way out

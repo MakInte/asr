@@ -40,6 +40,8 @@ x-api: &api
     # Metrics (T5.18): the api's own and the phone's relayed batches go to the collector.
     FV_OTEL_ENDPOINT: http://otel:4318
     # The speech pipeline (plan phase 2): off until the `ai` profile runs (stt-worker and ai below).
+    # Road routing (Rscribe T7.18): OSRM on the internal `routing` network; down or empty, drive times are estimated.
+    FV_ROUTING_URL: http://routing:5000
     FV_PIPELINE: ${FV_PIPELINE:-false}
   restart: unless-stopped
 
@@ -128,6 +130,7 @@ services:
 
   api:
     <<: *api
+    networks: [default, routing]
     depends_on:
       db: { condition: service_healthy }
       pgbouncer: { condition: service_started }
@@ -143,6 +146,7 @@ services:
   # over containers with FV_WORKER_CLASSES, e.g. "safety,notify" here and the rest elsewhere.
   worker:
     <<: *api
+    networks: [default, routing]
     # Every queue class but speech and extraction, which stt-worker runs next to the GPU.
     command: ["sh", "-c", "exec fieldvoice-worker ${FV_WORKER_CLASSES:-safety,notify,ingest,geo,export,import,maint}"]
     depends_on:
@@ -193,6 +197,22 @@ services:
     restart: unless-stopped
 
   # The KMS stand-in (T5.8): the only holder of upload private keys. Internal; Caddy never routes to it.
+  # Road routing (Rscribe T7.18): OSRM on the road graph `birdseye routing import FILE.osm.pbf` builds from an
+  # OpenStreetMap extract. Only on the internal `routing` network: it never reaches out, and nothing calls the
+  # public OSRM server. By tag in the appliance (the bundle carries the image); by digest in development.
+  routing:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0@sha256:729461bcc9ae9e6aafa92c0f93db9b060a32e85d5e72092c01ae4a4a9f1eb564
+    # No data yet: it waits (the api estimates straight-line × 1.4) until the import restarts it.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        if [ -e /data/current/territory.osrm.mldgr ]; then
+        exec osrm-routed --algorithm mld --max-table-size 1000 --ip 0.0.0.0 --port 5000 /data/current/territory.osrm;
+        fi; echo "no road graph: run birdseye routing import FILE.osm.pbf"; exec sleep infinity
+    volumes: ["${FV_ROUTING_DIR:-./routing-data}:/data:ro"]
+    networks: [routing]
+    restart: unless-stopped
+
   unwrap:
     image: fieldvoice/api:${FV_VERSION:-dev}
     depends_on:
@@ -248,3 +268,4 @@ networks:
   default: {}
   edge: {}   # Caddy and the tunnel
   ai: { internal: true }   # the extraction model and the worker that calls it; no way out
+  routing: { internal: true }   # OSRM and the api and worker that ask it; no way out

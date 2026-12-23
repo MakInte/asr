@@ -129,3 +129,25 @@ def test_the_model_runs_on_llama_cpp_pinned_by_digest_offline_on_a_network_with_
         assert worker["environment"]["FV_LLM_URL"] == "${FV_LLM_URL:-http://ai:8080/v1}"
         assert c["networks"]["ai"] == {"internal": True}
     assert not any("vllm" in str(svc.get("image")) for c in (COMPOSE, APPLIANCE) for svc in c["services"].values())
+
+
+def test_routing_is_osrm_from_the_bundle_on_a_network_with_no_way_out():
+    """Rscribe T7.18: the road graph is served on the appliance; the public OSRM server is never asked."""
+    dev, app = COMPOSE["services"]["routing"], APPLIANCE["services"]["routing"]
+    ref, _, digest = dev["image"].partition("@")
+    assert ref.startswith("ghcr.io/project-osrm/osrm-backend:v") and len(digest) == len("sha256:") + 64
+    assert app["image"] == ref and app["pull_policy"] == "never"
+    for c, svc in ((COMPOSE, dev), (APPLIANCE, app)):
+        assert svc["networks"] == ["routing"] and "ports" not in svc
+        assert c["networks"]["routing"] == {"internal": True}
+        script = svc["command"][0]
+        assert "osrm-routed --algorithm mld" in script and "/data/current/territory.osrm" in script
+        assert "sleep infinity" in script   # no graph yet: wait, don't crash-loop
+        assert svc["volumes"][0].endswith(":/data:ro")
+        for name in ("api", "worker"):
+            assert c["services"][name]["networks"] == ["default", "routing"], name
+            assert c["services"][name]["environment"]["FV_ROUTING_URL"] == "http://routing:5000", name
+    assert app["volumes"] == ["/srv/birdseye/routing:/data:ro"]
+    text = "\n".join((Path(__file__).resolve().parents[3] / "deploy" / f).read_text()
+                     for f in ("docker-compose.yml", "appliance/docker-compose.yml"))
+    assert "router.project-osrm.org" not in text
