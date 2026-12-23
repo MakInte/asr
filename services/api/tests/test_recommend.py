@@ -160,12 +160,12 @@ def test_the_feed_headline():
 def org_r(pg):
     """An org of its own with live positions on, so the scouters stand where the tests put them."""
     slug = f"org-r-{uuid.uuid4().hex[:8]}"
-    ORG_CLAIMS["R"] = {slug: {"id": f"kc-{slug}"}}
+    ORG_CLAIMS["REC"] = {slug: {"id": f"kc-{slug}"}}
     org = admin.seed_org(slug, "Org R", f"kc-{slug}", url=pg["migrate"])
     admin.require_dpop(slug, False, url=pg["migrate"])
     set_tenant(slug, pg["migrate"], {"live_positions": True})
     yield {"id": org, "slug": slug}
-    del ORG_CLAIMS["R"]
+    del ORG_CLAIMS["REC"]
 
 
 def at_place(c: Caller, state: str, lon: float, lat: float, clock: Clock) -> tuple[str, str]:
@@ -213,25 +213,25 @@ def scene(client, org_r, superuser):
     people = {}
     for name, state, dlat in (("near", "available", 0.005), ("far", "available", 0.2), ("busy", "on_job", 0.01),
                               ("home", "off_shift", 0.0)):
-        c = Caller(client, org="R")
+        c = Caller(client, org="REC")
         device, source = at_place(c, state, lon, lat + dlat, clock)
         people[name] = {"caller": c, "uid": uid_of(superuser, device), "device": device, "source": source}
     return {"lon": lon, "lat": lat, "people": people}
 
 
 def test_only_dispatch_roles_get_recommendations(client, org_r, scene):
-    boss = Caller(client, org="R", roles=("supervisor",))
+    boss = Caller(client, org="REC", roles=("supervisor",))
     fid = flag(boss, scene["lon"], scene["lat"])["id"]
-    assert cands(Caller(client, org="R"), fid).status_code == 403
-    assert cands(Caller(client, org="R", roles=("auditor",)), fid).status_code == 403
+    assert cands(Caller(client, org="REC"), fid).status_code == 403
+    assert cands(Caller(client, org="REC", roles=("auditor",)), fid).status_code == 403
     for role in ("dispatcher", "supervisor", "admin"):
-        r = cands(Caller(client, org="R", roles=(role,)), fid)
+        r = cands(Caller(client, org="REC", roles=(role,)), fid)
         assert r.status_code == 200, (role, r.text)
         conforms(r.json(), "FaultCandidates")
 
 
 def test_candidates_rank_free_and_near_first(client, org_r, scene, superuser):
-    disp = Caller(client, org="R", roles=("dispatcher",))
+    disp = Caller(client, org="REC", roles=("dispatcher",))
     p = scene["people"]
     assert p["near"]["source"] == "live"
     fid = flag(disp, scene["lon"], scene["lat"])["id"]
@@ -257,7 +257,7 @@ def test_candidates_rank_free_and_near_first(client, org_r, scene, superuser):
 
 
 def test_the_skill_mapping_moves_the_unqualified_down(client, org_r, scene, pg, superuser):
-    disp = Caller(client, org="R", roles=("dispatcher",))
+    disp = Caller(client, org="REC", roles=("dispatcher",))
     p = scene["people"]
     admin.add_work_function(org_r["slug"], "line", "Line patrol", url=pg["migrate"])
     admin.set_work_function_hazards(org_r["slug"], "line", ["wire_down"], url=pg["migrate"])
@@ -277,7 +277,7 @@ def test_the_skill_mapping_moves_the_unqualified_down(client, org_r, scene, pg, 
 
 
 def test_closed_and_unknown_faults(client, org_r, scene, superuser):
-    disp = Caller(client, org="R", roles=("dispatcher",))
+    disp = Caller(client, org="REC", roles=("dispatcher",))
     fid = flag(disp, scene["lon"], scene["lat"])["id"]
     superuser.execute("UPDATE app.hazard_flag SET status = 'cancelled' WHERE id = %s", (fid,))
     r = cands(disp, fid)
@@ -288,8 +288,8 @@ def test_closed_and_unknown_faults(client, org_r, scene, superuser):
 
 
 def test_notify_suggestions_name_who_is_near_with_a_draft(stub_client, client, org_r, scene, superuser):
-    disp = Caller(client, org="R", roles=("dispatcher",))
-    author = Caller(stub_client, org="R")
+    disp = Caller(client, org="REC", roles=("dispatcher",))
+    author = Caller(stub_client, org="REC")
     _, rpt = stub_report(author, "hazard-pin")
     superuser.execute(
         """UPDATE app.report SET body = jsonb_set(jsonb_set(body, '{location}', %s::jsonb),
@@ -318,7 +318,7 @@ def test_notify_suggestions_name_who_is_near_with_a_draft(stub_client, client, o
 
 
 def test_a_safety_fault_gets_a_suggestion_in_the_feed(client, org_r, scene, superuser, pg, store):
-    disp = Caller(client, org="R", roles=("dispatcher",))
+    disp = Caller(client, org="REC", roles=("dispatcher",))
     f = flag(disp, scene["lon"], scene["lat"])
     jobs = superuser.execute("SELECT count(*) FROM jobs.procrastinate_jobs WHERE task_name = 'fv:recommend' "
                              "AND args->>'flag_id' = %s", (f["id"],)).fetchone()[0]

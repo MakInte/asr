@@ -465,6 +465,7 @@ READ_BODIES = {
                                  "mapping": {"external_id": "ID", "asset_type_value": "pole"}},
 }
 READ_BODIES["putDataImportFile"] = lambda: None   # the file is the raw body; an empty one is a 400
+READ_BODIES["suggestNotifications"] = lambda: {"draft": "template"}
 READ_BODIES["putSetupListItem"] = lambda: {"name": "Broken crossarm"}
 READ_BODIES["putMaterial"] = lambda: {"name": "40 ft pole", "unit": "each"}
 READ_BODIES["uploadMaterials"] = lambda: None
@@ -534,7 +535,8 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "setRetentionRule", "listLegalHolds", "createLegalHold", "releaseLegalHold",
               "createDrill", "getDrillResult", "registerWebKey", "listWebKeys", "revokeWebKey",
               "getRoster", "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters", "getFeedFilter",
-              "updateFeedFilter", "deleteFeedFilter", "sendMessage", "listMessages", "getMessage"}
+              "updateFeedFilter", "deleteFeedFilter", "sendMessage", "listMessages", "getMessage",
+              "getFaultCandidates", "suggestNotifications", "getRecommendation"}
 # Console operations an admin may not use: probed with this role's token instead.
 PROBE_ROLE = {"sendMessage": "supervisor"}
 
@@ -561,7 +563,7 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{run_id}", "rr_" + "0" * 20).replace("{hold_id}", "lh_" + "0" * 20)
             .replace("{data_type}", "audio").replace("{drill_id}", "drl_" + "0" * 20)
             .replace("{web_key_id}", "wk_" + "0" * 32).replace("{filter_id}", "ff_" + "0" * 32)
-            .replace("{message_id}", "msg_" + "0" * 32))
+            .replace("{message_id}", "msg_" + "0" * 32).replace("{rec_id}", "rec_" + "0" * 32))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -608,7 +610,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters",
                                          "getFeedFilter", "updateFeedFilter", "deleteFeedFilter", "sendMessage",
                                          "listMessages", "getMessage", "postMessageReceipt",
-                                         "listDeviceMessages"}
+                                         "listDeviceMessages", "getFaultCandidates", "suggestNotifications",
+                                         "getRecommendation"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 
