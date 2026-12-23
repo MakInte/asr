@@ -109,6 +109,16 @@ class QuickAssessmentTest {
         assertEquals("2.5", QuickAssessment.quantityText(2.5))
     }
 
+    @Test fun `a material's quantity is set, and zero takes it off`() {
+        val one = MaterialCount("insulator", "Insulator", "each", 1.0)
+        val added = QuickAssessment.setQuantity(emptyMap(), one)!!
+        val fields = mapOf("materials" to added.value)
+        assertNull(QuickAssessment.setQuantity(fields, one))
+        assertEquals(listOf(3.0), QuickAssessment.materialsOf(mapOf("materials" to QuickAssessment.setQuantity(fields, one.copy(quantity = 3.0))!!.value)).map { it.quantity })
+        assertEquals(JsonArray(emptyList()), QuickAssessment.setQuantity(fields, one.copy(quantity = 0.0))!!.value)
+        assertNull(QuickAssessment.setQuantity(emptyMap(), one.copy(quantity = 0.0)))
+    }
+
     @Test fun `an empty catalogue or sentence reads nothing`() {
         assertTrue(QuickAssessment.parse("wire down", Catalogue()).empty)
         assertTrue(QuickAssessment.parse("  ", CATALOGUE).empty)

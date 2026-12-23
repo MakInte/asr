@@ -110,6 +110,14 @@ object QuickAssessment {
         return JsonArray(rows)
     }
 
+    /** The edit that sets [m]'s quantity on the report; zero or less takes it off. Null when that's already so. */
+    fun setQuantity(fields: Map<String, JsonElement>, m: MaterialCount): FieldChange? {
+        val now = fields["materials"]
+        val next = if (m.quantity > 0) mergeMaterials(now, listOf(m))
+        else JsonArray((now as? JsonArray).orEmpty().filter { (it as? JsonObject)?.let { o -> text(o["code"]) } != m.code })
+        return if (next == (now ?: JsonArray(emptyList()))) null else FieldChange(PATH_MATERIALS, next)
+    }
+
     /** The materials a report lists, as counts; rows without a code or quantity are skipped. */
     fun materialsOf(fields: Map<String, JsonElement>): List<MaterialCount> =
         (fields["materials"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().mapNotNull { o ->
