@@ -22,6 +22,32 @@ PHRASES = [
     "repeat that", "ask me later", "more details", "got it", "copy that", "roger that", "understood",
 ]
 
+# Rscribe T8.5: the voice commands (VoiceGrammar in core-model; keep in step). ETRs are a prefix and a duration.
+COMMANDS = [
+    "mark in progress", "mark it in progress", "mark fixed", "mark it fixed", "mark as fixed",
+    "take photo", "take a photo", "take a picture", "road blocked", "road is blocked", "road flooded", "flooding here",
+]
+DURATIONS = [
+    "thirty minutes", "half an hour", "one hour", "an hour", "ninety minutes", "an hour and a half",
+    "one and a half hours", "two hours", "three hours", "four hours", "five hours", "six hours", "eight hours",
+    "twelve hours",
+]
+PHRASES += COMMANDS + [f"{p} {d}" for p in ("e t r", "e t a") for d in DURATIONS]
+
+# Asset phrases spelled whole by the model's tokenizer, so a test can check the phone's word-by-word spelling.
+PHRASES += ["pole four four one seven", "pole forty four seventeen", "transformer t x four oh four",
+            "asset one zero zero one", "streetlight p twelve hundred"]
+
+# Words that keywords made on the phone are built from (T8.5: "pole four four one seven"). SentencePiece never
+# joins pieces across a space, so a phrase's pieces are its words' pieces in order (a test checks it on PHRASES).
+WORDS = sorted(set(
+    "zero one two three four five six seven eight nine oh ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred".split()
+    + list("abcdefghijklmnopqrstuvwxyz")
+    + "asset pole transformer switch meter tower structure pad recloser fuse regulator capacitor streetlight "
+      "handhole vault".split()
+))
+
 sp = spm.SentencePieceProcessor(model_file=sys.argv[1])
 print("package fieldvoice.wakeword.sherpa")
 print()
@@ -33,5 +59,12 @@ print("    val TABLE: Map<String, String> = mapOf(")
 for p in PHRASES:
     pieces = " ".join(sp.encode(p.upper(), out_type=str))
     print(f'        "{p}" to "{pieces}",')
+print("    )")
+print()
+print("    /** BPE pieces of single words, for phrases put together on the phone (Rscribe T8.5). */")
+print("    val WORDS: Map<String, String> = mapOf(")
+for w in WORDS:
+    pieces = " ".join(sp.encode(w.upper(), out_type=str))
+    print(f'        "{w}" to "{pieces}",')
 print("    )")
 print("}")

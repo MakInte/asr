@@ -31,6 +31,8 @@ class SherpaKwsEngine(
     private val backend: KwsBackend,
     override val modelId: String,
     private val tokenTable: Map<String, String> = GigaspeechKwsTokens.TABLE,
+    /** Single words' pieces, for phrases not in [tokenTable] (Rscribe T8.5: keywords made on the phone). */
+    private val wordTable: Map<String, String> = GigaspeechKwsTokens.WORDS,
     private val startMarginFrames: Long = DEFAULT_START_MARGIN_FRAMES,
 ) : WakeWordEngine {
     override val id: String = ENGINE_ID
@@ -125,11 +127,24 @@ class SherpaKwsEngine(
             tokensOf(k).map { t -> "$t :${fmt(k.boost)} #${fmt((k.threshold + thresholdBoost).coerceIn(0f, 1f))} @${k.id}" }
         }.joinToString("/")
 
+    override fun canSpell(k: Keyword): Boolean = k.tokens != null || k.spoken.all { spell(it) != null }
+
     private fun tokensOf(k: Keyword): List<String> =
         k.tokens?.let(::listOf) ?: k.spoken.map { said ->
-            tokenTable[said.lowercase(Locale.ROOT)]
-                ?: throw IllegalArgumentException("no $modelId tokens for '$said' (${k.id}); run tools/kws-tokens.py")
+            spell(said) ?: throw IllegalArgumentException("no $modelId tokens for '$said' (${k.id}); run tools/kws-tokens.py")
         }
+
+    /**
+     * The pieces of [said]: from the phrase table, else word by word (SentencePiece never joins pieces across a
+     * space, so that is the same spelling); null when a word is in neither.
+     */
+    fun spell(said: String): String? {
+        val p = said.lowercase(Locale.ROOT).trim()
+        tokenTable[p]?.let { return it }
+        val words = p.split(' ').filter { it.isNotEmpty() }
+        if (words.isEmpty()) return null
+        return words.map { wordTable[it] ?: return null }.joinToString(" ")
+    }
 
     private fun fmt(f: Float) = String.format(Locale.ROOT, "%.3f", f)
 

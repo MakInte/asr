@@ -5,6 +5,7 @@ import fieldvoice.wakeword.api.Keyword
 import fieldvoice.wakeword.api.KeywordRole
 import fieldvoice.wakeword.api.KeywordSet
 import fieldvoice.wakeword.api.PilotKeywordSets
+import fieldvoice.wakeword.api.VoiceCommandKeywords
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -49,8 +50,28 @@ class SherpaKwsEngineTest {
             backend.streams[0].keywords.split("/"),
         )
         val rec = backend.streams[1].keywords.split("/")
-        assertEquals(5, rec.size)
+        assertEquals(5 + VoiceCommandKeywords.ALL.sumOf { it.spoken.size }, rec.size)
         assertEquals("▁CAN CE L ▁RE C OR D ING :1.500 #0.350 @cancel.cancel_recording", rec[2])
+    }
+
+    @Test fun `phrases put together word by word spell as the model's own tokenizer does (T8_5)`() {
+        // Every generated phrase whose words are all in the word table: the word-by-word spelling is the table's.
+        var checked = 0
+        GigaspeechKwsTokens.TABLE.forEach { (phrase, pieces) ->
+            if (phrase.split(' ').all { it in GigaspeechKwsTokens.WORDS }) {
+                assertEquals(pieces, engine.spell(phrase), phrase)
+                assertEquals(pieces, SherpaKwsEngine(backend, "m", tokenTable = emptyMap()).spell(phrase), phrase)
+                checked++
+            }
+        }
+        assertTrue(checked >= 5, "only $checked phrases to compare")
+        val pole = VoiceCommandKeywords.asset("P-4417", "pole")!!
+        assertTrue(engine.canSpell(pole))
+        assertEquals("▁PO LE ▁P ▁FOUR ▁FOUR ▁ONE ▁SE VE N", engine.spell(pole.spoken.single()))
+        assertTrue(!engine.canSpell(Keyword("asset.x1", KeywordRole.COMMAND, "zork one", sounds = listOf("zork one"))))
+        assertNull(engine.spell("  "))
+        engine.prepare(listOf(KeywordSet("recording", PilotKeywordSets.RECORDING.keywords + pole)))
+        assertTrue(backend.streams.last().keywords.endsWith("#0.300 @asset.p4417"))
     }
 
     @Test fun `every pilot keyword has tokens, and a phrase without tokens is refused`() {
