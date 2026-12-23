@@ -153,6 +153,9 @@ def seed_core_entities(pg, org, kc_sub):
           "VALUES (%s, %s, 'stt', 'test', 5, true) RETURNING 1", sid)
         q("INSERT INTO app.transcript_correction (org_id, session_id, engine, machine, corrected, corrected_by) "
           "VALUES (%s, %s, 'test', 'pole town', 'pole down', %s) ON CONFLICT DO NOTHING RETURNING 1", sid, user)
+        # The scouter's check of the transcript (0039)
+        q("INSERT INTO app.session_verification (org_id, session_id, user_id, due_at) VALUES "
+          "(%s, %s, %s, now() + interval '1 hour') ON CONFLICT DO NOTHING RETURNING 1", sid, user)
         q("INSERT INTO app.boost_term (org_id, term, source) VALUES (%s, 'crossarm', 'manual') "
           "ON CONFLICT DO NOTHING RETURNING 1")
         q("INSERT INTO app.accuracy_report (org_id, period_start, period_end, engine, sessions, ref_words, errors, wer) "
