@@ -819,7 +819,7 @@ the fault panel with "More…" and "Message".
   - kind;
   - source label (re-imports update rows with the same source and external id);
   - file name (sets the format) or an explicit format;
-  - column mapping (a table: file column → Birdseye field);
+  - column mapping (a table: file column → Rscribe field);
   - dry run;
   - full (rows missing from the file are retired).
   A 422 `invalid_mapping` points at the bad mapping.
@@ -872,12 +872,15 @@ the fault panel with "More…" and "Message".
   - A queue of pending requests with requester, role, reason and minutes.
   - Approve or deny with an optional note. **Needs step-up** (§3.3).
   - 403 `own_request`; 409 `not_pending` (someone else decided first: refresh).
-  - Show pending requests to admins as a count badge on the nav item; they arrive via polling every
-    60 s on this page (no stream event exists for them).
+  - Show pending requests to admins as a count badge on the nav item. The stream's `break_glass`
+    notice (T7.35 B4; `high` when a request waits) says when to refetch `listBreakGlass`: no polling.
+    Requests, decisions, revocations and lapses are also `break_glass` feed items for admins and
+    auditors (§7.22).
 - **Active grant:** the banner (§6.2) and "End now" (`revokeBreakGlass`, holder or admin).
   - While a grant is live, every request is audited as `break_glass.used`.
-  - A grant can't decide grants, set legal holds or change retention: hide those actions while acting
-    under a grant.
+  - A grant can't decide grants, set legal holds, change retention or register web keys: hide those
+    actions while acting under a grant (`getMe` lists a grant's actions apart, in
+    `break_glass_permissions`).
 - **All grants** (admins, auditors): a history table filterable by state.
 
 ### 7.19 Retention and legal holds (admin manages; auditor reads)
