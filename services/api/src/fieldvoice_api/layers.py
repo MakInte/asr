@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, Field
 
-from . import audit, feed, imagery
+from . import audit, feed, imagery, publicdata
 from .access import allows, permit
 from .assets import parse_bbox
 from .db import Principal
@@ -307,6 +307,8 @@ async def list_layers(request: Request, p: Principal = Depends(permit("layer.rea
                                          "count": r["feature_count"]}],
                             "valid_from": _iso(r["valid_from"]), "valid_to": _iso(r["valid_to"]),
                             "storm_event_id": r["storm_event_id"]})
+        # Public customer estimate and outage history (T7.33): public data, any reader of layers.
+        out += await publicdata.catalogue(conn)
     # Aerial imagery (T7.31): files on the appliance's disk, not rows; anyone who may read layers sees them.
     # `count` is the archive's tile count.
     for m in imagery.catalogue(request.app.state.settings.imagery_dir):

@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import FileResponse, Response
 
+from . import publicdata
 from .access import allows, permit
 from .db import Principal
 from .faults import OPEN
@@ -148,6 +149,11 @@ TILE_LAYERS: dict[str, Layer] = {
     "report_clouds": Layer("report.read", 6, {"report_id": "string", "probability": "number", "verdict": "string",
                                               "severity": "string", "report_type": "string", "urgent": "boolean",
                                               "created_at": "string"}, REPORT_CLOUDS_SQL),
+    # Rscribe T7.33: public data, apart from the utility's own counts. Counties below zoom 10, blocks (points)
+    # from 10; `estimate` is housing units scaled to EAGLE-I's modelled customers where the county has them.
+    "public_customer_estimate": Layer("layer.read", 4, publicdata.ESTIMATE_FIELDS, publicdata.ESTIMATE_SQL),
+    # EAGLE-I county outages over the 12 months up to the newest month imported.
+    "outage_history": Layer("layer.read", 4, publicdata.HISTORY_FIELDS, publicdata.HISTORY_SQL),
 }
 
 # The tile's box, as a geography densified along its parallels; `margin` covers the render buffer.
