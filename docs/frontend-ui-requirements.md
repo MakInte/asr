@@ -1209,21 +1209,36 @@ them as described in the sections named.
 The frontend is done when:
 
 1. **No outbound requests.** With the console open and used on every screen, the browser's network log
-   shows requests only to the site's origin. A test running the console in a headless browser on a
-   network with no outside route passes, like the appliance's egress lab (plan 6.7).
+   shows requests only to the site's origin (map tiles, imagery and fonts included). A test running the
+   console in a headless browser on a network with no outside route passes, like the appliance's
+   egress lab (plan 6.7), and `birdseye-release build --console` accepts the build.
 2. **CSP.** The page loads and works with §1.2's CSP and no console violations.
-3. **Roles.** For each of the four roles, plus a break-glass grant, an automated test signs in, and
-   checks that the nav and actions match `GET /me` and that no hidden action is reachable.
-4. **Step-up.** Each of the four step-up actions completes after a forced re-login, keeping the form's
-   input.
+3. **Roles.** For each of the five roles (dispatcher, supervisor, admin, auditor, and a field worker who
+   must be refused), plus a break-glass grant and a guest, an automated test signs in and checks that
+   the nav and actions match `getMe`'s `permissions` and that no hidden action is reachable. The
+   dispatcher lands on the live feed; admins and auditors get no message send button; only supervisors
+   and admins see feed audio.
+4. **Web keys and step-up.** A first sign-in in a new browser registers its key (`registerWebKey`)
+   after a forced re-login; revoking the key from another browser ends the first one's stream and
+   signs it out. Each of the step-up actions (§3.3) completes after a forced re-login, keeping the
+   form's input.
 5. **Conflicts.** A 412 on a fault transition, a report revision and a work-order update shows the
    other person's change and lets the user reapply theirs.
 6. **Live updates.** Killing and restoring the stream resumes from `Last-Event-ID` with nothing missed;
-   `reset` triggers a refetch; `end` triggers a token refresh.
-7. **Banners.** Exercise, break-glass and licence banners appear and clear on the right conditions
+   `reset` triggers a refetch; `end` triggers a token refresh. In feed mode (§7.22) an item filed while
+   the stream was down appears after the `after=<head>` catch-up, exactly once.
+7. **Messages.** A message sent from a recommendation (§7.24) carries `source_recommendation_id`; a
+   retried send with the same `Idempotency-Key` shows one message; receipts (delivered, spoken,
+   acknowledged, reply) appear on the open message without a reload.
+8. **Labels that keep people from being misled.** Positions say live or last report (D1); approximate
+   drive times say so; model-made headlines, captions and drafts are marked; public customer counts
+   say "public estimate"; aerial imagery shows its attribution; UTC charts say UTC.
+9. **Banners.** Exercise, break-glass and licence banners appear and clear on the right conditions
    (fixtures for each licence state).
-8. **Audited actions** (audio play, exports, PDFs, evidence packs) say so before the action.
-9. **Accessibility.** axe-core finds no serious or critical violations on each screen; the map's
-   feature list can be used without a mouse.
-10. **Privacy.** After sign-out, browser storage holds no API data (checked by a test that inspects
-    localStorage, IndexedDB and Cache Storage).
+10. **Audited actions** (audio play, exports, trail exports, PDFs, evidence packs) say so before the
+    action.
+11. **Accessibility.** axe-core finds no serious or critical violations on each screen; the map's
+    feature list and the live feed can be used without a mouse.
+12. **Privacy.** After sign-out, browser storage holds no API data (checked by a test that inspects
+    localStorage, IndexedDB and Cache Storage); the web key (a non-extractable `CryptoKey`, §3.2) is
+    the only thing kept, and revoking it from "This browser" deletes it from IndexedDB too.
