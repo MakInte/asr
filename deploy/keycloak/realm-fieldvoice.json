@@ -118,6 +118,23 @@
       "optionalClientScopes": ["read", "upload", "organization", "offline_access"]
     },
     {
+      "clientId": "fieldvoice-web",
+      "name": "Rscribe console",
+      "description": "Browser console (Rscribe plan T7.35 B1): public client, authorization code + PKCE S256, DPoP-bound tokens from a non-extractable WebCrypto key that the console registers with POST /web-keys. Read slot only: no upload scope, no offline access. Redirects are relative to the site the browser reached.",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": ["/console/*"],
+      "webOrigins": ["+"],
+      "attributes": { "pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "/console/*",
+                      "dpop.bound.access.tokens": "true" },
+      "fullScopeAllowed": true,
+      "defaultClientScopes": ["basic", "fieldvoice-api-audience"],
+      "optionalClientScopes": ["read", "organization"]
+    },
+    {
       "clientId": "fieldvoice-dev-cli",
       "name": "Dev CLI (dev realm only)",
       "description": "Password grant for curl and smoke tests. Imported off: deploy/dev-cli.sh on|off. Never present in a pilot realm.",
