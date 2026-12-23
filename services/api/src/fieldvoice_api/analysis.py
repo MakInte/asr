@@ -2,6 +2,7 @@
 
     GET /analysis/hotspots  Getis-Ord Gi* per square cell: z, a permutation p-value, and hot / cold / ns
     GET /analysis/density   a kernel-density grid of the same faults
+    GET /analysis/timeline  how many faults were filed per 15 minutes, hour or day, by type and severity (T7.24)
 
 Both take the same filters: `from` / `to` (when the fault was filed; the last 30 days when neither is
 given and there is no `storm`), `storm` (a storm event id), `hazard` (a hazard type) and `cell_m`. They read
@@ -35,11 +36,10 @@ misses the cache.
 
 from __future__ import annotations
 
-import hashlib
 import math
 from collections import OrderedDict
-from datetime import UTC, datetime
-from typing import Annotated, Any
+from datetime import UTC, datetime, timedelta
+from typing import Annotated, Any, Literal
 
 import numpy as np
 from fastapi import APIRouter, Depends, Query, Request
@@ -319,3 +319,65 @@ async def density(request: Request, p: Principal = Depends(permit("analysis.read
                         "properties": {"col": c % cols, "row": c // cols, "density": round(float(d[c]), 3)}}
                        for c, poly in zip(keep, polys)]
     return _store(key, out)
+
+
+# ---- the timeline (T7.24) ----------------------------------------------------------------------------
+
+BUCKETS = {"15m": timedelta(minutes=15), "1h": timedelta(hours=1), "1d": timedelta(days=1)}
+MAX_BUCKETS = 2000
+ORIGIN = datetime(2000, 1, 1, tzinfo=UTC)   # buckets start on the quarter hour, the hour, midnight UTC
+
+
+def bin_start(t: datetime, size: timedelta) -> datetime:
+    return ORIGIN + ((t - ORIGIN) // size) * size
+
+
+@router.get("/analysis/timeline", operation_id="getFaultTimeline")
+async def timeline(request: Request, p: Principal = Depends(permit("analysis.read")),
+                   bucket: Annotated[Literal["15m", "1h", "1d"], Query()] = "1h",
+                   from_: Annotated[datetime | None, Query(alias="from")] = None,
+                   to: Annotated[datetime | None, Query()] = None,
+                   storm: Annotated[str | None, Query(pattern=STM)] = None,
+                   hazard: Annotated[str | None, Query(pattern=HAZARD)] = None) -> dict[str, Any]:
+    """Faults filed per bucket, by hazard type and by severity, for the histogram the map is brushed with.
+    The same faults and filters as the hotspots. Every bucket from the window's start to its end is listed,
+    empty ones too, so the histogram has no gaps: from `from` (or the window's first day, or the first fault
+    with only a storm) to `to` (or now). 422 `too_many_buckets` past 2000: a wider bucket or a narrower window."""
+    window = _window(from_, to, storm)
+    args = {**window, "storm": storm, "hazard": hazard}
+    size = BUCKETS[bucket]
+    async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+        rows = await (await conn.execute(
+            f"""SELECT date_bin(%(size)s, f.created_at, %(origin)s) AS t, f.hazard_type, f.severity, count(*)::int AS n
+                FROM app.hazard_flag f WHERE {WHERE} GROUP BY 1, 2, 3""",
+            {**args, "size": size, "origin": ORIGIN})).fetchall()
+        now = (await (await conn.execute("SELECT now() AS t")).fetchone())["t"]
+    starts = [r["t"] for r in rows]
+    lo = (window["from"] if window["from"] is not None
+          else now - timedelta(days=window["days"]) if window["days"] is not None
+          else min(starts, default=None))
+    hi = window["to"] - timedelta(microseconds=1) if window["to"] is not None else max([now, *starts])
+    buckets: list[dict[str, Any]] = []
+    if lo is not None and lo <= hi:
+        first, last = bin_start(lo, size), bin_start(hi, size)
+        n = (last - first) // size + 1
+        if n > MAX_BUCKETS:
+            raise ApiError(422, "too_many_buckets", f"{n} buckets of {bucket}: use a wider bucket or a narrower "
+                                                    f"window (at most {MAX_BUCKETS})")
+        index = {}
+        for i in range(n):
+            start = first + i * size
+            index[start] = i
+            buckets.append({"from": start.isoformat(), "to": (start + size).isoformat(), "total": 0,
+                            "by_type": {}, "by_severity": {}})
+        for r in rows:
+            b = buckets[index[r["t"]]]
+            b["total"] += r["n"]
+            b["by_type"][r["hazard_type"]] = b["by_type"].get(r["hazard_type"], 0) + r["n"]
+            b["by_severity"][r["severity"]] = b["by_severity"].get(r["severity"], 0) + r["n"]
+    return {"bucket": bucket, "bucket_s": int(size.total_seconds()),
+            "filters": {"from": window["from"].isoformat() if window["from"] else None,
+                        "to": window["to"].isoformat() if window["to"] else None, "days": window["days"],
+                        "storm": storm, "hazard": hazard},
+            "total": sum(r["n"] for r in rows), "types": sorted({r["hazard_type"] for r in rows}),
+            "buckets": buckets}
