@@ -1165,45 +1165,42 @@ Still not built; don't design screens for them:
 
 ---
 
-## 9. Backend gaps to close before or during the build
+## 9. Backend gaps
 
-I (backend) will build these; the console should be written against the shapes below.
+The first version listed five gaps. B1–B4 are built (Rscribe plan T7.35); write the console against
+them as described in the sections named.
 
-**B1. Web sign-in (blocking).** There is no Keycloak client for a browser, and in a DPoP-only org every
-call's key must belong to an enrolled device, and enrolment needs Android key attestation. Plan:
-- A public Keycloak client `fieldvoice-web`: Authorization Code + PKCE S256, DPoP-bound tokens,
-  redirect `https://<site>/console/*`, web origin the site.
-- `POST /web-keys`: registers the browser's WebCrypto public key (from the DPoP proof) for the signed-in
-  user without attestation. It needs a fresh sign-in, is limited per user, is listed and revocable, and
-  each registration is audited. Plus `GET /web-keys` and `DELETE /web-keys/{id}`.
-- Web keys are accepted for oversight roles only (supervisor, admin, auditor).
+- **B1. Web sign-in — built.** Keycloak client `fieldvoice-web` (Authorization Code + PKCE S256,
+  DPoP-bound tokens, redirect `/console/*`), and browser keys registered without attestation:
+  `registerWebKey` (fresh sign-in needed, limited per user, audited), `listWebKeys`, `revokeWebKey`.
+  Web keys work for the four console roles: dispatcher, supervisor, admin, auditor. A revoked key ends
+  its stream (`web_key_revoked`). See §3.
+- **B2. `getMe` — built.** Org, user, roles (with any live break-glass grant and its expiry), effective
+  `permissions`, `break_glass_permissions`, work functions, territories (null when unrestricted), a
+  guest's expiry and `signed_in_at`. The console's menus and buttons come from it (§2, §6).
+- **B3. Serving the console — built.** Caddy serves `/console/*` from the release bundle with §1.2's
+  CSP, Permissions-Policy and COOP; `index.html` is `no-store`, hashed files under `assets/` are cached
+  for a year, a path that is not a file gets `index.html`, and `/` redirects to `/console/`.
+  `birdseye-release build --console DIR` takes the built console and refuses one that names an outside
+  host. For development, `FV_CONSOLE_DIR` points Caddy at a local build. The build rules are in
+  `deploy/appliance/console/README.md`.
+- **B4. Break-glass on the stream — built.** The dashboard stream carries `break_glass` (high while a
+  request waits for a decision), and the feed has `break_glass` items for admins and auditors (§7.18).
 
-**B2. `GET /me`:**
-- org (id, name);
-- user (id, display name);
-- roles from the token, plus any live break-glass role with its expiry;
-- the effective `permissions` list;
-- work functions; territories (or null when unrestricted);
-- a guest's access expiry.
-
-The console's menus and buttons come from it.
-
-**B3. Serving the console.** Caddy answers 404 for everything outside `/api`, `/auth` and `/grafana`
-today. Plan:
-- `/console/*` serves static files from the release bundle (`deploy/appliance/console/`), with the CSP
-  in §1.2, `Cache-Control: no-store` on `index.html` and long caching on hashed assets.
-- `/` redirects to `/console/`.
-- The release build (`birdseye-release`) takes the built console as an input, and the egress check
-  scans it.
-
-**B4. Dashboard events for break-glass.** Add a `break_glass` stream type so admins learn of pending
-requests without polling (§7.18).
-
-**B5. To decide (tell me which you want):**
+**B5. Still to decide (tell me which you want):**
 - user role assignment from the console (needs a Keycloak admin service account);
 - device revocation (`fleet` is read-only today);
 - editing org settings layers;
 - a local inbox for support tickets.
+
+**Known limits to design around:**
+- No org time zone: every time is UTC on the wire; analysis buckets are UTC (§7.25).
+- Photo captions (`photo_captioned`) exist only where the org turned the caption model on.
+- Recommendations use road times only when the local routing service is running (`routing: osrm`);
+  otherwise straight-line estimates, marked `approximate`.
+- Protocol answers and model-drafted messages need the local models; without them `askProtocols` is
+  503 and drafts fall back to the template.
+- Public customer counts (§7.1, §7.16) are public estimates, never the utility's own customer data.
 
 ---
 
