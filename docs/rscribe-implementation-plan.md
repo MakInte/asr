@@ -448,6 +448,15 @@ New `recommend.py`, perm `recommend.read`.
    - Returns a draft list. The dispatcher edits and sends it through T7.16, and `source_recommendation_id` links them.
 3. **Proactive:** on each new safety fault, `fv:recommend` precomputes both lists and posts a feed item "3 scouters could take this". It never sends anything itself.
 4. **Eval:** extend the drill scenarios (`schemas/drill-scenario.schema.json`) with expected candidates and recipients. Results are deterministic like `drill.py`, and become golden tests.
+- **Done 2026-12-23** (commits f266c11…7f33dc6). Tests: api `test_recommend` 14 (a golden ranking in `tests/fixtures/recommend/`), a filing case in `test_faults`, the drill dry run with the new checks, RLS seed rows; schemas 111. Where the build differs from the text above:
+  - **Paths** follow the existing names: `GET /hazard-flags/{fid}/candidates`, `POST /reports/{rid}/notify-suggestions`, plus `GET /recommendations/{rec_id}`. Each answer is kept in `app.recommendation` (migration 0043) so a sent message can name it. A GET keeps a row on every call, and there is no retention rule for the table yet.
+  - **Score** (lower is better), in minutes: drive ETA + state (`available` 0, `reporting`/`verifying` 5, `on_job` 30) + 20 if not qualified + 10 per open work order on their crews + 15 in the last hour of the shift + 15 if the phone is stale. A scouter whose place is from their last report adds its age (up to 20); with no place at all, 60. `en_route`, `off_shift` and `unavailable` scouters aren't candidates. The report's author is.
+  - **Skills:** `work_function.hazard_types` (new column, set with `fieldvoice-admin work-function-hazards`; `*` means any). When no function names the hazard, nobody is marked unqualified.
+  - **Shift time left** uses the org setting `shift_length_h` (12) from the first event after the last `off_shift`.
+  - **Notify:** the radius is `notify_radius_mi` (2), or `notify_radius_wide_mi` (5) for wire down, road blocked and flooding. It's measured straight-line from the scouter's place, not along a route (routes aren't stored). Patrol zone and a work order whose fault lies inside the radius also qualify. Each note is first written from a template (direction, distance, the hazard's safe-distance advice, the `notes_for_others` text when T7.27 adds it). With `draft=auto` the LLM rewrites them, and a rewrite is kept only if every number in it appears in the facts it was given.
+  - **Proactive:** filing a high or critical fault queues `fv:recommend`. It keeps a candidate list (top 3) and a template-only notify list, then posts a `dispatch_suggested` feed item ("3 scouters could take this wire down: …"). It sends nothing.
+  - **Drill:** `expect.candidates` is a prefix of the ranking (ties go by part); `expect.notify` must match the recipients exactly.
+  - Not built: VROOM multi-fault planning.
 
 ---
 
