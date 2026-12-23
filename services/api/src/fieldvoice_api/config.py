@@ -64,6 +64,12 @@ SETTINGS: dict[str, Setting] = {
     "shift_trail_upload": Setting("bool", False, tighten="off",
                                   doc="phones send their trail during a shift, not only with reports "
                                       "(X5; needs a notice to workers and legal review)"),
+    # Rscribe T7.5 (D2): a report waits for its scouter to check the transcript, except urgent sessions,
+    # which are extracted at once and checked afterwards. Unchecked after the timeout, it is extracted from
+    # what speech recognition heard and marked unverified.
+    "verify_required": Setting("bool", True, doc="scouters check the transcript before a report is made"),
+    "verify_timeout_min": Setting("int", 60, 5, 1440, None,
+                                  "minutes a transcript waits for its check before it is used as heard"),
     "guest_access_hours": Setting("int", 72, 1, 720, "down", "how long a storm guest account lasts at most"),
     "mfa_required": Setting("bool", True, tighten="on", doc="local accounts need a second factor"),
 }
