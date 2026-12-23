@@ -14,6 +14,7 @@ class KeywordsTest {
         assertEquals(setOf(KeywordRole.CONTINUE, KeywordRole.START, KeywordRole.CANCEL), roles["closing"])
         assertTrue(roles.getValue("review").containsAll(setOf(KeywordRole.CONFIRM, KeywordRole.CHANGE, KeywordRole.REPEAT)))
         assertTrue(KeywordRole.START in roles.getValue("review"), "a wake ends the review dialog (08 §6.1)")
+        assertEquals(setOf(KeywordRole.START, KeywordRole.ACK), roles["ack"], "T7.17: a wake still starts a report")
         assertTrue(PilotKeywordSets.keywords.all { it.locale == "en-US" }, "ADR-0001: English only")
         // T3.1: the ticket's roles each have a phrase; CHANGE covers the location slot.
         val all = PilotKeywordSets.keywords
@@ -24,7 +25,8 @@ class KeywordsTest {
 
     @Test fun `phrases live during idle and recording have two words or more`() {
         // T1.9's single words ("urgent", "later") fired on ordinary speech in the host replay. The closing (3 s)
-        // and review (prompted dialog) sets are live only briefly, so "continue" and "confirm" stay.
+        // and review (prompted dialog) sets are live only briefly, so "continue" and "confirm" stay; so does
+        // "understood" in the 10 s after a dispatch message (T7.17).
         listOf(PilotKeywordSets.IDLE, PilotKeywordSets.RECORDING).flatMap { it.keywords }.forEach { k ->
             assertTrue(k.phrase.trim().split(' ').size >= 2, "${k.id}: '${k.phrase}' is a single word")
         }

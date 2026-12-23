@@ -20,7 +20,7 @@
     "audio": {
         "source": "macOS `say` TTS via apps/android/tools/make-kws-fixtures.sh; synthetic, NOT the 03 §2.2 field set",
         "voices": 12,
-        "keyword_clips": 288,
+        "keyword_clips": 336,
         "speech_clips": 180,
         "keyword_gaps": "seeded uniform 0.6–4.0 s of floor between clips (random phase against sherpa's own reset)",
         "background": "gaussian floor sigma 30 LSB under all audio; noise runs: white noise sigma 1000 LSB"
@@ -495,12 +495,12 @@
             "description": "T3.1 phrases and thresholds, every frame to the spotter",
             "gated": false,
             "summary": {
-                "utterances": 180,
-                "detected": 104,
-                "recall": 0.578,
+                "utterances": 228,
+                "detected": 129,
+                "recall": 0.566,
                 "cross_fires_on_keyword_clips": 0,
                 "false_accepts_on_speech_all_sets": 14,
-                "speech_seconds_per_set": 1428.653,
+                "speech_seconds_per_set": 1457.174,
                 "spotter_duty_speech": 1.0,
                 "spotter_duty_noise": 1.0
             },
@@ -849,6 +849,98 @@
                         "p95": -44,
                         "max": -44
                     }
+                },
+                {
+                    "keyword_id": "ack.got_it",
+                    "phrase": "got it",
+                    "set": "ack",
+                    "threshold": 0.1,
+                    "boost": 2.5,
+                    "utterances": 12,
+                    "detected": 1,
+                    "miss_rate": 0.917,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 274,
+                        "p50": 274,
+                        "p95": 274,
+                        "max": 274
+                    },
+                    "start_error_ms": {
+                        "min": -138,
+                        "p50": -138,
+                        "p95": -138,
+                        "max": -138
+                    }
+                },
+                {
+                    "keyword_id": "ack.copy_that",
+                    "phrase": "copy that",
+                    "set": "ack",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 138,
+                        "p50": 343,
+                        "p95": 418,
+                        "max": 418
+                    },
+                    "start_error_ms": {
+                        "min": -68,
+                        "p50": -49,
+                        "p95": 167,
+                        "max": 167
+                    }
+                },
+                {
+                    "keyword_id": "ack.roger_that",
+                    "phrase": "roger that",
+                    "set": "ack",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 101,
+                        "p50": 227,
+                        "p95": 378,
+                        "max": 378
+                    },
+                    "start_error_ms": {
+                        "min": -132,
+                        "p50": -121,
+                        "p95": -106,
+                        "max": -106
+                    }
+                },
+                {
+                    "keyword_id": "ack.understood",
+                    "phrase": "understood",
+                    "set": "ack",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 5,
+                    "miss_rate": 0.583,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 375,
+                        "p50": 524,
+                        "p95": 624,
+                        "max": 624
+                    },
+                    "start_error_ms": {
+                        "min": -139,
+                        "p50": -126,
+                        "p95": -106,
+                        "max": -106
+                    }
                 }
             ],
             "false_accepts": [
@@ -1091,6 +1183,72 @@
                     },
                     "wake_lines_logged": 0,
                     "spotter_duty": 1.0
+                },
+                {
+                    "set": "ack",
+                    "audio": "speech",
+                    "seconds": 1457.174,
+                    "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.got_it": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.copy_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.roger_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.understood": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
+                },
+                {
+                    "set": "ack",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.got_it": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.copy_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.roger_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.understood": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 1.0
                 }
             ]
         },
@@ -1099,13 +1257,13 @@
             "description": "T3.1 phrases and thresholds behind the Silero VAD gate (GatedSpotter defaults): what the app runs",
             "gated": true,
             "summary": {
-                "utterances": 180,
-                "detected": 131,
-                "recall": 0.728,
+                "utterances": 228,
+                "detected": 162,
+                "recall": 0.711,
                 "cross_fires_on_keyword_clips": 0,
                 "false_accepts_on_speech_all_sets": 15,
-                "speech_seconds_per_set": 1428.653,
-                "spotter_duty_speech": 0.93,
+                "speech_seconds_per_set": 1457.174,
+                "spotter_duty_speech": 0.926,
                 "spotter_duty_noise": 0.0
             },
             "positives": [
@@ -1453,6 +1611,98 @@
                         "p95": -94,
                         "max": -94
                     }
+                },
+                {
+                    "keyword_id": "ack.got_it",
+                    "phrase": "got it",
+                    "set": "ack",
+                    "threshold": 0.1,
+                    "boost": 2.5,
+                    "utterances": 12,
+                    "detected": 4,
+                    "miss_rate": 0.667,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 194,
+                        "p50": 323,
+                        "p95": 334,
+                        "max": 334
+                    },
+                    "start_error_ms": {
+                        "min": -137,
+                        "p50": -116,
+                        "p95": -88,
+                        "max": -88
+                    }
+                },
+                {
+                    "keyword_id": "ack.copy_that",
+                    "phrase": "copy that",
+                    "set": "ack",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 11,
+                    "miss_rate": 0.083,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 120,
+                        "p50": 210,
+                        "p95": 498,
+                        "max": 498
+                    },
+                    "start_error_ms": {
+                        "min": -68,
+                        "p50": -49,
+                        "p95": 167,
+                        "max": 167
+                    }
+                },
+                {
+                    "keyword_id": "ack.roger_that",
+                    "phrase": "roger that",
+                    "set": "ack",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 101,
+                        "p50": 178,
+                        "p95": 348,
+                        "max": 348
+                    },
+                    "start_error_ms": {
+                        "min": -132,
+                        "p50": -121,
+                        "p95": -112,
+                        "max": -112
+                    }
+                },
+                {
+                    "keyword_id": "ack.understood",
+                    "phrase": "understood",
+                    "set": "ack",
+                    "threshold": 0.25,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 9,
+                    "miss_rate": 0.25,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 321,
+                        "p50": 420,
+                        "p95": 599,
+                        "max": 599
+                    },
+                    "start_error_ms": {
+                        "min": -140,
+                        "p50": -121,
+                        "p95": -61,
+                        "max": -61
+                    }
                 }
             ],
             "false_accepts": [
@@ -1689,6 +1939,72 @@
                             "per_hour": 0.0
                         },
                         "details.more_details": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 0.0
+                },
+                {
+                    "set": "ack",
+                    "audio": "speech",
+                    "seconds": 1457.174,
+                    "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.got_it": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.copy_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.roger_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.understood": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        }
+                    },
+                    "wake_lines_logged": 0,
+                    "spotter_duty": 0.913
+                },
+                {
+                    "set": "ack",
+                    "audio": "noise",
+                    "seconds": 301.0,
+                    "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "start.okay_field_voice": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.got_it": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.copy_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.roger_that": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
+                        "ack.understood": {
                             "false_accepts": 0,
                             "per_hour": 0.0
                         }

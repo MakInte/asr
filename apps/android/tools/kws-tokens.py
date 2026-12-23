@@ -19,7 +19,7 @@ PHRASES = [
     "okay are scribe", "okay our scribe", "okay r scribe", "okay ar scribe",
     "okay field voice", "stop recording", "finish report", "cancel recording", "this is urgent",
     "urgent report", "continue", "yes confirm", "that's correct", "change location", "wrong location",
-    "repeat that", "ask me later", "more details",
+    "repeat that", "ask me later", "more details", "got it", "copy that", "roger that", "understood",
 ]
 
 sp = spm.SentencePieceProcessor(model_file=sys.argv[1])

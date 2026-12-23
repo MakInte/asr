@@ -23,5 +23,9 @@ object GigaspeechKwsTokens {
         "repeat that" to "▁RE PE AT ▁THAT",
         "ask me later" to "▁AS K ▁ME ▁LA TER",
         "more details" to "▁MORE ▁DE TA IL S",
+        "got it" to "▁GOT ▁IT",
+        "copy that" to "▁CO P Y ▁THAT",
+        "roger that" to "▁RO G ER ▁THAT",
+        "understood" to "▁UNDER S T O O D",
     )
 }

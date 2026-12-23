@@ -57,7 +57,8 @@ keywords=(
   "cancel.cancel_recording|cancel recording" "urgent.this_is_urgent|this is urgent" "urgent.urgent_report|urgent report"
   "continue.continue|continue" "confirm.yes_confirm|yes confirm" "confirm.thats_correct|that's correct"
   "change.location|change location" "change.wrong_location|wrong location" "repeat.repeat_that|repeat that"
-  "later.ask_me_later|ask me later" "details.more_details|more details"
+  "later.ask_me_later|ask me later" "details.more_details|more details" "ack.got_it|got it" "ack.copy_that|copy that"
+  "ack.roger_that|roger that" "ack.understood|understood"
   # T1.9's phrases: the replay re-measures them as the "before" profile (HostReplayTest.T19_SETS).
   "start.hey_fieldnote|hey field note" "end.end_report|end report" "end.over_and_out|over and out" "confirm.confirm|confirm"
   "cancel.cancel_report|cancel report" "urgent.urgent|urgent" "repeat.repeat|repeat"

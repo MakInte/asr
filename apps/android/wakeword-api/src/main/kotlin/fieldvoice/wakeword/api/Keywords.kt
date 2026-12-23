@@ -1,7 +1,7 @@
 package fieldvoice.wakeword.api
 
 /** What a keyword does when it fires (08 §4.4). */
-enum class KeywordRole { START, END, CANCEL, CONTINUE, URGENT_HINT, PAUSE, CONFIRM, CHANGE, REPEAT, LATER, DETAILS }
+enum class KeywordRole { START, END, CANCEL, CONTINUE, URGENT_HINT, PAUSE, CONFIRM, CHANGE, REPEAT, LATER, DETAILS, ACK }
 
 /**
  * One phrase an engine listens for.
@@ -86,12 +86,26 @@ object PilotKeywordSets {
     val REPEAT = Keyword("repeat.repeat_that", KeywordRole.REPEAT, "repeat that")
     val LATER = Keyword("later.ask_me_later", KeywordRole.LATER, "ask me later")
     val DETAILS = Keyword("details.more_details", KeywordRole.DETAILS, "more details")
+    /**
+     * Rscribe T7.17: acknowledging a dispatch message, heard only in the 10 s after the phone said one ([ACK]).
+     * Picked on the host replay (evals/wakeword/report.json, 12 synthetic voices behind the VAD gate): "copy that"
+     * 11/12, "understood" 9/12, "roger that" 7/12, "got it" 4/12 even at a low threshold (two short pieces), none
+     * with a false accept on 24 min of field speech. "Ten four" (3 false accepts), "will do" and "I got it" were
+     * dropped. Bare "copy" is said mid-sentence ("a copy of the map"); "understood" is one word but is live only
+     * in the brief window, like "continue".
+     */
+    val GOT_IT = Keyword("ack.got_it", KeywordRole.ACK, "got it", threshold = 0.1f, boost = 2.5f)
+    val COPY_THAT = Keyword("ack.copy_that", KeywordRole.ACK, "copy that")
+    val ROGER_THAT = Keyword("ack.roger_that", KeywordRole.ACK, "roger that")
+    val UNDERSTOOD = Keyword("ack.understood", KeywordRole.ACK, "understood")
 
     val IDLE = KeywordSet("idle", listOf(START, START_LEGACY))
     val RECORDING = KeywordSet("recording", listOf(STOP_RECORDING, FINISH_REPORT, CANCEL, THIS_IS_URGENT, URGENT_REPORT))
     val CLOSING = KeywordSet("closing", listOf(CONTINUE, START, START_LEGACY, CANCEL))
     /** The voice review dialog (T4.4). START too: a wake during the dialog ends it and starts a report (08 §6.1). */
     val REVIEW = KeywordSet("review", listOf(START, START_LEGACY, CONFIRM, THATS_CORRECT, CHANGE_LOCATION, WRONG_LOCATION, CANCEL, REPEAT, LATER, DETAILS))
+    /** The window after a dispatch message is said (T7.17). START too: a wake in it still starts a report. */
+    val ACK = KeywordSet("ack", listOf(START, START_LEGACY, GOT_IT, COPY_THAT, ROGER_THAT, UNDERSTOOD))
 
     /** [REVIEW] while the phone's own voice plays: every threshold raised by [boost] (08 §4.4, §6.3 barge-in). */
     fun reviewPlayback(review: KeywordSet = REVIEW, boost: Float = ListenTuning().playbackThresholdBoost): KeywordSet =
@@ -100,7 +114,7 @@ object PilotKeywordSets {
     const val REVIEW_PLAYBACK = "review_tts"
 
     /** The phrase sets (the playback variant is derived from [REVIEW]; [tuned] adds it). */
-    val ALL: List<KeywordSet> = listOf(IDLE, RECORDING, CLOSING, REVIEW)
+    val ALL: List<KeywordSet> = listOf(IDLE, RECORDING, CLOSING, REVIEW, ACK)
 
     /** Every distinct keyword across [ALL]. */
     val keywords: List<Keyword> get() = ALL.flatMap { it.keywords }.distinctBy { it.id }
