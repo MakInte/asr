@@ -74,6 +74,8 @@ import fieldvoice.sync.photos.PhotoOutbox
 import fieldvoice.sync.photos.PhotoSend
 import fieldvoice.sync.photos.PhotoUploadScheduler
 import fieldvoice.sync.photos.PhotoWorkers
+import fieldvoice.sync.catalogue.CatalogueApi
+import fieldvoice.sync.catalogue.CatalogueRepository
 import fieldvoice.sync.guides.GuideApi
 import fieldvoice.sync.guides.GuideRepository
 import fieldvoice.sync.guides.GuideSyncScheduler
@@ -393,6 +395,11 @@ object CaptureSdk {
             )
         }
         val guideWork: GuideSyncScheduler by lazy { GuideSyncScheduler.forContext(app) }
+
+        /** The org's lists, materials and checklists for the damage assessment, kept as one file (Rscribe T8.2). */
+        val catalogue: CatalogueRepository by lazy {
+            CatalogueRepository(File(app.noBackupFilesDir, "catalogue"), { config.readClient()?.let(CatalogueApi::of) })
+        }
 
         /** The day's briefing, the last one kept in Room for the screen offline (T6.35). */
         val briefing: BriefingRepository by lazy {
@@ -778,6 +785,12 @@ object CaptureSdk {
         // Guides (T6.18) sync at start, when the server says one changed, and after a reconnect.
         rt.guideWork.kick()
         streamScope.launch { serverChanges.filter { it == "guide" || it == RESYNC }.collect { rt.guideWork.kick() } }
+        // The assessment's catalogue (T8.2): the copy on the phone at once, then the server's at start, when setup
+        // changes and after a reconnect. A failure keeps the copy; the next of those tries again.
+        streamScope.launch {
+            runCatching { rt.catalogue.sync() }
+            serverChanges.filter { it == "catalogue" || it == RESYNC }.collect { runCatching { rt.catalogue.sync() } }
+        }
         // Dispatch messages (T7.17): at start, when one is sent, and after a reconnect (which also sends the receipts
         // of steps taken offline).
         syncMessages()
@@ -1195,6 +1208,9 @@ object CaptureSdk {
 
     /** The crew's work orders and their ETRs (T6.19); null before [configure]. */
     val workOrders: WorkOrderRepository? get() = runtime?.workOrders
+
+    /** The org's catalogue for the damage assessment (Rscribe T8.2); null before [configure]. */
+    val catalogue: CatalogueRepository? get() = runtime?.catalogue
 
     /** The org's how-to guides kept on the phone (T6.18); null before [configure]. */
     val guides: GuideRepository? get() = runtime?.guides
