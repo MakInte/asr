@@ -287,6 +287,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy-routes.caddy:/etc/caddy/routes.caddy:ro
+      - ./console:/srv/console:ro   # the console's static files (Rscribe T7.35 B3), staged by birdseye-release
       - /srv/birdseye/tls:/tls:ro
       - /srv/birdseye/caddy:/data
     depends_on: [api, idp]

@@ -93,3 +93,18 @@ def test_the_database_is_healthy_only_once_it_takes_tcp_connections():
     for name, compose in (("dev", COMPOSE), ("appliance", APPLIANCE)):
         test = compose["services"]["db"]["healthcheck"]["test"]
         assert test[0] == "CMD-SHELL" and "pg_isready -h 127.0.0.1 " in test[1], name
+
+
+def test_the_console_is_served_with_the_requirements_csp():
+    """Rscribe plan T7.35 B3: Caddy serves /console/ with FUR §1.2's CSP, word for word, in both stacks."""
+    root = Path(__file__).resolve().parents[3]
+    fur = (root / "docs" / "frontend-ui-requirements.md").read_text()
+    wanted = " ".join(fur.split("**Content-Security-Policy** served with the console:", 1)[1]
+                      .split("`")[1].split())
+    routes = (root / "deploy" / "caddy-routes.caddy").read_text()
+    assert f'header Content-Security-Policy "{wanted}"' in routes
+    assert "redir * /console/ 302" in routes and "try_files {path} /index.html" in routes
+    for f in ("deploy/docker-compose.yml", "deploy/appliance/docker-compose.yml"):
+        mounts = yaml.safe_load((root / f).read_text())["services"]["caddy"]["volumes"]
+        assert any(m.endswith(":/srv/console:ro") for m in mounts), f
+    assert (root / "deploy" / "appliance" / "console" / "index.html").is_file()

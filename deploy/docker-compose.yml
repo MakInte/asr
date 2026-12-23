@@ -223,6 +223,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./caddy-routes.caddy:/etc/caddy/routes.caddy:ro
+      - ${FV_CONSOLE_DIR:-./appliance/console}:/srv/console:ro   # the console build (Rscribe T7.35 B3)
       - caddy-data:/data
     networks: [default, edge]   # the only service on both
     depends_on: [api, idp]
