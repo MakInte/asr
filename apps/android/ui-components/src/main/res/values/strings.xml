@@ -176,4 +176,35 @@
     <string name="assess_yes">Yes</string>
     <string name="assess_no">No</string>
     <string name="assess_photo_hint">Take this photo with the camera</string>
+
+    <!-- The offline territory map (Rscribe T8.3) -->
+    <string name="map_title">Map</string>
+    <string name="map_back">Back</string>
+    <string name="map_refresh">Refresh</string>
+    <string name="map_ready">Offline map</string>
+    <string name="map_updated">Updated %1$s</string>
+    <plurals name="map_assets">
+        <item quantity="one">%1$d asset</item>
+        <item quantity="other">%1$d assets</item>
+    </plurals>
+    <plurals name="map_assets_partial">
+        <item quantity="one">First %1$d asset only</item>
+        <item quantity="other">First %1$d assets only</item>
+    </plurals>
+    <string name="map_not_synced">No map on this phone yet</string>
+    <string name="map_not_synced_body">It downloads from your server the next time the phone is on Wi-Fi.</string>
+    <string name="map_wifi">Waiting for Wi-Fi</string>
+    <string name="map_wifi_body">The map is large, so it downloads only on Wi-Fi. Connect to Wi-Fi before you head out.</string>
+    <string name="map_no_basemap">Your server has no map yet</string>
+    <string name="map_no_basemap_body">Ask your administrator to install the territory map.</string>
+    <string name="map_too_big">The map is too large for this phone</string>
+    <string name="map_too_big_body">Ask your administrator for a smaller territory map.</string>
+    <string name="map_no_space">Not enough storage for the map</string>
+    <string name="map_no_space_body">Free some space on the phone; the map downloads on Wi-Fi once there is room.</string>
+    <string name="map_description">Map. %1$d open faults, %2$d fixed, %3$d crew alerts.</string>
+    <string name="map_zones">Your patrol zone: %1$s</string>
+    <string name="map_key_open">Open fault</string>
+    <string name="map_key_fixed">Fixed</string>
+    <string name="map_key_alert">Crew alert</string>
+    <string name="map_key_zone">Your zone</string>
 </resources>

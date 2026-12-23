@@ -1,0 +1,199 @@
+package fieldvoice.ui.map
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SdCardAlert
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import fieldvoice.core.map.Bounds
+import fieldvoice.core.map.OfflineStyle
+import fieldvoice.ui.components.BannerTone
+import fieldvoice.ui.components.FieldBanner
+import fieldvoice.ui.components.FieldSpacing
+import fieldvoice.ui.components.R
+import fieldvoice.ui.components.ScreenHeader
+import fieldvoice.ui.theme.FieldVoice
+import java.text.DateFormat
+import java.util.Date
+
+/** Where the offline map stands, as the screen tells the scouter. */
+enum class MapAvailability {
+    /** On the phone (an update may still wait for Wi-Fi). */
+    READY,
+    /** Never synced yet. */
+    NOT_SYNCED,
+    /** The download waits for Wi-Fi. */
+    WIFI,
+    /** The server has no basemap installed. */
+    NO_BASEMAP,
+    /** The basemap is larger than the phone keeps. */
+    TOO_BIG,
+    /** Not enough free storage. */
+    NO_SPACE,
+}
+
+/** Everything the map screen shows; the app builds it from the offline map, the fault cache and the location. */
+data class TerritoryMapUi(
+    val style: String?,
+    val bounds: Bounds?,
+    val availability: MapAvailability,
+    val syncedUtcMs: Long?,
+    val assetCount: Int,
+    val assetsComplete: Boolean,
+    val zoneNames: List<String>,
+    val attribution: String?,
+    val markers: TerritoryMarkers,
+)
+
+object TerritoryMapTags {
+    const val MAP = "territory_map"
+    const val STATUS = "territory_map_status"
+    const val ZONES = "territory_map_zones"
+    const val REFRESH = "territory_map_refresh"
+}
+
+/**
+ * The offline territory map screen (Rscribe T8.3 = T6.39, T6.24 on the phone): the basemap, assets, faults, crew
+ * alerts and the crew's patrol zones, all from the phone, so it works with no signal. Above the map, a line
+ * on how current it is (or why it isn't there yet); below, the legend and the crew's zones.
+ */
+@Composable
+fun TerritoryMapScreen(ui: TerritoryMapUi, onBack: () -> Unit, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxSize().padding(FieldSpacing.page), verticalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
+        ScreenHeader(
+            stringResource(R.string.map_title),
+            onBack = onBack,
+            backLabel = stringResource(R.string.map_back),
+        ) {
+            OutlinedButton(
+                onClick = onRefresh,
+                modifier = Modifier.heightIn(min = 56.dp).testTag(TerritoryMapTags.REFRESH),
+                contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+            ) {
+                Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(FieldSpacing.xs))
+                Text(stringResource(R.string.map_refresh))
+            }
+        }
+        Status(ui, Modifier.testTag(TerritoryMapTags.STATUS))
+        val style = ui.style
+        if (style != null) {
+            val open = ui.markers.faults.count { it.icon == OfflineStyle.ICON_FAULT_OPEN }
+            TerritoryMap(
+                style, ui.bounds, ui.markers,
+                description = stringResource(R.string.map_description, open, ui.markers.faults.size - open, ui.markers.alerts.size),
+                modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).testTag(TerritoryMapTags.MAP),
+            )
+            Legend()
+            if (ui.zoneNames.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.map_zones, ui.zoneNames.joinToString(", ")),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag(TerritoryMapTags.ZONES),
+                )
+            }
+            ui.attribution?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun Status(ui: TerritoryMapUi, modifier: Modifier) {
+    val synced = ui.syncedUtcMs?.let { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it)) }
+    when (ui.availability) {
+        MapAvailability.READY -> {
+            val assets = if (ui.assetsComplete) {
+                pluralStringResource(R.plurals.map_assets, ui.assetCount, ui.assetCount)
+            } else {
+                pluralStringResource(R.plurals.map_assets_partial, ui.assetCount, ui.assetCount)
+            }
+            FieldBanner(
+                stringResource(R.string.map_ready),
+                modifier,
+                body = listOfNotNull(synced?.let { stringResource(R.string.map_updated, it) }, assets).joinToString(" · "),
+                icon = Icons.Outlined.Map,
+                tone = BannerTone.Info,
+            )
+        }
+        MapAvailability.NOT_SYNCED -> FieldBanner(stringResource(R.string.map_not_synced), modifier,
+            body = stringResource(R.string.map_not_synced_body), icon = Icons.Outlined.CloudOff, tone = BannerTone.Attention)
+        MapAvailability.WIFI -> FieldBanner(stringResource(R.string.map_wifi), modifier,
+            body = stringResource(R.string.map_wifi_body), icon = Icons.Outlined.Wifi, tone = BannerTone.Attention)
+        MapAvailability.NO_BASEMAP -> FieldBanner(stringResource(R.string.map_no_basemap), modifier,
+            body = stringResource(R.string.map_no_basemap_body), icon = Icons.Outlined.CloudOff, tone = BannerTone.Attention)
+        MapAvailability.TOO_BIG -> FieldBanner(stringResource(R.string.map_too_big), modifier,
+            body = stringResource(R.string.map_too_big_body), icon = Icons.Outlined.SdCardAlert, tone = BannerTone.Attention)
+        MapAvailability.NO_SPACE -> FieldBanner(stringResource(R.string.map_no_space), modifier,
+            body = stringResource(R.string.map_no_space_body), icon = Icons.Outlined.SdCardAlert, tone = BannerTone.Attention)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Legend() {
+    val open = MaterialTheme.colorScheme.error
+    val fixed = FieldVoice.colors.success
+    val alert = FieldVoice.colors.warning
+    // The zone's colour on the map, from the style's palette.
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val zone = Color(android.graphics.Color.parseColor(if (dark) OfflineStyle.DARK.zone else OfflineStyle.LIGHT.zone))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(FieldSpacing.lg), verticalArrangement = Arrangement.spacedBy(FieldSpacing.xs)) {
+        Key(stringResource(R.string.map_key_open)) {
+            val p = Path().apply { moveTo(size.width / 2, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
+            drawPath(p, open)
+        }
+        Key(stringResource(R.string.map_key_fixed)) { drawCircle(fixed) }
+        Key(stringResource(R.string.map_key_alert)) { drawRect(alert, Offset(2f, 2f), size.copy(size.width - 4f, size.height - 4f)) }
+        Key(stringResource(R.string.map_key_zone)) {
+            drawRect(zone, style = Stroke(4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 5f))))
+            drawRect(zone.copy(alpha = 0.12f))
+        }
+    }
+}
+
+@Composable
+private fun Key(label: String, mark: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(16.dp), onDraw = mark)
+        Spacer(Modifier.width(FieldSpacing.xs))
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
