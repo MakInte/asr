@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -159,6 +160,24 @@ internal fun DrawScope.drawGeometry(v: GeometryView, proj: MapProjection, c: Map
         )
         if (contour && f.level == 95) {
             drawCircle(c.estimate.copy(alpha = 0.8f), r, center, style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
+        }
+    }
+
+    // Clouds the server shaped (a band, a ring): flat fills, 95 % faint under the 68 %, holes left open.
+    for (r in v.regions.sortedByDescending { it.level }) {
+        val path = Path().apply {
+            fillType = PathFillType.EvenOdd
+            for (ring in r.rings) {
+                ring.forEachIndexed { i, p -> px(proj.toDp(p)).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } }
+                close()
+            }
+        }
+        val a = if (r.level == 68) 0.38f else 0.20f
+        drawPath(path, c.estimate.copy(alpha = a))
+        // A soft edge (rule 2: no crisp outline): a wide, fainter stroke straddling the boundary.
+        drawPath(path, c.estimate.copy(alpha = a * 0.5f), style = Stroke(6.dp.toPx(), join = StrokeJoin.Round))
+        if (contour && r.level == 95) {
+            drawPath(path, c.estimate.copy(alpha = 0.8f), style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))))
         }
     }
 

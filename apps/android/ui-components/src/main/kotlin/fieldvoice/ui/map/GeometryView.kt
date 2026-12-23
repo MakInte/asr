@@ -1,5 +1,6 @@
 package fieldvoice.ui.map
 
+import fieldvoice.core.model.review.GeoPolygon
 import fieldvoice.core.model.review.GeoVerdict
 import fieldvoice.core.model.review.ReportLocation
 import fieldvoice.core.model.session.TrailPoint
@@ -13,6 +14,12 @@ enum class MarkerStyle { SOLID, HOLLOW, APPROX, NONE }
 
 /** A fuzzy area (rule 2: no crisp outline): densest at [center], fading out to [radiusM]; [level] 68 or 95. */
 data class FuzzyCircle(val center: LatLon, val radiusM: Double, val level: Int)
+
+/**
+ * A cloud's region as the server drew it (T7.29): a band along the road, or a ring when the direction is
+ * unknown. [rings] are closed outlines, the first the outside, any others holes; [level] 68 or 95.
+ */
+data class FuzzyRegion(val rings: List<List<LatLon>>, val level: Int)
 
 /** "Behind me" while driving (04 §3.2): the stretch of road, densest at [peak], fading toward the ends. */
 data class Corridor(val line: List<LatLon>, val peak: LatLon?)
@@ -33,6 +40,7 @@ data class GeometryView(
     val marker: LatLon?,
     val markerStyle: MarkerStyle,
     val fuzzy: List<FuzzyCircle>,
+    val regions: List<FuzzyRegion>,
     val corridor: Corridor?,
     val candidates: List<Candidate>,
     val track: List<LatLon>,
@@ -45,6 +53,7 @@ data class GeometryView(
     /** Everything drawn, for fitting the camera (the 95 % extent included); empty when there is nothing to place. */
     fun extent(): List<Pair<LatLon, Double>> =
         fuzzy.map { it.center to it.radiusM } +
+            regions.flatMap { r -> r.rings.firstOrNull().orEmpty().map { it to 0.0 } } +
             listOfNotNull(marker).map { it to 0.0 } +
             corridor?.line.orEmpty().map { it to 0.0 } +
             candidates.map { it.at to 0.0 } +
@@ -68,6 +77,7 @@ data class GeometryView(
             val r95 = loc?.radius95M
             val verdict = loc?.verdict
             val fuzzy = mutableListOf<FuzzyCircle>()
+            val regions = mutableListOf<FuzzyRegion>()
             var marker: LatLon? = null
             var style = MarkerStyle.NONE
             var corridor: Corridor? = null
@@ -85,8 +95,11 @@ data class GeometryView(
                     if (point != null && !userSet) circles(point, r68, r95, fuzzy)
                 }
                 GeoVerdict.CLOUD -> {
-                    // A cloud has no marker (rule 3's last step); its centroid is only the fill's centre.
-                    if (point != null) circles(point, r68, r95, fuzzy)
+                    // A cloud has no marker (rule 3's last step). Its shape is the server's regions when it sent
+                    // them (a band along the road, a ring); else circles round the point, the fill's centre.
+                    val drawn = listOfNotNull(region(loc.region95, 95), region(loc.region68, 68))
+                    if (drawn.isNotEmpty()) regions += drawn
+                    else if (point != null) circles(point, r68, r95, fuzzy)
                 }
                 GeoVerdict.CORRIDOR -> {
                     val line = loc.corridor?.coordinates?.mapNotNull { it.toLatLon() }.orEmpty()
@@ -117,7 +130,7 @@ data class GeometryView(
                 else -> "Location shown on the map."
             }
             return GeometryView(
-                verdict, marker, style, fuzzy, corridor, candidates, path, userSet, label,
+                verdict, marker, style, fuzzy, regions, corridor, candidates, path, userSet, label,
                 loc?.explanation, needs, listOfNotNull(a11y, loc?.explanation).joinToString(" "),
             )
         }
@@ -125,6 +138,11 @@ data class GeometryView(
         private fun circles(at: LatLon, r68: Double?, r95: Double?, out: MutableList<FuzzyCircle>) {
             r95?.takeIf { it > 0 }?.let { out += FuzzyCircle(at, it, 95) }
             r68?.takeIf { it > 0 }?.let { out += FuzzyCircle(at, it, 68) }
+        }
+
+        private fun region(poly: GeoPolygon?, level: Int): FuzzyRegion? {
+            val rings = poly?.coordinates.orEmpty().map { ring -> ring.mapNotNull { it.toLatLon() } }.filter { it.size >= 4 }
+            return if (rings.isEmpty()) null else FuzzyRegion(rings, level)
         }
 
         private fun List<Double>.toLatLon(): LatLon? = if (size >= 2) LatLon(this[1], this[0]) else null

@@ -1,6 +1,9 @@
 package fieldvoice.ui.map
 
+import fieldvoice.core.model.review.GeoPoint
+import fieldvoice.core.model.review.GeoPolygon
 import fieldvoice.core.model.review.GeoVerdict
+import fieldvoice.core.model.review.ReportLocation
 import fieldvoice.core.model.review.ReviewBundle
 import fieldvoice.core.model.session.FieldVoiceJson
 import fieldvoice.core.model.session.LocationProvider
@@ -39,6 +42,26 @@ class GeometryViewTest {
         assertEquals(MarkerStyle.NONE, v.markerStyle)
         assertEquals("±490 ft", v.radiusLabel)
         assertTrue("centre of the area" in v.accessibility)
+    }
+
+    @Test fun `a cloud is drawn from the server's regions, holes and all, and circles only without them`() {
+        fun square(d: Double) = listOf(listOf(-87.0 - d, 41.0 - d), listOf(-87.0 + d, 41.0 - d),
+            listOf(-87.0 + d, 41.0 + d), listOf(-87.0 - d, 41.0 + d), listOf(-87.0 - d, 41.0 - d))
+        val ring = ReportLocation(
+            GeoVerdict.CLOUD, point = GeoPoint("Point", listOf(-87.0, 41.0)), radius68M = 40.0, radius95M = 70.0,
+            region68 = GeoPolygon("Polygon", listOf(square(0.001), square(0.0005).reversed())),
+            region95 = GeoPolygon("Polygon", listOf(square(0.002), square(0.0002).reversed())),
+        )
+        val v = GeometryView.of(ring, emptyList(), userSet = false)
+        assertTrue(v.fuzzy.isEmpty())
+        assertEquals(listOf(95 to 2, 68 to 2), v.regions.map { it.level to it.rings.size })
+        assertEquals(10, v.extent().size)                      // each region's outside frames the view
+        assertNull(v.marker)
+        assertEquals("±130 ft", v.radiusLabel)
+
+        val bare = GeometryView.of(ring.copy(region68 = null, region95 = GeoPolygon("Polygon", emptyList())), emptyList(), false)
+        assertTrue(bare.regions.isEmpty())
+        assertEquals(listOf(95, 68), bare.fuzzy.map { it.level })
     }
 
     @Test fun `a corridor is the road with an approx marker, candidates are lettered ghost pins`() {
