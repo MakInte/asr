@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.PriorityHigh
 import androidx.compose.material.icons.outlined.StopCircle
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
@@ -136,6 +137,11 @@ data class ShiftHomeLabels(
     val sessionsNote: String = "",
     val navigateTitle: String = "",
     val settingsTitle: String = "",
+    /**
+     * Rscribe T7.9: shown in the settings when the phone has no offline voice (the SDK's
+     * `speechVoice` is NONE), so spoken prompts arrive as tones and on-screen text. Empty hides it.
+     */
+    val voiceWarning: String = "",
 )
 
 /** The words the home screen shows for the SDK's values; pure, so they can be tested on their own. */
@@ -192,6 +198,8 @@ fun ShiftHome(
     footer: @Composable ColumnScope.() -> Unit = {},
     highContrast: Boolean = false,
     onHighContrast: (Boolean) -> Unit = {},
+    /** T7.9: no offline voice; [ShiftHomeLabels.voiceWarning] shows in the settings. */
+    noVoice: Boolean = false,
 ) {
     var confirmStop by remember { mutableStateOf(false) }
     val askStop = { if (labels.stopShiftTitle.isEmpty()) onStopShift() else confirmStop = true }
@@ -232,10 +240,17 @@ fun ShiftHome(
             if (labels.navigateTitle.isNotEmpty()) SectionHeader(labels.navigateTitle)
             afterActions()
         }
-        if (labels.wifiOnly.isNotEmpty() || labels.highContrast.isNotEmpty()) {
+        val voiceWarning = noVoice && labels.voiceWarning.isNotEmpty()
+        if (labels.wifiOnly.isNotEmpty() || labels.highContrast.isNotEmpty() || voiceWarning) {
             Section {
                 if (labels.settingsTitle.isNotEmpty()) SectionHeader(labels.settingsTitle)
-                FieldGroup {
+                if (voiceWarning) {
+                    FieldBanner(
+                        labels.voiceWarning, icon = Icons.AutoMirrored.Outlined.VolumeOff, tone = BannerTone.Attention,
+                        modifier = Modifier.testTag(ShiftHomeTags.VOICE_WARNING),
+                    )
+                }
+                if (labels.wifiOnly.isNotEmpty() || labels.highContrast.isNotEmpty()) FieldGroup {
                     if (labels.wifiOnly.isNotEmpty()) SwitchRow(labels.wifiOnly, wifiOnly, onWifiOnly)
                     if (labels.wifiOnly.isNotEmpty() && labels.highContrast.isNotEmpty()) GroupDivider()
                     if (labels.highContrast.isNotEmpty()) {
@@ -468,6 +483,7 @@ object ShiftHomeTags {
     const val STOP_SHIFT_CONFIRM = "home_stop_shift_confirm"
     const val STOP_RECORDING = "home_stop_recording"
     const val PHOTO = "home_photo"
+    const val VOICE_WARNING = "home_voice_warning"
 }
 
 @Composable

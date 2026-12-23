@@ -55,6 +55,7 @@ class ShiftHomeScreenshotTest {
         state: ShiftUiState,
         preflight: Preflight = Preflight(emptyList(), emptyList()),
         contrast: FieldVoiceContrast = FieldVoiceContrast.LIGHT,
+        noVoice: Boolean = false,
     ) = compose.setContent {
         FieldVoiceTheme(contrast) {
             Surface(color = MaterialTheme.colorScheme.background) {
@@ -68,6 +69,7 @@ class ShiftHomeScreenshotTest {
                     onHighContrast = { highContrastSet = it },
                     onGrantPermissions = {}, onStartShift = {}, onRecord = {}, onStopRecording = {}, onStopShift = { stopped++ },
                     onPhoto = { photos++ },
+                    noVoice = noVoice,
                     urgentSessions = setOf(HomeFixtures.SESSIONS.first().id),
                     // The app's way to its reports, under "Navigate".
                     afterActions = {
@@ -154,6 +156,18 @@ class ShiftHomeScreenshotTest {
         assertEquals(true, highContrastSet)
     }
 
+    @Test fun `no offline voice is a warning in the settings (T7_9)`() {
+        show(ShiftUiState(UiPhase.OFF), noVoice = true)
+        compose.onNodeWithTag(ShiftHomeTags.VOICE_WARNING).performScrollTo().assertExists()
+        compose.onNodeWithText(HomeFixtures.LABELS.voiceWarning, substring = true).assertExists()
+        captureScreenRoboImage("src/test/screenshots/home_no_voice.png")
+    }
+
+    @Test fun `with a voice there is no warning`() {
+        show(ShiftUiState(UiPhase.OFF))
+        compose.onNodeWithTag(ShiftHomeTags.VOICE_WARNING).assertDoesNotExist()
+    }
+
     private fun capture(name: String) {
         Targets.assertAllClickable(compose)
         compose.onRoot().captureRoboImage("src/test/screenshots/$name.png")
@@ -203,5 +217,6 @@ object HomeFixtures {
         conflictsTitle = "Update conflict", actionNeeded = "Action needed",
         sessionsNote = "Urgent recordings upload while you're talking. Others wait for Wi-Fi if that setting is on.",
         navigateTitle = "Navigate", settingsTitle = "Settings",
+        voiceWarning = "No offline voice on this phone: prompts play as tones and show on screen.",
     )
 }
