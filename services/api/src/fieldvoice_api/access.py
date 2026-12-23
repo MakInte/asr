@@ -116,7 +116,7 @@ PERMISSIONS: dict[str, Rule] = {
     "feed.read": Rule(CONSOLE),                          # T7.14 live feed
     "feed.audio": Rule(MANAGERS),                        # T7.14: a feed item's audio (dispatch who may play it)
     "roster.read": Rule(DISPATCH),                       # T7.13 roster and stats
-    "recommend.read": Rule(DISPATCH),                    # T7.17 who should go, what to tell whom
+    "recommend.read": Rule(DISPATCH),                    # T7.19 who should go, what to tell whom
     "message.send": Rule(frozenset({"dispatcher", "supervisor"})),  # T7.16 TTS messages to scouters
     "message.read": Rule(CONSOLE),                       # T7.16: messages are evidence; auditors read them
 }
