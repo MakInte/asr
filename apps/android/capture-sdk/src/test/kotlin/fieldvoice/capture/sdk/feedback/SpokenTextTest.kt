@@ -15,6 +15,19 @@ class SpokenTextTest {
         assertEquals("line twelve, then nine, then twenty, then ninety nine, then zero", say("line 12, then 9, then 20, then 99, then 0"))
     }
 
+    @Test fun `distances and times are read as quantities`() {
+        assertEquals("Crew alert: road blocked, about one point four miles to the north", say("Crew alert: road blocked, about 1.4 miles to the north"))
+        assertEquals("Downed wire, about five hundred fifty feet away", say("Downed wire, about 550 feet away"))
+        // A number with no unit after it is an ID.
+        assertEquals("one thousand two hundred meters, then pole one zero zero zero", say("1,200 meters, then pole 1000"))
+        assertEquals("E T R in fifteen minutes for Wire down, unguarded", say("ETR in 15 minutes for Wire down, unguarded"))
+        assertEquals("one hundred five customers", say("105 customers"))
+    }
+
+    @Test fun `a decimal point is not the end of a sentence`() {
+        assertEquals(1, SpokenText.sentences("About 1.4 miles ahead.").size)
+    }
+
     @Test fun `acronyms are spelled, ordinary capitals are not`() {
         assertEquals("Report your E T R. OK, I will.", say("Report your ETR. OK, I will."))
         assertEquals("Paused", say("Paused"))

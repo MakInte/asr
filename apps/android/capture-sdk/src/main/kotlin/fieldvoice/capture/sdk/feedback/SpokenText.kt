@@ -5,8 +5,10 @@ package fieldvoice.capture.sdk.feedback
  * a word the lexicon lacks is skipped, silently. Numerals and acronyms are the usual misses in our lines
  * ("line P-1007", "your ETR"), so they are spelled out first:
  *
- * - a run of 1–2 digits is a number ("12" → "twelve"); a longer run is read digit by digit, as crews read IDs
- *   ("1007" → "one zero zero seven");
+ * - a quantity (a number before a unit: "550 feet", "1.4 miles", "1,200 meters", "10 minutes") is read as a
+ *   number ("five hundred fifty", "one point four");
+ * - any other run of 1–2 digits is a number ("12" → "twelve"); a longer one is read digit by digit, as crews
+ *   read IDs ("1007" → "one zero zero seven");
  * - an all-capitals word of 2–4 letters is spelled ("ETR" → "E T R"), unless it is in [WORDS_IN_CAPS];
  * - the product name is spelled the way it is said ("Rscribe" → "are scribe");
  * - letters and digits glued together, or joined by `-`, `/` or `#`, are split ("P-1007" → "P one zero zero seven");
@@ -23,13 +25,16 @@ object SpokenText {
     /** [line] as the bundled voice should read it, one span per original token. */
     fun forLexicon(line: String): List<Span> {
         val out = ArrayList<Span>()
-        for (m in TOKEN.findAll(line)) {
+        val tokens = TOKEN.findAll(line).toList()
+        for ((i, m) in tokens.withIndex()) {
             val tok = m.value
             val at = m.range.first
             if (tok.isBlank()) continue
             val spoken = when {
                 tok.equals("rscribe", ignoreCase = true) -> "are scribe"
-                tok.all { it.isDigit() } -> digits(tok)
+                tok[0].isDigit() && tokens.getOrNull(i + 1)?.value?.lowercase() in UNITS -> quantity(tok)
+                tok[0].isDigit() && ('.' in tok || ',' in tok) -> quantity(tok)
+                tok[0].isDigit() -> digits(tok)
                 tok[0].isLetter() -> letters(tok.replace('’', '\''))
                 tok in PAUSES -> tok // kept: the voice pauses on them, and sentences end on some
                 else -> continue // other marks ("-", "/", "#"): the lexicon has no word for them
@@ -77,14 +82,38 @@ object SpokenText {
         else -> tok.map { DIGITS[it - '0'] }.joinToString(" ")
     }
 
+    /** "1,200" → "one thousand two hundred"; "1.4" → "one point four"; past 999 999 digit by digit. */
+    private fun quantity(tok: String): String {
+        val whole = tok.substringBefore('.').replace(",", "")
+        val frac = tok.substringAfter('.', "")
+        val n = whole.toLongOrNull()
+        val head = if (n == null || n > 999_999) digits(whole) else cardinal(n.toInt())
+        return if (frac.isEmpty()) head else head + " point " + frac.map { DIGITS[it - '0'] }.joinToString(" ")
+    }
+
+    private fun cardinal(n: Int): String = when {
+        n >= 1000 -> listOfNotNull(cardinal(n / 1000) + " thousand", (n % 1000).takeIf { it > 0 }?.let(::cardinal)).joinToString(" ")
+        n >= 100 -> listOfNotNull(SMALL[n / 100] + " hundred", (n % 100).takeIf { it > 0 }?.let(::number)).joinToString(" ")
+        else -> number(n)
+    }
+
     private fun number(n: Int): String = when {
         n < 20 -> SMALL[n]
         n % 10 == 0 -> TENS[n / 10]
         else -> TENS[n / 10] + " " + SMALL[n % 10]
     }
 
-    /** Words, digit runs and single punctuation marks; letters and digits never share a token. */
-    private val TOKEN = Regex("""\p{L}+(?:['’]\p{L}+)?|\d+|[^\s\p{L}\d]""")
+    /**
+     * Words, numbers (with thousands commas or a decimal point) and single punctuation marks; letters and digits
+     * never share a token.
+     */
+    private val TOKEN = Regex("""\p{L}+(?:['’]\p{L}+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|[^\s\p{L}\d]""")
+    /** Words after a number that make it a quantity. */
+    private val UNITS = setOf(
+        "foot", "feet", "ft", "mile", "miles", "mi", "meter", "meters", "metres", "m", "km", "kilometers", "yard", "yards",
+        "second", "seconds", "minute", "minutes", "min", "hour", "hours", "percent", "volts", "kv", "amps", "degrees",
+        "poles", "spans", "customers", "homes",
+    )
     private val ENDS = setOf(".", "!", "?", ";")
     private val PAUSES = ENDS + setOf(",", ":")
     /** Capitalized words a lexicon knows as words. */
