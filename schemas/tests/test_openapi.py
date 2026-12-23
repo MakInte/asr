@@ -145,6 +145,11 @@ EXPECTED = {
     ("get", "/feed-filters/{filter_id}"): "getFeedFilter",
     ("patch", "/feed-filters/{filter_id}"): "updateFeedFilter",
     ("delete", "/feed-filters/{filter_id}"): "deleteFeedFilter",
+    ("post", "/messages"): "sendMessage",                       # Rscribe T7.16
+    ("get", "/messages"): "listMessages",
+    ("get", "/messages/{message_id}"): "getMessage",
+    ("post", "/messages/{message_id}/receipts"): "postMessageReceipt",
+    ("get", "/devices/{id}/messages"): "listDeviceMessages",
     ("get", "/layers"): "listLayers",
     ("post", "/weather-layers"): "importWeatherLayer",
     ("get", "/weather-layers"): "listWeatherLayers",

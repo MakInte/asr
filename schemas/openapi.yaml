@@ -787,6 +787,35 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /devices/{id}/messages:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    get:
+      operationId: listDeviceMessages
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: Dispatch messages to this phone's scouter, oldest first
+      description: |
+        Rscribe T7.16. Only the device's own user. Messages to them after `after` (a message id), else those
+        of the last 24 hours, oldest first; expired ones are left out. Each carries the scouter's own receipt.
+        The phone reads this when a device `message` event arrives, from the newest message it holds.
+        `next` is the cursor for the next page, or null.
+      parameters:
+        - { name: after, in: query, schema: { type: string, pattern: '^msg_[0-9a-f]{32}$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200':
+          description: The messages
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InboxPage' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /reports/{rid}/confirmations:
     parameters:
       - $ref: '#/components/parameters/Rid'
@@ -3549,8 +3578,8 @@ paths:
         `storm`, faults count only if they belong to it. Time in each state comes from the state history; the
         state as the window opens is the last change before it. Only reports made while on shift count
         towards `reports_per_on_shift_hour`. Verify turnaround runs from the transcript being ready to the
-        scouter's submit; timeouts are counted, not timed. `messages` is null until dispatch messages exist
-        (T7.16). Medians and 90th percentiles are nearest-rank.
+        scouter's submit; timeouts are counted, not timed. `messages` counts dispatch messages (T7.16) sent in
+        the window and how many were acknowledged. Medians and 90th percentiles are nearest-rank.
       parameters:
         - { name: from, in: query, schema: { type: string, format: date-time } }
         - { name: to, in: query, schema: { type: string, format: date-time } }
@@ -3565,6 +3594,140 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /messages:
+    post:
+      operationId: sendMessage
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Send a short spoken message to scouters, by name or to a crew
+      description: |
+        Rscribe T7.16. Dispatchers and supervisors (`message.send`). `to_user_ids`, `crew_id` or both; a crew
+        is expanded to its current active members now, and `to_user_ids` must name active users (422
+        `unknown_recipient`, `unknown_crew`, `no_recipients`, at most 200 recipients). `text` is 1..500
+        characters, read aloud by the phones. `refs` link a fault, report or work order (422 `unknown_ref`
+        for one you can't see); a work order's evidence pack then carries the message. `expires_at`: in the
+        future, at most 7 days ahead (422 `bad_expiry`); phones drop it after. `source_recommendation_id`:
+        the recommendation it came from (T7.19).
+
+        Each recipient's phone gets a device `message` event (`high`) and reads its inbox; the console gets
+        a dashboard `message` event and a `message_sent` feed item. The audit chain keeps `message.sent`
+        with the recipients and the text's SHA-256; a message is never changed.
+
+        `Idempotency-Key`: the same body again returns the message (200, `Idempotent-Replayed: true`);
+        another body under the same key is 422 `idempotency_key_reused`.
+      parameters:
+        - $ref: '#/components/parameters/IdemKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MessageSend' }
+      responses:
+        '200':
+          description: A replay of an earlier send
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DispatchMessage' }
+        '201':
+          description: Sent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DispatchMessage' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    get:
+      operationId: listMessages
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: Dispatch messages, newest first, with every recipient's receipt
+      description: |
+        Rscribe T7.16. Dispatchers, supervisors, admins and auditors (`message.read`). Filters: `to` (a
+        recipient), `from` (the sender), `crew_id`, `ref` (a fault, report or work order id). Paged by
+        `before` (a message id); `next` holds the next page's query, or null.
+      parameters:
+        - { name: to, in: query, schema: { type: string, format: uuid } }
+        - { name: from, in: query, schema: { type: string, format: uuid } }
+        - { name: crew_id, in: query, schema: { type: string, pattern: '^crw_[0-9a-f]{32}$' } }
+        - { name: ref, in: query, schema: { type: string, pattern: '^(flt|rpt|wo)_[0-9a-f]{32}$' } }
+        - { name: before, in: query, schema: { type: string, pattern: '^msg_[0-9a-f]{32}$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+      responses:
+        '200':
+          description: The messages
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DispatchMessageList' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /messages/{message_id}:
+    parameters:
+      - { name: message_id, in: path, required: true, schema: { type: string, pattern: '^msg_[0-9a-f]{32}$' } }
+    get:
+      operationId: getMessage
+      security:
+        - oidc: [read]
+      tags: [dispatch]
+      summary: One dispatch message with every recipient's receipt
+      description: Rscribe T7.16. `message.read`.
+      responses:
+        '200':
+          description: The message
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DispatchMessage' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /messages/{message_id}/receipts:
+    parameters:
+      - { name: message_id, in: path, required: true, schema: { type: string, pattern: '^msg_[0-9a-f]{32}$' } }
+    post:
+      operationId: postMessageReceipt
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: The recipient's phone says a message was delivered, spoken or acknowledged
+      description: |
+        Rscribe T7.16. Only a recipient, from one of their own phones (`device_id`; 404 otherwise). Each time
+        is set once: a step already noted changes nothing (`applied: false` when nothing changed).
+        Acknowledging also marks the message delivered. `acknowledged_at` and `ack_via` (`voice`, `button`)
+        go together. A `reply` (1..500) comes with or after the acknowledgement (422 `reply_needs_ack`); a
+        second, different reply is 409 `already_replied`. A time more than 5 minutes ahead of the server's
+        clock is 422 `at_in_future`. An expired message still takes receipts.
+
+        Each new step goes into the audit chain (`message.delivered`, `.spoken`, `.acknowledged`,
+        `.replied` with the reply's SHA-256) and the feed (`message_delivered`, `message_spoken`,
+        `message_acknowledged`); the console gets a dashboard `message` event.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MessageReceiptPost' }
+      responses:
+        '200':
+          description: The receipt as stored
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MessageReceiptResult' }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -6127,14 +6290,17 @@ components:
         t: { enum: [sync, ready, reset, end, feed] }
         type:
           enum: [session_result, report, hazard_flag, crew_alert, work_order, guide, break_glass,
-                 transcript_ready, transcript_verified, scouter_state, feed]
+                 transcript_ready, transcript_verified, scouter_state, feed, message]
           description: |
             `break_glass` comes on the dashboard stream only (Rscribe T7.35 B4): fetch `listBreakGlass`.
             `transcript_ready` on the device stream only (T7.5): a transcript waits for its scouter's check
             (fetch `getSessionTranscript` for the sessions waiting). `transcript_verified` on the dashboard
             stream only: a scouter checked one. `scouter_state` on the dashboard stream only (T7.11): a
             scouter's state changed (at most one per scouter per 10 s; fetch the roster). `feed` on the
-            dashboard stream only (T7.14): a feed item was added (fetch `listFeed` with `after`).
+            dashboard stream only (T7.14): a feed item was added (fetch `listFeed` with `after`). `message`
+            (T7.16): on the device stream, `high`, for each recipient of a dispatch message (fetch
+            `listDeviceMessages` after the newest held); on the dashboard stream, a message was sent or a
+            receipt came in (fetch `listMessages`).
         high: { const: true }
         item:
           $ref: '#/components/schemas/FeedItem'
@@ -7475,7 +7641,9 @@ components:
                 timed_out: { type: integer, minimum: 0 }
         messages:
           type: [object, 'null']
-          description: null until dispatch messages exist (T7.16)
+          description: |
+            Dispatch messages (T7.16) sent to the scouter in the window, and how many they acknowledged
+            (`acknowledged_share`: null when none were received)
           properties:
             received: { type: integer, minimum: 0 }
             acknowledged: { type: integer, minimum: 0 }
@@ -7507,10 +7675,146 @@ components:
                 properties:
                   user_id: { type: string, format: uuid }
                   display_name: { type: string }
+    MessageRefs:
+      type: object
+      additionalProperties: false
+      properties:
+        flag_id: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+        report_id: { type: string, pattern: '^rpt_[0-9a-f]{32}$' }
+        work_order_id: { type: string, pattern: '^wo_[0-9a-f]{32}$' }
+    MessageSend:
+      type: object
+      additionalProperties: false
+      required: [text]
+      description: Rscribe T7.16. `to_user_ids`, `crew_id` or both.
+      properties:
+        to_user_ids: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 200 }
+        crew_id: { type: string, pattern: '^crw_[0-9a-f]{32}$' }
+        text: { type: string, minLength: 1, maxLength: 500 }
+        priority: { enum: [normal, urgent], default: normal }
+        refs: { $ref: '#/components/schemas/MessageRefs' }
+        source_recommendation_id: { type: string, pattern: '^[A-Za-z0-9_-]{1,64}$' }
+        expires_at: { type: string, format: date-time }
+    MessageReceiptTimes:
+      type: object
+      additionalProperties: false
+      required: [delivered_at, spoken_at, acknowledged_at, ack_via, reply]
+      properties:
+        delivered_at: { type: [string, 'null'], format: date-time }
+        spoken_at: { type: [string, 'null'], format: date-time }
+        acknowledged_at: { type: [string, 'null'], format: date-time }
+        ack_via: { type: [string, 'null'], enum: [voice, button, null] }
+        reply: { type: [string, 'null'] }
+    MessageRecipient:
+      type: object
+      additionalProperties: false
+      required: [user_id, display_name, device_id, delivered_at, spoken_at, acknowledged_at, ack_via, reply]
+      properties:
+        user_id: { type: string, format: uuid }
+        display_name: { type: [string, 'null'] }
+        device_id: { type: [string, 'null'], format: uuid, description: The phone that last reported }
+        delivered_at: { type: [string, 'null'], format: date-time }
+        spoken_at: { type: [string, 'null'], format: date-time }
+        acknowledged_at: { type: [string, 'null'], format: date-time }
+        ack_via: { type: [string, 'null'], enum: [voice, button, null] }
+        reply: { type: [string, 'null'] }
+    DispatchMessage:
+      type: object
+      additionalProperties: false
+      description: Rscribe T7.16. A message as sent (never changed), with each recipient's receipt.
+      required: [id, created_at, from_user_id, from_name, crew_id, crew_name, text, priority, refs,
+                 source_recommendation_id, expires_at, expired, counts, recipients]
+      properties:
+        id: { type: string, pattern: '^msg_[0-9a-f]{32}$' }
+        created_at: { type: string, format: date-time }
+        from_user_id: { type: string, format: uuid }
+        from_name: { type: [string, 'null'] }
+        crew_id: { type: [string, 'null'] }
+        crew_name: { type: [string, 'null'] }
+        text: { type: string }
+        priority: { enum: [normal, urgent] }
+        refs: { $ref: '#/components/schemas/MessageRefs' }
+        source_recommendation_id: { type: [string, 'null'] }
+        expires_at: { type: [string, 'null'], format: date-time }
+        expired: { type: boolean }
+        counts:
+          type: object
+          additionalProperties: false
+          required: [recipients, delivered, spoken, acknowledged, replied]
+          properties:
+            recipients: { type: integer, minimum: 1 }
+            delivered: { type: integer, minimum: 0 }
+            spoken: { type: integer, minimum: 0 }
+            acknowledged: { type: integer, minimum: 0 }
+            replied: { type: integer, minimum: 0 }
+        recipients: { type: array, items: { $ref: '#/components/schemas/MessageRecipient' } }
+    DispatchMessageList:
+      type: object
+      additionalProperties: false
+      required: [messages, next]
+      properties:
+        messages: { type: array, items: { $ref: '#/components/schemas/DispatchMessage' } }
+        next:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [before]
+          properties:
+            before: { type: string }
+    InboxMessage:
+      type: object
+      additionalProperties: false
+      description: Rscribe T7.16. A message as the recipient's phone sees it, with their own receipt.
+      required: [id, created_at, from_name, crew_name, text, priority, refs, expires_at, receipt]
+      properties:
+        id: { type: string, pattern: '^msg_[0-9a-f]{32}$' }
+        created_at: { type: string, format: date-time }
+        from_name: { type: [string, 'null'] }
+        crew_name: { type: [string, 'null'] }
+        text: { type: string }
+        priority: { enum: [normal, urgent] }
+        refs: { $ref: '#/components/schemas/MessageRefs' }
+        expires_at: { type: [string, 'null'], format: date-time }
+        receipt:
+          oneOf:
+            - { $ref: '#/components/schemas/MessageReceiptTimes' }
+            - { type: 'null' }
+    InboxPage:
+      type: object
+      additionalProperties: false
+      required: [messages, next]
+      properties:
+        messages: { type: array, items: { $ref: '#/components/schemas/InboxMessage' } }
+        next:
+          type: [object, 'null']
+          additionalProperties: false
+          required: [after]
+          properties:
+            after: { type: string }
+    MessageReceiptPost:
+      type: object
+      additionalProperties: false
+      required: [device_id]
+      description: At least one time, or a reply. `acknowledged_at` and `ack_via` go together.
+      properties:
+        device_id: { type: string, format: uuid }
+        delivered_at: { type: string, format: date-time }
+        spoken_at: { type: string, format: date-time }
+        acknowledged_at: { type: string, format: date-time }
+        ack_via: { enum: [voice, button] }
+        reply: { type: string, minLength: 1, maxLength: 500 }
+    MessageReceiptResult:
+      type: object
+      additionalProperties: false
+      required: [message_id, applied, receipt]
+      properties:
+        message_id: { type: string, pattern: '^msg_[0-9a-f]{32}$' }
+        applied: { type: boolean, description: false when nothing new was noted }
+        receipt: { $ref: '#/components/schemas/MessageReceiptTimes' }
     FeedType:
       enum: [report_submitted, transcript_verified, photo_added, fault_filed, fault_changed, scouter_state,
-             message_sent, message_acknowledged, link_suggested, weather_alert, break_glass]
-      description: "`message_sent`, `message_acknowledged` (T7.16) and `link_suggested` (T7.21) come with their tickets"
+             message_sent, message_delivered, message_spoken, message_acknowledged, link_suggested, weather_alert,
+             break_glass]
+      description: "`message_*` from T7.16 (a reply comes as `message_acknowledged`); `link_suggested` comes with T7.21"
     FeedSeverity:
       enum: [info, low, medium, high, critical]
     FeedItem:
@@ -7520,7 +7824,7 @@ components:
         when the item is written: a report's `dispatcher_headline` when it has one, else a template with the
         scouter's name. `geometry`: GeoJSON (a point, or a weather layer's bounding box), or null. `refs`: the
         ids it refers to (`report_id`, `session_id`, `flag_id`, `photo_id`, `work_order_id`,
-        `weather_layer_id`, `storm_event_id`, `break_glass_id`); `links`: API paths for them. `audio_session_id`:
+        `weather_layer_id`, `storm_event_id`, `break_glass_id`, `message_id`); `links`: API paths for them. `audio_session_id`:
         the session whose audio a supervisor or admin can play (`getSessionAudio`); null for everyone else.
       additionalProperties: false
       required: [seq, at, type, severity, headline, user_id, user_name, geometry, refs, links, audio_session_id, body]
@@ -7549,6 +7853,7 @@ components:
             work_order: { type: string }
             weather_layer: { type: string }
             break_glass: { type: string }
+            message: { type: string }
         audio_session_id: { type: [string, 'null'] }
         body: { type: object, description: The type's own detail (report type, fault status, state, ...) }
     FeedPage:
