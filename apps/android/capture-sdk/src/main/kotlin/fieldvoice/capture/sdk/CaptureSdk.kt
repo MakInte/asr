@@ -1055,14 +1055,22 @@ object CaptureSdk {
     }
 
     /**
-     * Keeps a fault photo (plan 14 T6.10): [jpeg] is sealed to disk under its own key at once and queued.
-     * Time is when it was taken; place is a fresh fix (the server checks it against the trail, never EXIF).
+     * Keeps a photo of a fault ([flagId], plan 14 T6.10), of a report ([sessionId], Rscribe T7.7), or both:
+     * [jpeg] is sealed to disk under its own key at once and queued. Time is when it was taken; place is a
+     * fresh fix (the server checks it against the trail, never EXIF). A report's photo goes once the server
+     * has the report's Session. Give at least one of the two.
      */
-    suspend fun savePhoto(context: android.content.Context, flagId: String, kind: PhotoKind, jpeg: ByteArray, takenAtUtcMs: Long): PhotoSaved {
+    suspend fun savePhoto(
+        context: android.content.Context, flagId: String?, kind: PhotoKind, jpeg: ByteArray, takenAtUtcMs: Long,
+        sessionId: String? = null,
+    ): PhotoSaved {
+        require(flagId != null || sessionId != null) { "a photo belongs to a fault, a report or both" }
         val rt = runtime ?: return PhotoSaved.NotReady
         val at = fix(context, 15_000) ?: return PhotoSaved.NoLocation
         return withContext(Dispatchers.IO) {
-            PhotoSaved.Queued(rt.uploads.photos.add(jpeg, kind, flagId, takenAtUtcMs = takenAtUtcMs, lat = at.lat, lon = at.lon, accM = at.accM))
+            PhotoSaved.Queued(
+                rt.uploads.photos.add(jpeg, kind, flagId, sessionId, takenAtUtcMs = takenAtUtcMs, lat = at.lat, lon = at.lon, accM = at.accM),
+            )
         }
     }
 
