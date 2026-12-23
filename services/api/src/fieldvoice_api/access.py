@@ -53,6 +53,7 @@ PERMISSIONS: dict[str, Rule] = {
     "fault.move.verified": Rule(MANAGERS),
     "fault.move.cancelled": Rule(MANAGERS),
     "fault.move.duplicate": Rule(OPERATORS),
+    "fault.link": Rule(OPERATORS | DISPATCH),            # T7.21: link faults, confirm or reject, split groups
     "fault.reopen": Rule(MANAGERS),                      # remediated → in_progress: a QA/QC call
     "fault.cancel_own_reported": Rule(frozenset({"field_worker"})),
     "report.revise_others": Rule(MANAGERS),             # 09 R5: the author, or a supervisor

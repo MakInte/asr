@@ -182,6 +182,29 @@ async def fault_changed(conn, org_id: UUID | str, flag_id: str, actor: UUID | st
               body={"hazard_type": f["hazard_type"], "status": f["status"], "from_status": from_status})
 
 
+SEVERITY_ORDER = ("info", "low", "medium", "high", "critical")
+
+
+async def link_suggested(conn, org_id: UUID | str, link_id: str) -> None:
+    """T7.21: the system thinks two faults are one hazard (or related); a person confirms or rejects it."""
+    l = await (await conn.execute(
+        """SELECT l.id, l.a, l.b, l.kind, l.score, l.reasons,
+                  ST_Distance(fa.geom, fb.geom) AS distance_m FROM app.fault_link l
+           JOIN app.hazard_flag fa ON fa.id = l.a JOIN app.hazard_flag fb ON fb.id = l.b WHERE l.id = %s""",
+        (link_id,))).fetchone()
+    if l is None:
+        return
+    fa, fb = [await (await conn.execute(FLAG_SQL, (x,))).fetchone() for x in (l["a"], l["b"])]
+    new, old = (fb, fa) if l["b"] > l["a"] else (fa, fb)    # ids are time-ordered (uuidv7)
+    ft = round(float(l["distance_m"]) / 0.3048)
+    what = "Possible duplicate" if l["kind"] == "duplicate" else "Possibly related"
+    await add(conn, org_id, "link_suggested",
+              f"{what}: {_words(new['hazard_type'])} fault {ft} ft from a {_words(old['hazard_type'])} fault",
+              severity=max(fa["severity"], fb["severity"], key=SEVERITY_ORDER.index), point=(new["lon"], new["lat"]),
+              refs={"flag_id": new["id"], "other_flag_id": old["id"], "link_id": l["id"]},
+              body={"kind": l["kind"], "score": l["score"], "reasons": l["reasons"], "distance_ft": ft})
+
+
 async def scouter_state(conn, org_id: UUID | str, user_id: UUID | str) -> None:
     """The scouter's state now (called where the throttled dashboard event is emitted)."""
     s = await (await conn.execute(
@@ -309,7 +332,8 @@ FROM_ITEMS = "FROM app.feed_item i LEFT JOIN app.app_user u ON u.id = i.user_id"
 LINKS = {"report_id": "/api/v1/reports/{}", "flag_id": "/api/v1/hazard-flags/{}", "photo_id": "/api/v1/photos/{}",
          "work_order_id": "/api/v1/work-orders/{}", "weather_layer_id": "/api/v1/weather-layers/{}",
          "break_glass_id": "/api/v1/break-glass", "message_id": "/api/v1/messages/{}",
-         "recommendation_id": "/api/v1/recommendations/{}"}
+         "recommendation_id": "/api/v1/recommendations/{}", "link_id": "/api/v1/fault-links/{}",
+         "other_flag_id": "/api/v1/hazard-flags/{}"}
 
 
 def render(r: dict[str, Any], *, audio: bool) -> dict[str, Any]:
