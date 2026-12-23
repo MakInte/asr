@@ -133,6 +133,13 @@ Recommended start: **T7.35 B1–B3** (so the frontend can begin) → **T7.2 → 
 
   Record measured resident memory, not file size.
 - Output: `evals/models/README.md` with the table and the choice. Update `evals/stt/baseline.json`, `evals/extract/baseline.json` and the release bundle's model manifest. Attribution for CC-BY models goes in the licence notice.
+- **Done 2026-12-23** (`evals/models/README.md`):
+  - **Extraction:** Qwen3-VL-30B-A3B-Instruct Q4_K_M. All fields 41.0% (8B: 29.5%; 32B: 44.9% at 7× the latency), p50 1.2–1.7 s, about 21–22 GB resident. One model also covers T7.28.
+  - **STT:** Parakeet TDT 0.6B v2 stays, at 10.3% written WER on clean speech.
+  - **Found and fixed:** offline Parakeet returned nothing when speech started on the first sample; `stt.py` now pads the start by 0.5 s.
+  - **STT gate:** now gates `wer_written` (number formatting forgiven) on Parakeet. Noisy sets and a whisper.cpp runner were added.
+  - **Licence notice:** `deploy/appliance/MODEL-NOTICES.md`, shipped as `models/NOTICE.md`.
+  - **24 GB GPUs:** the VL-30B doesn't fit next to Parakeet; use the 8B there.
 
 ---
 
