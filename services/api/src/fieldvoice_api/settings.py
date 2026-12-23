@@ -145,6 +145,9 @@ class Settings(BaseSettings):
     # territory, made beforehand), served with Range requests at GET /basemap.pmtiles. Never a URL.
     basemap_path: str | None = None
     basemap_attribution: str = "© OpenStreetMap contributors"
+    # Aerial imagery (Rscribe T7.31, imagery.py): dated raster PMTiles layers that `birdseye imagery` builds,
+    # one directory each (img-…/imagery.pmtiles + meta.json). Read-only here; never a URL.
+    imagery_dir: str | None = None
 
     # The speech pipeline (plan phase 2, pipeline/). Off until the appliance has its models: a finished
     # session then waits `queued` (or gets a stub result in development). Weights come from local paths only.

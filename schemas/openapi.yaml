@@ -4369,9 +4369,11 @@ paths:
       summary: The map layers the caller's roles may see, with counts, sources and dates
       description: |
         Plan 4.6. Assets, critical loads, prisons, customer counts (supervisors, admins, auditors),
-        roadblocks, flooding and each current weather layer. `count` is what the caller would get (RLS
-        hides restricted critical loads from field workers); each source carries its newest date
-        (`as_of`), so the map can say how old a layer is. `href` is where to fetch the layer.
+        roadblocks, flooding, each current weather layer and each aerial imagery layer (Rscribe T7.31,
+        group `imagery`, kind `raster`: `href` is its PMTiles archive, `count` its tile count, `as_of` and
+        `captured` its capture date, with the `attribution` the map must show). `count` is what the caller
+        would get (RLS hides restricted critical loads from field workers); each source carries its newest
+        date (`as_of`), so the map can say how old a layer is. `href` is where to fetch the layer.
       responses:
         '200':
           description: The catalogue
@@ -4626,6 +4628,80 @@ paths:
         Plan 4.1. Read it with Range requests (MapLibre's PMTiles protocol, 206). The server never fetches
         map tiles from outside; the archive is installed with the appliance. 404 `no_basemap` when none is.
       parameters:
+        - { name: Range, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: The whole archive
+          content:
+            application/vnd.pmtiles:
+              schema: { type: string, contentMediaType: application/vnd.pmtiles }
+        '206':
+          description: The byte range asked for
+          content:
+            application/vnd.pmtiles:
+              schema: { type: string, contentMediaType: application/vnd.pmtiles }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /imagery:
+    get:
+      operationId: listImagery
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: The aerial imagery layers, newest flight date first
+      description: |
+        Rscribe T7.31. Each is a dated raster PMTiles archive on the appliance's own disk, built by
+        `birdseye imagery import` (the admin's GeoTIFFs: NAIP, a utility's own flight) or `fetch` (USGS
+        National Map tiles, z16 at most). Two layers make a before/after swipe. The map must show each
+        layer's `attribution`. Empty when none is installed.
+      responses:
+        '200':
+          description: The layers
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ImageryLayers' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+
+  /imagery.pmtiles:
+    get:
+      operationId: getNewestImagery
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: The newest imagery layer's archive (PMTiles, read in byte ranges)
+      description: |
+        Rscribe T7.31. The layer `GET /imagery` lists first. 404 `no_imagery` when none is installed.
+      parameters:
+        - { name: Range, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: The whole archive
+          content:
+            application/vnd.pmtiles:
+              schema: { type: string, contentMediaType: application/vnd.pmtiles }
+        '206':
+          description: The byte range asked for
+          content:
+            application/vnd.pmtiles:
+              schema: { type: string, contentMediaType: application/vnd.pmtiles }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /imagery/{layer_id}.pmtiles:
+    get:
+      operationId: getImagery
+      security:
+        - oidc: [read]
+      tags: [layers]
+      summary: One imagery layer's archive (PMTiles, read in byte ranges)
+      description: |
+        Rscribe T7.31. A published layer never changes (a new import is a new id), so it may be cached.
+      parameters:
+        - { name: layer_id, in: path, required: true, schema: { type: string, pattern: '^img-\d{8}T\d{6}Z$' } }
         - { name: Range, in: header, schema: { type: string } }
       responses:
         '200':
@@ -8822,9 +8898,9 @@ components:
             type: object
             required: [id, title, group, href, count, sources]
             properties:
-              id: { type: string, description: 'assets, critical_loads, prisons, customer_counts, roadblocks, flooding, or a weather layer id' }
+              id: { type: string, description: 'assets, critical_loads, prisons, customer_counts, roadblocks, flooding, a weather layer id or an imagery layer id (img-…)' }
               title: { type: string }
-              group: { enum: [reference, field, weather] }
+              group: { enum: [reference, field, weather, imagery] }
               href: { type: string }
               count: { type: integer, minimum: 0 }
               sources:
@@ -8841,6 +8917,42 @@ components:
               valid_from: { type: [string, 'null'], format: date-time }
               valid_to: { type: [string, 'null'], format: date-time }
               storm_event_id: { type: [string, 'null'] }
+              attribution: { type: string, description: imagery only }
+              captured: { type: [string, 'null'], format: date, description: imagery only }
+              captured_from: { type: [string, 'null'], format: date, description: 'imagery only: the earliest capture date in a mosaic' }
+              bounds: { $ref: '#/components/schemas/ImageryBounds' }
+              minzoom: { type: integer, minimum: 0, maximum: 22 }
+              maxzoom: { type: integer, minimum: 0, maximum: 22 }
+              tile_type: { type: string }
+    ImageryBounds:
+      type: array
+      description: west, south, east, north in degrees
+      items: { type: number }
+      minItems: 4
+      maxItems: 4
+    ImageryLayers:
+      type: object
+      required: [layers]
+      properties:
+        layers:
+          type: array
+          items:
+            type: object
+            required: [id, title, method, captured, captured_from, attribution, tile_type, minzoom, maxzoom, bounds, tiles, bytes, href]
+            properties:
+              id: { type: string, pattern: '^img-\d{8}T\d{6}Z$' }
+              title: { type: string }
+              method: { type: [string, 'null'], description: 'import (files the admin brought) or fetch (USGS National Map tiles)' }
+              captured: { type: [string, 'null'], format: date, description: the newest capture date; null when unknown }
+              captured_from: { type: [string, 'null'], format: date }
+              attribution: { type: string, description: the credit the map must show }
+              tile_type: { enum: [png, jpg, webp, avif, mvt, unknown] }
+              minzoom: { type: integer, minimum: 0, maximum: 255 }
+              maxzoom: { type: integer, minimum: 0, maximum: 255 }
+              bounds: { $ref: '#/components/schemas/ImageryBounds' }
+              tiles: { type: integer, minimum: 0 }
+              bytes: { type: integer, minimum: 0 }
+              href: { type: string }
     TileLayers:
       type: object
       required: [layers, basemap]

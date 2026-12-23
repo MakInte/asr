@@ -598,7 +598,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getSessionAudio", "getStormKpis", "getMaterialRollup",
                                          "getFleetHealth", "listLayers", "importWeatherLayer",
                                          "listWeatherLayers", "getWeatherLayer", "retireWeatherLayer",
-                                         "listCustomerCounts", "listTileLayers", "getTile", "getBasemap",
+                                         "listCustomerCounts", "listTileLayers", "getTile", "getBasemap", "listImagery", "getNewestImagery", "getImagery",
                                          "getFaultSummaryByArea", "getFaultSummaryForPolygon",
                                          "getFaultSummaryByUser", "exportLayer", "getStormSummaryPdf",
                                          "createGisKey", "listGisKeys", "revokeGisKey", "getOgcLanding",
