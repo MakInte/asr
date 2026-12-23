@@ -492,6 +492,7 @@ class MainActivity : ComponentActivity() {
             onKeepMine = { CaptureSdk.resolveConflict(it, keepMine = true) },
             onTakeTheirs = { CaptureSdk.resolveConflict(it, keepMine = false) },
             afterActions = {
+                ScouterStatusCard() // T7.12: during a shift only
                 // T7.6: the soonest due first; a count only, so it can show outside the read gate.
                 checks.firstOrNull()?.let { first -> ChecksCard(checks.size, driving) { onCheck(first.sessionId) } }
                 ReportsCard(queue.needsReview.size, onReports)

@@ -11,6 +11,9 @@
     <string name="work_orders_1h">1 hour</string>
     <string name="work_orders_2h">2 hours</string>
     <string name="work_orders_4h">4 hours</string>
+    <string name="work_orders_on_my_way">On my way</string>
+    <string name="work_orders_en_route">On my way</string>
+    <string name="work_orders_not_going">Not going</string>
     <string name="work_orders_clear">Clear ETR</string>
     <!-- "Offline. Work orders as of 2:10 PM." -->
     <string name="work_orders_offline">Offline. Work orders as of %1$s.</string>

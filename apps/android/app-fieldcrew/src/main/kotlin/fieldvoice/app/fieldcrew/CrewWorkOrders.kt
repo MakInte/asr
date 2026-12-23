@@ -4,14 +4,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -24,11 +27,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import fieldvoice.capture.sdk.CaptureSdk
+import fieldvoice.capture.sdk.UiPhase
 import fieldvoice.core.workorders.EtrCountdown
 import fieldvoice.sync.api.WorkOrder
+import fieldvoice.sync.api.WorkOrderStatus
 import fieldvoice.sync.workorders.CrewWorkOrders
 import fieldvoice.sync.workorders.EtrOutcome
 import fieldvoice.sync.workorders.WorkOrderRepository
+import fieldvoice.sync.state.Availability
 import fieldvoice.ui.components.BadgeTone
 import fieldvoice.ui.components.FieldCard
 import fieldvoice.ui.components.FieldSpacing
@@ -83,6 +89,9 @@ fun CrewWorkOrdersSection(onMessage: (Int) -> Unit) {
         reload++
     }
 
+    val availability by CaptureSdk.availability.collectAsState()
+    val onShift = CaptureSdk.shift.collectAsState().value.phase != UiPhase.OFF
+
     val list = orders ?: return
     if (list.orders.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
@@ -100,13 +109,20 @@ fun CrewWorkOrdersSection(onMessage: (Int) -> Unit) {
                 wo, now, enabled = busy == null,
                 onSet = { hours -> setEtr(wo, System.currentTimeMillis() + hours * HOUR_MS) },
                 onClear = { setEtr(wo, null) },
+                // Rscribe T7.12: "on my way" tells the dashboard (en_route) with the next state report.
+                enRoute = (availability as? Availability.EnRoute)?.workOrderId == wo.id,
+                canGo = onShift && wo.status == WorkOrderStatus.ASSIGNED,
+                onGo = { going -> CaptureSdk.setAvailability(if (going) Availability.EnRoute(wo.id) else Availability.Free) },
             )
         }
     }
 }
 
 @Composable
-private fun WorkOrderCard(wo: WorkOrder, now: Long, enabled: Boolean, onSet: (Long) -> Unit, onClear: () -> Unit) {
+private fun WorkOrderCard(
+    wo: WorkOrder, now: Long, enabled: Boolean, onSet: (Long) -> Unit, onClear: () -> Unit,
+    enRoute: Boolean, canGo: Boolean, onGo: (Boolean) -> Unit,
+) {
     val cs = MaterialTheme.colorScheme
     val etr = WorkOrderRepository.etrUtcMs(wo)
     FieldCard {
@@ -127,6 +143,19 @@ private fun WorkOrderCard(wo: WorkOrder, now: Long, enabled: Boolean, onSet: (Lo
             }
         }
         wo.note?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        if (enRoute) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
+                StatusBadge(stringResource(R.string.work_orders_en_route), BadgeTone.Primary)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { onGo(false) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.work_orders_not_going))
+                }
+            }
+        } else if (canGo) {
+            Button(onClick = { onGo(true) }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                Text(stringResource(R.string.work_orders_on_my_way))
+            }
+        }
         Text(stringResource(R.string.work_orders_set_from_now), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         Row(horizontalArrangement = Arrangement.spacedBy(FieldSpacing.sm)) {
             listOf(1L to R.string.work_orders_1h, 2L to R.string.work_orders_2h, 4L to R.string.work_orders_4h).forEach { (h, label) ->
