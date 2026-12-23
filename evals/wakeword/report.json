@@ -20,7 +20,7 @@
     "audio": {
         "source": "macOS `say` TTS via apps/android/tools/make-kws-fixtures.sh; synthetic, NOT the 03 §2.2 field set",
         "voices": 12,
-        "keyword_clips": 276,
+        "keyword_clips": 288,
         "speech_clips": 180,
         "keyword_gaps": "seeded uniform 0.6–4.0 s of floor between clips (random phase against sherpa's own reset)",
         "background": "gaussian floor sigma 30 LSB under all audio; noise runs: white noise sigma 1000 LSB"
@@ -495,9 +495,9 @@
             "description": "T3.1 phrases and thresholds, every frame to the spotter",
             "gated": false,
             "summary": {
-                "utterances": 168,
-                "detected": 100,
-                "recall": 0.595,
+                "utterances": 180,
+                "detected": 104,
+                "recall": 0.578,
                 "cross_fires_on_keyword_clips": 0,
                 "false_accepts_on_speech_all_sets": 14,
                 "speech_seconds_per_set": 1428.653,
@@ -506,24 +506,47 @@
             },
             "positives": [
                 {
+                    "keyword_id": "start.okay_rscribe",
+                    "phrase": "okay rscribe",
+                    "set": "idle",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 7,
+                    "miss_rate": 0.417,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 327,
+                        "p50": 420,
+                        "p95": 703,
+                        "max": 703
+                    },
+                    "start_error_ms": {
+                        "min": -119,
+                        "p50": -101,
+                        "p95": 61,
+                        "max": 61
+                    }
+                },
+                {
                     "keyword_id": "start.okay_field_voice",
                     "phrase": "okay field voice",
                     "set": "idle",
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 9,
-                    "miss_rate": 0.25,
+                    "detected": 6,
+                    "miss_rate": 0.5,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 272,
-                        "p50": 367,
-                        "p95": 535,
-                        "max": 535
+                        "min": 350,
+                        "p50": 430,
+                        "p95": 572,
+                        "max": 572
                     },
                     "start_error_ms": {
                         "min": -143,
-                        "p50": -120,
+                        "p50": 70,
                         "p95": 151,
                         "max": 151
                     }
@@ -834,6 +857,10 @@
                     "audio": "speech",
                     "seconds": 1442.889,
                     "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -847,6 +874,10 @@
                     "audio": "noise",
                     "seconds": 301.0,
                     "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -922,6 +953,10 @@
                             "false_accepts": 7,
                             "per_hour": 17.554
                         },
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -943,6 +978,10 @@
                             "false_accepts": 0,
                             "per_hour": 0.0
                         },
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -960,6 +999,10 @@
                     "audio": "speech",
                     "seconds": 1428.653,
                     "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1005,6 +1048,10 @@
                     "audio": "noise",
                     "seconds": 301.0,
                     "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1052,9 +1099,9 @@
             "description": "T3.1 phrases and thresholds behind the Silero VAD gate (GatedSpotter defaults): what the app runs",
             "gated": true,
             "summary": {
-                "utterances": 168,
-                "detected": 122,
-                "recall": 0.726,
+                "utterances": 180,
+                "detected": 131,
+                "recall": 0.728,
                 "cross_fires_on_keyword_clips": 0,
                 "false_accepts_on_speech_all_sets": 15,
                 "speech_seconds_per_set": 1428.653,
@@ -1063,24 +1110,47 @@
             },
             "positives": [
                 {
+                    "keyword_id": "start.okay_rscribe",
+                    "phrase": "okay rscribe",
+                    "set": "idle",
+                    "threshold": 0.15,
+                    "boost": 1.5,
+                    "utterances": 12,
+                    "detected": 10,
+                    "miss_rate": 0.167,
+                    "other_detections": 0,
+                    "end_latency_ms": {
+                        "min": 340,
+                        "p50": 537,
+                        "p95": 620,
+                        "max": 620
+                    },
+                    "start_error_ms": {
+                        "min": -121,
+                        "p50": -101,
+                        "p95": 61,
+                        "max": 61
+                    }
+                },
+                {
                     "keyword_id": "start.okay_field_voice",
                     "phrase": "okay field voice",
                     "set": "idle",
                     "threshold": 0.25,
                     "boost": 1.5,
                     "utterances": 12,
-                    "detected": 7,
-                    "miss_rate": 0.417,
+                    "detected": 6,
+                    "miss_rate": 0.5,
                     "other_detections": 0,
                     "end_latency_ms": {
-                        "min": 286,
-                        "p50": 479,
-                        "p95": 567,
-                        "max": 567
+                        "min": 272,
+                        "p50": 366,
+                        "p95": 559,
+                        "max": 559
                     },
                     "start_error_ms": {
                         "min": -143,
-                        "p50": -72,
+                        "p50": -120,
                         "p95": 72,
                         "max": 72
                     }
@@ -1391,6 +1461,10 @@
                     "audio": "speech",
                     "seconds": 1442.889,
                     "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1404,6 +1478,10 @@
                     "audio": "noise",
                     "seconds": 301.0,
                     "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1479,6 +1557,10 @@
                             "false_accepts": 9,
                             "per_hour": 22.57
                         },
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1500,6 +1582,10 @@
                             "false_accepts": 0,
                             "per_hour": 0.0
                         },
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1517,6 +1603,10 @@
                     "audio": "speech",
                     "seconds": 1428.653,
                     "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
@@ -1562,6 +1652,10 @@
                     "audio": "noise",
                     "seconds": 301.0,
                     "by_keyword": {
+                        "start.okay_rscribe": {
+                            "false_accepts": 0,
+                            "per_hour": 0.0
+                        },
                         "start.okay_field_voice": {
                             "false_accepts": 0,
                             "per_hour": 0.0
