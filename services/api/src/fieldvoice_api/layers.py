@@ -24,7 +24,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import AwareDatetime, Field
 
-from . import audit, feed
+from . import audit, feed, imagery
 from .access import allows, permit
 from .assets import parse_bbox
 from .db import Principal
@@ -307,4 +307,13 @@ async def list_layers(request: Request, p: Principal = Depends(permit("layer.rea
                                          "count": r["feature_count"]}],
                             "valid_from": _iso(r["valid_from"]), "valid_to": _iso(r["valid_to"]),
                             "storm_event_id": r["storm_event_id"]})
+    # Aerial imagery (T7.31): files on the appliance's disk, not rows; anyone who may read layers sees them.
+    # `count` is the archive's tile count.
+    for m in imagery.catalogue(request.app.state.settings.imagery_dir):
+        out.append({"id": m["id"], "title": m["title"], "group": "imagery", "kind": "raster",
+                    "href": m["href"], "count": m["tiles"],
+                    "sources": [{"source": m["method"] or "import", "as_of": m["captured"], "count": m["tiles"]}],
+                    "attribution": m["attribution"], "captured": m["captured"], "captured_from": m["captured_from"],
+                    "bounds": m["bounds"], "minzoom": m["minzoom"], "maxzoom": m["maxzoom"],
+                    "tile_type": m["tile_type"]})
     return {"layers": out}
