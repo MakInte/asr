@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Rscribe" xmlns="http://www.topografix.com/GPX/1/1" xmlns:rs="https://rscribe.invalid/gpx/1"><metadata><name>Assets</name><desc>synthetic golden data</desc></metadata>
+<wpt lat="35.02" lon="-97.05"><name>ast_0007</name><desc>id: ast_0007
+external_id: P-4471
+asset_type: pole
+parent_id: ast_0001
+source: gis
+updated_at: 2026-08-01T00:00:00Z</desc><extensions><rs:field name="id">ast_0007</rs:field><rs:field name="external_id">P-4471</rs:field><rs:field name="asset_type">pole</rs:field><rs:field name="parent_id">ast_0001</rs:field><rs:field name="source">gis</rs:field><rs:field name="updated_at">2026-08-01T00:00:00Z</rs:field></extensions></wpt>
+<trk><name>ast_0001</name><desc>id: ast_0001
+external_id: FDR-12
+asset_type: feeder
+name: Feeder 12
+source: gis
+customers: 1840
+updated_at: 2026-08-01T00:00:00Z</desc><extensions><rs:field name="id">ast_0001</rs:field><rs:field name="external_id">FDR-12</rs:field><rs:field name="asset_type">feeder</rs:field><rs:field name="name">Feeder 12</rs:field><rs:field name="source">gis</rs:field><rs:field name="customers">1840</rs:field><rs:field name="updated_at">2026-08-01T00:00:00Z</rs:field></extensions><trkseg><trkpt lat="35" lon="-97"/><trkpt lat="35.02" lon="-97.05"/><trkpt lat="35.1" lon="-97.1"/></trkseg></trk>
+<trk><name>ast_0009</name><desc>id: ast_0009
+external_id: SUB-3
+asset_type: substation
+name: Mesa Sub, north yard
+source: gis
+updated_at: 2026-08-02T10:00:00Z</desc><type>polygon</type><extensions><rs:field name="id">ast_0009</rs:field><rs:field name="external_id">SUB-3</rs:field><rs:field name="asset_type">substation</rs:field><rs:field name="name">Mesa Sub, north yard</rs:field><rs:field name="source">gis</rs:field><rs:field name="updated_at">2026-08-02T10:00:00Z</rs:field></extensions><trkseg><trkpt lat="35.2" lon="-97.2"/><trkpt lat="35.2" lon="-97.19"/><trkpt lat="35.21" lon="-97.19"/><trkpt lat="35.2" lon="-97.2"/></trkseg></trk>
+<trk><name>ast_0011</name><desc>id: ast_0011
+external_id: FDR-14
+asset_type: feeder
+name: Feeder 14 (two parts)
+source: gis
+customers: 312
+updated_at: 2026-08-03T10:00:00Z</desc><extensions><rs:field name="id">ast_0011</rs:field><rs:field name="external_id">FDR-14</rs:field><rs:field name="asset_type">feeder</rs:field><rs:field name="name">Feeder 14 (two parts)</rs:field><rs:field name="source">gis</rs:field><rs:field name="customers">312</rs:field><rs:field name="updated_at">2026-08-03T10:00:00Z</rs:field></extensions><trkseg><trkpt lat="35.3" lon="-97.3"/><trkpt lat="35.31" lon="-97.31"/></trkseg><trkseg><trkpt lat="35.3" lon="-97.32"/><trkpt lat="35.29" lon="-97.33"/></trkseg></trk>
+</gpx>

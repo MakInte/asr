@@ -1,4 +1,4 @@
-"""Write features as CSV, GeoJSON, KML or a zipped Shapefile (plan 5.2). Pure: no database, no network.
+"""Write features as CSV, GeoJSON, KML, GPX or a zipped Shapefile (plan 5.2, T7.34). Pure: no database, no network.
 
 A feature is a dict of field values plus `geometry`, a GeoJSON geometry (WGS 84) or None. `fields` says
 which values to write, in order, with their types; a field the caller may not see is simply not in
@@ -8,6 +8,12 @@ which values to write, in order, with their types; a field the caller may not se
   a spreadsheet would run as a formula (`=`, `+`, `-`, `@`, tab, CR) gets a leading `'`.
 * GeoJSON: an RFC 7946 FeatureCollection.
 * KML 2.2: one Placemark per feature, values in ExtendedData.
+* GPX 1.1, for handheld GPS units and navigation apps: a point is a waypoint (`wpt`), a line a track (`trk`),
+  a polygon a track whose segments are its closed rings (`<type>polygon</type>`). The values are in the
+  waypoint's or track's `desc` as `name: value` lines and again in `extensions` (`rs:field`, namespace
+  `GPX_NS`), so a GPS shows them and a script can read them back. A feature with no geometry can't be in a
+  GPX file and is left out (`write_gpx` returns how many). `Track`s, timed points from a device trail, come
+  after the features' tracks. GPX wants every `wpt` before any `trk`, so waypoints are written first.
 * Shapefile: GDAL (pyogrio's bundled one) writes it; a zip holds .shp, .shx, .dbf, .prj and .cpg (UTF-8).
   A shapefile holds one kind of geometry, so a mixed layer becomes up to three: `_points`, `_lines`,
   `_polygons`. DBF names are 10 characters at most (`Field.short`), and a time is ISO 8601 text, since a
@@ -32,10 +38,11 @@ from typing import Any, Literal
 from xml.sax.saxutils import escape, quoteattr
 
 FieldType = Literal["string", "integer", "number", "boolean", "datetime"]
-FORMATS = ("csv", "geojson", "kml", "shapefile")
+FORMATS = ("csv", "geojson", "kml", "gpx", "shapefile")
 MEDIA = {"csv": "text/csv; charset=utf-8", "geojson": "application/geo+json",
-         "kml": "application/vnd.google-earth.kml+xml", "shapefile": "application/zip"}
-SUFFIX = {"csv": "csv", "geojson": "geojson", "kml": "kml", "shapefile": "zip"}
+         "kml": "application/vnd.google-earth.kml+xml", "gpx": "application/gpx+xml", "shapefile": "application/zip"}
+SUFFIX = {"csv": "csv", "geojson": "geojson", "kml": "kml", "gpx": "gpx", "shapefile": "zip"}
+GPX_NS = "https://rscribe.invalid/gpx/1"   # the extensions' namespace: a name, never fetched
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)   # fixed, so the same features give the same bytes
 
 
@@ -233,6 +240,124 @@ def write_kml(name: str, fields: Sequence[Field], features: Iterable[dict], desc
                    f"<ExtendedData>{''.join(data)}</ExtendedData>{to_kml(ft.get('geometry'))}</Placemark>")
     out.append("</Document></kml>")
     return ("\n".join(out) + "\n").encode("utf-8")
+
+
+@dataclass(frozen=True)
+class TrackPoint:
+    lon: float
+    lat: float
+    time: datetime | None = None
+    ele: float | None = None
+
+
+@dataclass(frozen=True)
+class Track:
+    """Timed points, as a device trail gives them: one `trk`, a new segment wherever `breaks` says."""
+    name: str
+    points: Sequence[TrackPoint]
+    description: str = ""
+    breaks: frozenset[int] = frozenset()   # indexes of points that start a new segment
+
+
+SEGMENT_GAP_S = 300   # a track starts a new segment after this long without a point, or when the phone restarted
+
+
+def segment_breaks(points: Sequence[tuple[datetime, Any]], gap_s: float = SEGMENT_GAP_S) -> frozenset[int]:
+    """`Track.breaks` for timed points given as (time, boot) in order."""
+    return frozenset(i for i in range(1, len(points))
+                     if points[i][1] != points[i - 1][1] or (points[i][0] - points[i - 1][0]).total_seconds() > gap_s)
+
+
+def _gpx_pt(tag: str, lon: float, lat: float, inner: str = "") -> str:
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+        raise ValueError(f"a GPX point must be within -180..180, -90..90: {lon}, {lat}")
+    return f'<{tag} lat="{_num(lat)}" lon="{_num(lon)}">{inner}</{tag}>' if inner else \
+        f'<{tag} lat="{_num(lat)}" lon="{_num(lon)}"/>'
+
+
+def _gpx_time(t: datetime | None) -> str:
+    return "" if t is None else "<time>" + value(t, "datetime") + "</time>"
+
+
+def _gpx_text(fields: Sequence[Field], ft: dict) -> tuple[str, str]:
+    """The feature's values as `desc` lines and as `rs:field` extensions."""
+    lines, ext = [], []
+    for f in fields:
+        v = value(ft.get(f.name), f.type)
+        if v is None:
+            continue
+        text = "true" if v is True else "false" if v is False else str(v)
+        lines.append(f"{f.name}: {text}")
+        ext.append(f"<rs:field name={quoteattr(f.name)}>{escape(text)}</rs:field>")
+    desc = "<desc>" + escape("\n".join(lines)) + "</desc>" if lines else ""
+    return desc, "<extensions>" + "".join(ext) + "</extensions>" if ext else ""
+
+
+def _gpx_parts(g: dict) -> tuple[list[Sequence[float]], list[list[Sequence]], bool]:
+    """A geometry's points, its line strings and whether those are polygon rings."""
+    t, c = g["type"], g.get("coordinates")
+    if t == "Point":
+        return [c], [], False
+    if t == "MultiPoint":
+        return list(c), [], False
+    if t == "LineString":
+        return [], [list(c)], False
+    if t == "MultiLineString":
+        return [], [list(r) for r in c], False
+    if t == "Polygon":
+        return [], [list(r) for r in c], True
+    if t == "MultiPolygon":
+        return [], [list(r) for p in c for r in p], True
+    if t == "GeometryCollection":
+        pts, lines, poly = [], [], False
+        for x in g["geometries"]:
+            a, b, c2 = _gpx_parts(x)
+            pts += a
+            lines += b
+            poly = poly or c2
+        return pts, lines, poly
+    raise ValueError(f"unknown geometry type {t}")
+
+
+def write_gpx(name: str, fields: Sequence[Field], features: Iterable[dict], description: str = "",
+              tracks: Sequence[Track] = (), time_field: str | None = None) -> tuple[bytes, int]:
+    """GPX 1.1 (module doc). Returns the file and how many features were left out for having no geometry.
+    `time_field` names the field whose value is a waypoint's `time`."""
+    wpts, trks, skipped = [], [], 0
+    for ft in features:
+        g = ft.get("geometry")
+        if g is None:
+            skipped += 1
+            continue
+        label = "<name>" + escape(str(ft.get("id", ""))) + "</name>"
+        desc, ext = _gpx_text(fields, ft)
+        at = ft.get(time_field) if time_field else None
+        at = at if isinstance(at, datetime) else (datetime.fromisoformat(at.replace("Z", "+00:00"))
+                                                  if isinstance(at, str) and at else None)
+        pts, lines, poly = _gpx_parts(g)
+        for p in pts:
+            wpts.append(_gpx_pt("wpt", p[0], p[1], _gpx_time(at) + label + desc + ext))
+        if lines:
+            segs = "".join("<trkseg>" + "".join(_gpx_pt("trkpt", p[0], p[1]) for p in r) + "</trkseg>" for r in lines)
+            trks.append("<trk>" + label + desc + ("<type>polygon</type>" if poly else "") + ext + segs + "</trk>")
+    for tr in tracks:
+        segs, cur = [], []
+        for i, p in enumerate(tr.points):
+            if i in tr.breaks and cur:
+                segs.append(cur)
+                cur = []
+            ele = "" if p.ele is None else f"<ele>{round(float(p.ele), 1)}</ele>"
+            cur.append(_gpx_pt("trkpt", p.lon, p.lat, ele + _gpx_time(p.time)))
+        if cur:
+            segs.append(cur)
+        trks.append("<trk><name>" + escape(tr.name) + "</name>"
+                    + ("<desc>" + escape(tr.description) + "</desc>" if tr.description else "")
+                    + "".join("<trkseg>" + "".join(s) + "</trkseg>" for s in segs) + "</trk>")
+    head = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<gpx version="1.1" creator="Rscribe" xmlns="http://www.topografix.com/GPX/1/1" xmlns:rs="{GPX_NS}">'
+            "<metadata><name>" + escape(name) + "</name>"
+            + ("<desc>" + escape(description) + "</desc>" if description else "") + "</metadata>")
+    return ("\n".join([head, *wpts, *trks, "</gpx>"]) + "\n").encode("utf-8"), skipped
 
 
 def _dbf_column(f: Field, vals: list[Any]):

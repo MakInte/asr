@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Rscribe" xmlns="http://www.topografix.com/GPX/1/1" xmlns:rs="https://rscribe.invalid/gpx/1"><metadata><name>Faults</name><desc>synthetic golden data</desc></metadata>
+<wpt lat="35.5" lon="-97.1234568"><time>2026-09-14T13:05:00Z</time><name>flt_0001</name><desc>id: flt_0001
+hazard_type: tree_on_line
+severity: high
+status: verified
+storm_event_id: stm_00a1
+asset_id: ast_0007
+circuit: Feeder 12
+note: =HYPERLINK("http://x")
+report_id: rpt_1
+source: birdseye
+created_at: 2026-09-14T13:05:00Z
+updated_at: 2026-09-14T18:40:12.5Z
+identified_by: Dana Ruiz
+resolved_by: Dana Ruiz
+verified_by: Sam Ortega</desc><extensions><rs:field name="id">flt_0001</rs:field><rs:field name="hazard_type">tree_on_line</rs:field><rs:field name="severity">high</rs:field><rs:field name="status">verified</rs:field><rs:field name="storm_event_id">stm_00a1</rs:field><rs:field name="asset_id">ast_0007</rs:field><rs:field name="circuit">Feeder 12</rs:field><rs:field name="note">=HYPERLINK("http://x")</rs:field><rs:field name="report_id">rpt_1</rs:field><rs:field name="source">birdseye</rs:field><rs:field name="created_at">2026-09-14T13:05:00Z</rs:field><rs:field name="updated_at">2026-09-14T18:40:12.5Z</rs:field><rs:field name="identified_by">Dana Ruiz</rs:field><rs:field name="resolved_by">Dana Ruiz</rs:field><rs:field name="verified_by">Sam Ortega</rs:field></extensions></wpt>
+<wpt lat="35.25" lon="-97"><time>2026-09-14T13:07:30Z</time><name>flt_0002</name><desc>id: flt_0002
+hazard_type: pole_down
+severity: critical
+status: reported
+storm_event_id: stm_00a1
+note: Line on road, "live"?
+Keep back &lt;30 ft&gt; &amp; call
+external_ref: OMS-88
+source: birdseye
+created_at: 2026-09-14T13:07:30Z
+updated_at: 2026-09-14T13:07:30Z
+identified_by: José Peña</desc><extensions><rs:field name="id">flt_0002</rs:field><rs:field name="hazard_type">pole_down</rs:field><rs:field name="severity">critical</rs:field><rs:field name="status">reported</rs:field><rs:field name="storm_event_id">stm_00a1</rs:field><rs:field name="note">Line on road, "live"?
+Keep back &lt;30 ft&gt; &amp; call</rs:field><rs:field name="external_ref">OMS-88</rs:field><rs:field name="source">birdseye</rs:field><rs:field name="created_at">2026-09-14T13:07:30Z</rs:field><rs:field name="updated_at">2026-09-14T13:07:30Z</rs:field><rs:field name="identified_by">José Peña</rs:field></extensions></wpt>
+<wpt lat="35.25001" lon="-97.00001"><time>2026-09-14T13:09:00Z</time><name>flt_0003</name><desc>id: flt_0003
+hazard_type: pole_down
+severity: low
+status: duplicate
+note: -1, same as flt_0002
+duplicate_of: flt_0002
+source: birdseye
+created_at: 2026-09-14T13:09:00Z
+updated_at: 2026-09-14T13:10:00Z
+identified_by: Dana Ruiz</desc><extensions><rs:field name="id">flt_0003</rs:field><rs:field name="hazard_type">pole_down</rs:field><rs:field name="severity">low</rs:field><rs:field name="status">duplicate</rs:field><rs:field name="note">-1, same as flt_0002</rs:field><rs:field name="duplicate_of">flt_0002</rs:field><rs:field name="source">birdseye</rs:field><rs:field name="created_at">2026-09-14T13:09:00Z</rs:field><rs:field name="updated_at">2026-09-14T13:10:00Z</rs:field><rs:field name="identified_by">Dana Ruiz</rs:field></extensions></wpt>
+</gpx>

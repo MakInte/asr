@@ -21,7 +21,8 @@ from xml.etree import ElementTree
 import pytest
 
 from fieldvoice_api.exports import EXPORT_LAYERS
-from fieldvoice_api.geoformats import write_csv, write_geojson, write_kml, write_shapefile
+from fieldvoice_api.geoformats import (Track, TrackPoint, segment_breaks, write_csv, write_geojson, write_gpx, write_kml,
+                                      write_shapefile)
 
 from .conftest import Caller
 from .test_operations import org_w  # noqa: F401 - fixture
@@ -29,6 +30,8 @@ from .test_operations import org_w  # noqa: F401 - fixture
 GOLDEN = os.path.join(os.path.dirname(__file__), "fixtures", "exports")
 INPUT = json.load(open(os.path.join(GOLDEN, "input.json"), encoding="utf-8"))
 KML = "{http://www.opengis.net/kml/2.2}"
+GPX = "{http://www.topografix.com/GPX/1/1}"
+RS = "{https://rscribe.invalid/gpx/1}"
 
 
 def shapefile_digest(data: bytes) -> dict:
@@ -63,12 +66,14 @@ def rendered(layer: str, fmt: str) -> str:
         return json.dumps(json.loads(write_geojson(fields, rows)), indent=1, ensure_ascii=False) + "\n"
     if fmt == "kml":
         return write_kml(spec.title, fields, rows, "synthetic golden data").decode()
+    if fmt == "gpx":
+        return write_gpx(spec.title, fields, rows, "synthetic golden data", time_field="created_at")[0].decode()
     return json.dumps(shapefile_digest(write_shapefile(layer, fields, rows, spec.null_family)),
                       indent=1, sort_keys=True) + "\n"
 
 
 @pytest.mark.parametrize("layer", ["faults", "assets"])
-@pytest.mark.parametrize("fmt", ["csv", "geojson", "kml", "shapefile"])
+@pytest.mark.parametrize("fmt", ["csv", "geojson", "kml", "gpx", "shapefile"])
 def test_writers_match_the_golden_files(layer, fmt):
     got = rendered(layer, fmt)
     path = os.path.join(GOLDEN, f"{layer}.{fmt}" + (".json" if fmt == "shapefile" else ""))
