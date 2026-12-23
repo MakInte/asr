@@ -379,18 +379,20 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
     )
 
     /**
-     * Rscribe T8.5: a voice command heard in a report. Take photo, an alert and an asset are logged in the report
-     * and carried out; it goes on. A job command (mark in progress, mark fixed, an ETR) right after the wake phrase
-     * that opened the report ([CaptureParams.commandWindowMs]) was what the scouter opened it for: the report is
-     * put away (24 h undo, like a cancel, but with the ack earcon and no "discarded" line), the command is logged on
-     * the shift and carried out. Later in a report, or in one a button opened, it is the report's own words.
+     * Rscribe T8.5: a voice command heard in a report. Take photo and an asset are logged in the report and carried
+     * out anywhere in it; it goes on. A job command (mark in progress, mark fixed, an ETR) or an alert counts only
+     * right after the wake phrase that opened the report ([CaptureParams.commandWindowMs]); later, or in a report a
+     * button opened, it is the report's own words. An alert is then logged and carried out and the report goes on;
+     * a job command was what the scouter opened the report for: it is put away (24 h undo, like a cancel, but with
+     * the ack earcon and no "discarded" line), and the command is logged on the shift and carried out.
      */
     private fun command(m: CaptureModel, s: CaptureState.Recording, e: CaptureEvent.KeywordDetected): Transition {
         val k = e.det.keyword
         val cmd = VoiceCommandKeywords.command(k) ?: return m.stay()
         val log = Effect.Log(EventBody.VoiceCommand(cmd.eventName, CommandContext.RECORDING, k.id, cmd.value))
+        val justWoken = s.trigger == Trigger.WAKE_WORD && e.at - s.startedAt <= cfg.commandWindowMs * MonoNanos.PER_MS
+        if (cmd.needsWake && !justWoken) return m.stay()
         if (!cmd.endsReport) return m.stay(log, Effect.VoiceCommand(cmd, k.id))
-        if (s.trigger != Trigger.WAKE_WORD || e.at - s.startedAt > cfg.commandWindowMs * MonoNanos.PER_MS) return m.stay()
         return enterIdle(
             m.copy(state = CaptureState.Idle(e.at)),
             listOf(

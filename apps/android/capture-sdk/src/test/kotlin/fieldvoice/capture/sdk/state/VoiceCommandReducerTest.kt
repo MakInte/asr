@@ -68,18 +68,26 @@ class VoiceCommandReducerTest {
     }
 
     @Test
-    fun `take photo, an alert and an asset keep the report going`() {
-        for ((id, cmd) in listOf(
-            "command.take_photo" to VoiceCommand.TakePhoto,
-            "command.road_blocked" to VoiceCommand.Alert(fieldvoice.core.voice.VoiceGrammar.ROADBLOCK),
-            "asset.p4417" to VoiceCommand.Asset("P4417"),
-        )) for (trigger in listOf(Trigger.WAKE_WORD, Trigger.APP_BUTTON)) {
-            val m = recording(trigger)
-            val t = heard(m, id, 30_000)
-            assertEquals(m, t.model, id)
-            assertEquals(listOf("Log(voice_command)", "VoiceCommand(${cmd.wire})"), t.rendered(), id)
-            assertEquals(cmd, t.effects.filterIsInstance<Effect.VoiceCommand>().single().command)
+    fun `take photo and an asset keep the report going, anywhere in it`() {
+        for ((id, cmd) in listOf("command.take_photo" to VoiceCommand.TakePhoto, "asset.p4417" to VoiceCommand.Asset("P4417"))) {
+            for (trigger in listOf(Trigger.WAKE_WORD, Trigger.APP_BUTTON)) {
+                val m = recording(trigger)
+                val t = heard(m, id, 30_000)
+                assertEquals(m, t.model, id)
+                assertEquals(listOf("Log(voice_command)", "VoiceCommand(${cmd.wire})"), t.rendered(), id)
+                assertEquals(cmd, t.effects.filterIsInstance<Effect.VoiceCommand>().single().command)
+            }
         }
+    }
+
+    @Test
+    fun `an alert right after the wake phrase is carried out and the report goes on, later it is the report's words`() {
+        val m = recording(Trigger.WAKE_WORD)
+        val t = heard(m, "command.road_blocked", 1_500)
+        assertEquals(m, t.model)
+        assertEquals(listOf("Log(voice_command)", "VoiceCommand(road_blocked)"), t.rendered())
+        assertTrue(heard(m, "command.flooding", 20_000).effects.isEmpty())
+        assertTrue(heard(recording(Trigger.APP_BUTTON), "command.flooding", 1_000).effects.isEmpty())
     }
 
     @Test

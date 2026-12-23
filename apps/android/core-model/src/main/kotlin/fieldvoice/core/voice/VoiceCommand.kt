@@ -11,8 +11,10 @@ import java.util.Locale
  * * [MarkInProgress], [MarkFixed] and [Etr] act on the crew's job (its work order, else the open fault nearest the
  *   scouter). Said right after the wake phrase ("okay Rscribe, mark fixed"), they end the report that the wake
  *   phrase opened: it held only the command ([endsReport]).
- * * [TakePhoto] opens the camera; [Alert] tells the crews near by of a roadblock or flooding; [Asset] names the
- *   register asset the report is about. All three keep the report going: what the scouter says next is its content.
+ * * [Alert] tells the crews near by of a roadblock or flooding. Like the job commands it is heard only right after
+ *   the wake phrase ([needsWake]): "the road was blocked earlier" in a report is not an alert. The report goes on.
+ * * [TakePhoto] opens the camera and [Asset] names the register asset the report is about, anywhere in a report;
+ *   the report goes on: what the scouter says next is its content.
  */
 sealed interface VoiceCommand {
     val wire: String
@@ -53,6 +55,12 @@ sealed interface VoiceCommand {
 
     /** It acts on the job, so the report the wake phrase opened held only the command. */
     val endsReport: Boolean get() = this is MarkInProgress || this is MarkFixed || this is Etr
+
+    /**
+     * Heard only right after the wake phrase that opened the report: it acts beyond the phone (a work order, the
+     * customers' ETR, the other crews), so report speech that only mentions it must not set it off.
+     */
+    val needsWake: Boolean get() = endsReport || this is Alert
 
     /** The event's `value`: the ETR's minutes, the asset's id, the alert's type; null for the rest. */
     val value: String?

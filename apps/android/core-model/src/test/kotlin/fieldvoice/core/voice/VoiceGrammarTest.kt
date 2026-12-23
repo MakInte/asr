@@ -157,6 +157,8 @@ class VoiceGrammarTest {
         assertEquals("asset" to "4417", Asset("4417").let { it.wire to it.value })
         assertTrue(MarkFixed.endsReport && MarkInProgress.endsReport && Etr(30).endsReport)
         assertTrue(!TakePhoto.endsReport && !Asset("1").endsReport && !Alert("flooding").endsReport)
+        assertTrue(MarkFixed.needsWake && Etr(30).needsWake && Alert("roadblock").needsWake)
+        assertTrue(!TakePhoto.needsWake && !Asset("1").needsWake)
         // The event's enum spells each wire name the same way.
         listOf(MarkInProgress, MarkFixed, Etr(5), TakePhoto, Alert("roadblock"), Alert("flooding"), Asset("12")).forEach { c ->
             assertEquals(c.wire, fieldvoice.core.model.session.FieldVoiceJson.encodeToString(
