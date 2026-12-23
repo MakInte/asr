@@ -539,6 +539,12 @@ Each suggestion also becomes a feed item.
 ### T7.24 Timeline aggregation — S
 `GET /analysis/timeline?bucket=15m|1h|1d&filters…` returns counts by type and severity, for the brush-the-map histogram that FUR §8 had excluded.
 
+- **Done 2026-12-23**, in `analysis.py` with T7.23's filters and permission. Tests: one case in `test_analysis`. Where the build differs from the text above:
+  - Buckets start on the quarter hour, the hour, or midnight **UTC** (`date_bin` from 2000-01-01). There is no org time zone yet, so a "day" is a UTC day.
+  - Every bucket in the window is listed, empty ones too, so the histogram has no gaps. There are at most 2000 buckets (422 `too_many_buckets`): the default 30 days at `15m` is too many.
+  - A bucket's ends are `from` and `to`, not start and end, because the contract's capture-word rule refuses `start`.
+  - Not cached: it is one grouped query.
+
 ---
 
 ## 7. Wave 5: AI depth (GAP §2.9, §2.10)
