@@ -48,6 +48,21 @@ class Layer:
     live: bool = False   # the SQL reads %(live_ok)s, the tenant's `live_positions` (D1)
 
 
+DENSITY_SQL = f"""
+SELECT d.n, d.density, ST_Transform(g.geom, 4326)::geography AS geom
+FROM (SELECT ST_TileEnvelope(%(z)s, %(x)s, %(y)s) AS env) e
+CROSS JOIN LATERAL ST_SquareGrid((ST_XMax(e.env) - ST_XMin(e.env)) / 32, e.env) g
+CROSS JOIN LATERAL (SELECT ST_Transform(ST_Centroid(g.geom), 4326)::geography AS c,
+                           1.5 * (ST_XMax(e.env) - ST_XMin(e.env)) / 32
+                               * cos(radians(ST_Y(ST_Transform(ST_Centroid(g.geom), 4326)))) AS h) k
+CROSS JOIN LATERAL (SELECT count(*)::int AS n,
+                           round((sum(power(1 - power(ST_Distance(f.geom, k.c) / k.h, 2), 2))
+                                  * 3e6 / (pi() * k.h * k.h))::numeric, 3)::float8 AS density
+                    FROM app.hazard_flag f
+                    WHERE f.status IN ({', '.join(repr(s) for s in OPEN)}, 'remediated')
+                      AND ST_DWithin(f.geom, k.c, k.h)) d
+WHERE d.n > 0"""
+
 TILE_LAYERS: dict[str, Layer] = {
     "assets": Layer("asset.read", 11, {"id": "string", "asset_type": "string", "name": "string", "source": "string",
                                        "parent_id": "string"},
@@ -85,6 +100,10 @@ TILE_LAYERS: dict[str, Layer] = {
                                          "stale": "boolean", "position_source": "string", "fix_at": "string",
                                          "age_s": "number"},
                       SCOUTER_TILE_SQL, live=True),
+    # Rscribe T7.23: fault density (faults per km², quartic kernel) on a 32 x 32 grid per tile; the kernel's
+    # bandwidth is 1.5 grid cells on the ground. The faults the `faults` layer shows. analysis.py has the
+    # filtered version.
+    "fault_density": Layer("analysis.read", 6, {"n": "number", "density": "number"}, DENSITY_SQL),
 }
 
 # The tile's box, as a geography densified along its parallels; `margin` covers the render buffer.
