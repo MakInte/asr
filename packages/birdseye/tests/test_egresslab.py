@@ -134,3 +134,14 @@ def test_the_real_appliance_compose_file_gets_no_host_paths_or_ports(tmp_path):
             if m["type"] == "bind":
                 assert not m["source"].startswith(("/etc/birdseye", "/srv/birdseye", "/var/lib/docker")), (name, m)
                 assert not m["source"].startswith(backup), (name, m)
+
+
+def test_services_can_be_left_out_and_others_stop_waiting_for_them(tmp_path):
+    example = resolved_example()
+    example["services"]["alloy"]["depends_on"] = {"loki": {"condition": "service_started"}}
+    example["services"]["loki"] = {"image": "loki"}
+    c = egresslab.lab_config(example, tmp_path, BACKUP, "/x", without=frozenset({"loki"}))
+    assert "loki" not in c["services"]
+    assert set(c["services"]["alloy"]["depends_on"]) == {"dnslog"}
+    with pytest.raises(AssertionError):
+        egresslab.lab_config(resolved_example(), tmp_path, BACKUP, "/x", without=frozenset({"nope"}))

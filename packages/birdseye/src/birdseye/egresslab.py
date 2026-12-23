@@ -162,12 +162,23 @@ def ai_on_cpu(c: dict[str, Any]) -> None:
 
 
 def lab_config(resolved: dict[str, Any], lab: Path, backup_dir: str, docker_logs: str,
-               kc_heap: str | None = None, ai: bool = False) -> dict[str, Any]:
+               kc_heap: str | None = None, ai: bool = False, without: frozenset[str] = frozenset()) -> dict[str, Any]:
     """The appliance's resolved compose config, changed for the lab (see the module docstring). kc_heap caps
     Keycloak's heap on a small lab host: by default it takes 70% of the host's memory, and a JVM killed during
     its first schema migration leaves a database it can't start on. ai: the config was resolved with the `ai`
-    profile, which runs on the CPU (ai_on_cpu) with the models from the lab's srv/models."""
+    profile, which runs on the CPU (ai_on_cpu) with the models from the lab's srv/models. without: services
+    left out (to fit a small lab host), and taken out of the others' depends_on."""
     c = {k: v for k, v in resolved.items() if not k.startswith("x-") and k != "name"}
+    unknown = without - set(c["services"])
+    assert not unknown, f"no such services: {sorted(unknown)}"
+    for name in without:
+        del c["services"][name]
+    for svc in c["services"].values():
+        deps = svc.get("depends_on")
+        if isinstance(deps, dict):
+            svc["depends_on"] = {d: v for d, v in deps.items() if d not in without}
+        elif isinstance(deps, list):
+            svc["depends_on"] = [d for d in deps if d not in without]
     if kc_heap:
         c["services"]["idp"].setdefault("environment", {})["JAVA_OPTS_KC_HEAP"] = kc_heap
     if ai:
@@ -251,11 +262,13 @@ def service_name_lookups(lines: list[dict[str, Any]], ips: dict[str, str],
 
 class Lab:
     def __init__(self, work: Path, project: str, api_image: str, kc_heap: str | None = None,
-                 db_image: str = "fieldvoice/db:dev", ai_gguf: Path | None = None, ai_stt: Path | None = None):
+                 db_image: str = "fieldvoice/db:dev", ai_gguf: Path | None = None, ai_stt: Path | None = None,
+                 without: frozenset[str] = frozenset()):
         self.work, self.project, self.api_image, self.kc_heap = work, project, api_image, kc_heap
         self.db_image = db_image
         self.ai_gguf, self.ai_stt = ai_gguf, ai_stt
         self.ai = ai_gguf is not None
+        self.without = without
         self.file = work / "lab.json"
 
     def compose(self, *args: str, timeout: float = 600, check: bool = True) -> str:
@@ -284,7 +297,8 @@ class Lab:
                                   "--env-file", str(self.work / "birdseye.env"), *profile, "config", "--format",
                                   "json"))
         logs = "/var/lib/docker/containers" if platform.system() == "Linux" else str(self.work / "docker-logs")
-        self.file.write_text(json.dumps(lab_config(resolved, self.work, backup_dir, logs, self.kc_heap, self.ai),
+        self.file.write_text(json.dumps(lab_config(resolved, self.work, backup_dir, logs, self.kc_heap, self.ai,
+                                                   self.without),
                                         indent=1))
 
     def link_models(self) -> dict[str, str]:
@@ -411,7 +425,11 @@ class Lab:
                          ("direct_ip_blocked", blocked)]
         if self.ai:
             checks_to_run += [("ai_servers", ai_servers), ("ai_direct_ip_blocked", ai_blocked)]
+        needs = {"prometheus_targets": "prometheus", "grafana": "grafana"}
         for name, fn in checks_to_run:
+            if needs.get(name) in self.without:
+                checks[name] = {"ok": True, "skipped": f"{needs[name]} left out (--without)"}
+                continue
             check(name, fn)
         return checks
 
@@ -461,21 +479,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--ai-gguf", type=Path, help="run the ai profile on the CPU, serving this small GGUF from "
                                                     "both llama-servers (e.g. Qwen3-Embedding-0.6B-Q8_0.gguf)")
     ap.add_argument("--ai-stt", type=Path, help="the Parakeet model directory for the stt-worker (with --ai-gguf)")
+    ap.add_argument("--without", default="", help="comma-separated services to leave out on a small lab host, "
+                                                  "e.g. grafana,loki,alloy,prometheus,alertmanager; recorded")
     a = ap.parse_args(argv)
+    without = frozenset(x for x in a.without.split(",") if x)
     if bool(a.ai_gguf) != bool(a.ai_stt):
         ap.error("--ai-gguf and --ai-stt go together")
 
     lab_id = uuid.uuid4().hex[:6]
     work = a.work / lab_id
     work.mkdir(parents=True)
-    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None, a.db_image, a.ai_gguf, a.ai_stt)
+    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None, a.db_image, a.ai_gguf, a.ai_stt, without)
     canary = f"canary-{lab_id}.egress-lab.invalid"
     started = datetime.now(UTC)
     result: dict[str, Any] = {"lab": lab_id, "started_at": started.isoformat(timespec="seconds"),
                               "commit": git_commit(), "host": f"{platform.system()} {platform.machine()}",
                               "api_image": run("docker", "image", "inspect", "--format", "{{.Id}}",
                                                a.api_image).strip(),
-                              "soak_s": a.soak, "site": SITE, "keycloak_heap": a.kc_heap or "default"}
+                              "soak_s": a.soak, "site": SITE, "keycloak_heap": a.kc_heap or "default",
+                              "without": sorted(without)}
     if lab.ai:
         result["ai"] = {"llama_image": None, "gguf": a.ai_gguf.name, "stt_model": a.ai_stt.name}
     try:
@@ -519,6 +541,8 @@ def main(argv: list[str] | None = None) -> int:
                         f"timers longer than the {a.soak} s soak did not fire",
                         "connections to literal IP addresses are blocked by the internal network, not logged",
                         "synthetic environment: generated secrets, self-signed certificate, no licence, no users"]
+    if without:
+        result["limits"].append(f"left out to fit the lab host: {', '.join(sorted(without))}")
     a.out.mkdir(parents=True, exist_ok=True)
     path = a.out / f"{started:%Y-%m-%d}-{lab_id}.json"
     path.write_text(json.dumps(result, indent=2) + "\n")
