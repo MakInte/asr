@@ -10,6 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 # --stage-stt: only copy the draft STT model to /data/local/tmp/fieldvoice-stt for capture-sdk's DraftSttOnDeviceTest
 # (T5.16), which loads it from there; remove it with `adb shell rm -rf /data/local/tmp/fieldvoice-stt`.
+# --stage-tts: likewise the bundled voice to /data/local/tmp/fieldvoice-tts for OfflineVoiceOnDeviceTest (T7.9).
 pkg="${1:-fieldvoice.app.fieldcrew}"
 adb="${ADB:-$(command -v adb || echo "$HOME/Library/Android/sdk/platform-tools/adb")}"
 kws=sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
@@ -44,6 +45,17 @@ if [ "$pkg" = "--stage-stt" ]; then
   done
   "$adb" shell chmod -R a+rX /data/local/tmp/fieldvoice-stt
   echo "draft STT model staged in /data/local/tmp/fieldvoice-stt"
+  exit 0
+fi
+if [ "$pkg" = "--stage-tts" ]; then
+  "$adb" shell rm -rf /data/local/tmp/fieldvoice-tts
+  "$adb" shell mkdir -p "/data/local/tmp/fieldvoice-tts/tts/$tts"
+  for f in model.int8.onnx voices.bin tokens.txt lexicon-en-us.txt lexicon-extra.txt; do
+    [ -f "models/tts/$tts/$f" ] || { echo "missing models/tts/$tts/$f: run tools/fetch-models.sh first" >&2; exit 1; }
+    "$adb" push -q "models/tts/$tts/$f" "/data/local/tmp/fieldvoice-tts/tts/$tts/$f" >/dev/null
+  done
+  "$adb" shell chmod -R a+rX /data/local/tmp/fieldvoice-tts
+  echo "bundled voice staged in /data/local/tmp/fieldvoice-tts"
   exit 0
 fi
 for f in "${files[@]}"; do
