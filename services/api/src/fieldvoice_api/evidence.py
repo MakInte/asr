@@ -13,6 +13,8 @@ and the faults on it (work_order_flag), the reports filed from them and the sess
   sessions/<sid>/transcript.json    machine transcripts and people's corrections
   photos/<pid>.json, .jpg      before/after photos (decrypted) with the device-signed photo manifest
   sign_offs/<id>.json          sign-offs, corrections included
+  messages/<id>.json           dispatch messages that refer to the work order, its faults or its reports
+                               (Rscribe T7.16), with each recipient's receipt
   audit/events.jsonl           every audit event about these objects, with its hashes
   audit/proofs.json            each event's RFC 9162 inclusion proof into its checkpoint
   audit/checkpoints.json       those checkpoints with their RFC 3161 time-stamp tokens
@@ -239,9 +241,18 @@ async def evidence_pack(wo_id: Annotated[str, Path(pattern=WO)], request: Reques
         for so in sign_offs:
             pack.add(f"sign_offs/{so['id']}.json", dumps({"sign_off": so}))
 
+        messages = await rows(conn, "SELECT * FROM app.dispatch_message WHERE ref_work_order_id = %s "
+                                    "OR ref_flag_id = ANY(%s) OR ref_report_id = ANY(%s) ORDER BY id",
+                              wo_id, flag_ids, report_ids)
+        for m in messages:
+            pack.add(f"messages/{m['id']}.json", dumps({
+                "message": {k: v for k, v in m.items() if k not in ("idempotency_key", "request_sha256")},
+                "receipts": await rows(conn, "SELECT * FROM app.message_receipt WHERE message_id = %s "
+                                             "ORDER BY user_id", m["id"])}))
+
         # The audit events about all of it, up to the checkpoint just made, with their inclusion proofs.
         subjects = [wo_id, *flag_ids, *report_ids, *sids, *[ph["id"] for ph in photos],
-                    *[so["id"] for so in sign_offs], *audio_subjects]
+                    *[so["id"] for so in sign_offs], *[m["id"] for m in messages], *audio_subjects]
         cps = await (await conn.execute(
             f"SELECT {anchoring.CHECKPOINT_COLUMNS} FROM app.audit_checkpoint WHERE org_id = %s ORDER BY seq",
             (p.org_id,))).fetchall()
