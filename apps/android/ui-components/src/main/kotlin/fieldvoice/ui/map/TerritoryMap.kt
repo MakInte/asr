@@ -1,9 +1,6 @@
 package fieldvoice.ui.map
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
@@ -13,13 +10,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -29,7 +26,6 @@ import fieldvoice.core.map.Bounds
 import fieldvoice.core.map.MapFeatures
 import fieldvoice.core.map.MapMarker
 import fieldvoice.core.map.OfflineStyle
-import fieldvoice.ui.theme.FieldVoice
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
@@ -44,13 +40,18 @@ data class TerritoryMarkers(
     val faults: List<MapMarker> = emptyList(),
     val alerts: List<MapMarker> = emptyList(),
     val me: MapMarker? = null,
+    /** A pin dropped with a long-press (T8.4), not filed yet. */
+    val pin: MapMarker? = null,
 )
 
 /**
  * The offline territory map (T8.3): MapLibre Native reading [styleJson] (an [OfflineStyle.territory] style, all
  * local files), with gestures, kept inside [bounds]. Open faults are red triangles, fixed ones green circles,
- * crew alerts amber squares: shape tells them apart without colour (the same marks as the fault plot).
+ * crew alerts amber squares, the scouter a ring ([MarkerShape]): shape tells them apart without colour.
  * [description] is what a screen reader says for the map.
+ *
+ * [onLongPress] (T8.4): press and hold a spot to drop a pin there. A screen reader can't long-press a map, so the
+ * same thing is offered as an accessibility action ([pinActionLabel]) that drops it at the map's centre.
  *
  * Under Robolectric ([LocalDrawBasemapTiles] false) MapLibre can't run: a plain box stands in.
  */
@@ -61,17 +62,26 @@ fun TerritoryMap(
     markers: TerritoryMarkers,
     description: String,
     modifier: Modifier = Modifier,
+    onLongPress: ((lat: Double, lon: Double) -> Unit)? = null,
+    pinActionLabel: String? = null,
 ) {
+    val longPress by rememberUpdatedState(onLongPress)
+    // The centre a screen reader's action pins: the camera's target, or the territory's middle before there is one.
+    var centre by remember { mutableStateOf(bounds?.let { LatLng(it.centerLat, it.centerLon) }) }
+    val a11y = Modifier.semantics {
+        contentDescription = description
+        val drop = longPress
+        val at = centre
+        if (drop != null && pinActionLabel != null && at != null) {
+            customActions = listOf(CustomAccessibilityAction(pinActionLabel) { drop(at.latitude, at.longitude); true })
+        }
+    }
     if (!LocalDrawBasemapTiles.current) {
-        Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh).semantics { contentDescription = description })
+        Box(modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh).then(a11y))
         return
     }
     val context = LocalContext.current
-    val density = LocalDensity.current.density
-    val icons = MarkerIcons(
-        open = MaterialTheme.colorScheme.error, fixed = FieldVoice.colors.success,
-        alert = FieldVoice.colors.warning, edge = MaterialTheme.colorScheme.surface, density = density,
-    )
+    val icons = rememberMarkerIcons()
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val view = remember {
@@ -83,6 +93,13 @@ fun TerritoryMap(
                 m.uiSettings.isLogoEnabled = false
                 m.uiSettings.isRotateGesturesEnabled = false
                 m.uiSettings.isTiltGesturesEnabled = false
+                m.addOnMapLongClickListener { at ->
+                    val drop = longPress ?: return@addOnMapLongClickListener false
+                    mv.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    drop(at.latitude, at.longitude)
+                    true
+                }
+                m.addOnCameraIdleListener { centre = m.cameraPosition.target ?: centre }
                 map = m
             }
         }
@@ -125,41 +142,9 @@ fun TerritoryMap(
     }
     LaunchedEffect(style, markers) {
         val s = style ?: return@LaunchedEffect
-        s.getSourceAs<GeoJsonSource>(OfflineStyle.SOURCE_FAULTS)?.setGeoJson(MapFeatures.points(markers.faults))
+        s.getSourceAs<GeoJsonSource>(OfflineStyle.SOURCE_FAULTS)?.setGeoJson(MapFeatures.points(markers.faults + listOfNotNull(markers.pin)))
         s.getSourceAs<GeoJsonSource>(OfflineStyle.SOURCE_ALERTS)?.setGeoJson(MapFeatures.points(markers.alerts))
         s.getSourceAs<GeoJsonSource>(OfflineStyle.SOURCE_ME)?.setGeoJson(MapFeatures.points(listOfNotNull(markers.me)))
     }
-    AndroidView(factory = { view }, modifier = modifier.semantics { contentDescription = description })
-}
-
-/** The marker images, drawn here so the style needs no sprite file. */
-private data class MarkerIcons(val open: Color, val fixed: Color, val alert: Color, val edge: Color, val density: Float) {
-    fun addTo(style: Style) {
-        style.addImage(OfflineStyle.ICON_FAULT_OPEN, draw(Shape.TRIANGLE, open))
-        style.addImage(OfflineStyle.ICON_FAULT_FIXED, draw(Shape.CIRCLE, fixed))
-        style.addImage(OfflineStyle.ICON_ALERT, draw(Shape.SQUARE, alert))
-    }
-
-    private enum class Shape { TRIANGLE, CIRCLE, SQUARE }
-
-    private fun draw(shape: Shape, color: Color): Bitmap {
-        val px = (26 * density).toInt()
-        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val stroke = 2.5f * density
-        val inset = stroke
-        val path = Path()
-        when (shape) {
-            Shape.TRIANGLE -> path.apply {
-                moveTo(px / 2f, inset); lineTo(px - inset, px - inset); lineTo(inset, px - inset); close()
-            }
-            Shape.CIRCLE -> path.addCircle(px / 2f, px / 2f, px / 2f - inset, Path.Direction.CW)
-            Shape.SQUARE -> path.addRect(inset + 2 * density, inset + 2 * density, px - inset - 2 * density, px - inset - 2 * density, Path.Direction.CW)
-        }
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color.toArgb(); style = Paint.Style.FILL })
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = edge.toArgb(); style = Paint.Style.STROKE; strokeWidth = stroke; strokeJoin = Paint.Join.ROUND
-        })
-        return bmp
-    }
+    AndroidView(factory = { view }, modifier = modifier.then(a11y))
 }

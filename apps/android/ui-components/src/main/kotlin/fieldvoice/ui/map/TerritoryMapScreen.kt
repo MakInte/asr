@@ -1,6 +1,7 @@
 package fieldvoice.ui.map
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,12 +27,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -46,7 +47,6 @@ import fieldvoice.ui.components.FieldBanner
 import fieldvoice.ui.components.FieldSpacing
 import fieldvoice.ui.components.R
 import fieldvoice.ui.components.ScreenHeader
-import fieldvoice.ui.theme.FieldVoice
 import java.text.DateFormat
 import java.util.Date
 
@@ -84,15 +84,26 @@ object TerritoryMapTags {
     const val STATUS = "territory_map_status"
     const val ZONES = "territory_map_zones"
     const val REFRESH = "territory_map_refresh"
+    const val PIN_HINT = "territory_map_pin_hint"
 }
 
 /**
  * The offline territory map screen (Rscribe T8.3 = T6.39, T6.24 on the phone): the basemap, assets, faults, crew
  * alerts and the crew's patrol zones, all from the phone, so it works with no signal. Above the map, a line
  * on how current it is (or why it isn't there yet); below, the legend and the crew's zones.
+ *
+ * T8.4: with [onLongPress], pressing and holding the map drops a pin there (the app puts it in `ui.markers.pin`),
+ * and [pinPanel] (what to report at the pin) shows under the map until the app clears it.
  */
 @Composable
-fun TerritoryMapScreen(ui: TerritoryMapUi, onBack: () -> Unit, onRefresh: () -> Unit, modifier: Modifier = Modifier) {
+fun TerritoryMapScreen(
+    ui: TerritoryMapUi,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    onLongPress: ((lat: Double, lon: Double) -> Unit)? = null,
+    pinPanel: (@Composable () -> Unit)? = null,
+) {
     Column(modifier.fillMaxSize().padding(FieldSpacing.page), verticalArrangement = Arrangement.spacedBy(FieldSpacing.md)) {
         ScreenHeader(
             stringResource(R.string.map_title),
@@ -117,8 +128,20 @@ fun TerritoryMapScreen(ui: TerritoryMapUi, onBack: () -> Unit, onRefresh: () -> 
                 style, ui.bounds, ui.markers,
                 description = stringResource(R.string.map_description, open, ui.markers.faults.size - open, ui.markers.alerts.size),
                 modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(12.dp)).testTag(TerritoryMapTags.MAP),
+                onLongPress = onLongPress,
+                pinActionLabel = stringResource(R.string.map_pin_action),
             )
-            Legend()
+            if (pinPanel != null) {
+                pinPanel()
+            } else if (onLongPress != null) {
+                Text(
+                    stringResource(R.string.map_pin_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag(TerritoryMapTags.PIN_HINT),
+                )
+            }
+            Legend(pin = ui.markers.pin != null, me = ui.markers.me != null)
             if (ui.zoneNames.isNotEmpty()) {
                 Text(
                     stringResource(R.string.map_zones, ui.zoneNames.joinToString(", ")),
@@ -166,33 +189,36 @@ private fun Status(ui: TerritoryMapUi, modifier: Modifier) {
     }
 }
 
+/** The map's own marker images, so the key matches the map exactly; the pin only while one is dropped. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Legend() {
-    val open = MaterialTheme.colorScheme.error
-    val fixed = FieldVoice.colors.success
-    val alert = FieldVoice.colors.warning
+private fun Legend(pin: Boolean, me: Boolean) {
+    val icons = rememberMarkerIcons()
     // The zone's colour on the map, from the style's palette.
     val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val zone = Color(android.graphics.Color.parseColor(if (dark) OfflineStyle.DARK.zone else OfflineStyle.LIGHT.zone))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(FieldSpacing.lg), verticalArrangement = Arrangement.spacedBy(FieldSpacing.xs)) {
-        Key(stringResource(R.string.map_key_open)) {
-            val p = Path().apply { moveTo(size.width / 2, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
-            drawPath(p, open)
-        }
-        Key(stringResource(R.string.map_key_fixed)) { drawCircle(fixed) }
-        Key(stringResource(R.string.map_key_alert)) { drawRect(alert, Offset(2f, 2f), size.copy(size.width - 4f, size.height - 4f)) }
-        Key(stringResource(R.string.map_key_zone)) {
-            drawRect(zone, style = Stroke(4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 5f))))
-            drawRect(zone.copy(alpha = 0.12f))
+        Key(stringResource(R.string.map_key_open), icons, MarkerShape.TRIANGLE)
+        Key(stringResource(R.string.map_key_fixed), icons, MarkerShape.CIRCLE)
+        Key(stringResource(R.string.map_key_alert), icons, MarkerShape.SQUARE)
+        if (me) Key(stringResource(R.string.map_key_me), icons, MarkerShape.ME)
+        if (pin) Key(stringResource(R.string.map_key_pin), icons, MarkerShape.PIN)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Canvas(Modifier.size(20.dp)) {
+                drawRect(zone, style = Stroke(4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 5f))))
+                drawRect(zone.copy(alpha = 0.12f))
+            }
+            Spacer(Modifier.width(FieldSpacing.xs))
+            Text(stringResource(R.string.map_key_zone), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
 
 @Composable
-private fun Key(label: String, mark: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
+private fun Key(label: String, icons: MarkerIcons, shape: MarkerShape) {
+    val image = remember(icons, shape) { icons.bitmap(shape).asImageBitmap() }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Canvas(Modifier.size(16.dp), onDraw = mark)
+        Image(image, contentDescription = null, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(FieldSpacing.xs))
         Text(label, style = MaterialTheme.typography.labelMedium)
     }

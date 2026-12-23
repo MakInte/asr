@@ -179,6 +179,11 @@
 
     <!-- The offline territory map (Rscribe T8.3) -->
     <string name="map_title">Map</string>
+    <!-- T8.4: dropping a fault pin with a long-press; the action is what a screen reader offers instead. -->
+    <string name="map_pin_hint">Press and hold the map to report a fault at that spot.</string>
+    <string name="map_pin_action">Report a fault at the map center</string>
+    <string name="map_key_pin">Your pin</string>
+    <string name="map_key_me">You</string>
     <string name="map_back">Back</string>
     <string name="map_refresh">Refresh</string>
     <string name="map_ready">Offline map</string>

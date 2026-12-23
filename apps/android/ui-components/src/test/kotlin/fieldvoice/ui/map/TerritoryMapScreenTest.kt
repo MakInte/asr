@@ -2,6 +2,9 @@ package fieldvoice.ui.map
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,10 +58,15 @@ internal object TerritoryFixtures {
 class TerritoryMapScreenTest {
     @get:Rule val compose = createComposeRule()
 
-    private fun show(ui: TerritoryMapUi, onRefresh: () -> Unit = {}) = compose.setContent {
+    private fun show(
+        ui: TerritoryMapUi,
+        onRefresh: () -> Unit = {},
+        onLongPress: ((Double, Double) -> Unit)? = null,
+        pinPanel: (@Composable () -> Unit)? = null,
+    ) = compose.setContent {
         FieldVoiceTheme(FieldVoiceContrast.LIGHT) {
             CompositionLocalProvider(LocalDrawBasemapTiles provides false) {
-                TerritoryMapScreen(ui, onBack = {}, onRefresh = onRefresh)
+                TerritoryMapScreen(ui, onBack = {}, onRefresh = onRefresh, onLongPress = onLongPress, pinPanel = pinPanel)
             }
         }
     }
@@ -75,7 +83,7 @@ class TerritoryMapScreenTest {
 
     @Test fun `a map that waits for Wi-Fi says so and draws none`() {
         var refreshed = 0
-        show(TerritoryFixtures.WAITING) { refreshed++ }
+        show(TerritoryFixtures.WAITING, onRefresh = { refreshed++ })
         compose.onNodeWithText("Waiting for Wi-Fi").assertIsDisplayed()
         compose.onNodeWithTag(TerritoryMapTags.MAP).assertDoesNotExist()
         compose.onNodeWithTag(TerritoryMapTags.REFRESH).performClick()
@@ -95,6 +103,37 @@ class TerritoryMapScreenTest {
     @Test fun `no basemap on the server says whom to ask`() {
         show(TerritoryFixtures.WAITING.copy(availability = MapAvailability.NO_BASEMAP))
         compose.onNodeWithText("Ask your administrator to install the territory map.").assertIsDisplayed()
+    }
+
+    @Test fun `with a pin action the screen says how to drop a pin`() {
+        show(TerritoryFixtures.READY, onLongPress = { _, _ -> })
+        compose.onNodeWithText("Press and hold the map to report a fault at that spot.").assertIsDisplayed()
+    }
+
+    @Test fun `without one there is no hint`() {
+        show(TerritoryFixtures.READY)
+        compose.onNodeWithTag(TerritoryMapTags.PIN_HINT).assertDoesNotExist()
+    }
+
+    @Test fun `a screen reader drops the pin at the map center`() {
+        var dropped: Pair<Double, Double>? = null
+        show(TerritoryFixtures.READY, onLongPress = { lat, lon -> dropped = lat to lon })
+        val node = compose.onNodeWithTag(TerritoryMapTags.MAP).fetchSemanticsNode()
+        val action = node.config[SemanticsActions.CustomActions].single { it.label == "Report a fault at the map center" }
+        compose.runOnIdle { action.action() }
+        val box = TerritoryFixtures.BOX
+        assertEquals(box.centerLat to box.centerLon, dropped)
+    }
+
+    @Test fun `a dropped pin shows its panel in place of the hint, and in the legend`() {
+        show(
+            TerritoryFixtures.READY.copy(markers = TerritoryFixtures.READY.markers.copy(pin = MapMarker("pin", 40.0, -105.0, OfflineStyle.ICON_PIN))),
+            onLongPress = { _, _ -> },
+            pinPanel = { Text("What is it?") },
+        )
+        compose.onNodeWithText("What is it?").assertIsDisplayed()
+        compose.onNodeWithTag(TerritoryMapTags.PIN_HINT).assertDoesNotExist()
+        compose.onNodeWithText("Your pin").assertIsDisplayed()
     }
 }
 
