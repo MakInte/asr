@@ -803,6 +803,17 @@ Mark each with the ticket that must land first. The user builds the frontend fro
 | T8.20 (= T6.27 rest) | covered by T7.34 | — | — |
 
 **Done notes**
+- **T8.1 — Done (2026-12-23).** Commits 4e8fcb6, 2aed477, d87f243, 1022fcd, 1ac8db9, and 34e13d9 (a fix along the way).
+  - **Client:** `ReadClient.listAssets` takes a bounding box, with `AssetFeature` and `AssetPage` models. Geometry stays raw GeoJSON, because a span is a LineString.
+  - **Id matching:** `core-model` `AssetIds` ports the verifier's `normalize_id` and `id_candidates`: spoken digit runs, "oh" as 0, up to three spelled letters as a prefix, and written ids. It adds a prefix match for typing. The server's spoken whole numbers ("twelve hundred") are not ported, because the picker only narrows a list.
+  - **Lookup:** `sync` `AssetRepository` asks for a box 800 m each way around the report's pin. That is the verifier's `asset_far` distance, so anything listed won't be flagged as far. It lists nearest first, using the nearest vertex for spans and lots, with the report's `asset_type` ahead. It leaves out retired assets. It keeps the last answer in memory: the same spot within 10 minutes doesn't ask again, and an offline phone shows the last list marked "No connection".
+  - **Screen:** the `asset_id` chip opens `AssetPickerDialog` through `LocalAssetFinder`. Tapping a row saves that id. Typing or dictating with the keyboard microphone narrows the list. Save keeps an id the register doesn't have, and the verifier flags it as `unknown_asset`. With no finder, the chip opens the old text editor.
+  - **Tests:** `AssetIdsTest`, `AssetRepositoryTest`, the `ApiClientTest` listAssets case and `OpenApiCoverageTest`. `ReviewScreenTest` has three picker cases. `AssetPickerScreenshotTest` has two goldens.
+  - **Deviations:**
+    - The voice command "pole 4417" while recording stays with T8.5.
+    - Assets are not stored on the phone. The offline territory map (T8.3) will do that.
+    - The asked-for box is around the report's pin (`GeometryView.anchor`), not the phone's current position, because the verifier measures from the report.
+  - **Fix found on the way:** 1a6b1d7 changed how a cloud is drawn but left the six cloud review goldens on the old drawing. They were re-recorded in 34e13d9.
 - **T8.9 — Done (2026-12-23).** Commits 47514fd (api), adafc3d (openapi), 66bddd0 (phone).
   - **API:** `push.py` and the `FV_PUSH_SENDER` setting are gone, along with `app.state.push`. A result now announces itself only through the device event stream: `announce_result` sends one high-priority `session_result` event when a session moves from receiving to queued in stub mode. A revision by another user still sends a `report` event to the author. `tests/test_push.py` became `tests/test_result_notice.py`, which checks the `app.event` rows. The full API suite passed after the change.
   - **Kept on purpose:** `putPushToken` and the `device.push_token` column. Older phones still call the endpoint, so the server accepts it and stores the token but sends nothing. The operation is marked `deprecated: true`, as are `DeviceRegistration.fcm_token` and `PushMessage`.
