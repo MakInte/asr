@@ -166,6 +166,7 @@ def test_models_are_a_separate_signed_artefact(keys, tmp_path):
     got = mf.verify_tar(tar_path, sig.load_trusted(keys / "release.pub"), tmp_path / "x")
     assert got.manifest["kind"] == "models" and m["models"] == ["llm/qwen-synthetic", "stt/parakeet-synthetic"]
     assert (got.root / "models/stt/parakeet-synthetic/encoder.onnx").stat().st_size == 1024
+    assert "CC-BY-4.0" in (got.root / "models/NOTICE.md").read_text()   # signed with the weights (T7.4)
     with pytest.raises(mf.BundleError, match="not a release"):
         mf.check_upgrade("1.0.0", got.manifest)
 

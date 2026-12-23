@@ -210,13 +210,16 @@ def build(version: str, min_from: str, key: Path, out: Path, *, repo: Path = REP
     return tar_path, m
 
 
-def build_models(version: str, key: Path, src: Path, out: Path) -> tuple[Path, dict[str, Any]]:
-    """A models artefact: every directory under `src` (stt/…, llm/…) as models/…, signed like a release."""
+def build_models(version: str, key: Path, src: Path, out: Path, *, repo: Path = REPO) -> tuple[Path, dict[str, Any]]:
+    """A models artefact: every directory under `src` (stt/…, llm/…) as models/…, signed like a release,
+    with the models' licence and attribution notice (deploy/appliance/MODEL-NOTICES.md) as models/NOTICE.md:
+    CC-BY-4.0 weights (Parakeet) must carry their attribution wherever they are copied (T7.4)."""
     mf.parse_version(version)
     stage = out / f"birdseye-models-{version}"
     if stage.exists():
         raise SystemExit(f"{stage} exists already")
     shutil.copytree(src, stage / "models", copy_function=_link_or_copy)
+    _copy(repo / "deploy" / "appliance" / "MODEL-NOTICES.md", stage / "models" / "NOTICE.md")
     created = now()
     files = mf.file_table(stage / "models")
     models = {}

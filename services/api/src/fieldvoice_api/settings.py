@@ -158,7 +158,7 @@ class Settings(BaseSettings):
     # llama-server (http://ai:8080/v1 in Compose; http://host.docker.internal:PORT/v1 for the native one on a
     # Mac, T7.3). Unset: the rule extractor alone.
     llm_url: str | None = None
-    llm_model: str = "qwen3-8b-q4_k_m"
+    llm_model: str = "qwen3-vl-30b-a3b-q4_k_m"
     llm_timeout_s: float = 60.0
 
     # Pushes to phones (T4.2): always the content-free `{"t": "sync"}`. `log` only logs that one would be sent

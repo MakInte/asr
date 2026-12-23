@@ -39,8 +39,8 @@ from .host import Layout, OpError, read_env
 
 LABEL = "com.birdseye.llama-server"
 DEFAULT_PORT = 18091
-DEFAULT_GGUF = "llm/Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gguf"   # under /srv/birdseye/models
-DEFAULT_ALIAS = "qwen3-8b-q4_k_m"
+DEFAULT_GGUF = "llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf"   # under /srv/birdseye/models
+DEFAULT_ALIAS = "qwen3-vl-30b-a3b-q4_k_m"
 HOMEBREW = (Path("/opt/homebrew/bin/llama-server"), Path("/usr/local/bin/llama-server"))
 
 

@@ -22,9 +22,9 @@ def mac(tmp_path):
     layout.env_file.write_text("# site\nFV_SITE_ADDRESS=birdseye.utility.example\nFV_DB_APP_PASSWORD=s3cret\n"
                                "COMPOSE_PROFILES=\n")
     # The models artefact, as `birdseye-release models` makes it, unpacked into /srv/birdseye.
-    src = tmp_path / "src" / "llm" / "Qwen3-8B-Q4_K_M"
+    src = tmp_path / "src" / "llm" / "Qwen3-VL-30B-A3B-Instruct-Q4_K_M"
     src.mkdir(parents=True)
-    (src / "Qwen3-8B-Q4_K_M.gguf").write_bytes(b"GGUF synthetic weights")
+    (src / "Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf").write_bytes(b"GGUF synthetic weights")
     tar_path, _ = build.build_models("2026.12.0", keys / "release.key", tmp_path / "src", tmp_path / "dist")
     unpacked = mf.verify_tar(tar_path, sig.load_trusted(layout.trusted), tmp_path / "unpacked").root
     layout.srv.parent.mkdir(parents=True)
@@ -59,7 +59,7 @@ def test_install_runs_llama_server_under_launchd_on_loopback_only_and_points_the
                             ["launchctl", "bootstrap", "system", str(p)]]
     env = mac["layout"].env()
     assert env["COMPOSE_PROFILES"] == "ai-mac" and env["FV_PIPELINE"] == "true"
-    assert env["FV_LLM_URL"] == "http://host.docker.internal:18091/v1" and env["FV_LLM_MODEL"] == "qwen3-8b-q4_k_m"
+    assert env["FV_LLM_URL"] == "http://host.docker.internal:18091/v1" and env["FV_LLM_MODEL"] == "qwen3-vl-30b-a3b-q4_k_m"
     # Every other line, secrets and comments included, is as it was.
     text = mac["layout"].env_file.read_text()
     assert "# site\n" in text and "FV_DB_APP_PASSWORD=s3cret\n" in text and text.count("COMPOSE_PROFILES") == 1

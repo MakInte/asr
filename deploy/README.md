@@ -104,11 +104,18 @@ The api reads `FV_*` settings (`services/api/src/fieldvoice_api/settings.py`); C
 
 ## Speech pipeline (profile `ai`)
 
-Off by default: finished sessions wait in `queued` (or get stub results in development). With the models
+On by default in the appliance (T7.5): finished sessions are queued for speech to text and wait there until a
+worker with the models runs (stub results are for development only). With the models
 copied from the install media into `FV_MODELS_DIR` (default `/srv/birdseye/models`):
 
     models/stt/sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8/   encoder, decoder, joiner .onnx + tokens.txt
-    models/llm/Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gguf          Qwen/Qwen3-8B-GGUF (Apache-2.0, ungated)
+    models/llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf
+                                                              Qwen/Qwen3-VL-30B-A3B-Instruct-GGUF (Apache-2.0, ungated)
+
+The extraction model was chosen by the T7.4 bake-off (`evals/models/README.md`): 18.6 GB of weights and
+about 21 GB resident with its context, so a GPU needs at least 32 GB (an L4's 24 GB is too small next to
+Parakeet). On a smaller card set `FV_LLM_GGUF=Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gguf` and
+`FV_LLM_MODEL=qwen3-8b-q4_k_m` (the earlier default; 8 points lower on all-fields-exact).
 
 set `FV_GPU_METRICS=true` and start with `--profile ai` (`FV_PIPELINE` is on by default in the appliance). `stt-worker` runs the `stt` and `extract` queues
 (sherpa-onnx in process); `ai` serves the GGUF file with llama.cpp's `llama-server` (CUDA image, pinned by

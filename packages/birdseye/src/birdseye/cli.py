@@ -68,7 +68,7 @@ def parser(prog: str = "birdseye") -> argparse.ArgumentParser:
     sub.add_parser("version")
     a = sub.add_parser("ai")
     a.add_argument("action", choices=["install"])
-    a.add_argument("--model", type=Path, help="the GGUF file (default: the models artefact's Qwen3-8B Q4_K_M)")
+    a.add_argument("--model", type=Path, help="the GGUF file (default: the models artefact's Qwen3-VL-30B-A3B Q4_K_M)")
     a.add_argument("--port", type=int, default=ai.DEFAULT_PORT)
     a.add_argument("--server", type=Path, help="llama-server (default: Homebrew's)")
     return p

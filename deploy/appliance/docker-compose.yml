@@ -223,7 +223,7 @@ services:
       FV_STT_PROVIDER: ${FV_STT_PROVIDER:-cuda}
       FV_STT_THREADS: ${FV_STT_THREADS:-8}
       FV_LLM_URL: ${FV_LLM_URL:-http://ai:8080/v1}
-      FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-8b-q4_k_m}
+      FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}
     volumes:
       - /etc/birdseye:/etc/birdseye:ro
       - /srv/birdseye/models:/models:ro
@@ -239,8 +239,8 @@ services:
     image: ghcr.io/ggml-org/llama.cpp:server-cuda-b10964
     pull_policy: never
     logging: *logging
-    command: ["-m", "/models/llm/${FV_LLM_GGUF:-Qwen3-8B-Q4_K_M/Qwen3-8B-Q4_K_M.gguf}",
-              "--alias", "${FV_LLM_MODEL:-qwen3-8b-q4_k_m}", "--jinja", "-c", "16384", "-np", "2", "-ngl", "99",
+    command: ["-m", "/models/llm/${FV_LLM_GGUF:-Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf}",
+              "--alias", "${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}", "--jinja", "-c", "16384", "-np", "2", "-ngl", "99",
               "--host", "0.0.0.0", "--port", "8080", "--no-webui", "--offline"]
     environment:
       DO_NOT_TRACK: "1"
