@@ -568,10 +568,23 @@ the fault panel with "More…" and "Message".
   auto_accepted, withdrawn), urgent, since/until.
 - Newest first; cursor paging.
 - An urgent badge, and a "needs review" quick filter (pending_review + urgent).
+- A report whose scouter hasn't checked the words yet has no report row: the session waits at
+  `stage: verify` (T7.5). The live feed (§7.22) and the roster (`verifying`, §7.23) show those waits.
+- **Photo search** (`searchPhotos`, T7.28): a search box over the machine-made photo captions and
+  tags ("tree on line", "transformer -pole"). Results are photos the caller may see, each with its
+  caption; open the photo's report or fault from it. Only works while the org has `photo_captions` on;
+  say "Searches captions written by the model" beside it.
 
 **Detail** (`getReport`). Layout as in research doc 04 §7.7, minus what §8 removes:
 
-- **Header:** report type, severity, review state, author, time, session duration, EXERCISE marker.
+- **Header:** report type, severity, review state, author, time, session duration, EXERCISE marker. Under
+  the title, `report.fields.dispatcher_headline` (T7.27) when present: the model's one-line summary for
+  dispatch, labelled as machine-made.
+- **Transcript check** (T7.5): `report.transcript_verification` is `verified` (the scouter checked the
+  words before extraction, or after for an urgent report), `unverified` (the check timed out: the report
+  was made from the raw transcript) or `pending` (an urgent report not yet checked). Show `unverified`
+  prominently: "The scouter didn't check these words." A report the scouter checked with nothing flagged
+  may already be `auto_accepted` (T7.8).
 - **Verification:** `verification.ok` and `flags` (each with its reason), shown before anything else
   when not ok: "Checks failed: the number heard doesn't match a known asset id…".
 - **Audio** (`getSessionAudio` per chunk, audited):
@@ -592,15 +605,44 @@ the fault panel with "More…" and "Message".
   - `change_type`
   - severity changes (lowering needs a supervisor; raising is open to anyone)
 
+  The wider fields (T7.27) are part of the form, under `report.fields`:
+  - `road_access` (clear, blocked, flooded, unknown), `crew_type_needed`, `equipment_needed[]`;
+  - `notes_for_others` (what other scouters should know; it feeds the notify drafts, §7.24);
+  - `related_mentions[]` (asset ids, circuits or "the one I reported earlier"; they feed linking);
+  - `location_phrases[]` and `location_confidence` (what was said about the place; read-only);
+  - `photo_refs[]`: photo **numbers** the scouter mentioned ("the second photo" is 2), counting the
+    session's photos in `taken_at` order. Match them to `photos` by that order and highlight them.
+
   All ops apply or none; map a 422 `/ops/<i>` pointer to the field. A reason is required in the UI
   even though the API allows none.
 - **Confirmations** (`confirmReport` with `If-Match`, channel `screen`): confirm, cancel,
   "location OK" or "location wrong".
 - **Revisions history:** version, kind, actor, before → after diff, time, and whether it re-ran
   extraction.
+- **Location** (T7.29): `report.location` has `verdict` (`pin`, `cloud`, `unresolved`), the point,
+  `radius68_m`/`radius95_m`, the regions `region68`/`region95` (GeoJSON polygons, possibly with holes),
+  `explanation` (words to show as is) and `basis` (what it rests on; `basis.degraded` says when the
+  trail ran out or the direction was guessed). Draw the regions as on the map (§7.1). "Move pin"
+  (`move_pin`) replaces the cloud with the chosen point.
 - **Trail:** the device's trail around the session (time-coloured line), the report's point, and its
   accuracy. `trail_truncated` → say "trail shortened".
-- **Photos:** as in §7.2.
+- **Photos:** as in §7.2, plus (T7.7, T7.28):
+  - photos taken **during** the recording (`session_id` set), each at its own fix (`point`, `acc_m`);
+  - `kept`: true or false once the scouter checked the transcript (they chose which photos go with the
+    report), null before. Show left-out photos greyed, "left out by the scouter": they stay in the
+    record as evidence;
+  - `caption` (when the org has `photo_captions` on): the model's sentence plus `equipment` and `damage`
+    tags. **Always labelled machine-made**, never as the scouter's words; it never changes severity.
+- **Procedures** (`protocols` on the report, or `getReportProtocols`; T7.26): the sections of the org's
+  guides that apply, each with `guide_title`, `version`, `section` and a `quote` that is literally the
+  guide's text. Show the quote with "Open guide" (`getGuideContent` for that version; `offset` and
+  `length` place the quote in the guide's extracted text, not in the PDF's pages). `protocols` is null
+  until looked up (no models yet, or the job hasn't run): show nothing, not "none apply"; an empty
+  list means none apply.
+- **Who should hear about this** (`suggestNotifications`, T7.19; `recommend.read`): §7.24.
+- **Messages about it** (`listMessages?ref=<report id>`).
+- **Download for a GPS** (`getReportGpx`, T7.34, audited as `report.gpx`): the pin, the photos with fixes
+  and the trail as a GPX file.
 
 ### 7.4 Storm events and KPIs
 
