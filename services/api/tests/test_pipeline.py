@@ -138,6 +138,7 @@ def test_a_clean_checked_report_is_extracted_verified_and_accepted(pclient, pg, 
     engine = ScriptedEngine(said)
     run_pipeline(pg, store, org_p, sid, engine)
     assert "crossarm" in engine.calls[0] and "leaning pole" in engine.calls[0]   # the org's words were boosted
+    assert engine.calls[0][0] == "Rscribe"   # T7.10: the product's name (the wake phrase) first
     body = result(c, sid)
     BUNDLE.validate(body)
     assert body["session"]["state"] == "processed" and body["session"]["outcome"] == "report"

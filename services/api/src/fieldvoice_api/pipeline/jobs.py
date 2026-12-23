@@ -130,12 +130,17 @@ async def route_transcript(conn, session: dict, text: str, vocab: Vocabulary) ->
 # ---- stage 1: speech to text -------------------------------------------------------------------
 
 
+# Rscribe T7.10: the product's own name, which recordings start with ("okay Rscribe", the wake phrase). It is said
+# "are scribe", and without the boost the model writes "our scribe"; with it, mostly "rscribe" (macOS voices, Parakeet v2).
+PRODUCT_TERMS = ("Rscribe",)
+
+
 async def boost_phrases(conn, org_id, vocab: Vocabulary) -> list[str]:
-    """The org's words for speech recognition to favour: its lists (extract.Vocabulary.phrases) and the
-    words workers corrected most (plan 2.4, `app.boost_term`), most useful first."""
+    """The words for speech recognition to favour: the product's name, the org's lists (extract.Vocabulary.phrases)
+    and the words workers corrected most (plan 2.4, `app.boost_term`), most useful first."""
     rows = await (await conn.execute(
         "SELECT term FROM app.boost_term WHERE org_id = %s ORDER BY weight DESC, term LIMIT 200", (org_id,))).fetchall()
-    return [r["term"] for r in rows] + vocab.phrases()
+    return [*PRODUCT_TERMS, *(r["term"] for r in rows), *vocab.phrases()]
 
 
 async def chunk_audio(res, row: dict, chunks: list[dict]) -> list[bytes]:
