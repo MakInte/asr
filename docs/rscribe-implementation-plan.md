@@ -197,6 +197,19 @@ Today `fv:transcribe` queues `fv:extract` straight away (`pipeline/jobs.py:128`)
   - JVM tests for the outbox and state;
   - a Compose UI test;
   - the drive e2e suite extended with "record → transcript_ready → submit while parked".
+- **Done 2026-12-23** (commits 871f1ae…c04339b). Tests: core-model `TranscriptCheckTest`, `DriveDetectorTest` and `CheckDialogTest`; sync `CheckFetcherTest` and `SubmissionSenderTest` (against `FakeChecks`, a MockWebServer copy of the T7.5 endpoints); capture-sdk `ScreenCheckTest` and `AndroidReviewHostCheckTest`; ui-components `CheckTranscriptScreenTest` and its screenshots. Where the build differs from the text above:
+  - **Drive detector.** Nothing existed, so `core-model/drive/DriveDetector` was added. It uses the trail's GPS speed with hysteresis: moving at ≥ 4.5 m/s; parked after 30 s at ≤ 1.5 m/s, or after 2 min with no fix. `CaptureSdk.driving` exposes it.
+  - **Finding a check.** `transcript_ready` carries no ids, so the event only triggers a sync. Checks are found by the result poll: `stage="verify"` fetches the transcript. An urgent report fetches its after-report check (no due time) when the report arrives. A report that arrives first expires a waiting check.
+  - **Voice path.** A check is a review subject with id `check:<sid>` in the existing `ReviewCoordinator` and `ReviewDialog`. The prompt is "Here's what I heard: … Say yes confirm if that's right, or ask me later." The only answers are "yes confirm" (sent as heard, with every photo the server accepted) and "later". "Change that" defers the check to the screen, because words can't be edited by voice. A voice "cancel" also defers it; it doesn't discard the check.
+  - **Notification.** It has two texts. While driving: "check when parked". Otherwise: "check the words". The tap opens the check (`EXTRA_CHECK`).
+  - **The outbox row holds more than the plan lists.** The fetched transcript, due time, idempotency key, attempts, last error and voice state are in the row too, so the screen and the voice path work offline. States: AWAITING, PENDING, SENDING, ACKED, EXPIRED, FAILED.
+  - **Photos.** A check whose kept photos are still uploading waits 30 s and tries again. If the server answers `unknown_photo`, the check is sent again without photos, so the words aren't lost.
+  - **Server fix.** `submit` now compares the words with single spaces, so a transcript with double spaces no longer gives `verified_text_mismatch`.
+  - **Not done here.** The review's Confirm is still asked for after a check ("optional" above). Making it optional changes the review flow (08 §6.4) and the dashboard's review state, so it belongs with T7.8.
+  - **Home.** There is a "N transcripts to check" card that opens the soonest due. The Reports queue does not list checks.
+  - **Drive e2e** (`tools/e2e-drive.sh`, passed 2026-12-23, patrol coverage 24/27). The detector assertions pass: off in the yard, on during the 45 mph leg, off again at the stop sign.
+    - The voice-check step needs the real pipeline (`deploy --profile ai`). The default stack uses the stub pipeline, which never transcribes, so `/transcript` answers 409 `not_transcribed`. The step then records `transcript_check: skipped` in `drive-report.json` and the run goes on.
+    - Running it against the AI stack is still to do.
 
 ### T7.7 Photos during a recording — M
 - **Phone.**
