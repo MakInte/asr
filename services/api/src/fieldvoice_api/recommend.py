@@ -283,6 +283,13 @@ Use only the facts given: never add a distance, direction, place, number or inst
 Keep any safety advice. No greeting, no sign-off. Answer with JSON only."""
 
 
+#: The rewrite's answer: one note per recipient (kept to what llama.cpp enforces, test_schema_subset).
+NOTES_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["notes"], "properties": {
+    "notes": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False, "required": ["user_id", "text"],
+        "properties": {"user_id": {"type": "string"}, "text": {"type": "string", "maxLength": NOTE_MAX}}}}}}
+
+
 class Drafter:
     """One call to the local chat model (the extraction model's endpoint) for every recipient's note."""
 
@@ -292,14 +299,10 @@ class Drafter:
         self.name = f"llm:{model}"
 
     def _call(self, facts: dict[str, Any]) -> dict[str, str]:
-        schema = {"type": "object", "additionalProperties": False, "required": ["notes"], "properties": {
-            "notes": {"type": "array", "items": {
-                "type": "object", "additionalProperties": False, "required": ["user_id", "text"],
-                "properties": {"user_id": {"type": "string"}, "text": {"type": "string", "maxLength": NOTE_MAX}}}}}}
         body = {"model": self.model, "temperature": 0, "max_tokens": 900,
                 "messages": [{"role": "system", "content": PROMPT},
                              {"role": "user", "content": json.dumps(facts, ensure_ascii=False)}],
-                "response_format": {"type": "json_schema", "json_schema": {"name": "notes", "schema": schema}},
+                "response_format": {"type": "json_schema", "json_schema": {"name": "notes", "schema": NOTES_SCHEMA}},
                 "chat_template_kwargs": {"enable_thinking": False}}
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(), method="POST",
                                      headers={"Content-Type": "application/json"})

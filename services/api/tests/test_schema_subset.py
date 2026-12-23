@@ -11,6 +11,7 @@ from jsonschema import Draft202012Validator
 
 from fieldvoice_api.pipeline.extract import DEFAULT_HAZARDS, Circuit, HazardType, Material, Vocabulary, fields_schema
 from fieldvoice_api.pipeline.extract_eval import load_vocab
+from fieldvoice_api.recommend import NOTES_SCHEMA
 from fieldvoice_api.pipeline.schema_subset import problems, validate
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "fieldvoice_api"
@@ -29,6 +30,7 @@ VOCABS = {
 #: `test_no_model_call_escapes_this_file` until its schemas are listed here.
 MODEL_SCHEMAS = {
     "pipeline/extract.py": [fields_schema(v) for v in VOCABS.values()],
+    "recommend.py": [NOTES_SCHEMA],
 }
 
 
