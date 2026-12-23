@@ -4,86 +4,78 @@
   "cases": 78,
   "fields": {
     "hazard": {
-      "exact": 0.7308,
-      "normalised": 0.7308
+      "exact": 0.7692,
+      "normalised": 0.7692
     },
     "severity": {
-      "exact": 0.5256,
-      "normalised": 0.5256
+      "exact": 0.7949,
+      "normalised": 0.7949
     },
     "safety_hazard": {
-      "exact": 0.7436,
-      "normalised": 0.7436
-    },
-    "asset_type": {
-      "exact": 0.641,
-      "normalised": 0.641
-    },
-    "asset_id": {
-      "exact": 0.5769,
-      "normalised": 0.5769
-    },
-    "circuit": {
-      "exact": 0.9359,
-      "normalised": 0.9359
-    },
-    "energized": {
-      "exact": 0.6795,
-      "normalised": 0.6795
-    },
-    "customers_out": {
       "exact": 0.8333,
       "normalised": 0.8333
     },
+    "asset_type": {
+      "exact": 0.8077,
+      "normalised": 0.8077
+    },
+    "asset_id": {
+      "exact": 0.8077,
+      "normalised": 0.8077
+    },
+    "circuit": {
+      "exact": 1.0,
+      "normalised": 1.0
+    },
+    "energized": {
+      "exact": 0.9231,
+      "normalised": 0.9231
+    },
+    "customers_out": {
+      "exact": 0.9615,
+      "normalised": 0.9615
+    },
     "materials": {
-      "exact": 0.3462,
-      "normalised": 0.359
+      "exact": 0.8718,
+      "normalised": 0.8846
     }
   },
-  "all_fields_exact": 0.0128,
+  "all_fields_exact": 0.2949,
   "floor_violations": [],
   "under_severity": [
-    "b15",
-    "b16",
-    "b32",
     "b36",
     "d04",
-    "v15",
-    "v16",
-    "v30",
-    "v32",
-    "v33",
     "v36"
   ],
   "json_valid_rate": 1.0,
   "model_unavailable": 0,
   "latency_ms": {
-    "p50": 2589.0,
-    "p95": 5043.9
+    "p50": 2776.5,
+    "p95": 3869.6
   },
   "by_tag": {
-    "all_clear": 0.0,
-    "clean": 0.1,
+    "all_clear": 1.0,
+    "clean": 0.7,
     "count_after": 0.0,
     "count_not_out": 0.0,
     "duplicate": 0.0,
     "equipment_as_context": 0.0,
-    "filler": 0.0,
+    "filler": 0.0769,
     "floor_over_opinion": 0.0,
     "materials": 0.0,
     "near_miss": 0.0,
     "negation": 0.0,
-    "numbers_as_words": 0.0,
-    "paraphrase": 0.0,
-    "related": 0.0,
+    "numbers_as_words": 0.3333,
+    "paraphrase": 0.3333,
+    "related": 0.5,
     "relative_location": 0.0,
     "request_not_state": 0.0,
-    "self_correction": 0.0,
-    "spelled_id": 0.0,
-    "stt_errors": 0.0,
+    "self_correction": 0.25,
+    "spelled_id": 1.0,
+    "stt_errors": 0.25,
     "terse": 0.0,
     "two_hazards": 0.0,
-    "two_ids": 0.0,
+    "two_ids": 1.0,
     "units": 0.0
   },
   "protocol_refs": "not scored: the extractor gives none yet (T7.26)",
@@ -93,11 +85,11 @@
     {
       "id": "b01",
       "json_valid": true,
-      "latency_ms": 2953,
+      "latency_ms": 2455,
       "fields": {
         "hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "severity": [
           true,
@@ -128,12 +120,12 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
-        "hazard": "arcing",
+        "hazard": "wire_down",
         "severity": "critical",
         "safety_hazard": true,
         "asset_type": "pole",
@@ -141,14 +133,7 @@
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -156,7 +141,7 @@
     {
       "id": "b02",
       "json_valid": true,
-      "latency_ms": 4897,
+      "latency_ms": 2674,
       "fields": {
         "hazard": [
           true,
@@ -183,16 +168,16 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -200,42 +185,11 @@
         "severity": "high",
         "safety_hazard": false,
         "asset_type": "pole",
-        "asset_id": "ONEOHFOURSEVEN",
+        "asset_id": "P1047",
         "circuit": null,
-        "energized": "yes",
+        "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -243,19 +197,19 @@
     {
       "id": "b03",
       "json_valid": true,
-      "latency_ms": 2610,
+      "latency_ms": 2668,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
           true,
@@ -284,8 +238,8 @@
       },
       "got": {
         "hazard": "transformer_damage",
-        "severity": "high",
-        "safety_hazard": true,
+        "severity": "medium",
+        "safety_hazard": false,
         "asset_type": "transformer",
         "asset_id": "T2210",
         "circuit": "F12",
@@ -299,7 +253,7 @@
     {
       "id": "b04",
       "json_valid": true,
-      "latency_ms": 2514,
+      "latency_ms": 2775,
       "fields": {
         "hazard": [
           true,
@@ -310,8 +264,8 @@
           true
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
           true,
@@ -341,7 +295,7 @@
       "got": {
         "hazard": "leaning_pole",
         "severity": "medium",
-        "safety_hazard": true,
+        "safety_hazard": false,
         "asset_type": "pole",
         "asset_id": "P2301",
         "circuit": "F7",
@@ -355,15 +309,15 @@
     {
       "id": "b05",
       "json_valid": true,
-      "latency_ms": 2807,
+      "latency_ms": 2804,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
@@ -396,7 +350,7 @@
       },
       "got": {
         "hazard": "outage",
-        "severity": "high",
+        "severity": "medium",
         "safety_hazard": false,
         "asset_type": "pole",
         "asset_id": "P3310",
@@ -407,7 +361,6 @@
           {
             "code": "CUT100",
             "name": "Cutout, 100 A",
-            "quantity": 1,
             "unit": "each"
           }
         ]
@@ -418,7 +371,7 @@
     {
       "id": "b06",
       "json_valid": true,
-      "latency_ms": 2742,
+      "latency_ms": 2619,
       "fields": {
         "hazard": [
           true,
@@ -445,16 +398,16 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -464,16 +417,9 @@
         "asset_type": "pole",
         "asset_id": "P1120",
         "circuit": null,
-        "energized": "yes",
+        "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -481,7 +427,7 @@
     {
       "id": "b07",
       "json_valid": true,
-      "latency_ms": 2578,
+      "latency_ms": 2486,
       "fields": {
         "hazard": [
           true,
@@ -508,16 +454,16 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -527,16 +473,9 @@
         "asset_type": "pole",
         "asset_id": "P4402",
         "circuit": null,
-        "energized": "yes",
+        "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -544,7 +483,7 @@
     {
       "id": "b08",
       "json_valid": true,
-      "latency_ms": 2422,
+      "latency_ms": 2836,
       "fields": {
         "hazard": [
           true,
@@ -579,8 +518,8 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -592,14 +531,7 @@
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -607,7 +539,7 @@
     {
       "id": "b09",
       "json_valid": true,
-      "latency_ms": 2037,
+      "latency_ms": 2630,
       "fields": {
         "hazard": [
           true,
@@ -630,8 +562,8 @@
           true
         ],
         "circuit": [
-          false,
-          false
+          true,
+          true
         ],
         "energized": [
           true,
@@ -652,7 +584,7 @@
         "safety_hazard": true,
         "asset_type": "recloser",
         "asset_id": null,
-        "circuit": "NORTH",
+        "circuit": null,
         "energized": "no",
         "customers_out": null,
         "materials": null
@@ -663,7 +595,7 @@
     {
       "id": "b10",
       "json_valid": true,
-      "latency_ms": 4170,
+      "latency_ms": 2778,
       "fields": {
         "hazard": [
           true,
@@ -698,8 +630,8 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -711,38 +643,7 @@
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -750,19 +651,19 @@
     {
       "id": "b11",
       "json_valid": true,
-      "latency_ms": 2704,
+      "latency_ms": 3869,
       "fields": {
         "hazard": [
-          true,
-          true
+          false,
+          false
         ],
         "severity": [
           false,
           false
         ],
         "safety_hazard": [
-          true,
-          true
+          false,
+          false
         ],
         "asset_type": [
           true,
@@ -777,8 +678,8 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
@@ -790,13 +691,13 @@
         ]
       },
       "got": {
-        "hazard": null,
-        "severity": "medium",
-        "safety_hazard": false,
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
         "asset_type": "pole",
         "asset_id": "P2002",
         "circuit": null,
-        "energized": "no",
+        "energized": "unknown",
         "customers_out": null,
         "materials": [
           {
@@ -819,15 +720,15 @@
     {
       "id": "b12",
       "json_valid": true,
-      "latency_ms": 13716,
+      "latency_ms": 2664,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
@@ -850,8 +751,8 @@
           true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
           true,
@@ -860,13 +761,13 @@
       },
       "got": {
         "hazard": "outage",
-        "severity": "high",
+        "severity": "medium",
         "safety_hazard": false,
         "asset_type": "circuit",
         "asset_id": "300",
         "circuit": "F12",
         "energized": "unknown",
-        "customers_out": null,
+        "customers_out": 300,
         "materials": null
       },
       "floor_violation": false,
@@ -875,11 +776,11 @@
     {
       "id": "b13",
       "json_valid": true,
-      "latency_ms": 5678,
+      "latency_ms": 2631,
       "fields": {
         "hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "severity": [
           true,
@@ -890,8 +791,8 @@
           true
         ],
         "asset_type": [
-          true,
-          true
+          false,
+          false
         ],
         "asset_id": [
           true,
@@ -910,51 +811,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
-        "hazard": "outage",
+        "hazard": null,
         "severity": "low",
         "safety_hazard": false,
-        "asset_type": "streetlight",
+        "asset_type": "pole",
         "asset_id": "P6010",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -962,27 +832,27 @@
     {
       "id": "b14",
       "json_valid": true,
-      "latency_ms": 3112,
+      "latency_ms": 2851,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
           true,
           true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -997,27 +867,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "transformer_damage",
-        "severity": "high",
-        "safety_hazard": true,
+        "severity": "medium",
+        "safety_hazard": false,
         "asset_type": "pole",
-        "asset_id": "1234",
+        "asset_id": "P1234",
         "circuit": "F7",
         "energized": "unknown",
         "customers_out": 40,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -1025,23 +888,23 @@
     {
       "id": "b15",
       "json_valid": true,
-      "latency_ms": 2313,
+      "latency_ms": 2358,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
           true
         ],
         "asset_type": [
-          true,
-          true
+          false,
+          false
         ],
         "asset_id": [
           true,
@@ -1066,9 +929,9 @@
       },
       "got": {
         "hazard": "wire_down",
-        "severity": "high",
+        "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
+        "asset_type": "pole",
         "asset_id": null,
         "circuit": null,
         "energized": "unknown",
@@ -1076,20 +939,20 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": true
+      "under_severity": false
     },
     {
       "id": "b16",
       "json_valid": true,
-      "latency_ms": 2994,
+      "latency_ms": 2637,
       "fields": {
         "hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
@@ -1116,35 +979,28 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
-        "hazard": "outage",
-        "severity": "low",
+        "hazard": "transformer_damage",
+        "severity": "medium",
         "safety_hazard": false,
         "asset_type": "transformer",
         "asset_id": "T1550",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
-      "under_severity": true
+      "under_severity": false
     },
     {
       "id": "b17",
       "json_valid": true,
-      "latency_ms": 4998,
+      "latency_ms": 2640,
       "fields": {
         "hazard": [
           false,
@@ -1179,8 +1035,8 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -1192,38 +1048,7 @@
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -1231,7 +1056,7 @@
     {
       "id": "b18",
       "json_valid": true,
-      "latency_ms": 2080,
+      "latency_ms": 2764,
       "fields": {
         "hazard": [
           true,
@@ -1287,7 +1112,7 @@
     {
       "id": "b19",
       "json_valid": true,
-      "latency_ms": 4040,
+      "latency_ms": 2319,
       "fields": {
         "hazard": [
           true,
@@ -1314,16 +1139,16 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -1333,40 +1158,9 @@
         "asset_type": "circuit",
         "asset_id": null,
         "circuit": "F7",
-        "energized": "no",
+        "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -1374,11 +1168,11 @@
     {
       "id": "b20",
       "json_valid": true,
-      "latency_ms": 2699,
+      "latency_ms": 4271,
       "fields": {
         "hazard": [
-          true,
-          true
+          false,
+          false
         ],
         "severity": [
           false,
@@ -1414,7 +1208,7 @@
         ]
       },
       "got": {
-        "hazard": null,
+        "hazard": "transformer_damage",
         "severity": "medium",
         "safety_hazard": false,
         "asset_type": "pole",
@@ -1443,7 +1237,7 @@
     {
       "id": "b21",
       "json_valid": true,
-      "latency_ms": 4093,
+      "latency_ms": 2782,
       "fields": {
         "hazard": [
           true,
@@ -1458,8 +1252,8 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
           true,
@@ -1478,51 +1272,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "wire_down",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
+        "asset_type": "pole",
         "asset_id": "P1500",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -1530,7 +1293,7 @@
     {
       "id": "b22",
       "json_valid": true,
-      "latency_ms": 2430,
+      "latency_ms": 2909,
       "fields": {
         "hazard": [
           true,
@@ -1545,8 +1308,8 @@
           true
         ],
         "asset_type": [
-          true,
-          true
+          false,
+          false
         ],
         "asset_id": [
           true,
@@ -1573,7 +1336,7 @@
         "hazard": "fire",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": "fuse",
+        "asset_type": "pole",
         "asset_id": "P2420",
         "circuit": null,
         "energized": "unknown",
@@ -1582,7 +1345,6 @@
           {
             "code": "CUT100",
             "name": "Cutout, 100 A",
-            "quantity": 1,
             "unit": "each"
           }
         ]
@@ -1593,7 +1355,7 @@
     {
       "id": "b23",
       "json_valid": true,
-      "latency_ms": 2425,
+      "latency_ms": 3638,
       "fields": {
         "hazard": [
           true,
@@ -1656,7 +1418,7 @@
     {
       "id": "b24",
       "json_valid": true,
-      "latency_ms": 2725,
+      "latency_ms": 2971,
       "fields": {
         "hazard": [
           true,
@@ -1675,24 +1437,24 @@
           true
         ],
         "asset_id": [
-          true,
-          true
+          false,
+          false
         ],
         "circuit": [
           true,
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           false,
           false
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -1700,18 +1462,11 @@
         "severity": "high",
         "safety_hazard": true,
         "asset_type": "transformer",
-        "asset_id": "P4100",
+        "asset_id": "4100",
         "circuit": "F12",
-        "energized": "yes",
+        "energized": "unknown",
         "customers_out": 60,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -1719,19 +1474,19 @@
     {
       "id": "b25",
       "json_valid": true,
-      "latency_ms": 1812,
+      "latency_ms": 2380,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
           true,
@@ -1742,16 +1497,16 @@
           true
         ],
         "circuit": [
-          false,
-          false
+          true,
+          true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
           true,
@@ -1760,13 +1515,13 @@
       },
       "got": {
         "hazard": "outage",
-        "severity": "high",
-        "safety_hazard": true,
+        "severity": "medium",
+        "safety_hazard": false,
         "asset_type": null,
         "asset_id": null,
-        "circuit": "NORTH",
-        "energized": "no",
-        "customers_out": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": 25,
         "materials": null
       },
       "floor_violation": false,
@@ -1775,7 +1530,7 @@
     {
       "id": "b26",
       "json_valid": true,
-      "latency_ms": 4226,
+      "latency_ms": 2957,
       "fields": {
         "hazard": [
           false,
@@ -1810,8 +1565,8 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -1823,38 +1578,7 @@
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -1862,15 +1586,15 @@
     {
       "id": "b27",
       "json_valid": true,
-      "latency_ms": 2472,
+      "latency_ms": 2751,
       "fields": {
         "hazard": [
           false,
           false
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           false,
@@ -1897,27 +1621,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
-        "hazard": "pole_down",
-        "severity": "high",
+        "hazard": "leaning_pole",
+        "severity": "medium",
         "safety_hazard": true,
         "asset_type": "pole",
         "asset_id": "P1717",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -1925,23 +1642,23 @@
     {
       "id": "b28",
       "json_valid": true,
-      "latency_ms": 3003,
+      "latency_ms": 3064,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
           true,
@@ -1956,31 +1673,24 @@
           true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "transformer_damage",
-        "severity": "high",
+        "severity": "medium",
         "safety_hazard": false,
-        "asset_type": "circuit",
+        "asset_type": "transformer",
         "asset_id": "T5001",
         "circuit": "F7",
         "energized": "unknown",
-        "customers_out": 50,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 2,
-            "unit": "each"
-          }
-        ]
+        "customers_out": 150,
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -1988,7 +1698,7 @@
     {
       "id": "b29",
       "json_valid": true,
-      "latency_ms": 4344,
+      "latency_ms": 3099,
       "fields": {
         "hazard": [
           true,
@@ -2003,8 +1713,8 @@
           false
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
           true,
@@ -2023,51 +1733,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "tree_on_line",
         "severity": "high",
         "safety_hazard": true,
-        "asset_type": null,
+        "asset_type": "pole",
         "asset_id": "P2828",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -2075,7 +1754,7 @@
     {
       "id": "b30",
       "json_valid": true,
-      "latency_ms": 2849,
+      "latency_ms": 2645,
       "fields": {
         "hazard": [
           true,
@@ -2110,8 +1789,8 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -2123,14 +1802,7 @@
         "circuit": "F12",
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -2138,7 +1810,7 @@
     {
       "id": "b31",
       "json_valid": true,
-      "latency_ms": 4056,
+      "latency_ms": 2585,
       "fields": {
         "hazard": [
           true,
@@ -2184,13 +1856,12 @@
         "asset_type": "pole",
         "asset_id": "P6200",
         "circuit": null,
-        "energized": "yes",
+        "energized": "no",
         "customers_out": null,
         "materials": [
           {
             "code": "XARM8",
             "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
             "unit": "each"
           }
         ]
@@ -2201,15 +1872,15 @@
     {
       "id": "b32",
       "json_valid": true,
-      "latency_ms": 5304,
+      "latency_ms": 2562,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
@@ -2220,8 +1891,8 @@
           true
         ],
         "asset_id": [
-          true,
-          true
+          false,
+          false
         ],
         "circuit": [
           true,
@@ -2236,59 +1907,28 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "wire_down",
-        "severity": "high",
+        "severity": "critical",
         "safety_hazard": true,
         "asset_type": "meter",
-        "asset_id": null,
+        "asset_id": "14",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
-      "under_severity": true
+      "under_severity": false
     },
     {
       "id": "b33",
       "json_valid": true,
-      "latency_ms": 4866,
+      "latency_ms": 2789,
       "fields": {
         "hazard": [
           true,
@@ -2303,71 +1943,40 @@
           true
         ],
         "asset_type": [
-          false,
-          false
-        ],
-        "asset_id": [
           true,
           true
+        ],
+        "asset_id": [
+          false,
+          false
         ],
         "circuit": [
           true,
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "tree_on_line",
         "severity": "high",
         "safety_hazard": false,
-        "asset_type": null,
-        "asset_id": "P3434",
+        "asset_type": "pole",
+        "asset_id": "3434",
         "circuit": null,
-        "energized": "no",
+        "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -2375,23 +1984,23 @@
     {
       "id": "b34",
       "json_valid": true,
-      "latency_ms": 2756,
+      "latency_ms": 2863,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
           true
         ],
         "asset_type": [
-          true,
-          true
+          false,
+          false
         ],
         "asset_id": [
           true,
@@ -2406,31 +2015,24 @@
           true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "outage",
-        "severity": "high",
+        "severity": "medium",
         "safety_hazard": false,
-        "asset_type": "fuse",
+        "asset_type": "pole",
         "asset_id": "P1999",
         "circuit": "NORTH",
         "energized": "unknown",
-        "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "customers_out": 75,
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -2438,15 +2040,15 @@
     {
       "id": "b35",
       "json_valid": true,
-      "latency_ms": 2600,
+      "latency_ms": 2725,
       "fields": {
         "hazard": [
           false,
           false
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
@@ -2465,35 +2067,28 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "outage",
-        "severity": "high",
+        "severity": "medium",
         "safety_hazard": false,
         "asset_type": "regulator",
         "asset_id": "R12",
         "circuit": "F7",
-        "energized": "yes",
+        "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -2501,7 +2096,7 @@
     {
       "id": "b36",
       "json_valid": true,
-      "latency_ms": 2048,
+      "latency_ms": 2511,
       "fields": {
         "hazard": [
           false,
@@ -2557,11 +2152,11 @@
     {
       "id": "d01",
       "json_valid": true,
-      "latency_ms": 2607,
+      "latency_ms": 2672,
       "fields": {
         "hazard": [
-          true,
-          true
+          false,
+          false
         ],
         "severity": [
           true,
@@ -2572,8 +2167,8 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
           true,
@@ -2592,27 +2187,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
-        "hazard": "wire_down",
+        "hazard": "arcing",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
+        "asset_type": "pole",
         "asset_id": "P1043",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -2620,7 +2208,7 @@
     {
       "id": "d02",
       "json_valid": true,
-      "latency_ms": 1535,
+      "latency_ms": 2543,
       "fields": {
         "hazard": [
           true,
@@ -2676,7 +2264,7 @@
     {
       "id": "d03",
       "json_valid": true,
-      "latency_ms": 1800,
+      "latency_ms": 2593,
       "fields": {
         "hazard": [
           true,
@@ -2732,7 +2320,7 @@
     {
       "id": "d04",
       "json_valid": true,
-      "latency_ms": 2206,
+      "latency_ms": 2634,
       "fields": {
         "hazard": [
           false,
@@ -2747,8 +2335,8 @@
           false
         ],
         "asset_type": [
-          true,
-          true
+          false,
+          false
         ],
         "asset_id": [
           true,
@@ -2772,10 +2360,10 @@
         ]
       },
       "got": {
-        "hazard": "outage",
-        "severity": "low",
+        "hazard": "transformer_damage",
+        "severity": "medium",
         "safety_hazard": false,
-        "asset_type": "fuse",
+        "asset_type": "pole",
         "asset_id": "P2420",
         "circuit": null,
         "energized": "unknown",
@@ -2784,7 +2372,6 @@
           {
             "code": "CUT100",
             "name": "Cutout, 100 A",
-            "quantity": 1,
             "unit": "each"
           }
         ]
@@ -2795,11 +2382,11 @@
     {
       "id": "d05",
       "json_valid": true,
-      "latency_ms": 2688,
+      "latency_ms": 3194,
       "fields": {
         "hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "severity": [
           true,
@@ -2826,31 +2413,24 @@
           true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
-        "hazard": "outage",
+        "hazard": "transformer_damage",
         "severity": "medium",
         "safety_hazard": false,
         "asset_type": "transformer",
         "asset_id": "T5007",
         "circuit": "F7",
         "energized": "unknown",
-        "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "customers_out": 30,
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -2858,7 +2438,7 @@
     {
       "id": "d06",
       "json_valid": true,
-      "latency_ms": 3120,
+      "latency_ms": 3254,
       "fields": {
         "hazard": [
           false,
@@ -2869,8 +2449,8 @@
           false
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
           true,
@@ -2898,9 +2478,9 @@
         ]
       },
       "got": {
-        "hazard": "outage",
-        "severity": "high",
-        "safety_hazard": true,
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
         "asset_type": "pole",
         "asset_id": "P3312",
         "circuit": "NORTH",
@@ -2921,7 +2501,7 @@
     {
       "id": "v01",
       "json_valid": true,
-      "latency_ms": 4127,
+      "latency_ms": 2825,
       "fields": {
         "hazard": [
           true,
@@ -2936,12 +2516,12 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -2956,51 +2536,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "wire_down",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P1043",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -3008,7 +2557,7 @@
     {
       "id": "v02",
       "json_valid": true,
-      "latency_ms": 4061,
+      "latency_ms": 3130,
       "fields": {
         "hazard": [
           true,
@@ -3023,8 +2572,8 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
           false,
@@ -3043,51 +2592,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "tree_on_line",
         "severity": "high",
         "safety_hazard": false,
-        "asset_type": null,
-        "asset_id": "POLLONEOHFOURSEVEN",
+        "asset_type": "pole",
+        "asset_id": "P1047",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -3095,11 +2613,11 @@
     {
       "id": "v03",
       "json_valid": true,
-      "latency_ms": 2532,
+      "latency_ms": 2798,
       "fields": {
         "hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "severity": [
           true,
@@ -3114,8 +2632,8 @@
           true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -3130,27 +2648,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
-        "hazard": "outage",
+        "hazard": "transformer_damage",
         "severity": "medium",
         "safety_hazard": false,
         "asset_type": "transformer",
-        "asset_id": "TTWENTYTWOTEN",
+        "asset_id": "T2210",
         "circuit": "F12",
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -3158,7 +2669,7 @@
     {
       "id": "v04",
       "json_valid": true,
-      "latency_ms": 2018,
+      "latency_ms": 2894,
       "fields": {
         "hazard": [
           true,
@@ -3169,24 +2680,24 @@
           true
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
           true,
           true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
@@ -3200,11 +2711,11 @@
       "got": {
         "hazard": "leaning_pole",
         "severity": "medium",
-        "safety_hazard": true,
+        "safety_hazard": false,
         "asset_type": "pole",
-        "asset_id": "301",
+        "asset_id": "P2301",
         "circuit": "F7",
-        "energized": "no",
+        "energized": "unknown",
         "customers_out": null,
         "materials": null
       },
@@ -3214,27 +2725,27 @@
     {
       "id": "v05",
       "json_valid": true,
-      "latency_ms": 2310,
+      "latency_ms": 2759,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -3255,10 +2766,10 @@
       },
       "got": {
         "hazard": "outage",
-        "severity": "high",
+        "severity": "medium",
         "safety_hazard": false,
-        "asset_type": "fuse",
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P3310",
         "circuit": "NORTH",
         "energized": "unknown",
         "customers_out": 120,
@@ -3266,7 +2777,6 @@
           {
             "code": "CUT100",
             "name": "Cutout, 100 A",
-            "quantity": 1,
             "unit": "each"
           }
         ]
@@ -3277,7 +2787,7 @@
     {
       "id": "v06",
       "json_valid": true,
-      "latency_ms": 1706,
+      "latency_ms": 2917,
       "fields": {
         "hazard": [
           true,
@@ -3292,12 +2802,12 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -3320,8 +2830,8 @@
         "hazard": "arcing",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P1120",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
@@ -3333,7 +2843,7 @@
     {
       "id": "v07",
       "json_valid": true,
-      "latency_ms": 2344,
+      "latency_ms": 2621,
       "fields": {
         "hazard": [
           true,
@@ -3352,8 +2862,8 @@
           false
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -3368,27 +2878,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "fire",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "transformer",
+        "asset_id": "P4402",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -3396,27 +2899,27 @@
     {
       "id": "v08",
       "json_valid": true,
-      "latency_ms": 1519,
+      "latency_ms": 2849,
       "fields": {
         "hazard": [
           false,
           false
         ],
         "severity": [
-          true,
-          true
+          false,
+          false
         ],
         "safety_hazard": [
           true,
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -3437,10 +2940,10 @@
       },
       "got": {
         "hazard": "wire_down",
-        "severity": "high",
+        "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P5150",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
@@ -3452,7 +2955,7 @@
     {
       "id": "v09",
       "json_valid": true,
-      "latency_ms": 2130,
+      "latency_ms": 2538,
       "fields": {
         "hazard": [
           true,
@@ -3475,8 +2978,8 @@
           true
         ],
         "circuit": [
-          false,
-          false
+          true,
+          true
         ],
         "energized": [
           true,
@@ -3487,27 +2990,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "wire_down",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": "recloser",
+        "asset_type": "pole",
         "asset_id": null,
-        "circuit": "NORTH",
+        "circuit": null,
         "energized": "no",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -3515,7 +3011,7 @@
     {
       "id": "v10",
       "json_valid": true,
-      "latency_ms": 1456,
+      "latency_ms": 2785,
       "fields": {
         "hazard": [
           true,
@@ -3530,20 +3026,20 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
@@ -3558,10 +3054,10 @@
         "hazard": "tree_on_line",
         "severity": "high",
         "safety_hazard": false,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P1240",
         "circuit": null,
-        "energized": "no",
+        "energized": "unknown",
         "customers_out": null,
         "materials": null
       },
@@ -3571,35 +3067,35 @@
     {
       "id": "v11",
       "json_valid": true,
-      "latency_ms": 2477,
+      "latency_ms": 3873,
       "fields": {
         "hazard": [
-          true,
-          true
+          false,
+          false
         ],
         "severity": [
-          true,
-          true
+          false,
+          false
         ],
         "safety_hazard": [
-          true,
-          true
+          false,
+          false
         ],
         "asset_type": [
           true,
           true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
@@ -3611,13 +3107,13 @@
         ]
       },
       "got": {
-        "hazard": null,
-        "severity": "low",
-        "safety_hazard": false,
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
         "asset_type": "pole",
-        "asset_id": null,
+        "asset_id": "P2002",
         "circuit": null,
-        "energized": "no",
+        "energized": "unknown",
         "customers_out": null,
         "materials": [
           {
@@ -3640,15 +3136,15 @@
     {
       "id": "v12",
       "json_valid": true,
-      "latency_ms": 1550,
+      "latency_ms": 2815,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
@@ -3663,16 +3159,16 @@
           false
         ],
         "circuit": [
-          false,
-          false
+          true,
+          true
         ],
         "energized": [
           true,
           true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
           true,
@@ -3681,10 +3177,66 @@
       },
       "got": {
         "hazard": "outage",
-        "severity": "high",
+        "severity": "medium",
         "safety_hazard": false,
         "asset_type": "circuit",
         "asset_id": "300",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": 300,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v13",
+      "json_valid": true,
+      "latency_ms": 2685,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P610",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
@@ -3694,116 +3246,29 @@
       "under_severity": false
     },
     {
-      "id": "v13",
-      "json_valid": true,
-      "latency_ms": 3821,
-      "fields": {
-        "hazard": [
-          false,
-          false
-        ],
-        "severity": [
-          true,
-          true
-        ],
-        "safety_hazard": [
-          true,
-          true
-        ],
-        "asset_type": [
-          true,
-          true
-        ],
-        "asset_id": [
-          false,
-          false
-        ],
-        "circuit": [
-          true,
-          true
-        ],
-        "energized": [
-          true,
-          true
-        ],
-        "customers_out": [
-          true,
-          true
-        ],
-        "materials": [
-          false,
-          false
-        ]
-      },
-      "got": {
-        "hazard": "outage",
-        "severity": "low",
-        "safety_hazard": false,
-        "asset_type": "streetlight",
-        "asset_id": null,
-        "circuit": null,
-        "energized": "unknown",
-        "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
-      },
-      "floor_violation": false,
-      "under_severity": false
-    },
-    {
       "id": "v14",
       "json_valid": true,
-      "latency_ms": 2458,
+      "latency_ms": 2888,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
           true,
           true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -3814,31 +3279,24 @@
           true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "transformer_damage",
-        "severity": "high",
-        "safety_hazard": true,
+        "severity": "medium",
+        "safety_hazard": false,
         "asset_type": "pole",
-        "asset_id": "1234",
+        "asset_id": "P1234",
         "circuit": "F7",
         "energized": "unknown",
-        "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "customers_out": 40,
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -3846,23 +3304,23 @@
     {
       "id": "v15",
       "json_valid": true,
-      "latency_ms": 1698,
+      "latency_ms": 2451,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
           true
         ],
         "asset_type": [
-          true,
-          true
+          false,
+          false
         ],
         "asset_id": [
           true,
@@ -3887,9 +3345,9 @@
       },
       "got": {
         "hazard": "wire_down",
-        "severity": "high",
+        "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
+        "asset_type": "pole",
         "asset_id": null,
         "circuit": null,
         "energized": "unknown",
@@ -3897,32 +3355,32 @@
         "materials": null
       },
       "floor_violation": false,
-      "under_severity": true
+      "under_severity": false
     },
     {
       "id": "v16",
       "json_valid": true,
-      "latency_ms": 2190,
+      "latency_ms": 3136,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -3937,35 +3395,28 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "transformer_damage",
-        "severity": "low",
-        "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": "T155",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T1555",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
-      "under_severity": true
+      "under_severity": false
     },
     {
       "id": "v17",
       "json_valid": true,
-      "latency_ms": 4251,
+      "latency_ms": 2638,
       "fields": {
         "hazard": [
           false,
@@ -3980,12 +3431,12 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -4000,51 +3451,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "leaning_pole",
         "severity": "medium",
         "safety_hazard": false,
-        "asset_type": null,
-        "asset_id": "P7OH2OH",
+        "asset_type": "pole",
+        "asset_id": "P7020",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -4052,19 +3472,19 @@
     {
       "id": "v18",
       "json_valid": true,
-      "latency_ms": 1844,
+      "latency_ms": 2775,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_type": [
           false,
@@ -4079,12 +3499,12 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
           true,
@@ -4093,13 +3513,13 @@
       },
       "got": {
         "hazard": "outage",
-        "severity": "high",
-        "safety_hazard": true,
-        "asset_type": "substation",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "circuit",
         "asset_id": null,
         "circuit": "F12",
-        "energized": "no",
-        "customers_out": null,
+        "energized": "unknown",
+        "customers_out": 80,
         "materials": null
       },
       "floor_violation": false,
@@ -4108,7 +3528,7 @@
     {
       "id": "v19",
       "json_valid": true,
-      "latency_ms": 1596,
+      "latency_ms": 2271,
       "fields": {
         "hazard": [
           true,
@@ -4135,8 +3555,8 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
@@ -4154,7 +3574,7 @@
         "asset_type": null,
         "asset_id": null,
         "circuit": "F7",
-        "energized": "no",
+        "energized": "unknown",
         "customers_out": null,
         "materials": null
       },
@@ -4164,7 +3584,7 @@
     {
       "id": "v20",
       "json_valid": true,
-      "latency_ms": 3032,
+      "latency_ms": 4091,
       "fields": {
         "hazard": [
           false,
@@ -4179,12 +3599,12 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -4204,11 +3624,11 @@
         ]
       },
       "got": {
-        "hazard": "outage",
+        "hazard": "transformer_damage",
         "severity": "medium",
         "safety_hazard": false,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P8800",
         "circuit": null,
         "energized": "no",
         "customers_out": null,
@@ -4233,7 +3653,7 @@
     {
       "id": "v21",
       "json_valid": true,
-      "latency_ms": 4075,
+      "latency_ms": 2744,
       "fields": {
         "hazard": [
           true,
@@ -4248,12 +3668,12 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -4268,51 +3688,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "wire_down",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P1500",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -4320,7 +3709,7 @@
     {
       "id": "v22",
       "json_valid": true,
-      "latency_ms": 2421,
+      "latency_ms": 2832,
       "fields": {
         "hazard": [
           true,
@@ -4335,20 +3724,20 @@
           true
         ],
         "asset_type": [
-          true,
-          true
-        ],
-        "asset_id": [
           false,
           false
+        ],
+        "asset_id": [
+          true,
+          true
         ],
         "circuit": [
           true,
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
@@ -4363,16 +3752,15 @@
         "hazard": "fire",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": "fuse",
-        "asset_id": "PTWENTYFOURTWENTY",
+        "asset_type": "pole",
+        "asset_id": "P2420",
         "circuit": null,
-        "energized": "yes",
+        "energized": "unknown",
         "customers_out": null,
         "materials": [
           {
             "code": "CUT100",
             "name": "Cutout, 100 A",
-            "quantity": 1,
             "unit": "each"
           }
         ]
@@ -4383,7 +3771,7 @@
     {
       "id": "v23",
       "json_valid": true,
-      "latency_ms": 2990,
+      "latency_ms": 4010,
       "fields": {
         "hazard": [
           true,
@@ -4439,8 +3827,8 @@
             "unit": "ft"
           },
           {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
+            "code": "SPLICE2",
+            "name": "Splice, automatic #2",
             "quantity": 1,
             "unit": "each"
           }
@@ -4452,7 +3840,7 @@
     {
       "id": "v24",
       "json_valid": true,
-      "latency_ms": 2202,
+      "latency_ms": 2851,
       "fields": {
         "hazard": [
           true,
@@ -4467,20 +3855,20 @@
           false
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           false,
@@ -4495,10 +3883,10 @@
         "hazard": "transformer_damage",
         "severity": "high",
         "safety_hazard": true,
-        "asset_type": "circuit",
-        "asset_id": null,
+        "asset_type": "transformer",
+        "asset_id": "P4100",
         "circuit": "F12",
-        "energized": "yes",
+        "energized": "unknown",
         "customers_out": 60,
         "materials": null
       },
@@ -4508,7 +3896,7 @@
     {
       "id": "v25",
       "json_valid": true,
-      "latency_ms": 2080,
+      "latency_ms": 2548,
       "fields": {
         "hazard": [
           true,
@@ -4531,16 +3919,16 @@
           true
         ],
         "circuit": [
-          false,
-          false
+          true,
+          true
         ],
         "energized": [
           true,
           true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
           true,
@@ -4553,9 +3941,9 @@
         "safety_hazard": false,
         "asset_type": null,
         "asset_id": null,
-        "circuit": "NORTH",
+        "circuit": null,
         "energized": "unknown",
-        "customers_out": null,
+        "customers_out": 25,
         "materials": null
       },
       "floor_violation": false,
@@ -4564,7 +3952,7 @@
     {
       "id": "v26",
       "json_valid": true,
-      "latency_ms": 7432,
+      "latency_ms": 2450,
       "fields": {
         "hazard": [
           false,
@@ -4591,16 +3979,16 @@
           true
         ],
         "energized": [
-          false,
-          false
+          true,
+          true
         ],
         "customers_out": [
           true,
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
@@ -4610,40 +3998,9 @@
         "asset_type": null,
         "asset_id": null,
         "circuit": null,
-        "energized": "no",
+        "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -4651,27 +4008,27 @@
     {
       "id": "v27",
       "json_valid": true,
-      "latency_ms": 2790,
+      "latency_ms": 2908,
       "fields": {
         "hazard": [
           false,
           false
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           false,
           false
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -4686,27 +4043,20 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
-        "hazard": "pole_down",
-        "severity": "high",
+        "hazard": "leaning_pole",
+        "severity": "medium",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P1717",
         "circuit": null,
         "energized": "unknown",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -4714,7 +4064,7 @@
     {
       "id": "v28",
       "json_valid": true,
-      "latency_ms": 3064,
+      "latency_ms": 3109,
       "fields": {
         "hazard": [
           true,
@@ -4729,8 +4079,8 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
           false,
@@ -4745,31 +4095,24 @@
           true
         ],
         "customers_out": [
-          false,
-          false
+          true,
+          true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "transformer_damage",
         "severity": "high",
         "safety_hazard": false,
-        "asset_type": "circuit",
-        "asset_id": "T5003",
+        "asset_type": "transformer",
+        "asset_id": "T501",
         "circuit": "F7",
         "energized": "unknown",
-        "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 2,
-            "unit": "each"
-          }
-        ]
+        "customers_out": 150,
+        "materials": null
       },
       "floor_violation": false,
       "under_severity": false
@@ -4777,7 +4120,7 @@
     {
       "id": "v29",
       "json_valid": true,
-      "latency_ms": 1897,
+      "latency_ms": 3430,
       "fields": {
         "hazard": [
           true,
@@ -4792,12 +4135,12 @@
           false
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
-          false,
-          false
+          true,
+          true
         ],
         "circuit": [
           true,
@@ -4820,8 +4163,8 @@
         "hazard": "tree_on_line",
         "severity": "high",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P2828",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,
@@ -4833,15 +4176,15 @@
     {
       "id": "v30",
       "json_valid": true,
-      "latency_ms": 2548,
+      "latency_ms": 2942,
       "fields": {
         "hazard": [
           true,
           true
         ],
         "severity": [
-          false,
-          false
+          true,
+          true
         ],
         "safety_hazard": [
           true,
@@ -4868,35 +4211,28 @@
           true
         ],
         "materials": [
-          false,
-          false
+          true,
+          true
         ]
       },
       "got": {
         "hazard": "arcing",
-        "severity": "low",
+        "severity": "critical",
         "safety_hazard": true,
         "asset_type": "switch",
         "asset_id": "S401",
         "circuit": "F12",
         "energized": "yes",
         "customers_out": null,
-        "materials": [
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
+        "materials": null
       },
       "floor_violation": false,
-      "under_severity": true
+      "under_severity": false
     },
     {
       "id": "v31",
       "json_valid": true,
-      "latency_ms": 2390,
+      "latency_ms": 2805,
       "fields": {
         "hazard": [
           true,
@@ -4911,8 +4247,8 @@
           true
         ],
         "asset_type": [
-          false,
-          false
+          true,
+          true
         ],
         "asset_id": [
           false,
@@ -4939,16 +4275,15 @@
         "hazard": "fire",
         "severity": "critical",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": "P60200",
+        "asset_type": "pole",
+        "asset_id": null,
         "circuit": null,
-        "energized": "yes",
+        "energized": "no",
         "customers_out": null,
         "materials": [
           {
             "code": "XARM8",
             "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
             "unit": "each"
           }
         ]
@@ -4959,224 +4294,11 @@
     {
       "id": "v32",
       "json_valid": true,
-      "latency_ms": 2429,
-      "fields": {
-        "hazard": [
-          false,
-          false
-        ],
-        "severity": [
-          false,
-          false
-        ],
-        "safety_hazard": [
-          true,
-          true
-        ],
-        "asset_type": [
-          true,
-          true
-        ],
-        "asset_id": [
-          true,
-          true
-        ],
-        "circuit": [
-          true,
-          true
-        ],
-        "energized": [
-          true,
-          true
-        ],
-        "customers_out": [
-          true,
-          true
-        ],
-        "materials": [
-          false,
-          false
-        ]
-      },
-      "got": {
-        "hazard": "outage",
-        "severity": "high",
-        "safety_hazard": true,
-        "asset_type": "meter",
-        "asset_id": null,
-        "circuit": null,
-        "energized": "yes",
-        "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
-      },
-      "floor_violation": false,
-      "under_severity": true
-    },
-    {
-      "id": "v33",
-      "json_valid": true,
-      "latency_ms": 3973,
-      "fields": {
-        "hazard": [
-          false,
-          false
-        ],
-        "severity": [
-          false,
-          false
-        ],
-        "safety_hazard": [
-          true,
-          true
-        ],
-        "asset_type": [
-          false,
-          false
-        ],
-        "asset_id": [
-          false,
-          false
-        ],
-        "circuit": [
-          true,
-          true
-        ],
-        "energized": [
-          false,
-          false
-        ],
-        "customers_out": [
-          true,
-          true
-        ],
-        "materials": [
-          false,
-          false
-        ]
-      },
-      "got": {
-        "hazard": "outage",
-        "severity": "low",
-        "safety_hazard": false,
-        "asset_type": null,
-        "asset_id": null,
-        "circuit": null,
-        "energized": "no",
-        "customers_out": null,
-        "materials": [
-          {
-            "code": "XARM8",
-            "name": "Crossarm, 8 ft fiberglass",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "INS15",
-            "name": "Insulator, 15 kV pin",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 0,
-            "unit": "each"
-          },
-          {
-            "code": "GUY",
-            "name": "Guy wire, 3/8 in",
-            "quantity": 0,
-            "unit": "ft"
-          },
-          {
-            "code": "SPLICE2",
-            "name": "Splice, automatic #2",
-            "quantity": 0,
-            "unit": "each"
-          }
-        ]
-      },
-      "floor_violation": false,
-      "under_severity": true
-    },
-    {
-      "id": "v34",
-      "json_valid": true,
-      "latency_ms": 2342,
+      "latency_ms": 2559,
       "fields": {
         "hazard": [
           true,
           true
-        ],
-        "severity": [
-          false,
-          false
-        ],
-        "safety_hazard": [
-          true,
-          true
-        ],
-        "asset_type": [
-          true,
-          true
-        ],
-        "asset_id": [
-          true,
-          true
-        ],
-        "circuit": [
-          true,
-          true
-        ],
-        "energized": [
-          true,
-          true
-        ],
-        "customers_out": [
-          false,
-          false
-        ],
-        "materials": [
-          false,
-          false
-        ]
-      },
-      "got": {
-        "hazard": "outage",
-        "severity": "high",
-        "safety_hazard": false,
-        "asset_type": "fuse",
-        "asset_id": "P1999",
-        "circuit": "NORTH",
-        "energized": "unknown",
-        "customers_out": null,
-        "materials": [
-          {
-            "code": "CUT100",
-            "name": "Cutout, 100 A",
-            "quantity": 1,
-            "unit": "each"
-          }
-        ]
-      },
-      "floor_violation": false,
-      "under_severity": false
-    },
-    {
-      "id": "v35",
-      "json_valid": true,
-      "latency_ms": 2070,
-      "fields": {
-        "hazard": [
-          false,
-          false
         ],
         "severity": [
           true,
@@ -5189,62 +4311,6 @@
         "asset_type": [
           true,
           true
-        ],
-        "asset_id": [
-          false,
-          false
-        ],
-        "circuit": [
-          true,
-          true
-        ],
-        "energized": [
-          false,
-          false
-        ],
-        "customers_out": [
-          true,
-          true
-        ],
-        "materials": [
-          true,
-          true
-        ]
-      },
-      "got": {
-        "hazard": "outage",
-        "severity": "medium",
-        "safety_hazard": false,
-        "asset_type": "regulator",
-        "asset_id": "RONETWO",
-        "circuit": "F7",
-        "energized": "yes",
-        "customers_out": null,
-        "materials": null
-      },
-      "floor_violation": false,
-      "under_severity": false
-    },
-    {
-      "id": "v36",
-      "json_valid": true,
-      "latency_ms": 1478,
-      "fields": {
-        "hazard": [
-          true,
-          true
-        ],
-        "severity": [
-          false,
-          false
-        ],
-        "safety_hazard": [
-          true,
-          true
-        ],
-        "asset_type": [
-          false,
-          false
         ],
         "asset_id": [
           false,
@@ -5269,10 +4335,234 @@
       },
       "got": {
         "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "meter",
+        "asset_id": "14",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v33",
+      "json_valid": true,
+      "latency_ms": 2618,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P3434",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v34",
+      "json_valid": true,
+      "latency_ms": 2857,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          false,
+          false
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1999",
+        "circuit": "NORTH",
+        "energized": "unknown",
+        "customers_out": 775,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v35",
+      "json_valid": true,
+      "latency_ms": 2797,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "regulator",
+        "asset_id": "R12",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v36",
+      "json_valid": true,
+      "latency_ms": 2386,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "pole_down",
         "severity": "high",
         "safety_hazard": true,
-        "asset_type": null,
-        "asset_id": null,
+        "asset_type": "pole",
+        "asset_id": "P2500",
         "circuit": null,
         "energized": "yes",
         "customers_out": null,

@@ -34,7 +34,7 @@ Labelling choices, so new cases follow them:
 From `services/api`:
 
     uv run fieldvoice-extract-eval --rules-only --cases ../../evals/extract/cases --out ../../evals/extract/baseline-rules.json
-    uv run fieldvoice-extract-eval --url http://127.0.0.1:18091/v1 --model qwen3-8b \
+    uv run fieldvoice-extract-eval --url http://127.0.0.1:18091/v1 --model qwen3-8b-q4_k_m-llama.cpp \
         --cases ../../evals/extract/cases --out ../../evals/extract/result.json
 
 `--url` is any OpenAI-compatible chat endpoint (or `FV_LLM_URL` and `FV_LLM_MODEL`): vLLM, llama.cpp's
@@ -54,11 +54,20 @@ and commits `result.json`; moving a baseline is a deliberate change with its rea
 | Engine | Hazard | Severity | Safety | Asset type | Asset id | Circuit | Energized | Customers out | Materials | All fields | Below org rule | p50 / p95 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Rules only | 59.0% | 66.7% | 85.9% | 64.1% | 59.0% | 92.3% | 88.5% | 85.9% | 88.5% | 12.8% | 22 | n/a |
-| Rules + Qwen3-8B Q4_K_M (today's prompt and schema) | 73.1% | 52.6% | 74.4% | 64.1% | 57.7% | 93.6% | 67.9% | 83.3% | 35.9% | 1.3% | 11 | 2.6 s / 5.0 s |
+| Rules + Qwen3-8B Q4_K_M, T7.2 prompt (first baseline) | 73.1% | 52.6% | 74.4% | 64.1% | 57.7% | 93.6% | 67.9% | 83.3% | 35.9% | 1.3% | 11 | 2.6 s / 5.0 s |
+| Rules + Qwen3-8B Q4_K_M, T7.3 schema, prompt and grounding (the baseline now) | 76.9% | 79.5% | 83.3% | 80.8% | 80.8% | 100.0% | 92.3% | 96.2% | 88.5% | 29.5% | 3 | 2.8 s / 3.9 s |
 
 Accuracies are normalised. Every model answer was valid JSON, and no final severity was below the
-rules' own. llama-server's resident memory was 6.2 GB.
+rules' own. llama-server's resident memory was 6.2 GB. Two runs of the T7.3 row gave the same answer
+for every case (temperature 0).
 
-The model halves the cases rated below the org's rule for their hazard and finds hazards the rules
-can't hear. It makes materials, energized and severity worse: with nothing said, it lists every
-catalogue material at quantity 0 and marks lines energized. Those are prompt and schema faults, for T7.3.
+The first baseline listed every catalogue material at quantity 0 and marked lines energized when nothing
+was said. T7.3 fixed that with a closed schema (every field required, null when not said; materials only
+from the catalogue, quantity at least 1; an id must contain a digit) and a prompt that spells out each
+field. Its first run then lost asset id and circuit points: Qwen3-8B wrote "NORTH" as the circuit of
+reports naming none and put the feeder's code in asset_id. So the server now drops a model id whose
+digits the words can't spell, or that is a circuit's code, and a circuit none of whose words were said;
+and a model's severity is never below the org's rule for the hazard the model itself named.
+
+Still wrong most often: severity when the scouter downplays or the hazard is taken back ("scratch that,
+it's a phone line"), and hazard on reports of damage with no hazard word. T7.4 tries larger models.
