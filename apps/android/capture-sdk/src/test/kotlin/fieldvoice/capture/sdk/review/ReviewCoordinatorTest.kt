@@ -238,6 +238,25 @@ class ReviewCoordinatorTest {
         assertTrue(host.submitted.isEmpty())
     }
 
+    @Test fun `the camera and a message being said hold the review back (T7_8)`() {
+        c.offer(at(0), listOf(cand("A")))
+        tick(0, idle(env = Env(cameraSince = at(-500))))
+        c.tick(at(0), idle(), otherSpeech = true)
+        assertTrue(host.calls.isEmpty(), "${host.calls}")
+        assertFalse(c.busy)
+        tick(0)
+        assertTrue(c.busy)
+    }
+
+    @Test fun `an urgent message cuts in and the report is voiced again later (T7_8)`() {
+        c.offer(at(0), listOf(cand("A")))
+        tick(0)
+        c.yieldTo(at(100))
+        val after = host.calls.drop(3) // announced, earcon, speak
+        assertTrue(after.containsAll(listOf("stop", "deferred:A:true")), "$after")
+        assertFalse(c.busy)
+    }
+
     @Test fun `no audio focus or no TTS stops it and voices it again later`() {
         c.offer(at(0), listOf(cand("A")))
         tick(0)

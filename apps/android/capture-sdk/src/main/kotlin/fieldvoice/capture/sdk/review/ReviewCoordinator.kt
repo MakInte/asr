@@ -1,5 +1,6 @@
 package fieldvoice.capture.sdk.review
 
+import fieldvoice.capture.sdk.speech.SpeechGate
 import fieldvoice.capture.sdk.state.CaptureModel
 import fieldvoice.capture.sdk.state.CaptureState
 import fieldvoice.capture.sdk.state.EarconKind
@@ -125,6 +126,9 @@ class ReviewCoordinator(
 
     val active: Boolean get() = state != DialogState.Idle
 
+    /** A dialog runs or a line of it is still being said: other speech waits (T7.8). */
+    val busy: Boolean get() = active || lines.isNotEmpty()
+
     /** The report being voiced, if any. */
     val current: ReportId? get() = (state as? DialogState.Active)?.report?.id
 
@@ -149,13 +153,16 @@ class ReviewCoordinator(
         if (backlogSaid && pending.size < params.backlogAt) backlogSaid = false
     }
 
-    /** The heartbeat: interruptions, dialog timeouts, then the next report if the channel is free. */
-    fun tick(now: MonoNanos, model: CaptureModel) {
+    /**
+     * The heartbeat: interruptions, dialog timeouts, then the next report if the channel is free.
+     * [otherSpeech]: the phone is saying a message (T7.8 `SpeechScheduler`), so no new report starts.
+     */
+    fun tick(now: MonoNanos, model: CaptureModel, otherSpeech: Boolean = false) {
         if (active) {
             interruption(model)?.let { reduce(DialogEvent.Interrupted(now, it)); return }
             reduce(DialogEvent.Tick(now))
         }
-        if (active || lines.isNotEmpty() || !channelFree(now, model)) return
+        if (active || lines.isNotEmpty() || otherSpeech || !channelFree(now, model)) return
         val waiting = pending.values.filter { it.subject.id !in finished }
             .sortedWith(compareByDescending<ReviewCandidate> { it.urgent }.thenByDescending { it.receivedUtcMs })
         if (waiting.size < params.backlogAt) backlogSaid = false
@@ -236,6 +243,18 @@ class ReviewCoordinator(
         if (l.dialog && active) reduce(DialogEvent.Interrupted(now, InterruptReason.FOCUS_LOST))
     }
 
+    /**
+     * An urgent message cuts in (T7.8): stop talking; the report comes back later as an interrupted one
+     * (another voicing, at most `maxAttempts`).
+     */
+    fun yieldTo(now: MonoNanos) {
+        if (active) reduce(DialogEvent.Interrupted(now, InterruptReason.FOCUS_LOST))
+        if (lines.isNotEmpty()) {
+            host.stopSpeech()
+            cutLines()
+        }
+    }
+
     /** The shift ends: stop talking; whatever is mid-dialog is voiced again next time. */
     fun stop(now: MonoNanos) {
         if (active) reduce(DialogEvent.Interrupted(now, InterruptReason.RECORD))
@@ -260,16 +279,8 @@ class ReviewCoordinator(
         else -> null
     }
 
-    /** 08 §6.1: Idle for 2 s, 2 s since the worker last spoke, no call. */
-    private fun channelFree(now: MonoNanos, model: CaptureModel): Boolean {
-        val s = model.state as? CaptureState.Idle ?: return false
-        val env = model.env
-        if (env.inCall || env.speaking) return false
-        if (s.refractoryUntil?.let { now < it } == true) return false
-        val quietNs = params.quietMs * MonoNanos.PER_MS
-        if (now - s.since < quietNs) return false
-        return env.lastSpeechEndAt?.let { now - it >= quietNs } ?: true
-    }
+    /** 08 §6.1: Idle for 2 s, 2 s since the worker last spoke, no call, camera closed (the shared [SpeechGate]). */
+    private fun channelFree(now: MonoNanos, model: CaptureModel): Boolean = SpeechGate.free(now, model, params.quietMs)
 
     /** The phone saying [det]'s phrase (see the class notes). */
     private fun echo(det: Detection): Boolean {
