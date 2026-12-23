@@ -177,7 +177,7 @@ class TimeStampAuthority:
         return seq(oid(OID_SIGNED_DATA), tlv(0xA0, signed_data))
 
 
-def generate(common_name: str = "Birdseye local TSA", days: int = 3650) -> TimeStampAuthority:
+def generate(common_name: str = "Rscribe local TSA", days: int = 3650) -> TimeStampAuthority:
     """A new key and self-signed TSA certificate (critical EKU timeStamping only, RFC 3161 §2.3)."""
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])

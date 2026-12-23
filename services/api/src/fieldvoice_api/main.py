@@ -61,7 +61,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
         await app.state.db.close()
         app.state.metrics.shutdown()
 
-    app = FastAPI(title="FieldVoice API", version="1.0.0", lifespan=lifespan, openapi_url=None, docs_url=None,
+    app = FastAPI(title="Rscribe API", version="1.0.0", lifespan=lifespan, openapi_url=None, docs_url=None,
                   redoc_url=None)  # schemas/openapi.yaml is the contract, not the generated one
     app.state.settings = settings
     app.state.db = Database(settings.database_url, settings.db_pool_max)

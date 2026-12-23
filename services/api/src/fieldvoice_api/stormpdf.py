@@ -111,7 +111,7 @@ def render(s: dict, images: dict[str, bytes | str]) -> bytes:
     storm, k = s["storm"], s["kpis"]
     made = s["made"]
     doc = Document(f"Storm summary: {storm['name']}", made)
-    flow = Flow(doc, f"Birdseye storm summary · {storm['name']} · made {_when(made, tz)}",
+    flow = Flow(doc, f"Rscribe storm summary · {storm['name']} · made {_when(made, tz)}",
                 "EXERCISE · drill data, not real damage" if storm["exercise"] else "")
     flow.new_page()
     flow.para(f"Storm summary: {storm['name']}", 20, bold=True)

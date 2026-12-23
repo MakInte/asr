@@ -234,7 +234,7 @@ class Mapping(BaseModel):
     # assets
     asset_type: str | None = Field(None, description="column with the asset type")
     asset_type_value: str | None = Field(None, description="one type for every row, when no column has it")
-    type_map: dict[str, str] = Field(default_factory=dict, description="source type value → Birdseye type")
+    type_map: dict[str, str] = Field(default_factory=dict, description="source type value → Rscribe type")
     name: str | None = None
     parent: str | None = Field(None, description="column with the parent asset's external id (same source)")
     attributes: list[str] | None = Field(None, description="columns to keep; None: every unmapped column")

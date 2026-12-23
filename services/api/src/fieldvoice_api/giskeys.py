@@ -43,7 +43,7 @@ from .sessions import read_json
 router = APIRouter(tags=["gis"])
 
 PREFIX = "fvk_"
-REALM = "Birdseye GIS"
+REALM = "Rscribe GIS"
 MAX_LIVE_KEYS = 10          # per user
 USED_EVERY_S = 300          # last_used_at is updated at most this often
 AUDIT_USE_EVERY_S = 3600    # and a use audited at most this often, per key

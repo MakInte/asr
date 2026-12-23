@@ -210,7 +210,7 @@ class Document:
         objs[pages_ref - 1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (
             b" ".join(b"%d 0 R" % k for k in kids), len(kids))
         stamp = self.made.strftime("D:%Y%m%d%H%M%SZ").encode()
-        info = add(b"<< /Title %s /Producer (Birdseye) /CreationDate (%s) >>" % (_str(self.title), stamp))
+        info = add(b"<< /Title %s /Producer (Rscribe) /CreationDate (%s) >>" % (_str(self.title), stamp))
 
         out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
         offsets = []

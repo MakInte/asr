@@ -274,11 +274,11 @@ def mail(settings, org_id, day: date, jws: str, smtp=None) -> bool:
     if not host or not to:
         return False
     msg = EmailMessage()
-    msg["Subject"] = f"Birdseye audit anchor {day.isoformat()} (org {org_id})"
+    msg["Subject"] = f"Rscribe audit anchor {day.isoformat()} (org {org_id})"
     msg["From"] = settings.smtp_from
     msg["To"] = to
     msg.set_content(
-        f"The signed audit anchor file for {day.isoformat()} (UTC) is attached. Keep it outside the Birdseye\n"
+        f"The signed audit anchor file for {day.isoformat()} (UTC) is attached. Keep it outside the Rscribe\n"
         "appliance. To check the audit log against it:\n\n"
         "  birdseye-verify.py audit --events EVENTS.jsonl --anchor FILE.jws\n")
     msg.add_attachment(jws.encode(), maintype="application", subtype="jose",

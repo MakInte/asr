@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: FieldVoice API
+  title: Rscribe API
   version: 1.0.0
   summary: Minimum v1 slice used by the phone (plan 13, T0.7).
   description: |
@@ -1069,7 +1069,7 @@ paths:
         offline OpenStreetMap extract (`.osm.pbf`, source `osm`: its power features seed the register): what it is
         (`kind`), a `source` label (rows upsert on `source` + external id, so re-imports update in place),
         the file name (its extension gives the format unless `format` says), and how its columns map to
-        Birdseye fields. Nothing is read until `PUT /data-imports/{import_id}/file`. A mapping that can't
+        Rscribe fields. Nothing is read until `PUT /data-imports/{import_id}/file`. A mapping that can't
         work for the format is refused here with 422 `invalid_mapping`.
       requestBody:
         required: true
@@ -5802,7 +5802,7 @@ components:
         type_map:
           type: object
           additionalProperties: { type: string }
-          description: source type value → Birdseye type (lower case, digits and _)
+          description: source type value → Rscribe type (lower case, digits and _)
         name: { type: string }
         parent: { type: string, description: "column with the parent asset's external id, same source" }
         attributes:

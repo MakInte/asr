@@ -138,7 +138,7 @@ async def landing(request: Request, p: Principal = Depends(caller), f: str | Non
     check_f(f, "json")
     r = root(request)
     return JSONResponse({
-        "title": "Birdseye", "description": "Birdseye layers for GIS: faults, assets, critical loads, patrol zones",
+        "title": "Rscribe", "description": "Rscribe layers for GIS: faults, assets, critical loads, patrol zones",
         "links": [link(r, "self", JSON, "This document"),
                   link(f"{r}/conformance", "conformance", JSON, "Conformance classes"),
                   link(f"{r}/collections", "data", JSON, "Collections")]})

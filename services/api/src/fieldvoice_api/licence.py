@@ -165,19 +165,19 @@ def status(raw: bytes | None, keys: dict[str, Ed25519PublicKey], install_id: str
 
 def banner(s: Status) -> dict[str, str] | None:
     """What the dashboard shows on every page; None when there's nothing to say. Never blocks anything."""
-    tail = " Birdseye keeps working; ask your vendor for a licence file."
+    tail = " Rscribe keeps working; ask your vendor for a licence file."
     if s.state == "valid":
         return None
     if s.state == "expiring":
         when = "today" if s.days_left == 0 else f"in {s.days_left} day{'s' * (s.days_left != 1)}"
-        return {"level": "info", "message": f"The Birdseye licence expires {when} ({s.licence['expires_at']})."}
+        return {"level": "info", "message": f"The Rscribe licence expires {when} ({s.licence['expires_at']})."}
     if s.state == "expired":
-        return {"level": "warning", "message": f"The Birdseye licence expired on {s.licence['expires_at']}." + tail}
+        return {"level": "warning", "message": f"The Rscribe licence expired on {s.licence['expires_at']}." + tail}
     if s.state == "other_install":
         return {"level": "warning", "message": "The installed licence is for another appliance." + tail}
     if s.state == "missing":
-        return {"level": "warning", "message": "No Birdseye licence is installed." + tail}
-    return {"level": "warning", "message": f"The Birdseye licence can't be checked: {s.reason}." + tail}
+        return {"level": "warning", "message": "No Rscribe licence is installed." + tail}
+    return {"level": "warning", "message": f"The Rscribe licence can't be checked: {s.reason}." + tail}
 
 
 class _Cache:

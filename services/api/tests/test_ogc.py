@@ -94,7 +94,7 @@ def test_a_gis_key_reads_ogc_layers_and_nothing_else(client, people, superuser, 
 
     # No credentials: both challenges, so ArcGIS asks for a user name and password
     r = client.get(OGC)
-    assert r.status_code == 401 and r.headers["www-authenticate"].startswith('Basic realm="Birdseye GIS"')
+    assert r.status_code == 401 and r.headers["www-authenticate"].startswith('Basic realm="Rscribe GIS"')
 
     landing = client.get(OGC, headers=gis)
     assert landing.status_code == 200, landing.text

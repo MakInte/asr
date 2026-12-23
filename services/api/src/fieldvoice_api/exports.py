@@ -233,7 +233,7 @@ async def export_layer(request: Request, layer: Annotated[LayerName, Path()],
             json.loads(r["geometry"]) if r["geometry"] else None)
     note = ("exercise data" if exercise else "exercise storm events left out" if spec.storm and not storm_event_id
             else "")
-    about = f"Birdseye export, {len(rows)} features, made {made.isoformat()}" + (f"; {note}" if note else "")
+    about = f"Rscribe export, {len(rows)} features, made {made.isoformat()}" + (f"; {note}" if note else "")
     fields = [c.field for c in cols]
     body = await anyio.to_thread.run_sync(render, format, layer, spec, fields, rows, about)
     name = f"birdseye-{layer}-{made.strftime('%Y%m%dT%H%M%SZ')}.{SUFFIX[format]}"
