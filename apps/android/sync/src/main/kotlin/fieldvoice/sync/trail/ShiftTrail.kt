@@ -2,70 +2,52 @@ package fieldvoice.sync.trail
 
 import fieldvoice.core.model.session.TrailPoint
 import fieldvoice.sync.api.ApiFailure
-import fieldvoice.sync.api.ApiResult
 import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.api.UploadClient
 import fieldvoice.sync.api.UploadResult
-import fieldvoice.sync.trust.ConfigVerdict
+import fieldvoice.sync.config.VerifiedSettings
 import fieldvoice.sync.trust.UploadTrust
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * The org's verified `shift_trail_upload` (SEC-29, X5): whether the trail goes to the server during a shift,
  * not only with reports. Off until a `getConfig` answer verified by the pinned receipt key, for this device,
- * says on; off again when a later one says off or the server refuses a shift batch. Not stored: each process
- * asks again, and until it has an answer nothing leaves the phone.
+ * says on ([VerifiedSettings]); off again when a later one says off or the server refuses a shift batch. A
+ * cached answer doesn't count: each process asks again, and until it has an answer nothing leaves the phone.
  *
  * The answer is bound to the device, not the user: the server resolves `device_id` from the DPoP key, while
  * its `user_id` is the server's own user id, not the sign-in subject the phone knows.
  */
-class ShiftTrailPolicy(
-    private val read: () -> ReadClient?,
-    private val trust: () -> UploadTrust?,
-    /** The enrolled device, or null before enrolment. */
-    private val deviceId: () -> String?,
-    private val nowMs: () -> Long = System::currentTimeMillis,
-    private val log: (String) -> Unit = {},
-) {
-    @Volatile var enabled: Boolean = false
-        private set
-    @Volatile private var checkedMs: Long? = null
+class ShiftTrailPolicy(private val settings: VerifiedSettings) {
+    constructor(
+        read: () -> ReadClient?,
+        trust: () -> UploadTrust?,
+        deviceId: () -> String?,
+        nowMs: () -> Long = System::currentTimeMillis,
+        log: (String) -> Unit = {},
+    ) : this(VerifiedSettings(read, trust, deviceId, nowMs = nowMs, log = log))
 
-    /** Asks the server when the last answer is older than [REFRESH_MS] (or [force]). Blocking. */
-    @Synchronized
-    fun refresh(force: Boolean = false) {
-        val last = checkedMs
-        if (!force && last != null && nowMs() - last < REFRESH_MS) return
-        val client = read() ?: return
-        val signer = trust() ?: return
-        val device = deviceId() ?: return
-        when (val r = client.getConfig()) {
-            is ApiResult.Ok -> {
-                checkedMs = nowMs()
-                when (val v = signer.verifyConfig(r.value.jws)) {
-                    is ConfigVerdict.Rejected -> { enabled = false; log("config not trusted: ${v.reason}") }
-                    is ConfigVerdict.Verified -> {
-                        val c = v.config
-                        val on = c.settings["shift_trail_upload"]?.jsonPrimitive?.booleanOrNull == true
-                        enabled = if (c.deviceId != device) {
-                            log("config is for device ${c.deviceId}, not this one"); false
-                        } else on
-                    }
-                }
-            }
-            is ApiFailure -> log("config fetch failed: $r") // keep the last verified answer; ask again next time
+    /** The verified answer the server refused a batch under (`trail_upload_off`): it no longer counts. */
+    @Volatile private var refusedUnder: VerifiedSettings.Snapshot? = null
+
+    val enabled: Boolean
+        get() {
+            val s = settings.state.value ?: return false
+            return s !== refusedUnder && s.boolFetched(SETTING)
         }
+
+    /** Asks the server when the last answer is older than [VerifiedSettings.REFRESH_MS] (or [force]). Blocking. */
+    fun refresh(force: Boolean = false) {
+        settings.refresh(force)
     }
 
     /** The server refused a shift batch (`trail_upload_off`): off until the next verified answer says on. */
     fun refused() {
-        enabled = false
-        checkedMs = nowMs()
+        refusedUnder = settings.state.value
     }
 
     companion object {
-        const val REFRESH_MS = 30 * 60_000L
+        const val SETTING = "shift_trail_upload"
+        const val REFRESH_MS = VerifiedSettings.REFRESH_MS
     }
 }
 
