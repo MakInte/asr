@@ -4,6 +4,7 @@
     birdseye-release build --version 1.4.0 --min-from 1.3.0 --key RELEASE.key --out DIST/
                            [--licence-keys licence.jwks] [--datapack-keys datapack.jwks]
                            [--skip-image REF]... [--no-images]
+                           [--console DIR [--console-allow-host HOST]...]
     birdseye-release models --version 2026.12.0 --key RELEASE.key --src MODELS_DIR --out DIST/
     birdseye-release verify BUNDLE.tar --keys DIR_OR_PUB --dest DIR
 
@@ -12,6 +13,13 @@ the api's migrations and bootstrap.sql, services/api/uv.lock for the SBOM, and t
 names, which must already be in the local Docker (built or pulled beforehand: this is the one place that
 may fetch, and it is the vendor's build machine). The Keycloak realm loses the development users, the dev
 CLI client and the dev organization on the way in. Output: `birdseye-<version>.tar` and its `.sig`.
+
+`--console DIR` is the built web console (Rscribe plan T7.35 B3; the console is built elsewhere). It goes
+in as compose/console, which Caddy serves at /console/. Without it the placeholder in
+deploy/appliance/console goes in. The build refuses a console that names a host outside the appliance (an
+http(s) URL in its text files), unless each such host is named with `--console-allow-host`: some libraries
+carry URLs they never fetch, such as XML namespaces and error-page links. The console's CSP stops any fetch
+to another origin anyway. The allowed hosts are recorded in the manifest.
 """
 
 from __future__ import annotations
@@ -33,6 +41,16 @@ from . import sbom, sig
 REPO = Path(__file__).resolve().parents[4]
 DEV_USERS = {"worker", "supervisor"}
 DEV_CLIENTS = {"fieldvoice-dev-cli"}
+
+# The console's text files, scanned for outside hosts. A host is inside when it is loopback or a reserved
+# test name (as tools/check-egress.py). www.w3.org is always allowed: it appears only in XML namespace names
+# (SVG, XLink, MathML), which browsers never fetch.
+CONSOLE_TEXT = {".html", ".htm", ".js", ".mjs", ".cjs", ".css", ".json", ".map", ".svg", ".txt",
+                ".webmanifest", ".xml"}
+CONSOLE_URL = re.compile(r"\bhttps?://([A-Za-z0-9.-]+)")
+CONSOLE_LOCAL = re.compile(r"^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0)$"
+                           r"|\.(invalid|example|test|local|localhost)$|^example\.(com|org|net)$")
+CONSOLE_ALWAYS = frozenset({"www.w3.org"})
 
 
 def now() -> str:
@@ -84,6 +102,34 @@ def stage_compose(repo: Path, out: Path) -> None:
     (out / "keycloak" / "realm-fieldvoice.json").write_text(json.dumps(appliance_realm(realm), indent=2) + "\n")
 
 
+def console_hosts(root: Path) -> dict[str, list[str]]:
+    """Outside hosts named in the console's text files: host → the files that name it."""
+    out: dict[str, set[str]] = {}
+    for p in sorted(root.rglob("*")):
+        if p.is_file() and p.suffix.lower() in CONSOLE_TEXT:
+            for host in CONSOLE_URL.findall(p.read_text(errors="replace")):
+                host = host.rstrip(".").lower()
+                if host not in CONSOLE_ALWAYS and not CONSOLE_LOCAL.search(host):
+                    out.setdefault(host, set()).add(p.relative_to(root).as_posix())
+    return {h: sorted(f) for h, f in sorted(out.items())}
+
+
+def stage_console(src: Path, out: Path, allow: tuple[str, ...] = ()) -> list[str]:
+    """Copies the console build to `out` after checking it; returns the allowed outside hosts it names."""
+    if not (src / "index.html").is_file():
+        raise SystemExit(f"{src} has no index.html: is it the console's build output?")
+    if links := [p for p in src.rglob("*") if p.is_symlink()]:
+        raise SystemExit(f"the console build has symlinks, which the bundle won't carry: {links[0]}")
+    hosts = console_hosts(src)
+    allowed = {h.lower() for h in allow}
+    if refused := {h: f for h, f in hosts.items() if h not in allowed}:
+        lines = "\n".join(f"  {h}: {', '.join(f[:3])}{' …' if len(f) > 3 else ''}" for h, f in refused.items())
+        raise SystemExit("the console names hosts outside the appliance:\n" + lines + "\nRemove them from "
+                         "the build, or name each one with --console-allow-host if it is never fetched.")
+    shutil.copytree(src, out)
+    return sorted(set(hosts) & allowed)
+
+
 def stage_migrations(repo: Path, out: Path) -> str:
     versions = repo / "services" / "api" / "src" / "fieldvoice_api" / "migrations" / "versions"
     names = sorted(p.name for p in versions.glob("[0-9][0-9][0-9][0-9]_*.py"))
@@ -131,13 +177,17 @@ def sign_tar(tar_path: Path, key: Path) -> Path:
 
 def build(version: str, min_from: str, key: Path, out: Path, *, repo: Path = REPO, images: list[str] | None = None,
           licence_keys: Path | None = None, datapack_keys: Path | None = None,
-          skip: tuple[str, ...] = ()) -> tuple[Path, dict[str, Any]]:
-    """Stages, signs and tars a release. `images` None: every image the appliance compose names."""
+          skip: tuple[str, ...] = (), console: Path | None = None,
+          console_allow: tuple[str, ...] = ()) -> tuple[Path, dict[str, Any]]:
+    """Stages, signs and tars a release. `images` None: every image the appliance compose names.
+    `console` None: the placeholder console in deploy/appliance/console."""
     mf.parse_version(version)
     stage = out / f"birdseye-{version}"
     if stage.exists() or (out / f"{stage.name}.tar").exists():
         raise SystemExit(f"{stage} or its tar exists already")
     stage_compose(repo, stage / "compose")
+    console_named = stage_console(console or repo / "deploy" / "appliance" / "console", stage / "compose" / "console",
+                                  console_allow)
     (stage / "compose" / "release.env").write_text(f"BIRDSEYE_VERSION={version}\n")
     head = stage_migrations(repo, stage / "migrations")
     for src, name in ((licence_keys, "licence.jwks"), (datapack_keys, "datapack.jwks")):
@@ -151,7 +201,8 @@ def build(version: str, min_from: str, key: Path, out: Path, *, repo: Path = REP
     (stage / "sbom.cdx.json").write_text(json.dumps(doc, indent=2) + "\n")
     m = mf.write_manifest(stage, {"kind": "release", "version": version, "min_from_version": min_from,
                                   "created_at": created, "schema_head": head, "images": saved,
-                                  "skipped_images": sorted(set(refs) & set(skip))}, key)
+                                  "skipped_images": sorted(set(refs) & set(skip)),
+                                  "console": {"placeholder": console is None, "allowed_hosts": console_named}}, key)
     tar_path = out / f"{stage.name}.tar"
     make_tar(stage, tar_path)
     sign_tar(tar_path, key)
@@ -209,6 +260,9 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--datapack-keys", type=Path)
     b.add_argument("--skip-image", action="append", default=[])
     b.add_argument("--no-images", action="store_true")
+    b.add_argument("--console", type=Path, help="the built web console (its index.html at the top)")
+    b.add_argument("--console-allow-host", action="append", default=[],
+                   help="a host the console names but never fetches; repeat for each")
     m = sub.add_parser("models")
     m.add_argument("--version", required=True)
     m.add_argument("--key", required=True, type=Path)
@@ -225,7 +279,8 @@ def main(argv: list[str] | None = None) -> int:
         a.out.mkdir(parents=True, exist_ok=True)
         tar_path, man = build(a.version, a.min_from, a.key, a.out, images=[] if a.no_images else None,
                               licence_keys=a.licence_keys, datapack_keys=a.datapack_keys,
-                              skip=tuple(a.skip_image))
+                              skip=tuple(a.skip_image), console=a.console,
+                              console_allow=tuple(a.console_allow_host))
         print(json.dumps({"bundle": str(tar_path), "version": man["version"], "images": sorted(man["images"]),
                           "files": len(man["files"])}, indent=2))
     elif a.cmd == "models":

@@ -91,6 +91,10 @@ def test_a_release_verifies_and_carries_what_the_appliance_needs(release, keys, 
     realm = json.loads((root / "compose/keycloak/realm-fieldvoice.json").read_text())
     assert {u["username"] for u in realm["users"]} == {"service-account-fieldvoice-guests"}
     assert "fieldvoice-dev-cli" not in {c["clientId"] for c in realm["clients"]} and realm["organizations"] == []
+    assert "fieldvoice-web" in {c["clientId"] for c in realm["clients"]}          # the console's client (T7.35)
+    # The console (T7.35 B3): the placeholder, where Caddy's mount finds it.
+    assert (root / "compose/console/index.html").is_file() and "compose/console/index.html" in man["files"]
+    assert man["console"] == {"placeholder": True, "allowed_hosts": []}
     # The image tar is what `docker load` takes, and it is the image the manifest names.
     with tarfile.open(root / man["images"][TINY]["file"]) as t:
         assert "index.json" in t.getnames() or "manifest.json" in t.getnames()
@@ -178,3 +182,42 @@ def test_sbom_closure_follows_extras_and_drops_dev_groups():
     names = {p["name"] for p in sbom.python_closure(REPO / "services" / "api" / "uv.lock")}
     assert {"uvicorn", "uvloop", "httptools", "pyjwt", "cryptography"} <= names
     assert not names & {"pytest", "httpx", "moto"}
+
+
+# ---- the console (Rscribe plan T7.35 B3) ------------------------------------------------------------------
+
+def console(tmp_path: Path, js: str) -> Path:
+    d = tmp_path / "dist"
+    (d / "assets").mkdir(parents=True)
+    (d / "index.html").write_text('<!doctype html><script type="module" src="/console/assets/app-1a2b.js"></script>')
+    (d / "assets" / "app-1a2b.js").write_text(js)
+    return d
+
+
+def test_a_console_that_names_an_outside_host_is_refused(tmp_path):
+    src = console(tmp_path, 'fetch("https://tiles.example-cdn.net/x.pbf"); const ns = "http://www.w3.org/2000/svg";')
+    with pytest.raises(SystemExit, match="tiles.example-cdn.net"):
+        build.stage_console(src, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_named_hosts_are_allowed_and_recorded(tmp_path):
+    src = console(tmp_path, 'const help = "https://maplibre.org/errors"; const ns = "http://www.w3.org/2000/svg";'
+                            'const dev = "http://localhost:5173";')
+    assert build.stage_console(src, tmp_path / "out", ("MapLibre.org",)) == ["maplibre.org"]
+    assert (tmp_path / "out" / "assets" / "app-1a2b.js").is_file()
+
+
+def test_a_console_build_needs_its_index_and_no_symlinks(tmp_path):
+    src = console(tmp_path, "")
+    (src / "index.html").unlink()
+    with pytest.raises(SystemExit, match="no index.html"):
+        build.stage_console(src, tmp_path / "out")
+    src = console(tmp_path / "again", "")
+    (src / "assets" / "link.js").symlink_to(src / "assets" / "app-1a2b.js")
+    with pytest.raises(SystemExit, match="symlinks"):
+        build.stage_console(src, tmp_path / "out")
+
+
+def test_the_placeholder_console_passes_its_own_check(tmp_path):
+    assert build.stage_console(REPO / "deploy" / "appliance" / "console", tmp_path / "out") == []
