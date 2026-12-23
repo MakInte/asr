@@ -248,6 +248,7 @@ object ReducerFixtures {
         is Effect.Haptic -> "Haptic(${e.pattern})"
         is Effect.Notify -> "Notify(${e.kind})"
         is Effect.Alert -> if (e.cancel) "AlertCancel(${e.kind})" else "Alert(${e.kind})"
+        is Effect.VoiceCommand -> "VoiceCommand(${e.command.wire})"
         is Effect.RouteMic -> "RouteMic(${if (e.toEarbud) "earbud" else "builtin"})"
         Effect.ClearRoute -> "ClearRoute"
         is Effect.WakeLock -> if (e.hold) "WakeLock(on ${e.timeoutMs})" else "WakeLock(off)"

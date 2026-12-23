@@ -74,6 +74,18 @@ interface DispatchAcks {
     }
 }
 
+/**
+ * A voice command the reducer took (Rscribe T8.5): the app carries it out (the job, an alert, the camera) and
+ * says what it did. Called on the capture thread: hand the work to another one.
+ */
+fun interface VoiceCommandSink {
+    fun heard(command: fieldvoice.core.voice.VoiceCommand, keywordId: String)
+
+    companion object {
+        val None = VoiceCommandSink { _, _ -> }
+    }
+}
+
 /** Audio signals raised since the last call (the capture thread's tap must never block). */
 fun interface SignalSource {
     fun drain(): List<AudioSignal>

@@ -159,6 +159,8 @@ class CaptureController(
     /** Dispatch messages said and acknowledged by voice (Rscribe T7.17). */
     private val acks: DispatchAcks = DispatchAcks.None,
     private val ackWindowNs: Long = ACK_WINDOW_MS * MonoNanos.PER_MS,
+    /** Voice commands to carry out (Rscribe T8.5). */
+    private val commands: VoiceCommandSink = VoiceCommandSink.None,
 ) {
     private var listener: KeywordListener? = listener
 
@@ -484,6 +486,7 @@ class CaptureController(
                     uploads.kick(it.value, e.urgent)
                 } ?: uploads.kickAll()
                 is Effect.PersistSnapshot -> persist(e.model)
+                is Effect.VoiceCommand -> commands.heard(e.command, e.keywordId)
                 Effect.ClearRoute -> Unit
             }
         } catch (t: Exception) {

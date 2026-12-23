@@ -342,6 +342,8 @@ sealed interface Effect {
     data class KickUpload(val id: SessionId?, val urgent: Boolean) : Effect
     /** For recovery (08 §2.6); emitted on every change of state class. */
     data class PersistSnapshot(val model: CaptureModel) : Effect
+    /** Rscribe T8.5: a voice command to carry out (the job, the camera, a crew alert, an asset hint). */
+    data class VoiceCommand(val command: fieldvoice.core.voice.VoiceCommand, val keywordId: String) : Effect
     data object StopSelf : Effect
 }
 
@@ -422,6 +424,12 @@ data class CaptureParams(
     val maxDurationMs: Long = DEFAULT_MAX_DURATION_MS,
     val capWarnBeforeMs: Long = 30_000,
     val continueWindowMs: Long = 3_000,
+    /**
+     * Rscribe T8.5: a job command (mark in progress, mark fixed, an ETR) is taken only this soon after the wake
+     * phrase that opened the report, when it is plainly said to the phone ("okay Rscribe, mark fixed"): the phrase
+     * (~1 s), the spotter's latency and a pause. Later in a report the words are the report's own.
+     */
+    val commandWindowMs: Long = 5_000,
     /**
      * A "continue" that **started** inside the window is still taken when the spotter reports it up to
      * this late, so the seal waits this long past the window: the phrase (~0.6 s), the spotter's end

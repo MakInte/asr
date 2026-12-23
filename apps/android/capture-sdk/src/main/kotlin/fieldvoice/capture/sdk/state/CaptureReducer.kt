@@ -17,6 +17,8 @@ import fieldvoice.core.model.session.UrgentVia
 import fieldvoice.core.model.session.WakeIgnored
 import fieldvoice.wakeword.api.Detection
 import fieldvoice.wakeword.api.KeywordRole
+import fieldvoice.wakeword.api.VoiceCommandKeywords
+import fieldvoice.core.model.session.CommandContext
 
 /**
  * The pure capture reducer, `(CaptureModel, CaptureEvent) → (CaptureModel, Effects)` (08 §2.3).
@@ -251,6 +253,7 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
             KeywordRole.END -> m.with(s.copy(phase = RecPhase.EndCandidate(e.at, e.det)), Effect.Log(endCandidate(e.det))) // row 23
             KeywordRole.CANCEL -> cancel(m, s.session, e.at, CancelVia.PHRASE, e.det.keyword.id, closed = false)       // row 31
             KeywordRole.URGENT_HINT -> urgent(m, s, EventBody.UrgentHint(UrgentVia.KEYWORD, e.det.keyword.id))        // row 32
+            KeywordRole.COMMAND -> command(m, s, e)                                                                  // T8.5
             else -> m.stay()
         }
         is CaptureEvent.StopRecording ->                                                              // row 30
@@ -374,6 +377,36 @@ class CaptureReducer(private val cfg: CaptureParams, private val ids: IdGenerato
             Effect.WakeLock(true, cfg.finalizeWakeLockMs),
         ),
     )
+
+    /**
+     * Rscribe T8.5: a voice command heard in a report. Take photo, an alert and an asset are logged in the report
+     * and carried out; it goes on. A job command (mark in progress, mark fixed, an ETR) right after the wake phrase
+     * that opened the report ([CaptureParams.commandWindowMs]) was what the scouter opened it for: the report is
+     * put away (24 h undo, like a cancel, but with the ack earcon and no "discarded" line), the command is logged on
+     * the shift and carried out. Later in a report, or in one a button opened, it is the report's own words.
+     */
+    private fun command(m: CaptureModel, s: CaptureState.Recording, e: CaptureEvent.KeywordDetected): Transition {
+        val k = e.det.keyword
+        val cmd = VoiceCommandKeywords.command(k) ?: return m.stay()
+        val log = Effect.Log(EventBody.VoiceCommand(cmd.eventName, CommandContext.RECORDING, k.id, cmd.value))
+        if (!cmd.endsReport) return m.stay(log, Effect.VoiceCommand(cmd, k.id))
+        if (s.trigger != Trigger.WAKE_WORD || e.at - s.startedAt > cfg.commandWindowMs * MonoNanos.PER_MS) return m.stay()
+        return enterIdle(
+            m.copy(state = CaptureState.Idle(e.at)),
+            listOf(
+                Effect.Log(EventBody.Cancel(CancelVia.PHRASE, k.id)),
+                Effect.CloseSession(s.session, EndReason.CANCELLED, null),
+                Effect.Trash(s.session),
+                log, // after the close: the shift's log only
+                Effect.WakeLock(false),
+                Effect.KeywordSet(KeywordSetName.IDLE), Effect.Sensing(SensingMode.IDLE),
+                Effect.Earcon(EarconKind.ACK),
+                Effect.VoiceCommand(cmd, k.id),
+                Effect.Notify(NotifyKind.LISTENING),
+            ),
+            e.at,
+        )
+    }
 
     /** Rows 31, 46: discard the Session (24 h undo) and go back to listening. */
     private fun cancel(m: CaptureModel, id: SessionId, at: MonoNanos, via: CancelVia, keywordId: String?, closed: Boolean): Transition =
