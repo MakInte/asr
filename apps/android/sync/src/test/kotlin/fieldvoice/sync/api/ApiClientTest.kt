@@ -459,6 +459,28 @@ class ApiClientTest {
         }
     }
 
+    @Test fun `nearby assets come from a bounding box, with their credits`() {
+        respond(200, """{"type":"FeatureCollection","features":[{"type":"Feature","id":"ast_${"b".repeat(32)}",""" +
+            """"geometry":{"type":"Point","coordinates":[-87.6,41.9]},"properties":{"source":"osm","external_id":"P-4417",""" +
+            """"asset_type":"pole","name":null,"parent_id":null,"attributes":{"height_ft":40},"retired":false,""" +
+            """"updated_at":"2026-12-01T00:00:00Z","attribution":"© OpenStreetMap contributors"}}],"next":null,""" +
+            """"attributions":["© OpenStreetMap contributors"]}""")
+        val page = read.listAssets(-87.61, 41.89, -87.59, 41.91, type = "pole", limit = 200)
+        assertIs<ApiResult.Ok<AssetPage>>(page)
+        val pole = page.value.features.single()
+        assertEquals("P-4417", pole.properties.externalId)
+        assertEquals("pole", pole.properties.assetType)
+        assertEquals("Point", pole.geometry!!["type"]!!.jsonPrimitive.content)
+        assertEquals(listOf("© OpenStreetMap contributors"), page.value.attributions)
+        taken().let {
+            assertEquals("/api/v1/assets", it.url.encodedPath)
+            assertEquals("-87.61,41.89,-87.59,41.91", it.url.queryParameter("bbox"))
+            assertEquals("pole", it.url.queryParameter("type"))
+            assertEquals("200", it.url.queryParameter("limit"))
+            assertNull(it.url.queryParameter("include_retired"))
+        }
+    }
+
     @Test fun `a possible duplicate comes back with the existing faults`() {
         respond(409, """{"type":"https://errors.fieldvoice.invalid/possible_duplicate","title":"t","status":409,""" +
             """"code":"possible_duplicate","existing":[${flagJson()}]}""", "application/problem+json")

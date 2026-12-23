@@ -232,6 +232,26 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         )
 
     /**
+     * The asset register inside a box (T8.1's picker). [bbox] is min_lon,min_lat,max_lon,max_lat; retired assets are
+     * left out. One page of at most [limit]; the picker asks for a small box, so it does not follow `next`.
+     */
+    @ApiOperation("listAssets")
+    fun listAssets(
+        minLon: Double, minLat: Double, maxLon: Double, maxLat: Double,
+        type: String? = null, limit: Int? = null, after: String? = null,
+    ): ApiResult<AssetPage> = core.exchange(
+        {
+            val u = core.url("assets").newBuilder().addQueryParameter("bbox", "$minLon,$minLat,$maxLon,$maxLat")
+            type?.let { u.addQueryParameter("type", it) }
+            limit?.let { u.addQueryParameter("limit", it.toString()) }
+            after?.let { u.addQueryParameter("after", it) }
+            url(u.build()).get()
+        },
+        { it },
+        { ApiResult.Ok(core.decode(it, AssetPage.serializer()), it.code) },
+    )
+
+    /**
      * Dispatch messages to this scouter (Rscribe T7.17), oldest first: those after the message [after], else the
      * last 24 hours. Expired ones are left out. Only the device's own user; another's device is 404.
      */

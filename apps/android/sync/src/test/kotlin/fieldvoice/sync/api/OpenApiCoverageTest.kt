@@ -78,6 +78,8 @@ class OpenApiCoverageTest {
             "putScouterState",
             // Dispatch messages: the inbox and its receipts (Rscribe T7.17).
             "listDeviceMessages", "postMessageReceipt",
+            // Nearby assets for the review screen's picker (Rscribe T8.1).
+            "listAssets",
         )
 
         /** Upload-scope operations the phone doesn't call yet. */

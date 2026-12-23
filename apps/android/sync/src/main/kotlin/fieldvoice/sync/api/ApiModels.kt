@@ -647,3 +647,29 @@ data class MessageReceiptPost(
 /** `MessageReceiptResult`: [applied] false when nothing new was noted (a retry). */
 @Serializable
 data class MessageReceiptResult(val messageId: String, val applied: Boolean, val receipt: MessageReceiptTimes)
+
+/** `AssetFeature.properties`: one asset from the register (plan 1.2–1.4). [externalId] is what a report names. */
+@Serializable
+data class AssetProperties(
+    val source: String,
+    val externalId: String,
+    val assetType: String,
+    val name: String? = null,
+    val parentId: String? = null,
+    val attributes: JsonObject = JsonObject(emptyMap()),
+    val retired: Boolean = false,
+    val updatedAt: String? = null,
+    val attribution: String? = null,
+)
+
+/** `AssetFeature`: GeoJSON, so [geometry] is any geometry type (a pole is a Point, a span a LineString), or null. */
+@Serializable
+data class AssetFeature(val id: String, val geometry: JsonObject? = null, val properties: AssetProperties)
+
+/** `AssetPage`: [next] is the `after` of the next page; [attributions] are the credits to show with the list. */
+@Serializable
+data class AssetPage(
+    val features: List<AssetFeature>,
+    val next: String? = null,
+    val attributions: List<String> = emptyList(),
+)
