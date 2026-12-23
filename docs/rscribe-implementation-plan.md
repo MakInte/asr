@@ -526,6 +526,15 @@ Each suggestion also becomes a feed item.
 - `GET /analysis/density`: kernel-density grid, served as a tile layer `fault_density`.
 - Dependencies: `esda` and `libpysal` (numpy/scipy). Pin them, and update the SBOM and the egress check.
 - Results are cached per (filter hash, data version), because analysis runs are slow-ish.
+- **Done 2026-12-23** (commits c09ac98…2c7c60e), in `analysis.py`. Tests: api `test_analysis` 9. One compares the Gi* z-scores with `esda.G_Local` (they are identical), and its p-values on tie-free data (within 0.05 where p < 0.2). Others plant a cluster in an org of its own and check the hot cells, the filters, the 422 limit, roles, that the kernel density sums to the number of faults, and the tile layer. All synthetic. Where the build differs from the text above:
+  - **No PySAL at run time.** Gi* (queen contiguity with the cell itself, binary weights) and the permutation test are written in numpy. esda and libpysal are dev dependencies used only by the check, so the image doesn't gain pandas, scipy and scikit-learn. numpy was already in the image; it is now a direct dependency, which the SBOM picks up from `uv.lock`. Egress is unchanged.
+  - **p-values** count the draws at least as extreme *in z's direction*. esda folds the count of draws at least as high instead. Where most cells are empty, esda's way makes a lone fault, tied with every draw, come out p = 0.001 and "hot". On data without ties the two agree.
+  - **CRS:** the UTM zone of the faults' centre, named in the response (`crs`). The org has no projected CRS setting. Per-feeder-segment counting is not built.
+  - **Grid:** the faults' extent plus one ring of empty cells, at most 20 000 cells (422 `too_many_cells`); `cell_m` 50–5000. Cells that have no fault and are `ns` are left out of the FeatureCollection.
+  - **Filters:** `from`, `to`, `storm`, `hazard`. The window is the last 30 days by the database clock when none is given (`filters.days`). Cancelled faults and faults marked duplicate are left out.
+  - **Density:** `GET /analysis/density` returns a GeoJSON grid (quartic kernel, `bandwidth_m` defaults to 3 cells, faults per km²). The `fault_density` tile layer shows the same for the map's fault set (open and remediated, without filters) on a 32 × 32 grid per tile, from zoom 6.
+  - **Cache:** in the process, LRU 128, keyed by org, the filters as given, and a digest of the visible faults' ids and versions. Restricted users therefore never share an entry.
+  - **Permission:** new `analysis.read` for the console roles (dispatchers, supervisors, admins, auditors).
 
 ### T7.24 Timeline aggregation — S
 `GET /analysis/timeline?bucket=15m|1h|1d&filters…` returns counts by type and severity, for the brush-the-map histogram that FUR §8 had excluded.
