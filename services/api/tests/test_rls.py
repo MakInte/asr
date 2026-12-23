@@ -166,6 +166,11 @@ def seed_core_entities(pg, org, kc_sub):
                "VALUES (%s, 'Wind', 'wind', 'nws', now(), 1, %s) RETURNING id", user)[0]
         q("INSERT INTO app.weather_feature (org_id, layer_id, n, geom) VALUES (%s, %s, 0, 'SRID=4326;POINT(-90 40)') "
           "RETURNING 1", wx)
+        # Weather pull (0049): what to pull
+        q("INSERT INTO app.weather_pull_config (org_id, nws_areas) VALUES (%s, '{KS}') "
+          "ON CONFLICT (org_id) DO UPDATE SET nws_areas = '{KS}' RETURNING 1")
+        q("INSERT INTO app.nws_zone (org_id, id, geom) VALUES (%s, 'KSZ025', 'SRID=4326;POINT(-95 39.6)') "
+          "ON CONFLICT DO NOTHING RETURNING 1")
         # GIS keys (0033)
         q("INSERT INTO app.gis_key (org_id, user_id, name, key_hash, prefix, expires_at) "
           "VALUES (%s, %s, 'ArcGIS Pro', %s, 'fvk_test', now() + interval '1 day') RETURNING 1",
