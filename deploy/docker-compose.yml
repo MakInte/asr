@@ -140,6 +140,9 @@ services:
       FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}
       FV_EMBED_URL: ${FV_EMBED_URL:-http://embed:8080/v1}
       FV_EMBED_MODEL: ${FV_EMBED_MODEL:-qwen3-embedding-0.6b}
+      # Aerial imagery (Rscribe T7.31): `birdseye imagery import DIR --data-dir deploy/imagery-data …`.
+      FV_IMAGERY_DIR: /srv/birdseye/imagery
+    volumes: ["${FV_IMAGERY_DATA:-./imagery-data}:/srv/birdseye/imagery:ro"]
     networks: [default, routing, ai]
     depends_on:
       db: { condition: service_healthy }
