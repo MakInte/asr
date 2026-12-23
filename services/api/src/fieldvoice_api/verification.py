@@ -107,7 +107,9 @@ def apply_edits(machine: dict[str, Any], edits: list[WordEdit]) -> dict[str, Any
 
 
 def joined(transcript: dict[str, Any]) -> str:
-    return " ".join(s["text"] for s in transcript["segments"] if s["text"]).strip()
+    """The transcript's words, single-spaced: the phone splits segments on whitespace (T7.6), so a machine
+    segment's stray spaces must not make an honest check a `verified_text_mismatch`."""
+    return " ".join(" ".join(s["text"] for s in transcript["segments"] if s["text"]).split())
 
 
 def _edit_error(i: int, message: str, field: str) -> ApiError:

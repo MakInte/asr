@@ -141,6 +141,14 @@ def test_a_check_with_edits_is_what_extraction_reads(pclient, pg, store, org_p, 
     assert any(m.get("code") == "XARM8" for m in rep["fields"].get("materials") or []), rep["fields"]
 
 
+def test_stray_spaces_in_what_was_heard_dont_make_a_clean_check_a_mismatch(pclient, pg, store, org_p):  # noqa: F811
+    c = Caller(pclient, org="P")
+    sid = transcribed(c, pg, store, org_p, heard="pole  p one zero zero one is leaning ")
+    assert "  " in transcript(c, sid).json()["transcript"]["segments"][0]["text"]
+    r = submit(c, sid, "pole p one zero zero one is leaning")   # the phone's words, single-spaced
+    assert r.status_code == 202, r.text
+
+
 def test_a_repeated_submit_replays_and_a_second_check_is_refused(pclient, pg, store, org_p):  # noqa: F811
     c = Caller(pclient, org="P")
     sid = transcribed(c, pg, store, org_p)
