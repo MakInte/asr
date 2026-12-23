@@ -23,9 +23,11 @@ from .problems import ApiError, unavailable
 
 READ = "read"
 UPLOAD = "upload"
-KNOWN_ROLES = ("field_worker", "supervisor", "admin", "auditor")
-#: Roles that may sign in to the console from a browser with a web key (T7.35 B1): the oversight roles.
-WEB_ROLES = frozenset({"supervisor", "admin", "auditor"})
+#: `dispatcher` (T7.35) sits between field_worker and supervisor: watches the feed and roster, reads
+#: recommendations and messages scouters, but moves no faults and manages nothing.
+KNOWN_ROLES = ("field_worker", "dispatcher", "supervisor", "admin", "auditor")
+#: Roles that may sign in to the console from a browser with a web key (T7.35 B1): the console roles.
+WEB_ROLES = frozenset({"dispatcher", "supervisor", "admin", "auditor"})
 
 
 @dataclass(frozen=True)

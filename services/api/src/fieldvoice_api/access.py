@@ -1,7 +1,7 @@
 """Who may do what (plan phase 0.5, SRV-SEC-3, T6.4): permission role × work function × territory.
 
 `PERMISSIONS` is the one table of actions. It is provisional: 14 Q1 / D6 (which roles exist and what each
-may do) is open, so it uses the four roles the server knows today. When the pilot utility confirms its
+may do) is open, so it uses the five roles the server knows today (`dispatcher` added by T7.35). When the pilot utility confirms its
 table, change it here and nowhere else.
 
 * The role comes from the token (`Principal.roles`).
@@ -30,6 +30,10 @@ ALL_ROLES = frozenset(KNOWN_ROLES)
 OPERATORS = frozenset({"field_worker", "supervisor", "admin"})
 MANAGERS = frozenset({"supervisor", "admin"})
 OVERSIGHT = frozenset({"supervisor", "admin", "auditor"})
+#: Who uses the console (auth.WEB_ROLES): oversight plus the dispatcher, for what a dispatcher needs to see.
+CONSOLE = OVERSIGHT | {"dispatcher"}
+#: Who works the live picture: recommendations, roster, messages (Rscribe plan T7.13-T7.17).
+DISPATCH = frozenset({"dispatcher", "supervisor", "admin"})
 
 
 @dataclass(frozen=True)
@@ -52,7 +56,7 @@ PERMISSIONS: dict[str, Rule] = {
     "fault.reopen": Rule(MANAGERS),                      # remediated → in_progress: a QA/QC call
     "fault.cancel_own_reported": Rule(frozenset({"field_worker"})),
     "report.revise_others": Rule(MANAGERS),             # 09 R5: the author, or a supervisor
-    "events.dashboard": Rule(OVERSIGHT),
+    "events.dashboard": Rule(CONSOLE),
     "access.manage": Rule(frozenset({"admin"})),
     "data.import": Rule(frozenset({"admin"})),
     "asset.read": Rule(ALL_ROLES),
@@ -66,7 +70,7 @@ PERMISSIONS: dict[str, Rule] = {
     "crew_alert.create": Rule(OPERATORS),                # plan 3.1
     "crew_alert.read": Rule(ALL_ROLES),
     "crew_alert.clear": Rule(OPERATORS),
-    "user.read": Rule(OVERSIGHT),                        # plan 3.3: who can be put on a crew
+    "user.read": Rule(CONSOLE),                          # plan 3.3: who can be put on a crew
     "storm.read": Rule(ALL_ROLES),
     "storm.manage": Rule(MANAGERS),
     "licence.read": Rule(ALL_ROLES),    # plan 6.6: the licence banner
@@ -74,7 +78,7 @@ PERMISSIONS: dict[str, Rule] = {
     "crew.read": Rule(ALL_ROLES),
     "crew.manage": Rule(MANAGERS),
     "work_order.read": Rule(ALL_ROLES),                  # field workers: their own crew's only
-    "work_order.read_all": Rule(OVERSIGHT),
+    "work_order.read_all": Rule(CONSOLE),
     "work_order.manage": Rule(MANAGERS),                 # create, assign, ETR, priority, cancel
     "work_order.progress": Rule(OPERATORS),              # in_progress, complete, ETR (APP-GDE-2): the assigned crew
     "photo.upload": Rule(OPERATORS),                     # plan 3.4
@@ -85,7 +89,7 @@ PERMISSIONS: dict[str, Rule] = {
     "guide.manage": Rule(MANAGERS),
     "guest.manage": Rule(MANAGERS),                      # plan 3.7: enrolment codes, storm guests
     "briefing.read": Rule(ALL_ROLES),
-    "triage.read": Rule(OVERSIGHT),                      # plan 4.1, 4.5: the queue and priority scores
+    "triage.read": Rule(CONSOLE),                        # plan 4.1, 4.5: the queue and priority scores
     "patrol.read": Rule(ALL_ROLES),                      # plan 4.3, 4.8
     "patrol.manage": Rule(MANAGERS),
     "report.read": Rule(ALL_ROLES),                      # plan 4.2: field workers see their own (RLS)
@@ -99,7 +103,7 @@ PERMISSIONS: dict[str, Rule] = {
     "customer_count.read": Rule(OVERSIGHT),
     "gis_key.manage": Rule(OVERSIGHT),                   # plan 5.2: own keys for desktop GIS (OGC API)
     "gis_key.manage_all": Rule(frozenset({"admin"})),    # see and revoke anyone's
-    "web_key.register": Rule(OVERSIGHT),                 # T7.35 B1: the console's browser keys (auth.WEB_ROLES)
+    "web_key.register": Rule(CONSOLE),                   # T7.35 B1: the console's browser keys (auth.WEB_ROLES)
     "web_key.manage_all": Rule(frozenset({"admin"})),    # see and revoke anyone's
     "audit.read": Rule(frozenset({"admin", "auditor"})),  # plan 5.4: checkpoints, anchor files, SIEM export
     "evidence.export": Rule(OVERSIGHT),                  # plan 5.3: a work order's evidence pack (audio included)
@@ -108,6 +112,11 @@ PERMISSIONS: dict[str, Rule] = {
     "break_glass.decide": Rule(frozenset({"admin"})),    # never the requester; step-up (breakglass.py)
     "retention.read": Rule(frozenset({"admin", "auditor"})),  # plan 5.5: rules, deletion receipts, legal holds
     "retention.manage": Rule(frozenset({"admin"})),      # step-up; not by a break-glass grant
+    # Rscribe (T7.35): granted now so the console can show them; the routes come with their tickets.
+    "feed.read": Rule(CONSOLE),                          # T7.14 live feed
+    "roster.read": Rule(DISPATCH),                       # T7.13 roster and stats
+    "recommend.read": Rule(DISPATCH),                    # T7.17 who should go, what to tell whom
+    "message.send": Rule(frozenset({"dispatcher", "supervisor"})),  # T7.16 TTS messages to scouters
 }
 
 #: Actions a break-glass grant never gives: they need the role itself (breakglass.refuse_break_glass and the
