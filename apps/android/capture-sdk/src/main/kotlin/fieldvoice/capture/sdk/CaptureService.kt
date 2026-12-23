@@ -222,11 +222,14 @@ class CaptureService : Service(), CaptureHost {
         faultIo = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "fv-fault-watch") }.also {
             it.scheduleWithFixedDelay({
                 runCatching { etrWatcher.tick() }
+                runCatching { CaptureSdk.driveTick(rt.clock.mono().value) }
                 runCatching { briefingWatcher.tick() }
             }, 0, EtrWatcher.TICK_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
         }
         val trail = AndroidTrailControl(this, rt.trail, rt.clock, executor) { p ->
             controller.onTrailPoint(p)
+            // Rscribe T7.6: the moving vehicle hides the transcript editor.
+            CaptureSdk.onTrailFix(p.tMonoNs, p.speedMps)
             faultIo?.execute {
                 runCatching { watcher.onPoint(p.lat, p.lon) }
                 runCatching { crewWatcher.onPoint(p.lat, p.lon) }
@@ -344,6 +347,7 @@ class CaptureService : Service(), CaptureHost {
         bench = null
         faultIo?.shutdownNow()
         faultIo = null
+        CaptureSdk.driveStopped()
         trailIo?.shutdownNow()
         trailIo = null
         feedback.shutdown(FEEDBACK_DRAIN_MS)

@@ -85,6 +85,7 @@ import fieldvoice.sync.trust.ReceiptKeyPins
 import fieldvoice.sync.trust.UploadKeyPins
 import fieldvoice.sync.trust.UploadTrust
 import fieldvoice.sync.result.AndroidReviewNotifier
+import fieldvoice.core.model.drive.DriveDetector
 import fieldvoice.sync.result.ResultFetchScheduler
 import fieldvoice.sync.result.ResultFetcher
 import fieldvoice.sync.result.ResultWorkers
@@ -533,6 +534,32 @@ object CaptureSdk {
      */
     val serverChanges: SharedFlow<String> = _serverChanges.asSharedFlow()
     private val streamScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    private val driveLock = Any()
+    private var drive = DriveDetector()
+    private val _driving = MutableStateFlow(false)
+
+    /**
+     * Whether the vehicle is moving (Rscribe T7.6), from the shift's GPS speed: screens show no editor
+     * while it is. False with no shift running (no fixes for 2 minutes counts as parked).
+     */
+    val driving: StateFlow<Boolean> = _driving.asStateFlow()
+
+    /** A trail fix from the capture service (monotonic time). */
+    internal fun onTrailFix(atNs: Long, speedMps: Double?) {
+        _driving.value = synchronized(driveLock) { drive.fix(atNs, speedMps) }
+    }
+
+    /** The capture service's periodic tick, so "parked" comes without a new fix. */
+    internal fun driveTick(atNs: Long) {
+        _driving.value = synchronized(driveLock) { drive.tick(atNs) }
+    }
+
+    /** The shift ended: no more fixes, so the phone counts as parked. */
+    internal fun driveStopped() {
+        synchronized(driveLock) { drive = DriveDetector() }
+        _driving.value = false
+    }
 
     private val _sessions = MutableStateFlow<List<SessionSummary>>(emptyList())
     val sessions: StateFlow<List<SessionSummary>> = _sessions.asStateFlow()
