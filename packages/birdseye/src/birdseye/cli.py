@@ -18,7 +18,7 @@ and `rscribe` is the same command (Rscribe T7.1): paths, the env file and the bu
   birdseye licence [status]         the licence state
   birdseye licence install FILE     check a licence file and install it
   birdseye version                  the running release
-  birdseye ai install [--model GGUF] [--port N] [--embed-model GGUF] [--embed-port N]
+  birdseye ai install [--model GGUF] [--port N] [--embed-model GGUF] [--embed-port N] [--mmproj F|--no-mmproj]
                                     on a Mac: run the extraction and embedding models natively under
                                     launchd (ai.py)
   birdseye routing import FILE.osm.pbf
@@ -79,6 +79,9 @@ def parser(prog: str = "birdseye") -> argparse.ArgumentParser:
     a.add_argument("--embed-model", type=Path,
                    help="the embedding GGUF (default: the models artefact's Qwen3-Embedding-0.6B Q8_0, if there)")
     a.add_argument("--embed-port", type=int, default=ai.DEFAULT_EMBED_PORT)
+    a.add_argument("--mmproj", type=Path, help="the vision projector for photo captions (default: mmproj*.gguf "
+                                               "next to the model)")
+    a.add_argument("--no-mmproj", dest="vision", action="store_false", help="serve no vision projector")
     rt = sub.add_parser("routing")
     rt.add_argument("action", choices=["import", "status"])
     rt.add_argument("file", nargs="?", type=Path, help="an .osm.pbf extract, e.g. a Geofabrik state file")
@@ -134,7 +137,7 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input, prog: str = 
                 Compose(docker, layout, layout.current.resolve())("up", "-d", "--remove-orphans", interactive=True)
 
         ai.install(layout, model=a.model, port=a.port, server=a.server, restart=restart,
-                   embed_model=a.embed_model, embed_port=a.embed_port)
+                   embed_model=a.embed_model, embed_port=a.embed_port, mmproj=a.mmproj, vision=a.vision)
     elif a.cmd == "routing":
         if a.action == "import":
             if not a.file:

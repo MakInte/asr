@@ -12,6 +12,9 @@ profile: the speech and extraction worker without the `ai` container.
 * checks the GGUF file against the models artefact's signed manifest first, when one is there;
 * (re)loads it with launchctl and sets COMPOSE_PROFILES=ai-mac, FV_PIPELINE, FV_LLM_URL and FV_LLM_MODEL in
   birdseye.env, then restarts the running release so the worker picks them up;
+* passes the vision projector (`mmproj-*.gguf` next to the model file, or `--mmproj`) so the same server
+  captions photos (Rscribe T7.28), with `--image-max-tokens` capping what one photo costs. `--no-mmproj`
+  leaves it out: photos then stay uncaptioned;
 * when the models artefact has the embedding model (embed/…, Rscribe T7.25), does the same for a second
   llama-server with --embedding (com.birdseye.llama-embed, its own port) and sets FV_EMBED_URL and
   FV_EMBED_MODEL. Without it reports get no vectors: linking and search fall back to their rules alone.
@@ -48,6 +51,7 @@ EMBED_LABEL = "com.birdseye.llama-embed"
 DEFAULT_EMBED_PORT = 18095
 DEFAULT_EMBED_GGUF = "embed/Qwen3-Embedding-0.6B-Q8_0/Qwen3-Embedding-0.6B-Q8_0.gguf"
 DEFAULT_EMBED_ALIAS = "qwen3-embedding-0.6b"
+IMAGE_MAX_TOKENS = 1024   # the same as the `ai` container: a 12 MP photo costs no more than about 1 MP
 HOMEBREW = (Path("/opt/homebrew/bin/llama-server"), Path("/usr/local/bin/llama-server"))
 
 
@@ -59,10 +63,17 @@ def log_dir(layout: Layout) -> Path:
     return layout.root / "Library" / "Logs" / "birdseye"
 
 
-def server_args(server: Path, gguf: Path, alias: str, port: int) -> list[str]:
+def server_args(server: Path, gguf: Path, alias: str, port: int, mmproj: Path | None = None) -> list[str]:
     """The same flags as the `ai` container (deploy/appliance/docker-compose.yml), on loopback."""
+    vision = ["--mmproj", str(mmproj), "--image-max-tokens", str(IMAGE_MAX_TOKENS)] if mmproj else []
     return [str(server), "-m", str(gguf), "--alias", alias, "--jinja", "-c", "16384", "-np", "2", "-ngl", "99",
-            "--host", "127.0.0.1", "--port", str(port), "--no-webui", "--offline"]
+            *vision, "--host", "127.0.0.1", "--port", str(port), "--no-webui", "--offline"]
+
+
+def find_mmproj(gguf: Path) -> Path | None:
+    """The vision projector shipped next to [gguf] (the models artefact puts Qwen's `mmproj-*.gguf` there)."""
+    found = sorted(gguf.parent.glob("mmproj*.gguf"))
+    return found[0] if found else None
 
 
 def embed_args(server: Path, gguf: Path, alias: str, port: int) -> list[str]:
@@ -145,7 +156,8 @@ def set_env(layout: Layout, values: dict[str, str]) -> None:
 def install(layout: Layout, *, model: Path | None = None, port: int = DEFAULT_PORT, server: Path | None = None,
             alias: str = DEFAULT_ALIAS, run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
             restart: Callable[[], None] | None = None, system: str | None = None, say=print,
-            embed_model: Path | None = None, embed_port: int = DEFAULT_EMBED_PORT) -> Path:
+            embed_model: Path | None = None, embed_port: int = DEFAULT_EMBED_PORT,
+            mmproj: Path | None = None, vision: bool = True) -> Path:
     if (system or platform.system()) != "Darwin":
         raise OpError("`birdseye ai install` is for a Mac; on Linux the model runs in the `ai` container "
                       "(COMPOSE_PROFILES=ai)")
@@ -162,6 +174,16 @@ def install(layout: Layout, *, model: Path | None = None, port: int = DEFAULT_PO
     if level == "fail":
         raise OpError(detail)
     say(f"{level}: {detail}")
+    proj = (mmproj or find_mmproj(gguf)) if vision else None
+    if mmproj is not None and vision and not mmproj.is_file():
+        raise OpError(f"no vision projector at {mmproj}")
+    if proj is not None:
+        level, detail = manifest_check(layout, proj)
+        if level == "fail":
+            raise OpError(detail)
+        say(f"{level}: {detail}")
+    elif vision:
+        say(f"warn: no vision projector (mmproj*.gguf) next to {gguf}: photos won't be captioned")
     egguf = embed_model or layout.srv / "models" / DEFAULT_EMBED_GGUF
     if embed_model is not None and not egguf.is_file():
         raise OpError(f"no embedding model at {egguf}")
@@ -171,7 +193,7 @@ def install(layout: Layout, *, model: Path | None = None, port: int = DEFAULT_PO
             raise OpError(detail)
         say(f"{level}: {detail}")
     log_dir(layout).mkdir(parents=True, exist_ok=True)
-    p = _load(layout, LABEL, plist(layout, exe, gguf, alias, port), run)
+    p = _load(layout, LABEL, plist(layout, exe, gguf, alias, port, args=server_args(exe, gguf, alias, port, proj)), run)
     env = {"COMPOSE_PROFILES": "ai-mac", "FV_PIPELINE": "true",
            "FV_LLM_URL": f"http://host.docker.internal:{port}/v1", "FV_LLM_MODEL": alias}
     if egguf.is_file():
@@ -227,6 +249,10 @@ def checks(layout: Layout, health: Callable[[int], tuple[bool, str]] | None = No
         out.append(("ai-model", "fail", f"no model at {gguf}"))
     else:
         out.append(("ai-model", *manifest_check(layout, gguf)))
+    if "--mmproj" in args:
+        proj = Path(args[args.index("--mmproj") + 1])
+        out.append(("ai-vision", *manifest_check(layout, proj)) if proj.is_file()
+                   else ("ai-vision", "fail", f"no vision projector at {proj}"))
     e = plist_path(layout, EMBED_LABEL)
     if e.is_file():
         eargs = plistlib.loads(e.read_bytes())["ProgramArguments"]

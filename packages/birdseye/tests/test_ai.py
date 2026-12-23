@@ -25,6 +25,7 @@ def mac(tmp_path):
     src = tmp_path / "src" / "llm" / "Qwen3-VL-30B-A3B-Instruct-Q4_K_M"
     src.mkdir(parents=True)
     (src / "Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf").write_bytes(b"GGUF synthetic weights")
+    (src / "mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf").write_bytes(b"GGUF synthetic vision projector")
     esrc = tmp_path / "src" / "embed" / "Qwen3-Embedding-0.6B-Q8_0"
     esrc.mkdir(parents=True)
     (esrc / "Qwen3-Embedding-0.6B-Q8_0.gguf").write_bytes(b"GGUF synthetic embedding weights")
@@ -42,7 +43,8 @@ def mac(tmp_path):
         return subprocess.CompletedProcess(args, 0, "", "")
 
     return {"layout": layout, "server": server, "run": run, "calls": calls, "gguf": models / ai.DEFAULT_GGUF,
-            "egguf": models / ai.DEFAULT_EMBED_GGUF}
+            "egguf": models / ai.DEFAULT_EMBED_GGUF,
+            "mmproj": models / "llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf"}
 
 
 def install(mac, **kw):
@@ -58,6 +60,8 @@ def test_install_runs_llama_server_under_launchd_on_loopback_only_and_points_the
     assert args[0] == str(mac["server"]) and args[args.index("-m") + 1] == str(mac["gguf"])
     assert args[args.index("--host") + 1] == "127.0.0.1" and args[args.index("--port") + 1] == "18091"
     assert "--offline" in args and "--no-webui" in args and "0.0.0.0" not in args
+    # T7.28: the vision projector next to the model, so the same server captions photos
+    assert args[args.index("--mmproj") + 1] == str(mac["mmproj"]) and args[args.index("--image-max-tokens") + 1] == "1024"
     assert pl["RunAtLoad"] and pl["KeepAlive"] and pl["EnvironmentVariables"]["HF_HUB_OFFLINE"] == "1"
     e = ai.plist_path(mac["layout"], "com.birdseye.llama-embed")
     assert mac["calls"] == [["launchctl", "bootout", "system/com.birdseye.llama-server"],
@@ -82,13 +86,35 @@ def test_install_runs_llama_server_under_launchd_on_loopback_only_and_points_the
     assert mac["layout"].env_file.read_text().count("FV_LLM_URL") == 1
 
 
+def test_the_vision_projector_is_checked_optional_and_can_be_left_out(mac):
+    said = []
+    ai.install(mac["layout"], server=mac["server"], run=mac["run"], system="Darwin", say=said.append, vision=False)
+    args = plistlib.loads(ai.plist_path(mac["layout"]).read_bytes())["ProgramArguments"]
+    assert "--mmproj" not in args and "--image-max-tokens" not in args
+    assert "ai-vision" not in {n for n, _, _ in ai.checks(mac["layout"], health=lambda p: (True, ""))}
+
+    install(mac)
+    assert dict((n, lvl) for n, lvl, _ in ai.checks(mac["layout"], health=lambda p: (True, "")))["ai-vision"] == "ok"
+    mac["mmproj"].write_bytes(b"GGUF another projector, same size!")
+    with pytest.raises(OpError, match="doesn't match the models manifest"):
+        install(mac)
+    with pytest.raises(OpError, match="no vision projector"):
+        install(mac, mmproj=mac["mmproj"].with_name("missing.gguf"))
+    mac["mmproj"].unlink()
+    said.clear()
+    ai.install(mac["layout"], server=mac["server"], run=mac["run"], system="Darwin", say=said.append)
+    assert any("photos won't be captioned" in s for s in said)
+    assert "--mmproj" not in plistlib.loads(ai.plist_path(mac["layout"]).read_bytes())["ProgramArguments"]
+
+
 def test_without_the_embedding_model_only_the_extraction_model_is_installed(mac):
     mac["egguf"].unlink()
     said = []
     ai.install(mac["layout"], server=mac["server"], run=mac["run"], system="Darwin", say=said.append)
     assert len(mac["calls"]) == 2 and not ai.plist_path(mac["layout"], ai.EMBED_LABEL).exists()
     assert "FV_EMBED_URL" not in mac["layout"].env() and any("no embedding model" in s for s in said)
-    assert {n for n, _, _ in ai.checks(mac["layout"], health=lambda p: (True, ""))} == {"ai-server", "ai-model"}
+    assert {n for n, _, _ in ai.checks(mac["layout"], health=lambda p: (True, ""))} == {"ai-server", "ai-model",
+                                                                                         "ai-vision"}
 
 
 def test_a_tampered_embedding_model_is_refused_and_a_shared_port_too(mac):
@@ -142,7 +168,7 @@ def test_preflight_checks_the_native_model_answers_and_still_matches(mac):
     assert ai.checks(mac["layout"]) == []   # not installed: nothing to say
     install(mac)
     got = {n: lvl for n, lvl, _ in ai.checks(mac["layout"], health=lambda port: (True, "HTTP 200"))}
-    assert got == {"ai-server": "ok", "ai-model": "ok", "embed-server": "ok", "embed-model": "ok"}
+    assert got == {"ai-server": "ok", "ai-model": "ok", "ai-vision": "ok", "embed-server": "ok", "embed-model": "ok"}
     down = ai.checks(mac["layout"], health=lambda port: (False, "connection refused"))
     assert {("ai-server", "fail"), ("embed-server", "fail")} <= {(n, lvl) for n, lvl, _ in down}
     mac["gguf"].write_bytes(b"GGUF tampered weights!")
