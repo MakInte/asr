@@ -27,6 +27,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 tools/wer-gate.py
 
+  extract-gate:   # Rscribe T7.2: transcript-to-fields extraction may not regress (evals/extract/README.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Rules only, run here (no model in CI)
+        working-directory: services/api
+        run: uv run --locked fieldvoice-extract-eval --rules-only --cases ../../evals/extract/cases --out "$RUNNER_TEMP/rules.json"
+      - run: python3 tools/extract-gate.py --result "$RUNNER_TEMP/rules.json" --baseline evals/extract/baseline-rules.json
+      - name: Rules and model, the committed result of the last run with a model
+        run: python3 tools/extract-gate.py
+
   android:
     runs-on: ubuntu-latest
     defaults:
