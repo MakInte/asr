@@ -509,6 +509,15 @@ Add a test for it.
 
 Each suggestion also becomes a feed item.
 
+- **Done 2026-12-23** (commits 441ea26…7aaebbd), in `linking.py`. Tests: api `test_linking` 7. Two of them score the T7.2 pairs, once with the fields the eval expects and once with the fields the rules extract; all 10 pairs come out as labelled under both. The pairs carry no places, so each is scored as if 40 m and 2 h apart. All synthetic. Where the build differs from the text above:
+  - **Triggers:** every fault filed (`faults.file_flag`), the fast path's fault once it is classified, and a re-extracted report's fault. It runs on the `geo` queue, not after the `extract` job itself, because a report only has a fault to link once one is filed. T7.20's at-once nearest-duplicate check still runs too.
+  - **Spatial:** `ST_DWithin` on `geography` (metres, GiST index), not projected geometry; DBSCAN was not used. Candidates are open faults, plus remediated or verified ones changed within the related window. At most 25, nearest first.
+  - **Windows and thresholds:** duplicate 100 m / 72 h, score ≥ 0.6; related 500 m / 7 days, score ≥ 0.5. A duplicate needs both faults open and the same hazard type (or one unclassified). Two different stated asset ids count −0.3 against it. A related link needs a shared asset, a shared circuit, or a mention of the other's asset or circuit. Being near with the same type is not enough, because the eval's unrelated pairs are exactly that. These are constants, not org settings.
+  - **`related_mentions`** is read from the report's fields once T7.27 extracts it; until then it is always empty. **Embeddings** wait for T7.25.
+  - **Clustering:** Louvain's local-moving phase (one level) over the new fault and its candidates, with pairwise scores as weights. Only candidates in the new fault's community are suggested. No `auto` groups are made.
+  - **One kind per pair:** a pair with any link already is skipped. A hand-filed fault gets related suggestions only, since the person filing it already passed or overrode the duplicate check.
+  - **At most 5** suggestions a run.
+
 ### T7.23 Spatial trends: hotspots and density — M
 - `GET /analysis/hotspots?from&to&storm&hazard&cell_m=500`:
   1. count faults per square cell in the org's projected CRS (or per feeder segment when assets have circuits);
