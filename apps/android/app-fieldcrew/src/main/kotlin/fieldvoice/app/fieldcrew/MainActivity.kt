@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Spellcheck
 import androidx.compose.material.icons.outlined.SupportAgent
@@ -143,9 +144,12 @@ class MainActivity : ComponentActivity() {
             }
             // The damage assessment's catalogue (T8.2): null, and no assessment offered, until it has synced once.
             val catalogue by remember { CaptureSdk.catalogue?.current ?: MutableStateFlow(null) }.collectAsState()
+            // T8.3: the review maps draw the offline basemap once it is on the phone; the configured URL until then.
+            val offlineMap by remember { CaptureSdk.offlineMap?.current ?: MutableStateFlow(null) }.collectAsState()
+            val mapStyle = remember(offlineMap, contrast) { offlineMap?.basemapStyle(dark = contrast == FieldVoiceContrast.DARK) }
             FieldVoiceTheme(contrast) {
                 CompositionLocalProvider(
-                    LocalMapStyleUrl provides BuildConfig.MAP_STYLE_URL.ifEmpty { null },
+                    LocalMapStyleUrl provides (mapStyle ?: BuildConfig.MAP_STYLE_URL.ifEmpty { null }),
                     LocalAssetFinder provides ASSET_FINDER,
                     LocalCatalogue provides catalogue,
                 ) {
@@ -191,10 +195,12 @@ class MainActivity : ComponentActivity() {
                 Route.Briefing -> BriefingRoute(go, modifier)
                 // T7.17: dispatch messages are org work data too: outside the read gate.
                 Route.Messages -> MessagesRoute(go, modifier)
+                // T8.3: the territory map shows faults and the crew's zone, org work data: outside the read gate.
+                Route.Map -> MapRoute(go, modifier)
                 Route.Home -> Home(
                     modifier, onReports = { go(Route.Queue) }, onCheck = { go(Route.Check(it)) }, onSupport = { go(Route.Support) },
                     onFaults = { go(Route.Faults) }, onGuides = { go(Route.Guides) }, onBriefing = { go(Route.Briefing) },
-                    onMessages = { go(Route.Messages) },
+                    onMessages = { go(Route.Messages) }, onMap = { go(Route.Map) },
                 )
             }
         } else {
@@ -327,7 +333,7 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Home(modifier: Modifier, onReports: () -> Unit, onCheck: (String) -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit, onBriefing: () -> Unit, onMessages: () -> Unit) {
+    private fun Home(modifier: Modifier, onReports: () -> Unit, onCheck: (String) -> Unit, onSupport: () -> Unit, onFaults: () -> Unit, onGuides: () -> Unit, onBriefing: () -> Unit, onMessages: () -> Unit, onMap: () -> Unit) {
         val shift by CaptureSdk.shift.collectAsState()
         val sessions by CaptureSdk.sessions.collectAsState()
         val preflight = remember(refresh.intValue) { CaptureSdk.preflight(this) }
@@ -538,6 +544,12 @@ class MainActivity : ComponentActivity() {
                     subtitle = stringResource(R.string.home_faults_sub),
                     icon = Icons.Outlined.Radar,
                     onClick = onFaults,
+                )
+                NavCard(
+                    title = stringResource(fieldvoice.ui.components.R.string.map_title),
+                    subtitle = stringResource(R.string.home_map_sub),
+                    icon = Icons.Outlined.Map,
+                    onClick = onMap,
                 )
                 NavCard(
                     title = stringResource(R.string.guides_title),
