@@ -1,0 +1,21 @@
+{
+  "id": "v22",
+  "vocab": "default",
+  "text": "smoke coming from the cutout on poll p twenty four twenty looks like it's smoldering no open flame yet",
+  "expected": {
+    "hazard": "fire",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "fuse",
+    "asset_id": "P2420",
+    "protocol_refs": [
+      "SOP-FIRE-2"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "pole>poll",
+    "pole>pull"
+  ],
+  "variant_of": "b22"
+}

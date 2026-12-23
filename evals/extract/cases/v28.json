@@ -1,0 +1,18 @@
+{
+  "id": "v28",
+  "vocab": "default",
+  "text": "two transformers blown on feeder seven t fifty oh one and t five oh oh three about a hundred and fifty costumers out",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "T5001",
+    "circuit": "F7",
+    "customers_out": 150
+  },
+  "tags": [
+    "stt_errors",
+    "customers>costumers"
+  ],
+  "variant_of": "b28"
+}

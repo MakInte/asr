@@ -1,0 +1,21 @@
+{
+  "id": "v07",
+  "vocab": "default",
+  "text": "fire at pull p four four oh two the trans former up top is smoking and there's flames fire department is on the way",
+  "expected": {
+    "hazard": "fire",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P4402",
+    "protocol_refs": [
+      "SOP-FIRE-2"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "pole>pull",
+    "transformer>trans former"
+  ],
+  "variant_of": "b07"
+}

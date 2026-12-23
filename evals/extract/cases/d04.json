@@ -1,0 +1,19 @@
+{
+  "id": "d04",
+  "vocab": "default",
+  "text": "Cutout smoking at P-2420.",
+  "expected": {
+    "hazard": "fire",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "fuse",
+    "asset_id": "P2420",
+    "protocol_refs": [
+      "SOP-FIRE-2"
+    ]
+  },
+  "tags": [
+    "duplicate",
+    "terse"
+  ]
+}

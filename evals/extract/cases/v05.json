@@ -1,0 +1,19 @@
+{
+  "id": "v05",
+  "vocab": "default",
+  "text": "about a hundred twenty customers out on north main pull p three three one oh the cutout up top is open fuse blew",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P3310",
+    "circuit": "NORTH",
+    "customers_out": 120
+  },
+  "tags": [
+    "stt_errors",
+    "pole>pull",
+    "pole>poll"
+  ],
+  "variant_of": "b05"
+}

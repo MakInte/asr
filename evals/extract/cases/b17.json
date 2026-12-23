@@ -1,0 +1,14 @@
+{
+  "id": "b17",
+  "vocab": "default",
+  "text": "Two spans east of pole P-7020 there's a tree leaning in toward the lines, not touching yet. Should get trimming out here.",
+  "expected": {
+    "severity": "low",
+    "asset_type": "pole",
+    "asset_id": "P7020"
+  },
+  "tags": [
+    "relative_location",
+    "near_miss"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "id": "v06",
+  "vocab": "default",
+  "text": "arcing at the top of pull p one one two oh i can hear it buzzing there's people walking right under it somebody needs to get out here now",
+  "expected": {
+    "hazard": "arcing",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P1120"
+  },
+  "tags": [
+    "stt_errors",
+    "pole>pull"
+  ],
+  "variant_of": "b06"
+}

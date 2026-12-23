@@ -1,0 +1,17 @@
+{
+  "id": "v15",
+  "vocab": "default",
+  "text": "wire's on the ground behind the school it's a service drop can't tell if it's live there's kids around keep everybody back",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "protocol_refs": [
+      "SOP-WD-1"
+    ]
+  },
+  "tags": [
+    "stt_errors"
+  ],
+  "variant_of": "b15"
+}

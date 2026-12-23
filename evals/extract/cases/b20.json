@@ -1,0 +1,24 @@
+{
+  "id": "b20",
+  "vocab": "default",
+  "text": "Pole P-8800 has a cracked crossarm and one insulator's broken. Need one crossarm and one insulator. Line's de-energized for the work.",
+  "expected": {
+    "severity": "low",
+    "asset_type": "pole",
+    "asset_id": "P8800",
+    "energized": "no",
+    "materials": [
+      {
+        "code": "XARM8",
+        "quantity": 1
+      },
+      {
+        "code": "INS15",
+        "quantity": 1
+      }
+    ]
+  },
+  "tags": [
+    "materials"
+  ]
+}

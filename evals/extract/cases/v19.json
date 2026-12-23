@@ -1,0 +1,15 @@
+{
+  "id": "v19",
+  "vocab": "default",
+  "text": "everything looks fine on this stretch of circus seven no damage moving on",
+  "expected": {
+    "severity": "low",
+    "asset_type": "circuit",
+    "circuit": "F7"
+  },
+  "tags": [
+    "stt_errors",
+    "circuit>circus"
+  ],
+  "variant_of": "b19"
+}

@@ -1,0 +1,21 @@
+{
+  "id": "b23",
+  "vocab": "default",
+  "text": "Leaning pole on Birch Lane, pole number P-3005, leaning but holding, the down guy looks loose. Need one guy wire, fifty feet.",
+  "expected": {
+    "hazard": "leaning_pole",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P3005",
+    "materials": [
+      {
+        "code": "GUY",
+        "quantity": 50
+      }
+    ]
+  },
+  "tags": [
+    "materials",
+    "units"
+  ]
+}

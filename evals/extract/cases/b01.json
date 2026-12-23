@@ -1,0 +1,19 @@
+{
+  "id": "b01",
+  "vocab": "default",
+  "text": "Pole P-1043 on Maple Street, I've got a wire down across the road and it's still energized, it's sparking. Need the road blocked off.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P1043",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ]
+  },
+  "tags": [
+    "clean"
+  ]
+}

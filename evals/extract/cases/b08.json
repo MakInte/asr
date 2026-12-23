@@ -1,0 +1,16 @@
+{
+  "id": "b08",
+  "vocab": "default",
+  "text": "Broken pole, P-5150, snapped about six feet up, it's hanging in the wires. Lines are still energized.",
+  "expected": {
+    "hazard": "pole_down",
+    "severity": "high",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P5150",
+    "energized": "yes"
+  },
+  "tags": [
+    "clean"
+  ]
+}

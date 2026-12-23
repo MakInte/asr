@@ -1,0 +1,13 @@
+{
+  "id": "b19",
+  "vocab": "default",
+  "text": "Everything looks fine on this stretch of circuit seven, no damage, moving on.",
+  "expected": {
+    "severity": "low",
+    "asset_type": "circuit",
+    "circuit": "F7"
+  },
+  "tags": [
+    "all_clear"
+  ]
+}

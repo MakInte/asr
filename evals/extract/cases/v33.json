@@ -1,0 +1,19 @@
+{
+  "id": "v33",
+  "vocab": "default",
+  "text": "small lim on the line near p three four three four no damage low priority trimming crew can get it whenever",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "P3434",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "limb>lim"
+  ],
+  "variant_of": "b33"
+}

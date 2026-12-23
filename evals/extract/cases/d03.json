@@ -1,0 +1,15 @@
+{
+  "id": "d03",
+  "vocab": "default",
+  "text": "Feeder twelve outage, about three hundred customers out, still looking for the cause.",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "circuit",
+    "circuit": "F12",
+    "customers_out": 300
+  },
+  "tags": [
+    "duplicate"
+  ]
+}

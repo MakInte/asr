@@ -1,0 +1,20 @@
+{
+  "id": "v29",
+  "vocab": "default",
+  "text": "tree's on the wire at p two eight two eight big oak limb line's sagging almost to the ground but still up it's energize",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "P2828",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "energized>energize"
+  ],
+  "variant_of": "b29"
+}

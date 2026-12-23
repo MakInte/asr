@@ -1,0 +1,17 @@
+{
+  "id": "b28",
+  "vocab": "default",
+  "text": "Two transformers blown on feeder seven, T-5001 and T-5003, about a hundred and fifty customers out.",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "T5001",
+    "circuit": "F7",
+    "customers_out": 150
+  },
+  "tags": [
+    "two_ids",
+    "numbers_as_words"
+  ]
+}

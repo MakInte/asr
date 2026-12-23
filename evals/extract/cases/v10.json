@@ -1,0 +1,19 @@
+{
+  "id": "v10",
+  "vocab": "default",
+  "text": "poll p one two oh four no sorry p one two four oh has a limb on the line small one not touching anything else",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "P1240",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "pole>poll"
+  ],
+  "variant_of": "b10"
+}

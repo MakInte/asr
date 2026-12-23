@@ -1,0 +1,22 @@
+{
+  "about": "A made-up US distribution utility's lists, as the setup tool (plan 1.6) would hold them. Hazard types are the built-in ones (extract.DEFAULT_HAZARDS) when `hazards` is absent.",
+  "materials": [
+    {"code": "XARM8", "name": "Crossarm, 8 ft fiberglass", "unit": "each"},
+    {"code": "INS15", "name": "Insulator, 15 kV pin", "unit": "each"},
+    {"code": "CUT100", "name": "Cutout, 100 A", "unit": "each"},
+    {"code": "GUY", "name": "Guy wire, 3/8 in", "unit": "ft"},
+    {"code": "SPLICE2", "name": "Splice, automatic #2", "unit": "each"}
+  ],
+  "circuits": [
+    {"code": "F12", "name": "Feeder 12", "aliases": ["feeder twelve", "circuit twelve", "circuit 12"]},
+    {"code": "F7", "name": "Feeder 7", "aliases": ["feeder seven", "circuit seven", "circuit 7"]},
+    {"code": "NORTH", "name": "North Main", "aliases": ["north main line"]}
+  ],
+  "id_formats": {"pole": "P-\\d{4}", "transformer": "T-\\d{4}", "switch": "S-\\d{3}", "regulator": "R-\\d{2}"},
+  "protocols": [
+    {"code": "SOP-WD-1", "title": "Downed conductor: make safe, keep the public back, stand by"},
+    {"code": "SOP-FIRE-2", "title": "Fire at utility equipment: call the fire department, isolate"},
+    {"code": "SOP-VEG-3", "title": "Vegetation contact with a line"},
+    {"code": "SOP-OIL-4", "title": "Transformer oil release: contain and report"}
+  ]
+}

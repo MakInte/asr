@@ -1,0 +1,17 @@
+{
+  "id": "b14",
+  "vocab": "default",
+  "text": "Pole P dash one two three four, transformer blew, we've got about forty customers out, circuit seven.",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P1234",
+    "circuit": "F7",
+    "customers_out": 40
+  },
+  "tags": [
+    "numbers_as_words",
+    "spelled_id"
+  ]
+}

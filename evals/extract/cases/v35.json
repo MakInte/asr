@@ -1,0 +1,17 @@
+{
+  "id": "v35",
+  "vocab": "default",
+  "text": "report for regulator r one two on feed her seven it's stuck on the top tap uh voltage is high at the customers no outage",
+  "expected": {
+    "severity": "medium",
+    "asset_type": "regulator",
+    "asset_id": "R12",
+    "circuit": "F7"
+  },
+  "tags": [
+    "stt_errors",
+    "feeder>feed her",
+    "filler"
+  ],
+  "variant_of": "b35"
+}

@@ -1,0 +1,21 @@
+{
+  "id": "v03",
+  "vocab": "default",
+  "text": "transformer t twenty two ten is leakin oil pretty bad it's pooling on the ground under it costumers are fine for now circuit twelve",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "T2210",
+    "circuit": "F12",
+    "protocol_refs": [
+      "SOP-OIL-4"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "customers>costumers",
+    "leaking>leakin"
+  ],
+  "variant_of": "b03"
+}

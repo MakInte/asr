@@ -1,0 +1,14 @@
+{
+  "id": "b25",
+  "vocab": "default",
+  "text": "Power is out on the whole block of Cedar, I count maybe twenty five houses dark. No visible damage yet.",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "customers_out": 25
+  },
+  "tags": [
+    "paraphrase",
+    "numbers_as_words"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "b24",
+  "vocab": "default",
+  "text": "I'm at P-4100, the transformer's humming real loud and the case is bulged, might let go. Circuit twelve, about sixty customers on it.",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "P4100",
+    "circuit": "F12"
+  },
+  "tags": [
+    "paraphrase",
+    "count_not_out"
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "b18",
+  "vocab": "default",
+  "text": "Recloser on feeder twelve tripped and locked out, about eighty customers out, I'm at the substation gate.",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "recloser",
+    "circuit": "F12",
+    "customers_out": 80
+  },
+  "tags": [
+    "clean"
+  ]
+}

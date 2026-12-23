@@ -1,0 +1,19 @@
+{
+  "id": "v32",
+  "vocab": "default",
+  "text": "got a meter pulled off the house at fourteen walnut the service wire is hanging and it's live",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "meter",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ]
+  },
+  "tags": [
+    "stt_errors"
+  ],
+  "variant_of": "b32"
+}

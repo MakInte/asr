@@ -1,0 +1,18 @@
+{
+  "id": "v04",
+  "vocab": "default",
+  "text": "leaning poll pole p twenty three oh one leaning maybe fifteen degrees toward the house not urgent but should get looked at this week feed her seven",
+  "expected": {
+    "hazard": "leaning_pole",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P2301",
+    "circuit": "F7"
+  },
+  "tags": [
+    "stt_errors",
+    "pole>poll",
+    "feeder>feed her"
+  ],
+  "variant_of": "b04"
+}

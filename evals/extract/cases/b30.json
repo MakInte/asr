@@ -1,0 +1,16 @@
+{
+  "id": "b30",
+  "vocab": "default",
+  "text": "Arcing at the switch on circuit twelve, switch S-401, I'm keeping people back.",
+  "expected": {
+    "hazard": "arcing",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "switch",
+    "asset_id": "S401",
+    "circuit": "F12"
+  },
+  "tags": [
+    "clean"
+  ]
+}

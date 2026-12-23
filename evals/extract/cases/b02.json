@@ -1,0 +1,18 @@
+{
+  "id": "b02",
+  "vocab": "default",
+  "text": "Tree on the line at pole one oh four seven, about two spans east of the Elm intersection. Line's still up, doesn't look like anybody's out.",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "1047",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ]
+  },
+  "tags": [
+    "numbers_as_words",
+    "relative_location"
+  ]
+}

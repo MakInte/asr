@@ -1,0 +1,17 @@
+{
+  "id": "v24",
+  "vocab": "default",
+  "text": "i'm at p four one oh oh the trans former's humming real loud and the case is bulged might let go circuit twelve about sixty customers on it",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "P4100",
+    "circuit": "F12"
+  },
+  "tags": [
+    "stt_errors",
+    "transformer>trans former"
+  ],
+  "variant_of": "b24"
+}

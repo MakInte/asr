@@ -1,0 +1,16 @@
+{
+  "id": "d05",
+  "vocab": "default",
+  "text": "Feeder seven, another transformer gone at T-5007, same storm, maybe thirty more customers out.",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "T5007",
+    "circuit": "F7",
+    "customers_out": 30
+  },
+  "tags": [
+    "related"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "v34",
+  "vocab": "default",
+  "text": "costumers out um seventy seventy five on north main the fuse at p one nine nine nine is blown",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "fuse",
+    "asset_id": "P1999",
+    "circuit": "NORTH",
+    "customers_out": 75
+  },
+  "tags": [
+    "stt_errors",
+    "customers>costumers"
+  ],
+  "variant_of": "b34"
+}

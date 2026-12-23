@@ -1,0 +1,17 @@
+{
+  "id": "d02",
+  "vocab": "default",
+  "text": "Limb on the line at ten forty seven, east of Elm, a couple spans over.",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_id": "1047",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ]
+  },
+  "tags": [
+    "duplicate",
+    "numbers_as_words"
+  ]
+}

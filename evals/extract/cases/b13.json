@@ -1,0 +1,13 @@
+{
+  "id": "b13",
+  "vocab": "default",
+  "text": "Streetlight out at the corner of Fifth and Pine, pole P-6010. Just the light, nothing else.",
+  "expected": {
+    "severity": "low",
+    "asset_type": "streetlight",
+    "asset_id": "P6010"
+  },
+  "tags": [
+    "clean"
+  ]
+}
