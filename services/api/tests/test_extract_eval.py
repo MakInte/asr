@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from fieldvoice_api.pipeline.extract import SEVERITY_RANK, Extraction
-from fieldvoice_api.pipeline.extract_eval import EMPTY, FIELDS, floor, load_cases, run, run_case, score
+from fieldvoice_api.pipeline.extract import CREW_TYPES, ROAD_ACCESS, SEVERITY_RANK, Extraction, photo_mentions
+from fieldvoice_api.pipeline.extract_eval import (EMPTY, FIELDS, WIDE_EMPTY, floor, load_cases, run, run_case, score,
+                                                  score_wide)
 
 ROOT = Path(__file__).resolve().parents[3]
 EVALS = ROOT / "evals" / "extract"
@@ -36,6 +37,23 @@ def test_ids_compare_normalised_and_materials_by_code_then_quantity():
     assert s["materials"] == (False, True)
 
 
+def test_wider_fields_score_only_what_the_label_says():
+    """T7.27: road and crew exact; places and equipment overlapping, none missing, none extra; a tie as there
+    or not; photos by number. A wide field the label leaves out must stay empty."""
+    s = score_wide({"road_access": "blocked", "location_phrases": ["Maple Street"], "equipment_needed": ["chipper"],
+                    "related_mentions": ["the one I called in"], "photo_refs": [2]},
+                   {"road_access": "blocked", "location_phrases": ["on maple street, by the school"],
+                    "equipment_needed": ["a chipper"], "related_mentions": ["called in this morning"],
+                    "photo_refs": [{"photo": 2, "about": "x"}], "crew_type_needed": "tree"})
+    assert s == {"road_access": True, "crew_type_needed": False, "location_phrases": True, "equipment_needed": True,
+                 "related_mentions": True, "photo_refs": True}
+    extra = score_wide({"equipment_needed": ["chipper"]}, {"equipment_needed": ["chipper", "crane"], "photo_refs": []})
+    assert extra["equipment_needed"] is False and extra["road_access"] and extra["photo_refs"]
+    assert score_wide({}, {"related_mentions": ["earlier"]})["related_mentions"] is False
+    assert score_wide({"location_phrases": ["County Road nine"]}, {"location_phrases": ["County Road 9"]})[
+        "location_phrases"]
+
+
 def test_the_floor_is_the_orgs_rule_for_the_true_hazard():
     _, vocabs, _ = load_cases(EVALS / "cases")
     v = vocabs["default"]
@@ -54,14 +72,25 @@ def test_every_case_is_well_formed_and_uses_its_orgs_codes():
         assert set(c) <= {"id", "vocab", "text", "expected", "tags", "variant_of"}, c["id"]
         assert c["text"].strip() and c["tags"], c["id"]
         e = c["expected"]
-        assert set(e) <= {*FIELDS, "protocol_refs"} and e["severity"] in SEVERITY_RANK, c["id"]
+        assert set(e) <= {*FIELDS, "protocol_refs", "wide"} and e["severity"] in SEVERITY_RANK, c["id"]
         v = vocabs[c["vocab"]]
         assert e.get("hazard") in {None, *(h.code for h in v.hazards)}, c["id"]
         assert e.get("circuit") in {None, *(x.code for x in v.circuits)}, c["id"]
         assert {m["code"] for m in e.get("materials", ())} <= {m.code for m in v.materials}, c["id"]
-        assert set(e) - {"protocol_refs"} <= set(EMPTY) | {"severity"}, c["id"]
+        assert set(e) - {"protocol_refs", "wide"} <= set(EMPTY) | {"severity"}, c["id"]
         # A case's label never rates its hazard below the org's own rule for it.
         assert SEVERITY_RANK[e["severity"]] >= SEVERITY_RANK[floor(e, v)], c["id"]
+        if "wide" in e:   # the wider fields (T7.27), in the extractor's own values
+            w = e["wide"]
+            assert set(w) <= set(WIDE_EMPTY), c["id"]
+            assert w.get("road_access", "unknown") in ROAD_ACCESS and w.get("crew_type_needed", "unknown") in CREW_TYPES
+            assert all(isinstance(n, int) and 1 <= n <= 20 for n in w.get("photo_refs", ())), c["id"]
+            # A photo or a place the label gives is in the words, as ground() demands of the model. A variant
+            # keeps its base's label over the words speech recognition garbled.
+            if "variant_of" not in c:
+                assert set(w.get("photo_refs", ())) <= set(photo_mentions(c["text"])), c["id"]
+                assert all(x.lower() in c["text"].lower() for x in w.get("location_phrases", ())), c["id"]
+    assert sum("wide" in c["expected"] for c in cases) >= 15
     protocols = {p["code"] for p in json.loads((EVALS / "vocab" / "default.json").read_text())["protocols"]}
     assert {r for c in cases for r in c["expected"].get("protocol_refs", ())} <= protocols
 
@@ -89,8 +118,8 @@ def test_the_rules_only_run_matches_its_committed_baseline():
     result = asyncio.run(run(EVALS / "cases", None))
     base = json.loads((EVALS / "baseline-rules.json").read_text())
     assert result["floor_violations"] == []
-    assert (result["set_sha256"], result["fields"], result["under_severity"]) == \
-        (base["set_sha256"], base["fields"], base["under_severity"]), \
+    assert (result["set_sha256"], result["fields"], result["under_severity"], result["wide"]) == \
+        (base["set_sha256"], base["fields"], base["under_severity"], base["wide"]), \
         "re-run: uv run fieldvoice-extract-eval --rules-only --out ../../evals/extract/baseline-rules.json"
 
 
@@ -155,6 +184,11 @@ def test_the_gate(tmp_path, base):
                          ({"set_sha256": "0" * 64}, "set_sha256 differs")):
         r = gate(tmp_path, {**base, **change}, base)
         assert r.returncode == 1 and says in r.stderr, (change, r.stderr)
+
+    lost = copy.deepcopy(base)
+    lost["wide"]["fields"]["road_access"] -= 0.05
+    r = gate(tmp_path, lost, base)
+    assert r.returncode == 1 and "wide road_access accuracy" in r.stderr
 
     slow = gate(tmp_path, {**base, "latency_ms": {"p50": 2000, "p95": 9000}}, base)
     assert slow.returncode == 0 and "warning: p95 latency" in slow.stderr

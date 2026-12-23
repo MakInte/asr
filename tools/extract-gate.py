@@ -10,8 +10,8 @@ Fails on:
   reason in the commit message;
 * any `floor_violations`: a final severity below the rules' own. Zero tolerance, whatever the baseline;
 * a model that didn't answer some cases (`model_unavailable`): the run measured nothing;
-* any field's normalised accuracy, or the share of cases with every field exact, more than `--max-points`
-  worse than the baseline's;
+* any field's normalised accuracy (the wider fields' too, on the cases that label them), or the share
+  of cases with every field exact, more than `--max-points` worse than the baseline's;
 * more `under_severity` cases than the baseline (a hazard missed that the org's rules rate higher);
 * a JSON-valid rate more than 1 point lower.
 
@@ -45,6 +45,10 @@ def check(result: dict, baseline: dict, max_points: float) -> tuple[list[str], l
     pairs = [(f"{f} accuracy", result["fields"].get(f, {}).get("normalised"), b["normalised"])
              for f, b in baseline["fields"].items()]
     pairs.append(("all-fields-exact share", result.get("all_fields_exact"), baseline.get("all_fields_exact")))
+    # The wider fields (T7.27), on the cases that label them.
+    have = (result.get("wide") or {}).get("fields", {})
+    pairs += [(f"wide {f} accuracy", have.get(f), b)
+              for f, b in (baseline.get("wide") or {}).get("fields", {}).items()]
     for name, got, base in pairs:
         if got is None or base is None:
             problems.append(f"no {name} in the result or the baseline")
