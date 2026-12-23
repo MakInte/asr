@@ -2437,6 +2437,34 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /sessions/{sid}/photos:
+    parameters:
+      - $ref: '#/components/parameters/Sid'
+    get:
+      operationId: listSessionPhotos
+      security:
+        - oidc: [read]
+      tags: [photos]
+      summary: The photos taken during a Session's recording (Rscribe T7.7)
+      description: |
+        The same as `listPhotos?session_id=`. Each photo carries its own signed fix (`point`, `acc_m`) and how
+        that fix compares with the device's trail (`trail_check`). A Session photo must come from the device
+        that recorded the Session; another device's is refused `unknown_session`.
+      responses:
+        '200':
+          description: Photos, oldest first, each drawing after the photo it's on
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photos]
+                properties:
+                  photos: { type: array, items: { $ref: '#/components/schemas/Photo' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /photos/{photo_id}:
     parameters:
       - $ref: '#/components/parameters/PhotoId'
@@ -6674,7 +6702,19 @@ components:
             text: { type: [string, 'null'] }
             audio_ms: { type: [integer, 'null'] }
             body: { type: [object, 'null'] }
-        photos: { type: array, items: { $ref: '#/components/schemas/Photo' } }
+        photos:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/Photo'
+              - type: object
+                required: [kept]
+                properties:
+                  kept:
+                    type: [boolean, 'null']
+                    description: >-
+                      Rscribe T7.7: whether the scouter kept this photo when they checked the transcript (T7.6);
+                      null when the transcript wasn't checked. A photo left out is still listed: evidence stays.
         audio:
           type: array
           items:

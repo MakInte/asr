@@ -12,7 +12,7 @@ import pytest
 from fieldvoice_api import admin
 
 from .conftest import Caller, allow_shift_trail, jpeg, photo_put, set_tenant, ulid
-from .test_api import open_session
+from .test_api import conforms, open_session
 from .test_crewalerts import at
 
 
@@ -190,3 +190,28 @@ def test_a_field_worker_sees_fault_photos_and_only_their_own_session_photos(clie
     assert client.get(f"/api/v1/photos/{on_fault['id']}/content", headers=other.read).status_code == 200
     boss = Caller(client, org="H", roles=("supervisor",))
     assert client.get(f"/api/v1/photos/{mine.json()['id']}", headers=boss.read).status_code == 200
+
+
+def test_a_photo_taken_during_a_recording_comes_from_the_phone_that_recorded_it(client, org_h):
+    """Rscribe T7.7: a Session photo is the recording phone's, with its own signed fix, listed by the Session."""
+    c = Caller(client, org="H")
+    device = c.enrol()
+    sid, opened, r = open_session(c, device)
+    assert r.status_code in (200, 201), r.text
+    elsewhere = photo_put(c, c.enrol(), session_id=sid, kind="during")
+    assert (elsewhere.status_code, elsewhere.json()["code"]) == (422, "unknown_session"), "same user, other phone"
+    where = spot()
+    first = photo_put(c, device, session_id=sid, kind="during", where=where)
+    second = photo_put(c, device, session_id=sid, kind="during", where=spot())
+    assert first.status_code == 201 and second.status_code == 201, (first.text, second.text)
+    listed = client.get(f"/api/v1/sessions/{sid}/photos", headers=c.read)
+    assert listed.status_code == 200, listed.text
+    for photo in listed.json()["photos"]:
+        conforms(photo, "Photo")
+    got = {p["id"]: p for p in listed.json()["photos"]}
+    assert set(got) == {first.json()["id"], second.json()["id"]}
+    assert got[first.json()["id"]]["point"]["coordinates"] == list(where), "its own fix, not the Session's"
+    assert listed.json() == client.get("/api/v1/photos", headers=c.read, params={"session_id": sid}).json()
+    other = Caller(client, org="H")
+    assert client.get(f"/api/v1/sessions/{sid}/photos", headers=other.read).status_code == 404
+    assert client.get(f"/api/v1/sessions/{ulid()}/photos", headers=c.read).status_code == 404

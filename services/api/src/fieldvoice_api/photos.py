@@ -124,9 +124,12 @@ async def _linked(conn, p: Principal, m: PhotoManifest) -> None:
                                                (m.flag_id,))).fetchone() is None:
         raise ApiError(422, "unknown_flag", "no such fault")
     if m.session_id:
-        s = await (await conn.execute("SELECT user_id FROM app.session WHERE id = %s", (m.session_id,))).fetchone()
+        s = await (await conn.execute("SELECT user_id, device_id FROM app.session WHERE id = %s",
+                                      (m.session_id,))).fetchone()
         if s is None or s["user_id"] != p.user_id:
             raise ApiError(422, "unknown_session", "no such Session of yours")
+        if s["device_id"] != m.device_id:   # T7.7: taken during the recording, so on the phone that recorded it
+            raise ApiError(422, "unknown_session", "the Session was recorded on another device")
     if m.pair_of:
         if m.kind != "after" or m.layer != "photo":
             raise ApiError(422, "invalid_pair", "only an after photo pairs with a before photo")
@@ -235,6 +238,13 @@ async def list_photos(request: Request, p: Principal = Depends(permit("photo.rea
             f"SELECT {COLS} FROM app.photo WHERE " + ("flag_id = %s" if flag_id else "session_id = %s")
             + " ORDER BY coalesce(drawing_of, id), layer DESC, taken_at", (flag_id or session_id,))).fetchall()
     return {"photos": [view(r) for r in rows]}
+
+
+@router.get("/sessions/{sid}/photos", operation_id="listSessionPhotos")
+async def list_session_photos(sid: Annotated[str, Path(pattern=ULID_RE)], request: Request,
+                              p: Principal = Depends(permit("photo.read"))):
+    """The photos taken during a Session's recording (T7.7), each with its own signed fix and trail check."""
+    return await list_photos(request, p, session_id=sid)
 
 
 @router.get("/photos/{photo_id}", operation_id="getPhoto")

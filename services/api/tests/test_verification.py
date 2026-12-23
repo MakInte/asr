@@ -87,6 +87,11 @@ def user_id(superuser, sid: str) -> uuid.UUID:
     return superuser.execute("SELECT user_id FROM app.session WHERE id = %s", (sid,)).fetchone()[0]
 
 
+def device_of(superuser, sid: str) -> str:
+    """The device that recorded the session: a session photo must come from it (T7.7)."""
+    return str(superuser.execute("SELECT device_id FROM app.session WHERE id = %s", (sid,)).fetchone()[0])
+
+
 def extract_runs(superuser, sid: str) -> int:
     return superuser.execute("SELECT count(*) FROM app.pipeline_run WHERE session_id = %s AND stage = 'extract'",
                              (sid,)).fetchone()[0]
@@ -308,14 +313,13 @@ def test_nothing_to_check_before_speech_recognition_or_after_abandon(pclient, pg
     assert transcript(c, sid).json()["verification"]["status"] == "awaiting" and extract_runs(superuser, sid) == 0
 
 
-def test_photos_kept_must_be_the_scouters_own_from_the_session(pclient, pg, store, org_p):  # noqa: F811
+def test_photos_kept_must_be_the_scouters_own_from_the_session(pclient, pg, store, org_p, superuser):  # noqa: F811
     c = Caller(pclient, org="P")
     sid = transcribed(c, pg, store, org_p)
     other_sid = finished_session(c, audio())
-    device = c.enrol()
-    mine = photo_put(c, device, session_id=sid)
+    mine = photo_put(c, device_of(superuser, sid), session_id=sid)
     assert mine.status_code == 201, mine.text
-    elsewhere = photo_put(c, device, session_id=other_sid)
+    elsewhere = photo_put(c, device_of(superuser, other_sid), session_id=other_sid)
     assert elsewhere.status_code == 201, elsewhere.text
     r = submit(c, sid, HEARD, photos=[mine.json()["id"], elsewhere.json()["id"], ulid()])
     assert (r.status_code, r.json()["code"]) == (422, "unknown_photo")
