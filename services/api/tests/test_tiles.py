@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import create_app
 
-from .conftest import Caller, jwks, make_settings
+from .conftest import Caller, jwks, make_settings, open_body, ulid
 from .test_operations import org_w  # noqa: F401  (fixture)
 from .test_reports import conforms
 
@@ -181,6 +181,67 @@ def test_faults_alerts_and_weather_tiles(client, org_w, superuser, tag):
     # Tiles on the edges of the world (the margin crosses ±180° and the poles' cut-off) still render.
     for z, x, y in ((5, 0, 0), (5, 31, 31), (3, 0, 7)):
         assert client.get(f"/api/v1/tiles/faults/{z}/{x}/{y}.mvt", headers=sup.read).status_code == 200
+
+
+def test_report_clouds_are_valid_rings_with_their_probability(client, org_w, superuser, tag):
+    """T7.29: two features per report, 95 % first, as valid polygons; bad or missing regions give none."""
+    from fieldvoice_api import clouds
+
+    worker, other, sup = Caller(client, "W"), Caller(client, "W"), Caller(client, "W", ("supervisor",))
+    device = worker.enrol()
+    reports = []
+    for _ in range(4):
+        sid = ulid()
+        body = open_body(sid, device, urgent=True, user_id=worker.sub)
+        assert client.put(f"/api/v1/sessions/{sid}", headers=worker.upload, json=body).status_code == 201
+        reports.append(superuser.execute("SELECT id FROM app.report WHERE session_id = %s AND placeholder",
+                                         (sid,)).fetchone()[0])
+    # Driving north at 15 m/s past (LON, LAT), "two spans behind me": a band along the road, south of the fix.
+    kx = 111_320 * math.cos(math.radians(LAT))
+    drive = [{"t_mono_ns": (1000 - k) * 10**9, "lon": LON, "lat": LAT - 15 * k / 111_320, "accuracy_m": 5.0,
+              "speed_mps": 15.0, "bearing_deg": 0.0} for k in range(120, -1, -2)]
+    cloud = clouds.resolve(drive, 1000 * 10**9, ["two spans behind me"])
+    still = clouds.resolve([{"t_mono_ns": 999 * 10**9, "lon": LON + 50 / kx, "lat": LAT, "accuracy_m": 8.0}],
+                           1000 * 10**9, [])
+    assert (cloud["verdict"], still["verdict"]) == ("cloud", "pin")
+    bowtie = {"type": "Polygon", "coordinates": [[[LON, LAT], [LON + 0.001, LAT + 0.001], [LON + 0.001, LAT],
+                                                  [LON, LAT + 0.001], [LON, LAT]]]}
+    for rid, loc in zip(reports, (cloud, still, {**still, "region95": {"type": "Polygon", "coordinates": [[[1, 2]]]},
+                                                 "region68": bowtie},
+                                  {"verdict": "pin", "point": still["point"], "radius68_m": 0})):
+        superuser.execute("UPDATE app.report SET body = jsonb_set(body, '{location}', %s::jsonb) WHERE id = %s",
+                          (json.dumps(loc), rid))
+    rows = {r[0]: r[1:] for r in superuser.execute(
+        "SELECT id, ST_IsValid(cloud68::geometry), ST_IsValid(cloud95::geometry), "
+        "ST_Area(ST_Difference(cloud68::geometry, cloud95::geometry)::geography) / ST_Area(cloud68), "
+        "ST_Area(cloud95) FROM app.report WHERE id = ANY(%s)", (reports,))}
+    a, b, c, d = (rows[r] for r in reports)
+    assert a[:2] == (True, True) and a[2] < 0.01 and b[:2] == (True, True)
+    assert c[0] is True and c[1] is None   # the bow tie is repaired; the broken ring is dropped, the write is not
+    assert d == (None, None, None, None)   # moved by hand: no regions
+    assert a[3] == pytest.approx(math.pi * cloud["radius95_m"] ** 2, rel=0.05)
+
+    def features(caller, z=14):
+        return [f for f in decode(get(client, caller, "report_clouds", z, lat=LAT - 0.0005).content)
+                .get("report_clouds", []) if f["report_id"] in reports]
+
+    mine = features(worker)
+    assert [(f["report_id"], f["probability"]) for f in mine if f["report_id"] == reports[0]] == [
+        (reports[0], 0.95), (reports[0], 0.68)]
+    first = mine[0]
+    assert (first["verdict"], first["severity"], first["urgent"]) == ("cloud", "high", True)
+    assert first["created_at"].endswith("Z") and first["report_type"]
+    assert {f["report_id"] for f in mine} == set(reports[:2]) and len(mine) == 4   # c: no 95 % ring, no cloud
+    assert features(other) == []                       # a field worker sees only their own (RLS)
+    assert len(features(sup)) == 4
+    assert get(client, sup, "report_clouds", 5).content == b""   # below minzoom 6
+    assert "report_clouds" in [x["id"] for x in client.get("/api/v1/tiles", headers=worker.read).json()["layers"]]
+
+    superuser.execute("UPDATE app.report SET review_state = 'withdrawn' WHERE id = %s", (reports[1],))
+    superuser.execute("UPDATE app.report SET created_at = now() - interval '8 days' WHERE id = %s", (reports[2],))
+    assert {f["report_id"] for f in features(sup)} == {reports[0]}
+    superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE args->>'session_id' IN "
+                      "(SELECT session_id FROM app.report WHERE id = ANY(%s))", (reports,))
 
 
 def test_basemap_is_a_local_file_read_in_ranges(pg, store, pushes, org_w, tmp_path):

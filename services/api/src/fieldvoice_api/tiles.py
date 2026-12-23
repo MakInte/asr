@@ -37,6 +37,7 @@ MVT = "application/vnd.mapbox-vector-tile"
 EXTENT, BUFFER = 4096, 64
 MAX_FEATURES = 50_000
 MAX_ZOOM = 22
+REPORT_CLOUDS_DAYS = 7     # how far back the `report_clouds` layer reaches
 
 
 @dataclass(frozen=True)
@@ -62,6 +63,15 @@ CROSS JOIN LATERAL (SELECT count(*)::int AS n,
                     WHERE f.status IN ({', '.join(repr(s) for s in OPEN)}, 'remediated')
                       AND ST_DWithin(f.geom, k.c, k.h)) d
 WHERE d.n > 0"""
+
+REPORT_CLOUDS_SQL = f"""
+SELECT r.id AS report_id, v.probability, r.body #>> '{{location,verdict}}' AS verdict, r.severity, r.report_type,
+       r.urgent, to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at, v.geom
+FROM app.report r
+CROSS JOIN LATERAL (VALUES (0.95::float8, r.cloud95), (0.68::float8, r.cloud68)) v(probability, geom)
+WHERE r.review_state <> 'withdrawn' AND r.created_at > now() - interval '{REPORT_CLOUDS_DAYS} days'
+  AND v.geom IS NOT NULL AND {{box:r.cloud95}}
+ORDER BY r.created_at, r.id, v.probability DESC"""
 
 TILE_LAYERS: dict[str, Layer] = {
     "assets": Layer("asset.read", 11, {"id": "string", "asset_type": "string", "name": "string", "source": "string",
@@ -104,6 +114,14 @@ TILE_LAYERS: dict[str, Layer] = {
     # bandwidth is 1.5 grid cells on the ground. The faults the `faults` layer shows. analysis.py has the
     # filtered version.
     "fault_density": Layer("analysis.read", 6, {"n": "number", "density": "number"}, DENSITY_SQL),
+    # Rscribe T7.29: each report's location cloud as two features, the 95 % region and then the 68 % one inside
+    # it (drawn in that order), with `probability` 0.95 / 0.68 for the map's gradient. Pins have small rings
+    # too; `verdict` lets the map draw only clouds. Reports from the last 7 days that aren't withdrawn; a pin
+    # moved by hand has no regions, so it has no rings, and
+    # a report whose 95 % region didn't parse is left out (the box is matched on it, by its GIST index). RLS: a field worker sees only their own reports.
+    "report_clouds": Layer("report.read", 6, {"report_id": "string", "probability": "number", "verdict": "string",
+                                              "severity": "string", "report_type": "string", "urgent": "boolean",
+                                              "created_at": "string"}, REPORT_CLOUDS_SQL),
 }
 
 # The tile's box, as a geography densified along its parallels; `margin` covers the render buffer.
