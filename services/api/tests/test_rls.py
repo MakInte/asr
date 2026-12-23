@@ -197,6 +197,11 @@ def seed_core_entities(pg, org, kc_sub):
         # Web keys (0037): a browser's DPoP key thumbprint
         q("INSERT INTO app.web_key (org_id, user_id, jkt, label) VALUES (%s, %s, %s, 'Chrome on desk 4') "
           "RETURNING 1", user, base64.urlsafe_b64encode(uuid.uuid4().bytes * 2).decode().rstrip("="))
+        # Scouter state (0040): where the scouter stands, and its history
+        q("INSERT INTO app.scouter_state (org_id, user_id, state, since, source) VALUES (%s, %s, 'available', now(), "
+          "'device') ON CONFLICT (org_id, user_id) DO UPDATE SET updated_at = now() RETURNING 1", user)
+        q("INSERT INTO app.scouter_state_event (org_id, user_id, at, state, source) VALUES (%s, %s, now(), "
+          "'available', 'device') RETURNING 1", user)
 
 
 @pytest.fixture
