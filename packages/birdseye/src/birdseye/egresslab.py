@@ -263,11 +263,12 @@ def service_name_lookups(lines: list[dict[str, Any]], ips: dict[str, str],
 class Lab:
     def __init__(self, work: Path, project: str, api_image: str, kc_heap: str | None = None,
                  db_image: str = "fieldvoice/db:dev", ai_gguf: Path | None = None, ai_stt: Path | None = None,
-                 without: frozenset[str] = frozenset()):
+                 without: frozenset[str] = frozenset(), ai_embed_gguf: Path | None = None):
         self.work, self.project, self.api_image, self.kc_heap = work, project, api_image, kc_heap
         self.db_image = db_image
         self.ai_gguf, self.ai_stt = ai_gguf, ai_stt
         self.ai = ai_gguf is not None
+        self.ai_embed_gguf = ai_embed_gguf or ai_gguf
         self.without = without
         self.file = work / "lab.json"
 
@@ -302,19 +303,19 @@ class Lab:
                                         indent=1))
 
     def link_models(self) -> dict[str, str]:
-        """Hard links (no copy) of the small GGUF, as both the chat and the embedding model, and of the Parakeet
-        directory into the lab's srv/models; returns the env that points the services at them."""
-        assert self.ai_gguf and self.ai_stt
+        """Hard links (no copy) of the small GGUFs (chat, and embedding, which defaults to the same file) and of
+        the Parakeet directory into the lab's srv/models; returns the env that points the services at them."""
+        assert self.ai_gguf and self.ai_stt and self.ai_embed_gguf
         models = self.work / "srv" / "models"
-        for sub in ("llm", "embed"):
+        for sub, gguf in (("llm", self.ai_gguf), ("embed", self.ai_embed_gguf)):
             (models / sub).mkdir(parents=True, exist_ok=True)
-            link_or_copy(self.ai_gguf, models / sub / self.ai_gguf.name)
+            link_or_copy(gguf, models / sub / gguf.name)
         stt = models / "stt" / self.ai_stt.name
         stt.mkdir(parents=True)
         for f in self.ai_stt.iterdir():
             if f.is_file():
                 link_or_copy(f, stt / f.name)
-        return {"FV_LLM_GGUF": self.ai_gguf.name, "FV_EMBED_GGUF": self.ai_gguf.name, "FV_LLM_MMPROJ": "",
+        return {"FV_LLM_GGUF": self.ai_gguf.name, "FV_EMBED_GGUF": self.ai_embed_gguf.name, "FV_LLM_MMPROJ": "",
                 "FV_STT_MODEL": self.ai_stt.name, "FV_GPU_METRICS": "false"}
 
     def wait_healthy(self, service: str, timeout: float) -> float:
@@ -425,7 +426,7 @@ class Lab:
                          ("direct_ip_blocked", blocked)]
         if self.ai:
             checks_to_run += [("ai_servers", ai_servers), ("ai_direct_ip_blocked", ai_blocked)]
-        needs = {"prometheus_targets": "prometheus", "grafana": "grafana"}
+        needs = {"prometheus_targets": "prometheus", "grafana": "grafana", "ops_exporter": "ops-exporter"}
         for name, fn in checks_to_run:
             if needs.get(name) in self.without:
                 checks[name] = {"ok": True, "skipped": f"{needs[name]} left out (--without)"}
@@ -478,6 +479,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="Keycloak heap options for a small lab host; '' keeps Keycloak's default (70%% of memory)")
     ap.add_argument("--ai-gguf", type=Path, help="run the ai profile on the CPU, serving this small GGUF from "
                                                     "both llama-servers (e.g. Qwen3-Embedding-0.6B-Q8_0.gguf)")
+    ap.add_argument("--ai-embed-gguf", type=Path, help="a smaller GGUF for `embed` only (default: --ai-gguf)")
     ap.add_argument("--ai-stt", type=Path, help="the Parakeet model directory for the stt-worker (with --ai-gguf)")
     ap.add_argument("--without", default="", help="comma-separated services to leave out on a small lab host, "
                                                   "e.g. grafana,loki,alloy,prometheus,alertmanager; recorded")
@@ -489,7 +491,8 @@ def main(argv: list[str] | None = None) -> int:
     lab_id = uuid.uuid4().hex[:6]
     work = a.work / lab_id
     work.mkdir(parents=True)
-    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None, a.db_image, a.ai_gguf, a.ai_stt, without)
+    lab = Lab(work, f"birdseye-egress-{lab_id}", a.api_image, a.kc_heap or None, a.db_image, a.ai_gguf, a.ai_stt, without,
+              a.ai_embed_gguf)
     canary = f"canary-{lab_id}.egress-lab.invalid"
     started = datetime.now(UTC)
     result: dict[str, Any] = {"lab": lab_id, "started_at": started.isoformat(timespec="seconds"),
@@ -499,7 +502,8 @@ def main(argv: list[str] | None = None) -> int:
                               "soak_s": a.soak, "site": SITE, "keycloak_heap": a.kc_heap or "default",
                               "without": sorted(without)}
     if lab.ai:
-        result["ai"] = {"llama_image": None, "gguf": a.ai_gguf.name, "stt_model": a.ai_stt.name}
+        result["ai"] = {"llama_image": None, "gguf": a.ai_gguf.name, "embed_gguf": lab.ai_embed_gguf.name,
+                        "stt_model": a.ai_stt.name}
     try:
         lab.prepare()
         print(f"lab {lab_id}: starting the appliance on an internal network", flush=True)
@@ -525,7 +529,8 @@ def main(argv: list[str] | None = None) -> int:
         result["dns_queries"] = len(lines)
         result["canary_logged"] = any(e.get("name") == canary for e in lines)
         result["site_lookups"] = sum(1 for e in lines if e.get("name", "").endswith(SITE))
-        names = frozenset(json.loads(lab.file.read_text())["services"]) if lab.file.exists() else frozenset()
+        names = (frozenset(json.loads(lab.file.read_text())["services"]) | without if lab.file.exists()
+                 else frozenset())     # a left-out service's name is still the appliance's own
         result["outside_lookups"] = outside_lookups(lines, canary, ips, names)
         result["service_name_lookups"] = service_name_lookups(lines, ips, names)
         if not a.keep:
