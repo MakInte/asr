@@ -1,6 +1,6 @@
 {
   "realm": "fieldvoice",
-  "displayName": "FieldVoice (dev)",
+  "displayName": "Rscribe (dev)",
   "enabled": true,
   "organizationsEnabled": true,
   "sslRequired": "external",
@@ -15,7 +15,7 @@
   "offlineSessionMaxLifespan": 7776000,
   "revokeRefreshToken": true,
   "refreshTokenMaxReuse": 0,
-  "webAuthnPolicyPasswordlessRpEntityName": "FieldVoice",
+  "webAuthnPolicyPasswordlessRpEntityName": "Rscribe",
   "webAuthnPolicyPasswordlessSignatureAlgorithms": ["ES256", "RS256"],
   "webAuthnPolicyPasswordlessResidentKey": "required",
   "webAuthnPolicyPasswordlessUserVerificationRequirement": "required",
@@ -104,7 +104,7 @@
   "clients": [
     {
       "clientId": "fieldvoice-android",
-      "name": "FieldVoice Android",
+      "name": "Rscribe Android",
       "description": "Phone app: public client, authorization code + PKCE S256 (AppAuth, T2.5), DPoP-bound tokens required (T5.1). Two grants: read slot (openid read organization, online) and upload slot (upload organization offline_access, 90-day offline session)",
       "enabled": true,
       "publicClient": true,

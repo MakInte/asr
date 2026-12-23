@@ -76,7 +76,7 @@ groups:
         for: 10m
         labels: { severity: warning }
         annotations:
-          summary: "The Birdseye licence is {{ $labels.state }} (the app keeps working; a banner shows)"
+          summary: "The Rscribe licence is {{ $labels.state }} (the app keeps working; a banner shows)"
       - alert: DiskLow
         expr: fv_disk_free_ratio < 0.10
         for: 10m

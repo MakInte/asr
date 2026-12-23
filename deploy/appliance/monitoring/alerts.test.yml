@@ -104,12 +104,12 @@ tests:
         alertname: LicenceExpiring
         exp_alerts:
           - exp_labels: { severity: warning, job: ops }
-            exp_annotations: { summary: "The Birdseye licence expires in 29 days (the app keeps working; a banner shows)" }
+            exp_annotations: { summary: "The Rscribe licence expires in 29 days (the app keeps working; a banner shows)" }
       - eval_time: 15m
         alertname: LicenceNotValid
         exp_alerts:
           - exp_labels: { severity: warning, job: ops, state: expired }
-            exp_annotations: { summary: "The Birdseye licence is expired (the app keeps working; a banner shows)" }
+            exp_annotations: { summary: "The Rscribe licence is expired (the app keeps working; a banner shows)" }
       - eval_time: 15m
         alertname: DiskLow
         exp_alerts:
