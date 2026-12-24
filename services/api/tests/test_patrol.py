@@ -63,15 +63,13 @@ def test_zones_are_drawn_assigned_and_versioned(client, setting):
 
 
 def test_a_zone_change_tells_the_phones(client, setting, superuser):
-    def head():
-        return superuser.execute("SELECT coalesce(max(seq), 0) FROM app.event").fetchone()[0]
-
-    before = head()
+    # seq is per org: take this org's head, not the highest across orgs.
+    org = superuser.execute("SELECT org_id FROM app.storm_event WHERE id = %s", (setting["storm"],)).fetchone()[0]
+    before = superuser.execute("SELECT coalesce(max(seq), 0) FROM app.event WHERE org_id = %s", (org,)).fetchone()[0]
     lon, lat = setting["spot"]
     z = client.post("/api/v1/patrol-zones", headers=setting["boss"].read, json={
         "storm_event_id": setting["storm"], "name": "Ev", "geometry": square(lon, lat)})
     assert z.status_code == 201, z.text
-    org = superuser.execute("SELECT org_id FROM app.patrol_zone WHERE id = %s", (z.json()["id"],)).fetchone()[0]
     rows = superuser.execute("SELECT audience, type FROM app.event WHERE org_id = %s AND seq > %s ORDER BY seq",
                              (org, before)).fetchall()
     assert sorted(tuple(x) for x in rows) == [("dashboard", "work_order"), ("device", "patrol_zone")]
