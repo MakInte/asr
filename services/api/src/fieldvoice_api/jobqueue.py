@@ -117,8 +117,10 @@ def resources() -> Resources:
 
 #: A worker beats every 10 s (Procrastinate's default); after this long without one it is taken for dead.
 STALLED_AFTER_S = 120
-#: A job whose worker died this many times is failed instead: it is what kills them (say, out of memory).
-STALLED_MAX_ATTEMPTS = 3
+#: A job whose worker died this many times is failed instead, so one that kills its worker can't do so for ever.
+#: High on purpose: a job also dies with a worker that something else killed. In the T8.16 load run, on a host short
+#: of memory, good reports needed up to 5 attempts; failing those would have lost them.
+STALLED_MAX_ATTEMPTS = 10
 #: Speech pipeline tasks → their stage: a failed one fails its session, so it doesn't stay `processing`.
 PIPELINE_STAGES = {"fv:transcribe": "stt", "fv:extract": "extract", "fv:reextract": "extract"}
 
