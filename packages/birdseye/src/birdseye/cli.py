@@ -29,6 +29,9 @@ and `rscribe` is the same command (Rscribe T7.1): paths, the env file and the bu
                                     install Google's attestation revocation list, downloaded elsewhere or
                                     from the utility's mirror (attestation.py); enrolment uses it at once
   birdseye attestation status       how old the installed list is
+  birdseye app import APK [--notes TEXT]
+                                    offer a phone build to the phones' in-app update check (apprelease.py)
+  birdseye app status | remove      the build offered now; stop offering it
 
 BIRDSEYE_ROOT (default /) moves every path, for tests.
 """
@@ -41,7 +44,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import ai, attestation, imagery, lifecycle, ops, routing
+from . import ai, apprelease, attestation, imagery, lifecycle, ops, routing
 from .host import Compose, Docker, Layout, OpError
 
 
@@ -109,6 +112,16 @@ def parser(prog: str = "birdseye") -> argparse.ArgumentParser:
                                                   "development stack uses deploy/imagery-data)")
     im.add_argument("--gdal-image", default=imagery.GDAL_IMAGE)
     im.add_argument("--pmtiles-image", default=imagery.PMTILES_IMAGE)
+    ap = sub.add_parser("app", help="the phone build the in-app update check offers (Rscribe T8.11)")
+    ap.add_argument("action", choices=["import", "status", "remove"])
+    ap.add_argument("apk", nargs="?", type=Path, help="import: the release APK (output-metadata.json beside it "
+                                                     "gives the version)")
+    ap.add_argument("--version-code", type=int, help="import: when no output-metadata.json is beside the APK")
+    ap.add_argument("--version-name")
+    ap.add_argument("--notes", help="import: what changed, shown on the phones")
+    ap.add_argument("--allow-older", action="store_true", help="import: replace a newer build")
+    ap.add_argument("--data-dir", type=Path, help="default /srv/birdseye/app; the development stack uses "
+                                                 "deploy/app-data")
     return p
 
 
@@ -208,6 +221,17 @@ def run(argv: list[str], layout: Layout, docker: Docker, ask=input, prog: str = 
             for m in imagery.layers(root):
                 print(f"{m['id']}  captured {m.get('captured') or 'unknown':10}  z{m['minzoom']}-{m['maxzoom']}  "
                       f"{m.get('bytes', 0) / 2**20:8.1f} MB  {m['title']}  ({m['attribution']})")
+    elif a.cmd == "app":
+        if a.action == "import":
+            if not a.apk:
+                raise OpError("birdseye app import APK")
+            apprelease.import_apk(layout, a.apk, version_code=a.version_code, version_name=a.version_name,
+                                  notes=a.notes, allow_older=a.allow_older, data_dir=a.data_dir)
+        elif a.action == "remove":
+            apprelease.remove(layout, data_dir=a.data_dir)
+        else:
+            meta = apprelease.read_release(a.data_dir or apprelease.app_dir(layout))
+            print(json.dumps(meta, indent=2) if meta else "no phone build offered")
     elif a.cmd == "version":
         prev = layout.previous / "manifest.json"
         previous = json.loads(prev.read_text())["version"] if layout.previous.is_symlink() else None

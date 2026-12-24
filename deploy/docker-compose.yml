@@ -144,7 +144,10 @@ services:
       FV_EMBED_MODEL: ${FV_EMBED_MODEL:-qwen3-embedding-0.6b}
       # Aerial imagery (Rscribe T7.31): `birdseye imagery import DIR --data-dir deploy/imagery-data …`.
       FV_IMAGERY_DIR: /srv/birdseye/imagery
-    volumes: ["${FV_IMAGERY_DATA:-./imagery-data}:/srv/birdseye/imagery:ro"]
+      # The phone app build (Rscribe T8.11): `birdseye app import APK --data-dir deploy/app-data`.
+      FV_APP_RELEASE_DIR: /srv/birdseye/app
+    volumes: ["${FV_IMAGERY_DATA:-./imagery-data}:/srv/birdseye/imagery:ro",
+              "${FV_APP_DATA:-./app-data}:/srv/birdseye/app:ro"]
     networks: [default, routing, ai]
     depends_on:
       db: { condition: service_healthy }

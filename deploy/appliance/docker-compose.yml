@@ -66,6 +66,8 @@ x-api: &api
     FV_BASEMAP_PATH: ${FV_BASEMAP_PATH:-}
     # Aerial imagery (Rscribe T7.31): the dated PMTiles layers `birdseye imagery import|fetch` builds.
     FV_IMAGERY_DIR: /srv/birdseye/imagery
+    # The phone app build for the in-app update check (Rscribe T8.11): `birdseye app import APK`.
+    FV_APP_RELEASE_DIR: /srv/birdseye/app
     # Plan 6.6: the licence banner. Keys come with the release (keys/ in the bundle); the licence file and
     # the install id from `birdseye install` / `birdseye licence`.
     FV_LICENCE_FILE: /etc/birdseye/licence.json
@@ -76,6 +78,7 @@ x-api: &api
     - /etc/birdseye:/etc/birdseye:ro
     - /srv/birdseye/basemap:/srv/birdseye/basemap:ro
     - /srv/birdseye/imagery:/srv/birdseye/imagery:ro
+    - /srv/birdseye/app:/srv/birdseye/app:ro
   restart: unless-stopped
 
 services:
