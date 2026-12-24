@@ -13,15 +13,15 @@ export function useGet<P extends GetPath>(path: P, { params, query, enabled = tr
   });
 }
 
-/** A write. On success the given paths refetch, and on a version conflict too. */
+/** A write. On success the given paths refetch, and on a conflict too. */
 export function useSend<V, R = unknown>(run: (v: V) => Promise<R>, refetch: string[], onDone?: (r: R, v: V) => void) {
   const client = useQueryClient();
   const reload = () => client.invalidateQueries({ predicate: (q) => refetch.some((p) => String(q.queryKey[0]).startsWith(p)) });
   return useMutation<R, Error, V>({
     mutationFn: run,
     onSuccess: async (r, v) => { onDone?.(r, v); await reload(); },
-    // Someone else changed it first: show what it is now, which the next try will be about.
-    onError: (e) => { if (e instanceof ApiProblem && e.status === 412) void reload(); },
+    // Someone else changed it first (412), or it is no longer in a state for this (409): show what it is now.
+    onError: (e) => { if (e instanceof ApiProblem && (e.status === 412 || e.status === 409)) void reload(); },
   });
 }
 
@@ -43,14 +43,17 @@ export function useBlobUrl(path: string | null): { url: string | null; blob?: Bl
   return state;
 }
 
+/** Hands the browser a file to save. */
+export function save(data: Blob, name: string) {
+  const url = URL.createObjectURL(data);
+  Object.assign(document.createElement('a'), { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 /** Saves a signed download under the server's file name, or `fallback`. */
 export async function download(path: string, fallback: string): Promise<{ name: string; headers: Headers }> {
   const r = await apiFetch(path);
   const name = /filename="?([^";]+)/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? fallback;
-  const url = URL.createObjectURL(await r.blob());
-  const a = Object.assign(document.createElement('a'), { href: url, download: name });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  save(await r.blob(), name);
   return { name, headers: r.headers };
 }
 

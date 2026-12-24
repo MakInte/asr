@@ -111,3 +111,32 @@ export async function apiSend<T = unknown>(method: 'POST' | 'PUT' | 'PATCH' | 'D
   const r = await apiFetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   return (r.status === 204 ? undefined : await r.json()) as T;
 }
+
+/** Sends a file with its progress, which fetch can't report. Signed the same way; the server's nonce is fresh from the call before. */
+export async function apiUpload<T>(path: string, file: Blob, onProgress: (share: number) => void, signal?: AbortSignal): Promise<T> {
+  const url = BASE + path;
+  for (let again = false; ; again = true) {
+    const token = await accessToken(), signed = await proof(await dpopKey(), { method: 'PUT', url, nonce, accessToken: token });
+    const r = await new Promise<Response>((done, fail) => {
+      const x = new XMLHttpRequest();
+      x.open('PUT', url);
+      x.setRequestHeader('Authorization', `DPoP ${token}`); x.setRequestHeader('DPoP', signed); x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+      x.onload = () => {
+        const headers = new Headers();
+        for (const h of ['DPoP-Nonce', 'WWW-Authenticate', 'Retry-After', 'X-Request-Id']) { const v = x.getResponseHeader(h); if (v) headers.set(h, v); }
+        done(new Response(x.responseText || null, { status: x.status, headers }));
+      };
+      x.onerror = () => fail(new Error('The upload was cut off. Send the file again.'));
+      x.onabort = () => fail(new Error('The upload was stopped.'));
+      signal?.addEventListener('abort', () => x.abort(), { once: true });
+      x.send(file);
+    });
+    nonce = r.headers.get('DPoP-Nonce') ?? nonce;
+    if (r.ok) return r.json();
+    const p = await toProblem(r);
+    if (r.status === 401 && !again) { if (p.code !== 'use_dpop_nonce') await refresh(); continue; }
+    if (r.status === 401) listeners.signedOut(p.code);
+    throw p;
+  }
+}
