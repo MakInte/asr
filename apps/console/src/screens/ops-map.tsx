@@ -9,11 +9,14 @@ import { isReady } from '../lib/crews.ts';
 import { ago, bandOf, clock, CLOSED, coords, distance, duration, faultName, OPEN, reportName, STATUS_LABEL, words, type Band } from '../lib/format.ts';
 import { Link, navigate, setQuery, useLocation } from '../lib/router.tsx';
 import { boundsOf, MapView, type LonLat, type MapHandle, type MarkerSpec } from '../map/map-view.tsx';
-import { anchorOf, locationOf, reportShapes } from '../map/shapes.ts';
+import { NEAR } from '../map/style.ts';
+import { anchorOf, locationOf, outline, reportShapes } from '../map/shapes.ts';
 import { AssetChip, MoveDialog, SeverityBadge } from '../ui/fault-bits.tsx';
 import { Badge, Button, Card, CardHeader, cx, ErrorNote, Icon, Loaded, Mono, NoData, Segments, Select, Toggle } from '../ui/kit.tsx';
 import { CrewPin, FaultPin, Tag, Triangle } from '../ui/map-pins.tsx';
 import { Banners, Header, LiveChip, StormSelect } from '../ui/shell.tsx';
+import { AreaDialog, DrawArea, type Inside } from './area-count.tsx';
+import { AssetPanel } from './asset.tsx';
 import { DispatchDialog } from './dispatch.tsx';
 import { DuplicateDialog, FileFaultDialog } from './fault.tsx';
 import { LinksSection } from './links.tsx';
@@ -22,7 +25,7 @@ import { CandidateRow } from './notify.tsx';
 
 type Item = Schemas['QueueItem'];
 type Summary = Schemas['ReportSummary'];
-type Open = { kind: 'dispatch'; fault: { id: string } } | { kind: 'duplicate' | 'cancel'; fault: Item } | { kind: 'file'; at: LonLat } | null;
+type Open = { kind: 'dispatch'; fault: { id: string } } | { kind: 'duplicate' | 'cancel'; fault: Item } | { kind: 'file'; at: LonLat } | { kind: 'area'; r: Inside; storm: string | null } | null;
 const GREEK = 'αβγδεζηθικλμνξοπρστυφχψω';
 const PIN_LIMIT = 300;
 const PAD = { top: 110, right: 370, bottom: 60, left: 330 };
@@ -39,9 +42,9 @@ export default function OpsMap() {
   const [crew, setCrew] = useState<'' | 'none' | 'silent'>('');
   const [group, setGroup] = useState<GroupBy>('');
   const [closed, showClosed] = useState(false);
-  const [on, setOn] = useState({ feeders: true, crews: true, reports: true, clouds: true, critical: true, prisons: false, customers: false });
+  const [on, setOn] = useState({ feeders: true, crews: true, reports: true, clouds: true, critical: true, prisons: false, customers: false, density: false });
   const [weatherOff, setWeatherOff] = useState<Record<string, boolean>>({});
-  const [placing, place] = useState(false);
+  const [placing, place] = useState(false), [area, setArea] = useState<LonLat[] | null>(null);
   const [open, setOpen] = useState<Open>(null);
   useEffect(() => { document.title = 'Ops Map · Rscribe'; }, []);
 
@@ -62,7 +65,7 @@ export default function OpsMap() {
   const linked = wanted && !listed ? other.data?.flags.find((f) => f.id === wanted) : undefined;
   const selected = listed ?? linked ?? null;
   useEffect(() => { if (linked) map.current?.flyTo(linked.point.coordinates as LonLat, 13); }, [linked?.id]);
-  const pick = (f: Item | null) => { setQuery({ fault: f?.id ?? null }); if (f) map.current?.flyTo(f.point.coordinates as LonLat, 13); };
+  const pick = (f: Item | null) => { setQuery({ fault: f?.id ?? null, asset: null }); if (f) map.current?.flyTo(f.point.coordinates as LonLat, 13); };
 
   const alerts = onNetwork(attention.data?.items ?? [], inNetwork);
   /** Shows an alert's fault in the queue and on the map, whatever the filters were hiding. */
@@ -72,8 +75,10 @@ export default function OpsMap() {
     if (box) map.current?.fit(box); else map.current?.flyTo(i.faults.find((f) => f.id === id)!.point.coordinates as LonLat, 13);
   };
 
+  const asset = query.get('asset');
   const plotted = list.filter((r) => r.review_state !== 'withdrawn');
   const shapes = useMemo(() => reportShapes(on.reports ? plotted : []), [list, on.reports]);
+  const drawn = useMemo(() => ({ ...shapes, draw: outline(area ?? []) }), [shapes, area]);
   const clouds = plotted.filter((r) => locationOf(r)?.verdict === 'cloud');
   const cloudName = new Map(clouds.map((r, i) => [r.id, `Cloud ${GREEK[i % GREEK.length]}`]));
   const loose = list.filter((r) => r.review_state === 'withdrawn' || locationOf(r)?.verdict === 'unresolved' || !r.location);
@@ -119,9 +124,11 @@ export default function OpsMap() {
         </>} />
         <Banners />
         {placing && <div role="status" className="mx-gutter-lg mt-gutter-sm px-gutter-md py-gutter-xs rounded border border-light-secondary bg-light-secondary-container text-light-on-secondary-container flex items-center justify-between font-body text-body-md"><span>Click the map where the fault is.</span><Button small onClick={() => place(false)}>Cancel</Button></div>}
+        {area && <DrawArea points={area} set={setArea} onCounted={(r, name) => setOpen({ kind: 'area', r, storm: name })} />}
       </div>
       <MapView handle={map} label="Operations map" className="h-[55vh] lg:h-auto lg:!absolute lg:inset-0 mt-gutter-md lg:mt-0" markers={markers} padding={wide ? PAD : undefined} bounds={bounds} fitKey={storm?.id ?? 'none'}
-        data={shapes} on={on} weather={weatherOn} faulted={faulted} crosshair={placing} onClick={(at) => { if (placing) { place(false); setOpen({ kind: 'file', at }); } }} />
+        data={drawn} on={on} weather={weatherOn} faulted={faulted} crosshair={placing || !!area} onAsset={placing || area || !can('asset.read') ? undefined : (id) => setQuery({ asset: id, fault: null })}
+        onClick={(at) => { if (area) setArea([...area, at]); else if (placing) { place(false); setOpen({ kind: 'file', at }); } }} />
 
       <main className="relative z-10 flex-1 min-h-0 p-gutter-lg flex flex-col lg:flex-row lg:justify-between gap-gutter-md lg:pointer-events-none [&>*]:pointer-events-auto">
         <div className="order-2 lg:order-none lg:w-[290px] shrink-0 flex flex-col gap-gutter-md lg:max-h-full lg:overflow-y-auto lg:self-start">
@@ -143,11 +150,14 @@ export default function OpsMap() {
               return key && <Switch key={l.id} label={l.title} on={on[key] && l.count > 0} disabled={!l.count} onChange={(v) => setOn({ ...on, [key]: v })}
                 sub={l.sources[0] ? `${l.sources[0].source} · ${date(l.sources[0].as_of)}` : 'Nothing imported'} />;
             })}
+            {can('analysis.read') && <><Switch label="Fault density" on={on.density} onChange={(v) => setOn({ ...on, density: v })} sub="Open and fixed faults, every storm" />
+              {on.density && <p className="flex items-center gap-gutter-xs font-mono text-mono-sm text-light-on-surface-variant">Faults nearby{NEAR.map(([n, c], i) => <span key={n} className="flex items-center gap-0.5"><span aria-hidden className="w-3 h-3" style={{ background: c, opacity: 0.7 }} />{n}{i === NEAR.length - 1 && '+'}</span>)}</p>}</>}
             {weather.map((l) => <Switch key={l.id} label={l.title} on={!weatherOff[l.id]} onChange={(v) => setWeatherOff({ ...weatherOff, [l.id]: !v })} sub={`${l.sources[0]?.source ?? 'Weather'} · ${l.sources[0]?.as_of ? clock(l.sources[0].as_of) : 'no time'}`} />)}
             {layers.data && !weather.length && <Switch label="Weather" on={false} disabled sub="No current layer" onChange={() => {}} />}
             {!can('customer_count.read') && <Switch label="Customer Counts" locked on={false} disabled sub="Not open to your role" onChange={() => {}} />}
             <Switch label="Medical Baseline" locked on={false} disabled sub="This server holds no such list" onChange={() => {}} />
             <ErrorNote error={layers.error} />
+            {can('summary.read') && !area && <Button small icon="polyline" onClick={() => { place(false); setArea([]); }}>Count faults in an area</Button>}
           </Card>
           <Card label="Uncertainty regions">
             <CardHeader title="Uncertainty Regions" right={<span title="The inner line holds the true place 68% of the time, the outer line 95%">68% / 95%</span>} />
@@ -165,6 +175,8 @@ export default function OpsMap() {
 
         {selected && <Inspector key={selected.id} f={selected} names={names} onClose={() => pick(null)} onOpen={(kind) => setOpen({ kind, fault: selected })} />}
 
+        {!selected && asset && can('asset.read') && <AssetPanel key={asset} id={asset} onClose={() => setQuery({ asset: null })} onFault={(id) => setQuery({ fault: id, asset: null })} onAsset={(id) => setQuery({ asset: id })} />}
+
         <div className="order-1 lg:order-none lg:w-[330px] shrink-0 flex flex-col gap-gutter-md lg:max-h-full lg:min-h-0 lg:self-start lg:ml-auto">
           <Card label="Fault queue" className="p-gutter-md flex flex-col gap-gutter-sm lg:min-h-0">
             <CardHeader title="Live Fault Queue" icon="warning" right={<><span className="px-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface">{rows.length}</span><LiveChip bare /></>} />
@@ -177,7 +189,7 @@ export default function OpsMap() {
             <Segments label="Severity" value={band} onChange={setBand} options={[['all', 'All'], ['critical', 'Crit'], ['elevated', 'Elev'], ['advisory', 'Adv']]} />
             <div className="flex items-center justify-between gap-gutter-sm">
               <label className="flex items-center gap-gutter-sm font-body text-body-sm text-light-on-surface-variant"><input type="checkbox" className="accent-light-secondary w-4 h-4" checked={closed} onChange={(e) => showClosed(e.target.checked)} />Show closed (verified / dup)</label>
-              {can('fault.file') && <Button small icon="add_location_alt" onClick={() => place(true)}>File fault</Button>}
+              {can('fault.file') && <Button small icon="add_location_alt" onClick={() => { setArea(null); place(true); }}>File fault</Button>}
             </div>
             <div className="border-t border-light-outline-variant pt-gutter-sm lg:overflow-y-auto lg:min-h-0">
               <Loaded query={queue} what="the queue">{() => <>
@@ -203,6 +215,7 @@ export default function OpsMap() {
       {open?.kind === 'dispatch' && <DispatchDialog faultId={open.fault.id} onClose={() => setOpen(null)} />}
       {open?.kind === 'duplicate' && <DuplicateDialog fault={open.fault} onClose={() => setOpen(null)} onDone={(id) => setQuery({ fault: id })} />}
       {open?.kind === 'cancel' && <MoveDialog fault={open.fault} to="cancelled" title="Close without a repair" action="Close fault" placeholder="False alarm, withdrawn by the scouter…" required onClose={() => setOpen(null)} onDone={() => pick(null)} />}
+      {open?.kind === 'area' && <AreaDialog r={open.r} storm={open.storm} onClose={() => { setOpen(null); setArea(null); }} onFault={(id) => { setOpen(null); setArea(null); setQuery({ fault: id, asset: null }); }} />}
       {open?.kind === 'file' && <FileFaultDialog at={open.at} onClose={() => setOpen(null)} onFiled={(id) => { setOpen(null); setQuery({ fault: id }); }} />}
     </div>
   );
