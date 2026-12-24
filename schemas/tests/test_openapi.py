@@ -222,6 +222,10 @@ EXPECTED = {
     ("get", "/drills/{drill_id}/script"): "getDrillScript",
     ("get", "/drills/{drill_id}/result"): "getDrillResult",
     ("get", "/licence"): "getLicence",
+    ("get", "/devices"): "listDevices",
+    ("get", "/devices/{device_id}"): "getDevice",
+    ("post", "/devices/{device_id}/revoke"): "revokeDevice",
+    ("post", "/devices/wipe-acks"): "postWipeAck",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,
@@ -397,7 +401,11 @@ def test_stream_events_only_ask_the_client_to_fetch():
     # R10 review, Rscribe T7.14: `t: feed` with `item` goes only to the console's dashboard stream, and only
     # when it asks (`feed=1`); a phone's device stream never carries it. The item is data to show, never a
     # command, and the console holds no microphone. The device stream stays fetch-only (events.Stream).
-    assert set(ev["properties"]) == {"t", "type", "high", "reason", "item"}, "stream content needs an R10 review"
+    # R10 review, Rscribe T8.19: `wipe` and `endorsements` ride only on `end` with `device_revoked`. The wipe is
+    # a JWS the phone verifies against the org key it pinned; it erases data and keys and can never start the
+    # microphone or any capture.
+    assert set(ev["properties"]) == {"t", "type", "high", "reason", "item", "wipe", "endorsements"}, \
+        "stream content needs an R10 review"
     assert set(ev["properties"]["t"]["enum"]) == {"sync", "ready", "reset", "end", "feed"}
     for values in (ev["properties"]["t"]["enum"], ev["properties"]["type"]["enum"], ev["properties"]["reason"]["enum"]):
         for v in values:
