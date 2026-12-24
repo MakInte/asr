@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Guide and map downloads wait for an unmetered network (T6.18, T8.3). WorkManager declares it too. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application>
         <!-- AppAuth's redirect catcher (T2.5). Replaces the library's declaration, which matches any host
