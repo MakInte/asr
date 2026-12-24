@@ -24,7 +24,11 @@ import fieldvoice.sync.trust.RemoteWipe
 import fieldvoice.sync.trust.UploadTrust
 import fieldvoice.sync.trust.WipeSteps
 import fieldvoice.sync.trust.WipeVerifier
+import fieldvoice.sync.update.AppReleaseApi
+import fieldvoice.sync.update.AppUpdates
+import fieldvoice.app.fieldcrew.BuildConfig
 import okhttp3.OkHttpClient
+import java.io.File
 import java.util.concurrent.TimeUnit
 
 /**
@@ -65,6 +69,9 @@ class AuthGraph private constructor(context: Context, val connection: ServerConn
     // Every accepted authenticated call resets the read gate's offline lock (T5.6, 10 §6.6).
     // A revoked device's wipe order rides any refused call (T8.19): DeviceWipe verifies it before erasing.
     val clients = ApiClients(config, http, auth, CaptureSdk.serverContact, wipes = { DeviceWipe.order(app, it) })
+
+    /** Rscribe T8.11: a newer build of this app on the appliance, kept app-private until installed. */
+    val updates = AppUpdates(File(app.noBackupFilesDir, "updates"), { AppReleaseApi.of(clients.read) }, BuildConfig.VERSION_CODE.toLong())
 
     /** The org receipt key pinned at enrolment, and those it endorsed since (T5.4). */
     private val receiptPins = ReceiptKeyPins(secrets)

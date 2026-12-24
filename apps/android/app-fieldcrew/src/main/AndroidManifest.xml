@@ -17,6 +17,8 @@
     <!-- Fault photos (T6.10): asked for the first time a photo is taken, never before a shift. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Rscribe T8.11: install a newer build from the appliance. Android still asks the user each time. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- 10 §0.9 / §4.6: no cloud backup and no device-to-device transfer.
          10 §7.2: cleartext off, system CAs only (network_security_config; the debug build adds
@@ -53,5 +55,9 @@
             android:name=".auth.SignInActivity"
             android:exported="false"
             android:launchMode="singleTop" />
+        <!-- T8.11: the package installer's answer, through the app's own PendingIntent only. -->
+        <receiver
+            android:name=".update.InstallStatusReceiver"
+            android:exported="false" />
     </application>
 </manifest>

@@ -58,6 +58,9 @@ import androidx.compose.material3.MaterialTheme
 import fieldvoice.ui.components.NavCard
 import dagger.hilt.android.AndroidEntryPoint
 import fieldvoice.app.fieldcrew.auth.SignInPrompt
+import fieldvoice.app.fieldcrew.auth.AuthGraph
+import fieldvoice.app.fieldcrew.update.UpdateCard
+import fieldvoice.capture.sdk.UiPhase
 import fieldvoice.app.fieldcrew.devtools.DevTools
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.StartResult
@@ -345,6 +348,9 @@ class MainActivity : ComponentActivity() {
         // T7.9: which voice says the phone's lines. Checked until one is found (a voice installed while the app
         // was away shows on return); NONE warns in the settings.
         val voice by CaptureSdk.speechVoice.collectAsState()
+        // T8.11: a newer build on the appliance (asked at most every 12 h; offline keeps what it knew).
+        val updates = remember(refresh.intValue) { AuthGraph.get(this)?.updates }
+        LaunchedEffect(updates) { runCatching { updates?.check() } }
         LaunchedEffect(refresh.intValue) {
             if (voice != VoiceSource.SYSTEM && voice != VoiceSource.BUNDLED) runCatching { CaptureSdk.checkSpeechVoice() }
         }
@@ -529,6 +535,7 @@ class MainActivity : ComponentActivity() {
             onTakeTheirs = { CaptureSdk.resolveConflict(it, keepMine = false) },
             afterActions = {
                 ScouterStatusCard() // T7.12: during a shift only
+                updates?.let { UpdateCard(it, onShift = shift.phase != UiPhase.OFF) }
                 // T7.6: the soonest due first; a count only, so it can show outside the read gate.
                 checks.firstOrNull()?.let { first -> ChecksCard(checks.size, driving) { onCheck(first.sessionId) } }
                 ReportsCard(queue.needsReview.size, onReports)
