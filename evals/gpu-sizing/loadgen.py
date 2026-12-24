@@ -296,19 +296,26 @@ def main() -> int:
         except Exception as e:  # noqa: BLE001 - recorded per session, the run goes on
             sess.error = str(e)[:300]
 
+    # Sending has its own thread, so results are watched from the first session on: a poller that starts after the
+    # last one is sent charges every early report the rest of the sending time.
     t0 = time.time()
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for i, sess in enumerate(sessions):
-            time.sleep(max(0.0, t0 + i * 60.0 / a.rate - time.time()))
-            pool.submit(send, sess)
-        pending, shown = list(sessions), -1
-        deadline = t0 + a.sessions * 60.0 / a.rate + a.wait
-        while pending and time.time() < deadline:
-            time.sleep(2)
-            pending = [x for x in pending if x.error is None and not (x.t_final and settled(s, x))]
-            if len(pending) != shown:
-                shown = len(pending)
-                print(f"{time.time() - t0:6.0f} s  {len(sessions) - shown}/{len(sessions)} settled", flush=True)
+
+    def send_all() -> None:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            for i, sess in enumerate(sessions):
+                time.sleep(max(0.0, t0 + i * 60.0 / a.rate - time.time()))
+                pool.submit(send, sess)
+
+    sender = threading.Thread(target=send_all, daemon=True)
+    sender.start()
+    pending, shown = list(sessions), len(sessions)
+    deadline = t0 + a.sessions * 60.0 / a.rate + a.wait
+    while pending and time.time() < deadline:
+        time.sleep(1)
+        pending = [x for x in pending if x.error is None and not (x.t_final and settled(s, x))]
+        if len(pending) != shown:
+            shown = len(pending)
+            print(f"{time.time() - t0:6.0f} s  {len(sessions) - shown}/{len(sessions)} settled", flush=True)
     print()
 
     done = [x for x in sessions if x.t_map is not None]
