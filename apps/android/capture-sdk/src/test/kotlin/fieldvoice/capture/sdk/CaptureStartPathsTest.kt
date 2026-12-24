@@ -98,6 +98,9 @@ class CaptureStartPathsTest {
         "sync/src/main/kotlin/fieldvoice/sync/guides/GuideSyncWorker.kt" to "guides",
         // Rscribe T8.3: GETs the basemap, assets and the crew's zones with the read client into its own folder.
         "sync/src/main/kotlin/fieldvoice/sync/map/OfflineMapWorker.kt" to "offline map",
+        // Rscribe T8.11: the package installer's status for an app update. Opens Android's own install prompt or
+        // shows a toast; not exported (only this app's PendingIntent reaches it). Never touches capture.
+        "app-fieldcrew/src/main/kotlin/fieldvoice/app/fieldcrew/update/AppInstaller.kt" to "app update",
     )
 
     private val handlerApis = Regex("""\b(FirebaseMessagingService|BroadcastReceiver|TileService|JobService|Worker|CoroutineWorker|ListenableWorker|GlanceAppWidgetReceiver|ActionCallback|MediaSession)\b""")
