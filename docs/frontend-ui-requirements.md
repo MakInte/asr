@@ -27,6 +27,8 @@ it is listed in [§9 Backend gaps](#9-backend-gaps). Section 8 lists
 ideas from the 2026-12-10 research (`docs/android-research/04-ux-ui.md` §4, §7.6–7.7) that the API
 does **not** support: don't build them.
 
+What is built so far is in [console-status.md](console-status.md).
+
 Who uses the console: dispatchers (the live feed, the roster, recommendations, messages to scouters),
 supervisors (dispatch and storm management), admins (setup, access, data) and auditors (read-only
 oversight, audit). Scouters and other field workers use the Android app (Rscribe on the phone). The console

@@ -1,0 +1,41 @@
+# Web console: what is built
+
+2026-12-23. The console is `apps/console`. Before it, only the server side existed: the API, live events, map tiles
+and roles were built, and `/console/` served a placeholder page. This file says, screen by screen, what the console
+shows, what it leaves out and why.
+
+"No source" means the server stores nothing that could answer it. The console says so on screen and shows no number.
+
+| Screen | Built, on real data | Not shown, and why |
+|---|---|---|
+| **Ops map** `/` | Electrical/gas/building switch, layer and overlay toggles, live fault queue with storm, territory and severity filters, fault card with history, report clouds (68% and 95% rings), reports with no location, crew pins | Equipment telemetry (voltage, load, temperature): no source. Medical baseline: no source. Streets need an offline basemap on the server (`FV_BASEMAP_PATH`) |
+| **Dispatch** (dialog) | Priority score and its reasons, crews with status, travel time and distance, restore time, note; reassigns an existing order | |
+| **File fault / duplicate** (dialog) | Click the map to place, the server's duplicate check, link to the existing fault or confirm a new one | |
+| **Crews** `/crews` | Derived status, members, current order, zone, last position, phones reporting, message and dispatch | Vehicle, equipment, fuel and certifications: no source. Fleet readiness %: replaced by phones reporting. Setting a crew's status by hand: the server derives it. Creating crews: not on this screen yet; the API has it |
+| **Storm KPIs** `/kpis` | Funnel, time in each status, severities, reports, customers-out estimate, work by crew, a point in time, PDF | SLA target: no setting for one |
+| **Report** `/reports/:id` | Transcript, audio, extracted fields, location rings and trail, linked fault, supervisor verdict on the fault | "68% confidence" as a score: the 68% and 95% distances are shown instead. Confirming the report itself: only its author can |
+| **Closeout** `/faults/:id/closeout` | Before/after photos with drawings, measurements against limits, checklist, signature, verify or send back | Nothing to sign until an administrator adds the `safe_to_reenergize` template; the screen says so |
+| **Patrol and hazards** `/patrol` | Zones, coverage, assign, draw a zone, clear alerts | |
+| **Area reports** `/areas` | Faults per territory and per scouter, shift state | Customers out and median restore time per territory: no source. Shift schedules: no source |
+| **Signed-in browsers** `/browsers` | List and remove (not in the mockups; sign-in needs it) | |
+
+Requirement codes printed on the mockups are left out. Sizes are in feet and miles.
+
+## In the requirements document, not in the mockups, not built
+
+`frontend-ui-requirements.md` also describes these; the API is there, the screens are not: live feed (§7.22) and
+protocol questions (§7.26), storm management (opening and closing; §7.4), the work order list (§7.6), fleet health
+(§7.9), exports beyond the storm PDF and a report's GPX (§7.11), mutual aid (§7.12), guides (§7.13), drills (§7.14),
+setup (§7.15), imports (§7.16), weather management (§7.17), break-glass (§7.18), retention (§7.19), audit (§7.20) and
+license and support (§7.21).
+
+## How it was checked
+
+- `npm test` and `npm run e2e` in `apps/console`: every screen as supervisor and as dispatcher, and the main flows, in
+  Chromium under the appliance's CSP. Fails on a CSP violation, a request to another host, an answer that breaks
+  `openapi.yaml`, a WCAG A/AA finding or sideways scrolling.
+- By hand on 2026-12-23 against a real local stack (Caddy, Keycloak, API, Postgres): sign-in, browser registration, a
+  fault arriving live, dispatch, duplicate link, checklist sign-off and verify by a second person, drawing a zone,
+  clearing an alert. For that run the checklist was written straight into the test database and `after_photo_required`
+  was off, because an after photo needs an enrolled phone.
+- Not checked: Firefox and Safari, a screen reader, a real basemap, a server with a real storm's volume of data.

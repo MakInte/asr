@@ -1,6 +1,7 @@
 # Console bundle (Rscribe plan T7.35 B3)
 
-Caddy serves this directory at `/console/` (`deploy/caddy-routes.caddy`). What is here is a placeholder;
+Caddy serves this directory at `/console/` (`deploy/caddy-routes.caddy`). What is here is a placeholder; the console
+is built in `apps/console` (`npm ci && npm run build`, output `dist/`).
 `birdseye-release build --console DIR` replaces it with the built console, and refuses a build that names a
 host outside the appliance. For development, point `FV_CONSOLE_DIR` at the console's build output
 (e.g. `dist/`) before `docker compose up`.

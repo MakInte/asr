@@ -10,6 +10,8 @@
 
 Ticket numbers (T6.x, B6.x) refer to `docs/android-research/14-utility-gap-plan.md`, a draft that is not yet committed and lives in the `feature-research` worktree.
 
+The web console has its own page: [console-status.md](console-status.md) (2026-12-23).
+
 ## Phone app
 
 ### Platform and architecture
