@@ -17,6 +17,7 @@ export const VIEWS: { group: string; views: View[] }[] = [
     { to: '/crews', label: 'Crew Roster', icon: 'groups', needs: 'roster.read' },
     { to: '/orders', label: 'Work Orders', icon: 'assignment', needs: 'work_order.read_all' },
     { to: '/reports', label: 'Reports', icon: 'fact_check', needs: 'report.read' },
+    { to: '/roster', label: 'Scouters', icon: 'badge', needs: 'roster.read' },
     { to: '/messages', label: 'Messages', icon: 'mail', needs: 'message.read' },
     { to: '/patrol', label: 'Patrol Zones', icon: 'polyline', needs: 'patrol.read' },
   ] },
