@@ -42,9 +42,7 @@ class SherpaKwsEngineTest {
         assertEquals(2, backend.streams.size)
         assertEquals(
             listOf(
-                "▁OKAY ▁ARE ▁S C RI B E :1.500 #0.150 @start.okay_rscribe",
-                "▁OKAY ▁OUR ▁S C RI B E :1.500 #0.150 @start.okay_rscribe",
-                "▁OKAY ▁ R ▁S C RI B E :1.500 #0.150 @start.okay_rscribe",
+                "▁OKAY ▁OUR ▁S C RI B E :1.500 #0.200 @start.okay_rscribe",
                 "▁OKAY ▁FI EL D ▁ VO IC E :1.500 #0.250 @start.okay_field_voice",
             ),
             backend.streams[0].keywords.split("/"),
@@ -71,7 +69,7 @@ class SherpaKwsEngineTest {
         assertTrue(!engine.canSpell(Keyword("asset.x1", KeywordRole.COMMAND, "zork one", sounds = listOf("zork one"))))
         assertNull(engine.spell("  "))
         engine.prepare(listOf(KeywordSet("recording", PilotKeywordSets.RECORDING.keywords + pole)))
-        assertTrue(backend.streams.last().keywords.endsWith("#0.300 @asset.p4417"))
+        assertTrue(backend.streams.last().keywords.endsWith("#0.150 @asset.p4417"))
     }
 
     @Test fun `every pilot keyword has tokens, and a phrase without tokens is refused`() {
