@@ -181,3 +181,76 @@ class WipeAckClient(private val http: OkHttpClient) {
         val JSON = "application/json".toMediaType()
     }
 }
+
+/** What a [RemoteWipe] does on this phone, step by step (08 `RemoteWipe`, 10 §6.6). Each may throw; the rest still run. */
+interface WipeSteps {
+    /** End the shift: the microphone off, the capture service gone. */
+    fun stopCapture()
+
+    /** Cancel every queued upload, fetch and outbox job. */
+    fun cancelWork()
+
+    /** Delete the database, files, caches and preferences: everything the app keeps. */
+    fun eraseData()
+
+    /** Delete every Keystore key: the device key, wrapping keys, SQLCipher and read-gate keys. */
+    fun eraseKeys()
+
+    /** Send the ack; true when nothing is left to do ([WipeAckClient.send]). */
+    fun sendAck(ack: String): Boolean
+
+    /** Keep an unsent ack (server address and the signed ack only) to send at the next start. */
+    fun keepAck(ack: String)
+
+    /** Content-free record and notice, then back to the connect screen. */
+    fun finish(command: WipeCommand)
+}
+
+/**
+ * Obeys a verified wipe (T8.19), in the order 08 gives: stop the shift, cancel work, delete data, then the
+ * keys. The ack is signed after the data is gone and before the device key is. A wipe that doesn't verify
+ * erases nothing; a second order while one runs is ignored.
+ */
+class RemoteWipe(
+    private val verifier: WipeVerifier,
+    private val deviceKey: DeviceKey,
+    private val steps: WipeSteps,
+    private val nowIso: () -> String = { java.time.Instant.now().toString() },
+    private val log: (String) -> Unit = {},
+) {
+    private val started = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    sealed interface Outcome {
+        data class Rejected(val reason: String) : Outcome
+        data object AlreadyWiping : Outcome
+        data class Wiped(val acknowledged: Boolean) : Outcome
+    }
+
+    fun execute(order: WipeOrder): Outcome {
+        val command = try {
+            verifier.verify(order)
+        } catch (e: JoseException) {
+            log("wipe refused: ${e.message}")
+            return Outcome.Rejected(e.message ?: "invalid")
+        }
+        if (!started.compareAndSet(false, true)) return Outcome.AlreadyWiping
+        log("wipe verified: erasing")
+        step("stop capture", steps::stopCapture)
+        step("cancel work", steps::cancelWork)
+        step("erase data", steps::eraseData)
+        val ack = runCatching { WipeAck.sign(order, command, nowIso(), deviceKey) }.onFailure { log("ack not signed: ${it.javaClass.simpleName}") }.getOrNull()
+        step("erase keys", steps::eraseKeys)
+        val sent = ack != null && runCatching { steps.sendAck(ack) }.getOrDefault(false)
+        if (ack != null && !sent) step("keep ack") { steps.keepAck(ack) }
+        step("finish") { steps.finish(command) }
+        return Outcome.Wiped(acknowledged = sent)
+    }
+
+    private fun step(name: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            log("wipe step '$name' failed: ${e.javaClass.simpleName}")
+        }
+    }
+}

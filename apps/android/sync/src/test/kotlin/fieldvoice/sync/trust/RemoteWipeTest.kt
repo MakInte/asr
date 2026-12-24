@@ -135,3 +135,59 @@ class RemoteWipeTest {
         assertFalse(acks.send(server.url("/api/v1/"), "h.p.s"))
     }
 }
+
+/** The executor's order and its refusals. */
+class RemoteWipeOrderTest {
+    private val org = OrgKeyFixture()
+    private val device = SoftDeviceKey()
+    private val done = mutableListOf<String>()
+    private var ackSent = true
+
+    private val steps = object : WipeSteps {
+        override fun stopCapture() { done += "stop" }
+        override fun cancelWork() { done += "cancel" }
+        override fun eraseData() { done += "data"; error("disk") } // one failing step doesn't stop the rest
+        override fun eraseKeys() { done += "keys" }
+        override fun sendAck(ack: String): Boolean { done += "send"; return ackSent }
+        override fun keepAck(ack: String) { done += "keep" }
+        override fun finish(command: WipeCommand) { done += "finish" }
+    }
+
+    private fun order(by: OrgKeyFixture = org): WipeOrder {
+        val payload = buildJsonObject {
+            put("cmd", "wipe")
+            put("org_id", "o")
+            put("device_id", "d")
+            put("install_id", "i")
+            put("jkt", WipeVerifier.thumbprint(device))
+            put("issued_at", "2026-12-23T10:00:00Z")
+        }
+        val header = buildJsonObject {
+            put("alg", "ES256")
+            put("typ", WipeVerifier.TYP)
+            put("kid", by.kid)
+        }
+        return WipeOrder(Jose.sign(header, Jcs.canonicalize(payload), false) { es256(by.pair, it) })
+    }
+
+    private fun wipe() = RemoteWipe(WipeVerifier(TestTrust.pinned(org), device, { "d" }, { "i" }), device, steps, { "2026-12-23T10:05:00Z" })
+
+    @Test fun `a verified wipe stops, cancels, erases data then keys, acks, and runs once`() {
+        val w = wipe()
+        assertEquals(RemoteWipe.Outcome.Wiped(acknowledged = true), w.execute(order()))
+        assertEquals(listOf("stop", "cancel", "data", "keys", "send", "finish"), done)
+        assertEquals(RemoteWipe.Outcome.AlreadyWiping, w.execute(order()))
+        assertEquals(6, done.size)
+    }
+
+    @Test fun `an unsent ack is kept for the next start`() {
+        ackSent = false
+        assertEquals(RemoteWipe.Outcome.Wiped(acknowledged = false), wipe().execute(order()))
+        assertEquals(listOf("stop", "cancel", "data", "keys", "send", "keep", "finish"), done)
+    }
+
+    @Test fun `a wipe that doesn't verify erases nothing`() {
+        assertTrue(wipe().execute(order(by = OrgKeyFixture())) is RemoteWipe.Outcome.Rejected)
+        assertEquals(emptyList(), done)
+    }
+}
