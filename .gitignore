@@ -18,6 +18,9 @@
 *.gpx
 # ...except the export writers' golden files, which the tests read
 !/services/api/tests/fixtures/exports/*
+# ...and the synthetic test speech (macOS `say`, no real voices), which the server tests and evals read
+!/services/api/tests/fixtures/audio/*.flac
+!/evals/stt/clips/*.flac
 
 # --- Secrets and per-machine config ---
 .env
