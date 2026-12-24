@@ -17,7 +17,7 @@ shows, what it leaves out and why.
 | **Closeout** `/faults/:id/closeout` | Before/after photos with drawings, measurements against limits, checklist, signature, verify or send back | Nothing to sign until an administrator adds the `safe_to_reenergize` template; the screen says so |
 | **Patrol and hazards** `/patrol` | Zones, coverage, assign, draw a zone, clear alerts | |
 | **Area reports** `/areas` | Faults per territory and per scouter, shift state | Customers out and median restore time per territory: no source. Shift schedules: no source |
-| **Digest** `/digest` | What is open, what needs attention, what changed in the last 4 to 24 hours and what is due, for a storm or one territory; each line links to its records; copies as text | |
+| **Digest** `/digest` | What is open, what needs attention, what changed in the last 4 to 24 hours and what is due, for a storm or one territory; each line links to its records; copies as text. Where the organization turned it on, an AI draft of it on request | |
 | **Search** `/search` | Reports, transcripts, fault notes and assets, in one storm or all; each result says why it matched and marks the words. Only what the person's role and territories allow | Says so when the embedding model isn't answering; it then matches words only |
 | **Signed-in browsers** `/browsers` | List and remove (not in the mockups; sign-in needs it) | |
 
@@ -43,6 +43,11 @@ lists the records it counted (the first 20, then how many more). It counts only 
 two supervisors can see different numbers. It covers all three trades, whatever the console's trade filter says. A
 count of zero is left out, except "No fault is open" and "Nothing was filed...". It refreshes when a fault, report,
 order or alert changes, and every minute.
+
+**AI draft** (`/digest/draft`, setting `digest_ai_draft`, off by default). A person asks for it; it never runs by
+itself. The local model gets only the digest's lines. Each sentence links to the lines it is made from, and one with
+a number or name that is not in them is dropped. It waits while any report is being processed, and is not written
+again while the digest says the same. Figures and limits: `evals/digest/README.md`.
 
 ## Search
 
