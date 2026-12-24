@@ -8,7 +8,10 @@ Rules, per org and data type (`app.retention_rule`; with no rule `DEFAULT_DAYS` 
 * `photo`: the photo's file, by upload time. The row, hash and signed manifest stay (`content_deleted_at`).
   Its machine-made caption (T7.28) describes what the file showed, so it goes too, with the feed items that
   quote it.
-* `transcript`: machine transcripts and corrections, as rows. A report's own text is the record and stays.
+* `transcript`: every copy of what was said. Machine transcripts, their corrections and vectors go as rows,
+  the phone's draft as its object; the copy in the stored result and the scouter's checked words are emptied,
+  since those rows also say how the session ended and who checked it. A report's own text is the record and
+  stays, with its revisions.
 * `trail`: device trail points, as rows, by their UTC time; the scouter state history (Rscribe T7.11), which
   holds positions too, by the time of each change; and the live feed's scouter-state items (T7.14), by theirs.
 
@@ -87,6 +90,11 @@ PHOTO_HELD = (f"(ph.session_id IN {HELD_SESSIONS} OR ph.flag_id IN {HELD_FLAGS} 
 TRANSCRIPT = "FROM app.session_transcript t WHERE t.created_at < %(cutoff)s"
 TRANSCRIPT_HELD = f"t.session_id IN {HELD_SESSIONS}"
 CORRECTION = "FROM app.transcript_correction t WHERE t.updated_at < %(cutoff)s"
+DRAFT = "FROM app.session_draft t WHERE t.received_at < %(cutoff)s"
+RESULT = ("FROM app.session_result t WHERE jsonb_typeof(t.transcript) = 'object' "   # JSON null: it had none
+          "AND t.created_at < %(cutoff)s")
+CHECKED = ("FROM app.session_verification t WHERE (t.verified_text <> '' OR t.verified_body IS NOT NULL "
+           "OR t.word_edits <> '[]') AND coalesce(t.submitted_at, t.created_at) < %(cutoff)s")
 TRAIL = "FROM app.device_trail t WHERE t.t_utc < %(cutoff)s"
 STATE_EVENTS = "FROM app.scouter_state_event t WHERE t.at < %(cutoff)s"
 STATE_EVENTS_HELD = f"t.user_id::text IN {HELD_USERS}"
@@ -124,6 +132,15 @@ async def _count(conn, sql: str, params: dict) -> int:
     return (await (await conn.execute(f"SELECT count(*) AS n {sql}", params)).fetchone())["n"]
 
 
+async def _gone(store, key: str) -> bool:
+    """Deletes an object, and says whether the store no longer has it."""
+    try:
+        await store.delete(key)
+        return not await store.exists(key)
+    except Exception:  # noqa: BLE001  # a refused delete (a lock) or a store error: kept, tried next run
+        return False
+
+
 async def _objects(conn, store, kind: str, params: dict, org_held: bool) -> tuple[list[str], int, int, bool, list]:
     """Audio chunks or photo files: delete each object, check it is gone, then mark the row."""
     base, held_sql = (AUDIO, AUDIO_HELD) if kind == "audio" else (PHOTO, PHOTO_HELD)
@@ -140,12 +157,7 @@ async def _objects(conn, store, kind: str, params: dict, org_held: bool) -> tupl
             "ORDER BY ph.created_at LIMIT %(limit)s FOR UPDATE OF ph SKIP LOCKED", params)).fetchall()
     lines, items, failed = [], [], 0
     for r in rows:
-        try:
-            await store.delete(r["object_key"])
-            gone = not await store.exists(r["object_key"])
-        except Exception:  # noqa: BLE001  # a refused delete (a lock) or a store error: kept, tried next run
-            gone = False
-        if not gone:
+        if not await _gone(store, r["object_key"]):
             failed += 1
             continue
         digest = bytes(r["sha256"]).hex()
@@ -164,14 +176,37 @@ async def _objects(conn, store, kind: str, params: dict, org_held: bool) -> tupl
     return lines, held, failed, len(rows) == params["limit"], items
 
 
+async def _drafts(conn, store, params: dict, org_held: bool) -> tuple[list[str], int, int, bool]:
+    """The phones' draft transcripts: each object, then its row once the object is gone."""
+    if org_held:
+        return [], await _count(conn, DRAFT, params), 0, False
+    held = await _count(conn, f"{DRAFT} AND coalesce({TRANSCRIPT_HELD}, false)", params)
+    rows = await (await conn.execute(
+        f"SELECT t.session_id, t.object_key, t.sha256 {DRAFT} AND NOT coalesce({TRANSCRIPT_HELD}, false) "
+        "ORDER BY t.received_at LIMIT %(limit)s FOR UPDATE OF t SKIP LOCKED", params)).fetchall()
+    lines = []
+    for r in rows:
+        if await _gone(store, r["object_key"]):
+            await conn.execute("DELETE FROM app.session_draft WHERE session_id = %s", (r["session_id"],))
+            lines.append(f"draft {r['session_id']} {r['object_key']} {bytes(r['sha256']).hex()}")
+    return lines, held, len(rows) - len(lines), len(rows) == params["limit"]
+
+
 async def _rows(conn, kind: str, params: dict, org_held: bool) -> tuple[list[str], int, int, bool, list]:
-    """Transcripts or trail points: delete the rows, then check none of them is left."""
+    """Transcripts or trail points: delete the rows (or empty the words in them), then check none is left."""
+    empty = {"app.session_result": "transcript = NULL",
+             "app.session_verification": "verified_text = '', verified_body = NULL, word_edits = '[]'"}
     if kind == "transcript":
         parts = [("transcript", TRANSCRIPT, "app.session_transcript", "t.session_id, t.engine",
                   "t.session_id || ' ' || t.engine || ' ' || encode(sha256(convert_to(t.text, 'UTF8')), 'hex')",
                   TRANSCRIPT_HELD),
                  ("correction", CORRECTION, "app.transcript_correction", "t.session_id, t.engine",
                   "t.session_id || ' ' || t.engine || ' ' || encode(sha256(convert_to(t.corrected, 'UTF8')), 'hex')",
+                  TRANSCRIPT_HELD),
+                 ("result", RESULT, "app.session_result", "t.session_id",
+                  "t.session_id || ' ' || encode(sha256(convert_to(t.transcript::text, 'UTF8')), 'hex')", TRANSCRIPT_HELD),
+                 ("checked", CHECKED, "app.session_verification", "t.session_id",
+                  "t.session_id || ' ' || encode(sha256(convert_to(coalesce(t.verified_text, ''), 'UTF8')), 'hex')",
                   TRANSCRIPT_HELD)]
     else:
         parts = [("trail", TRAIL, "app.device_trail", "t.device_id, t.boot, t.t_mono_ns",
@@ -193,11 +228,15 @@ async def _rows(conn, kind: str, params: dict, org_held: bool) -> tuple[list[str
             continue
         more = more or len(doomed) == params["limit"]
         tids = [d["tid"] for d in doomed]
-        gone = await (await conn.execute(f"DELETE FROM {table} t WHERE t.ctid = ANY(%s::tid[]) RETURNING {key}",
+        act = f"UPDATE {table} t SET {empty[table]}" if table in empty else f"DELETE FROM {table} t"
+        gone = await (await conn.execute(f"{act} WHERE t.ctid = ANY(%s::tid[]) RETURNING {key}",
                                          (tids,))).fetchall()
         left = await (await conn.execute(f"SELECT count(*) AS n FROM {table} t WHERE t.ctid = ANY(%s::tid[])",
                                          (tids,))).fetchone()
         failed += len(doomed) - len(gone) + left["n"]
+        if label == "transcript":        # its vector comes from its words (embed.py)
+            await conn.execute("DELETE FROM app.text_embedding WHERE owner_kind = 'transcript' AND owner_id = ANY(%s)",
+                               ([g["session_id"] for g in gone],))
         lines += [f"{label} {d['line']}" for d in doomed]
     return lines, held, failed, more, []
 
@@ -213,6 +252,9 @@ async def run_type(conn, store, org_id: UUID | str, data_type: str, days: int, n
         lines, held, failed, more, items = await _objects(conn, store, data_type, params, org_held)
     else:
         lines, held, failed, more, items = await _rows(conn, data_type, params, org_held)
+        if data_type == "transcript":
+            drafts = await _drafts(conn, store, params, org_held)
+            lines, held, failed, more = lines + drafts[0], held + drafts[1], failed + drafts[2], more or drafts[3]
     digest = hashlib.sha256("\n".join(sorted(lines)).encode()).digest()
     receipt = {"id": _id("rr"), "data_type": data_type, "days": days, "cutoff": cutoff, "started_at": started,
                "finished_at": datetime.now(UTC), "deleted": len(lines), "held": held, "failed": failed,

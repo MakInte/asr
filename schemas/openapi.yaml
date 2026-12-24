@@ -3485,8 +3485,6 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
-  /hazard-flags/{fid}/priority:
-    parameters:
   /search:
     get:
       operationId: searchReportsAndFaults
@@ -3537,6 +3535,8 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /hazard-flags/{fid}/priority:
+    parameters:
       - $ref: '#/components/parameters/Fid'
     get:
       operationId: getHazardFlagPriority
@@ -6064,8 +6064,9 @@ paths:
       summary: Retention rules, the latest deletion receipts and how many legal holds are active (admin, auditor)
       description: |
         Plan 5.5 (SRV-SEC-7). One rule per data type: `audio` (the chunk files; the rows and hashes stay),
-        `photo` (the files; rows, hashes and signed manifests stay), `transcript` (machine transcripts and
-        corrections) and `trail` (device trail points). `days: null` keeps that data; with no rule set the
+        `photo` (the files; rows, hashes and signed manifests stay), `transcript` (every copy of what was
+        said: machine transcripts, corrections, the phone's draft, the scouter's checked words; the report and
+        its revisions stay) and `trail` (device trail points). `days: null` keeps that data; with no rule set the
         default applies (audio 90 days, the rest kept). A daily job deletes what is older, except what a
         legal hold covers, checks each deletion took, and writes a receipt (`runs`, newest 100) and a
         `retention.deleted` audit event with the same counts and digest.
@@ -8328,9 +8329,6 @@ components:
         circuit:
           oneOf: [{ $ref: '#/components/schemas/CircuitRef' }, { type: 'null' }]
 
-    PatrolZone:
-      type: object
-      required: [id, version, storm_event_id, name, geometry, crew_id, status, created_by, created_at, updated_at]
     SearchItem:
       type: object
       required: [kind, id, report_id, matched, asset, title, hazard_type, severity, state, urgent, created_at, point,
@@ -8366,6 +8364,9 @@ components:
               text: { type: string }
               hit: { type: boolean }
 
+    PatrolZone:
+      type: object
+      required: [id, version, storm_event_id, name, geometry, crew_id, status, created_by, created_at, updated_at]
       properties:
         id: { type: string, pattern: '^pz_[0-9a-f]{32}$' }
         version: { type: integer, minimum: 1 }

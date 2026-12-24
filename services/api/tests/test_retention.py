@@ -37,7 +37,7 @@ def recorded(c: Caller, tag: str, device: str | None = None) -> str:
 
 
 @pytest.fixture(scope="module")
-def world(xclient, work_order, org_x, pg):  # noqa: F811
+def world(xclient, work_order, org_x, pg, store):  # noqa: F811
     """Three users' sessions: A on the work order, B and C not. Each has a transcript, a correction and trail
     points around its time; B and C a photo of their own."""
     a = work_order["sid"]
@@ -59,6 +59,20 @@ def world(xclient, work_order, org_x, pg):  # noqa: F811
                                                                  corrected_by)
                           VALUES (%s, %s, 'probe', 'pole down on elm', 'pole down on Elm St', %s)
                           ON CONFLICT DO NOTHING""", (org_x, sid, user))
+            words = json.dumps({"text": "pole down on Elm St"})
+            su.execute("""INSERT INTO app.session_result (org_id, session_id, source, outcome, transcript)
+                          VALUES (%s, %s, 'pipeline:probe', 'report', %s)
+                          ON CONFLICT (org_id, session_id) DO UPDATE SET transcript = excluded.transcript""",
+                       (org_x, sid, words))
+            su.execute("""INSERT INTO app.session_verification (org_id, session_id, user_id, mode, verified_text,
+                              verified_body, word_edits, submitted_at, submitted_by, request_sha256)
+                          VALUES (%s, %s, %s, 'scouter', 'pole down on Elm St', %s, '[{"i": 3}]', now(), %s, %s)
+                          ON CONFLICT DO NOTHING""", (org_x, sid, user, words, user, b"0" * 32))
+            key = f"{org_x}/{sid}/draft-probe.json"
+            store.objects[key] = b"{}"
+            su.execute("""INSERT INTO app.session_draft (org_id, session_id, object_key, sha256, bytes, engine,
+                              model_id, n_words, audio_ms) VALUES (%s, %s, %s, %s, 2, 'e', 'm', 4, 60000)
+                          ON CONFLICT DO NOTHING""", (org_x, sid, key, b"0" * 32))
             for i in range(3):
                 su.execute("""INSERT INTO app.device_trail (org_id, device_id, boot, t_mono_ns, t_utc, geom, tier,
                                                             payload)
@@ -93,19 +107,27 @@ def state(su, sid: str) -> dict:
          for t in ("session_transcript", "transcript_correction")}
     n["trail"] = su.execute("""SELECT count(*) FROM app.device_trail t JOIN app.session s ON s.device_id = t.device_id
                                WHERE s.id = %s""", (sid,)).fetchone()[0]
+    n["result"] = su.execute("SELECT transcript->>'text' FROM app.session_result WHERE session_id = %s", (sid,)).fetchone()[0]
+    n["checked"] = su.execute("""SELECT verified_text, verified_body->>'text', jsonb_array_length(word_edits), mode
+                                 FROM app.session_verification WHERE session_id = %s""", (sid,)).fetchone()
+    n["draft"] = su.execute("SELECT object_key FROM app.session_draft WHERE session_id = %s", (sid,)).fetchone()
     return {"chunks": chunks, **n}
 
 
 def kept(su, store, sid: str) -> bool:
     s = state(su, sid)
     return (all(key in store.objects and not gone for key, gone in s["chunks"])
-            and s["session_transcript"] == s["transcript_correction"] == 1 and s["trail"] == 3)
+            and s["session_transcript"] == s["transcript_correction"] == 1 and s["trail"] == 3
+            and s["result"] and s["checked"] == ("pole down on Elm St", "pole down on Elm St", 1, "scouter")
+            and s["draft"][0] in store.objects)
 
 
 def deleted(su, store, sid: str) -> bool:
     s = state(su, sid)
     return (all(key not in store.objects and gone for key, gone in s["chunks"])
-            and s["session_transcript"] == s["transcript_correction"] == s["trail"] == 0)
+            and s["session_transcript"] == s["transcript_correction"] == s["trail"] == 0
+            and s["result"] is None and s["checked"] == ("", None, 0, "scouter")   # who checked it stays
+            and s["draft"] is None and not any(sid in k and "draft" in k for k in store.objects))
 
 
 def hold(c, boss, scope: str, subject: str | None = None):
