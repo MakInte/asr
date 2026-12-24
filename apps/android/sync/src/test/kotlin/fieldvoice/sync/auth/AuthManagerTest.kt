@@ -230,7 +230,7 @@ class AuthManagerTest {
         val m = h.manager()
         h.signIn(m)
         val contact = Contacts()
-        val clients = ApiClients(h.config, h.http, m, contact) { h.now }
+        val clients = ApiClients(h.config, h.http, m, contact, nowUtcMs = { h.now })
 
         // Unauthenticated: the attestation challenge proves nothing about this device.
         h.api.enqueue(json(200, """{"challenge":"AAAA","expires_at":"2026-12-14T00:00:00Z"}"""))
