@@ -86,14 +86,14 @@ From `frontend-ui-requirements.md`, in the Views menu:
 | Fault links (§7.2) | Settle suggested links, link by hand, split a group, who could take a fault | |
 | Reports (§7.3) | List, photo search by caption, edit with a reason, transcript correction, the author's own review, every revision, who should hear about it | |
 | Making crews (§7.5) | A crew, its members and its lead | |
-| Scouters (§7.23) | Who is doing what now, statistics over a window | "Show on map" from a person's row |
+| Scouters (§7.23) | Who is doing what now, statistics over a window, each person's place on the map | |
 | Fault analysis (§7.25) | Counts over time, hot spots, density, linked reports; each chart also as a table | |
 | Area reports, more tabs | Credit for hazard alerts; materials named in reports with their cost, by storm, feeder or patrol zone | Cost of a material with no price in the catalog: the page says what was left out |
 | Ops map tools (§7.1) | Click a line, pole or station for its open faults; draw an area and count or export the faults in it; fault density | |
+| Ops map layers (§7.1) | Scouters with how old each place is (on by default for a dispatcher); aerial imagery with its date and credit, and a swipe between two pictures; public customer estimates and outage history, never shown as the utility's own counts | Drone pictures as a separate kind: any imported picture is listed the same way |
+| Timeline (§7.1) | Faults filed over time; a chosen stretch narrows the map, the queue and the reports, and stays in the address | Moving crews, scouters and alerts back in time: they are shown as they are now |
 
-Not built yet; the API is there: these layers of the ops map (§7.1): scouters, aerial imagery with a before/after
-swipe, public customer data, and the timeline strip. Support tickets are a phone feature; the console has no page for
-them.
+Support tickets are a phone feature; the console has no page for them.
 
 ## How it was checked
 
@@ -105,4 +105,4 @@ them.
   clearing an alert. For that run the checklist was written straight into the test database and `after_photo_required`
   was off, because an after photo needs an enrolled phone.
 - The screens under "Beyond the mockups" were checked against the demo server only, not a real one.
-- Not checked: Firefox and Safari, a screen reader, a real basemap, a server with a real storm's volume of data.
+- Not checked: Firefox and Safari, a screen reader, a real basemap, real aerial imagery, a server with a real storm's volume of data.
