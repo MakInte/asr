@@ -923,7 +923,7 @@ Mark each with the ticket that must land first. The user builds the frontend fro
   - **Alert fix:** `alerts.yml` still said "Birdseye licence", so the promtool test had been failing since the T7.1 rename.
   - **Deviations:**
     - There is no independent penetration test. The "pen-test summary" is the internal red-team rounds and later findings, with a proposed scope for an outside test.
-    - Gaps left open: MFA beyond passkeys, IdP federation and SCIM, remote wipe (T8.19), vulnerability scanning and the APK SBOM (T8.19), FIPS, the provisional role table, and data the product does not encrypt (audio without hardened mode, DB backups and WAL).
+    - Gaps left open: MFA beyond passkeys, IdP federation and SCIM, remote wipe and the APK SBOM (both since built in T8.19; container images still unscanned), FIPS, the provisional role table, and data the product does not encrypt (audio without hardened mode, DB backups and WAL).
 - **T8.18 — Done (2026-12-23), server side; not yet rehearsed on phones.** Commits ef09e4ed (scenario, guide), 3d68436b (dry run), ca207111 (presenter's script), and the feature-status line.
   - **Scenario:** `schemas/examples/drill-demo.json`, "Rscribe demo: wind storm on the east side".
     - Two crews and four scouters make ten calls.
@@ -946,6 +946,19 @@ Mark each with the ticket that must land first. The user builds the frontend fro
     - The phone app has no drill-script screen and doesn't play a call's `clip`, so scouters read printed lines.
     - The dry run uses scripted speech and the fake retrieval models. The real models and the phones are covered only by the rehearsal the script asks for, which hasn't been done.
     - The dashboard screens named in the script are the user's frontend (frontend-ui-requirements §7.14, §7.22–7.25). The API operations are named alongside them.
+- **T8.19 Done (2026-12-23).** Remote wipe, SBOMs, the CVE gate and reproducible builds (10 §6.6, §8.4).
+  - **Server:** migration 0051 adds revocation and wipe columns. `revocation.py` serves `listDevices`, `getDevice`, `revokeDevice` (admins, step-up; 409 `unsent_sessions` unless the count is confirmed) and `postWipeAck`. A wipe command is a JWS (`fv-wipe+jws`) by the org's receipt key over `{cmd, org_id, device_id, install_id, jkt, issued_at}`. Every `device_revoked` 403 and the event stream's `end` frame carry it with `endorsements`. Commits de2619fe, f76c30bc, c7edcb10.
+  - **Phone:** `sync/trust/RemoteWipe.kt` verifies the order through the pinned key (device, install and key thumbprint must match), then runs: stop the shift, cancel work, erase data, sign the ack with the device key, erase the keys, send the ack (kept for the next start if it fails), show "Rscribe was reset", back to enrolment. Commits f61098f0, 9c140ad0, 9b2b3f2b, e1d8449a.
+  - **Supply chain:** `<variant>Sbom` Gradle task (CycloneDX 1.6, hashes from verification metadata); `tools/sbom-gate.py` (OSV + CISA KEV, fails on KEV, allow-list with expiry); `apps/android/tools/repro-build.sh` + `apk-repro.py` (two clean builds compared entry by entry; SLSA v1 provenance); CI job `supply-chain`. Commits 3550977c, b4bb3298, eb21206d, 4f66f588.
+  - **Measured:** two release builds identical (1573 entries). Gate: APK 192 components, API 65; one advisory each (Guava 33.3.1-android, pypdf 7.1.1), neither known exploited, so both pass.
+  - **Deviations:**
+    - The wipe is signed by the org's receipt key, not a separate wipe key: the phone already pins it.
+    - `postWipeAck` has no token (the phone deleted it); the device key's signature is the proof.
+    - Orgs on bearer tokens (no DPoP `jkt`) are matched on device and install id only.
+    - Keycloak refresh tokens aren't revoked; the device key is, so they're useless to the phone.
+    - Sessions lost to a wipe stay `receiving`; they are listed on the device.
+    - Provenance is unsigned; container image OS packages aren't scanned; the release build needed the network once to cache a dependency.
+    - Untested on a real phone. The "was reset" banner shows on the connect screen only.
 
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.

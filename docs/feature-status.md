@@ -105,6 +105,8 @@ Ticket numbers (T6.x, B6.x) refer to `docs/android-research/14-utility-gap-plan.
 | RC files to configure feature behaviour | Missing | T6.25. |
 | Queue of real-time field reports for control center and crews | Missing | A worker sees their own reports on the phone. There is no endpoint that lists reports. T6.22. |
 | Import poles, transformers and circuits (GeoJSON, Shapefile, CSV) | Missing | T6.26. |
+| Revoke a lost phone and erase it remotely | Built | Admins revoke from the API (`revokeDevice`) and can order a wipe the phone verifies against the org key it pinned; it erases its data and keys and confirms. A phone that stays offline is not erased. Not yet tried on a real phone. T8.19. |
+| Supply chain: SBOMs, CVE gate, reproducible APK | Built | CI builds the APK twice and compares it, writes CycloneDX SBOMs for the APK and the API, and fails on a component in CISA's known-exploited list. Container image OS packages are not scanned. T8.19. |
 | Entities: StormEvent, Asset, DamageReport, HazardFlag, Crew, WorkOrder | Partial | `Report` could serve as DamageReport. The other five don't exist. T6.5, T6.6. |
 
 ## Reporting and exports

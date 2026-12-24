@@ -721,6 +721,23 @@ the fault panel with "More…" and "Message".
   - the reported upload queue (sessions, chunks, revisions and metrics pending; oldest pending age).
 - Say that queue figures come from the phone's latest support ticket and may be old ("reported <time>").
 
+**Devices: revoke and remote wipe** (T8.19). `listDevices` (`device.read`: supervisors, admins,
+auditors; filter by `status` and `user_id`), `getDevice`, and `revokeDevice` (`device.manage`: admins).
+- The list: user, model, app version, enrolled, `status` as a chip (live, revoked, "wipe pending",
+  wiped), and the unsent session count.
+- The detail adds who revoked it and why, when a wipe was ordered and when the phone confirmed it, and
+  `unsent_session_ids` (link each to its session).
+- **Revoke** (step-up, §3.3): a required reason ("Kept on the server; the phone never sees it") and a
+  "Also erase the phone" checkbox. Revoking alone stops the phone from uploading or receiving anything.
+- **Erase** can't be undone. The confirm dialog says so, and says the phone erases itself the next time
+  it reaches the server; a phone that never comes online again is not erased (use the utility's MDM).
+- 409 `unsent_sessions`: show "This phone has N recordings the server hasn't received. Erasing loses
+  them." with the session list, and resend with `unsent_sessions: N` only after the admin confirms. Nothing
+  changed on the 409, not even the revocation.
+- A device stays "wipe pending" until the phone confirms; refetch on focus. Wiped devices show
+  `sessions_lost_to_wipe`.
+- `postWipeAck` is the phone's call; the console never uses it.
+
 ### 7.10 Summaries
 
 - By area (`getFaultSummaryByArea`, `by` = zone, territory or circuit; storm event; from/to): a table of
@@ -1177,6 +1194,8 @@ them as described in the sections named.
   `registerWebKey` (fresh sign-in needed, limited per user, audited), `listWebKeys`, `revokeWebKey`.
   Web keys work for the four console roles: dispatcher, supervisor, admin, auditor. A revoked key ends
   its stream (`web_key_revoked`). See §3.
+- **Device revoke and remote wipe — built** (T8.19). `listDevices`, `getDevice`, `revokeDevice`. Before
+  this, revoking a phone took SQL on the server. See §7.9.
 - **B2. `getMe` — built.** Org, user, roles (with any live break-glass grant and its expiry), effective
   `permissions`, `break_glass_permissions`, work functions, territories (null when unrestricted), a
   guest's expiry and `signed_in_at`. The console's menus and buttons come from it (§2, §6).
