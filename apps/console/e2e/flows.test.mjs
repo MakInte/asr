@@ -131,6 +131,28 @@ it('sums up the storm, and every line leads to its records', async () => {
   await page.getByRole('region', { name: /^Fault FLT-/ }).waitFor();
 });
 
+it('shows an AI draft of the digest as a draft, and says when it is out of date', async () => {
+  await start();
+  await t.go('/digest');
+  const card = page.getByRole('region', { name: 'Draft Summary' });
+  await card.getByRole('button', { name: 'Write a draft' }).click();
+  await card.getByText('Writing…').waitFor();
+  await card.getByText('Check it against the lines below').waitFor();
+  assert.equal(await card.getByText('AI draft', { exact: true }).count(), 1);
+  assert.equal(await card.getByRole('button').count(), 0); // nothing changed, so there is nothing to write
+  await card.getByRole('link', { name: 'Open Now 1' }).click();
+  await until(() => page.evaluate(() => document.activeElement?.id === 'line-open.total'), 'the line the sentence is made from');
+  await page.screenshot({ path: `${dir}draft.png`, fullPage: true });
+  fault(413).status = 'verified'; t.demo.say('hazard_flag');
+  await card.getByText('Out of date').waitFor();
+  t.demo.world.draftFails = 'busy';
+  await card.getByRole('button', { name: 'Write a new draft' }).click();
+  await card.getByText('Reports were being processed the whole time').waitFor();
+  t.demo.world.draftOff = true; t.demo.say('hazard_flag');
+  await card.waitFor({ state: 'detached' });
+  await page.getByRole('region', { name: 'Open Now' }).waitFor();
+});
+
 it('still dispatches when the attention list cannot be read', async () => {
   await start();
   await page.route('**/api/v1/attention*', (r) => r.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal","title":"down"}' }));

@@ -1,16 +1,17 @@
 // The storm digest: sentences made by rules on the server, each linked to the records it counts.
-import { useState } from 'react';
-import type { Schemas } from '../api/client.ts';
-import { useGet } from '../api/hooks.ts';
+import { useEffect, useState } from 'react';
+import { apiSend, type Schemas } from '../api/client.ts';
+import { useGet, useSend } from '../api/hooks.ts';
 import { useApp } from '../app.tsx';
 import { alertName, clock, clockZone, count, faultName, reportName } from '../lib/format.ts';
 import { Link, setQuery, useLocation } from '../lib/router.tsx';
-import { Button, Card, CardHeader, Loaded, Mono, NoData, Segments, Select, type IconName } from '../ui/kit.tsx';
+import { Badge, Button, Card, CardHeader, ErrorNote, Loaded, Mono, NoData, Segments, Select, type IconName } from '../ui/kit.tsx';
 import { Page } from '../ui/shell.tsx';
 
 export type Digest = Schemas['Digest'];
 type Line = Schemas['DigestLine'];
 type Ref = Line['refs'][number];
+type Draft = Schemas['DigestDraft'];
 
 export const SECTIONS: [Line['section'], string, IconName][] = [
   ['open', 'Open Now', 'warning'], ['attention', 'Needs Attention', 'error'], ['changes', 'What Changed', 'schedule'], ['crews', 'Crews and Restore Times', 'groups'],
@@ -41,6 +42,52 @@ export function RefLinks({ line }: { line: Line }) {
   );
 }
 
+const FAILED: Record<NonNullable<Draft['reason']>, string> = {
+  busy: 'Reports were being processed the whole time, and they come first. Try again when it is quieter.',
+  model: 'The AI model did not answer. The digest below does not need it.',
+  checks: 'The draft did not match the digest, so it was thrown away.',
+};
+
+/** The AI's wording of the digest, when the organization has it on. Each sentence leads to the lines it is made from. */
+export function DraftCard({ digest, filters }: { digest: Digest; filters: { storm_event_id?: string; territory_id?: string; hours: number } }) {
+  const [waiting, setWaiting] = useState(false);
+  const draft = useGet('/digest/draft', { query: filters, refetchMs: waiting ? 2000 : undefined });
+  const ask = useSend(() => apiSend<Draft>('POST', `/digest/draft?${new URLSearchParams(Object.entries(filters).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)]))}`), ['/digest/draft']);
+  const d = draft.data, writing = d?.state === 'waiting';
+  useEffect(() => setWaiting(writing), [writing]);
+  if (!d || d.state === 'off') return null; // it is an extra: when it can't be read, the digest is all there is
+  const text = new Map(digest.lines.map((l) => [l.key, l.text]));
+  const fresh = d.state === 'ready' && d.current;
+  return (
+    <Card label="Draft Summary">
+      <CardHeader title="Draft Summary" icon="summarize" right={<>{d.as_of && <span>AS OF {clock(d.as_of)}</span>}<Badge tone="warning">AI draft</Badge></>} />
+      <div role="status" className="font-body text-body-sm text-light-on-surface-variant">
+        {d.state === 'none' && 'The AI model can put this digest into a few sentences to read aloud. It uses only the lines below.'}
+        {writing && 'Writing… Reports come first, so this can take a few minutes on a busy day.'}
+        {d.state === 'failed' && FAILED[d.reason ?? 'model']}
+        {d.state === 'ready' && (d.current ? 'Check it against the lines below before you use it.' : 'Out of date: the digest has changed since this was written.')}
+      </div>
+      {!!d.sentences.length && (
+        <ul className="flex flex-col gap-gutter-sm">{d.sentences.map((s, i) => (
+          <li key={i} className={fresh ? undefined : 'text-light-on-surface-variant'}>
+            <p className="font-body text-body-md">{s.text}</p>
+            <span className="flex flex-wrap gap-x-gutter-sm">{s.lines.map((k) => text.has(k)
+              ? <a key={k} href={`#${lineId(k)}`} title={text.get(k)} onClick={(e) => { e.preventDefault(); const el = document.getElementById(lineId(k)); el?.scrollIntoView({ block: 'center' }); el?.focus(); }} className="font-mono text-mono-sm text-light-secondary hover:underline">{lineName(k, digest)}</a>
+              : <Mono key={k}>line no longer in the digest</Mono>)}</span>
+          </li>))}</ul>)}
+      <ErrorNote error={ask.error} />
+      {!writing && !fresh && <Button className="self-start" disabled={ask.isPending} onClick={() => ask.mutate(undefined)}>{d.state === 'none' ? 'Write a draft' : d.state === 'failed' ? 'Try again' : 'Write a new draft'}</Button>}
+    </Card>
+  );
+}
+
+const lineId = (key: string) => `line-${key}`;
+/** "Open Now 2": the section and the line's place in it. */
+export function lineName(key: string, d: Pick<Digest, 'lines'>): string {
+  const line = d.lines.find((l) => l.key === key)!, own = d.lines.filter((l) => l.section === line.section);
+  return `${SECTIONS.find(([s]) => s === line.section)![1]}${own.length > 1 ? ` ${own.indexOf(line) + 1}` : ''}`;
+}
+
 export default function DigestScreen() {
   const { storm, can } = useApp();
   const { query } = useLocation();
@@ -67,15 +114,16 @@ export default function DigestScreen() {
       </Card>
       <Loaded query={digest} what="the digest">{(d) => <>
         {d.truncated && <NoData>There is more here than the digest looks at, so these counts are too low. Pick a territory to narrow it.</NoData>}
+        <DraftCard digest={d} filters={{ storm_event_id: storm?.id, territory_id: territory || undefined, hours: Number(hours) }} />
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-md items-start">
           {SECTIONS.map(([key, title, icon]) => { const own = d.lines.filter((l) => l.section === key); return !!own.length && (
             <Card key={key} label={title}>
               <CardHeader title={title} icon={icon} />
               <ul className="flex flex-col gap-gutter-sm">{own.map((l) => (
-                <li key={l.key} className="rounded bg-light-surface-container-low border border-light-outline-variant p-gutter-sm flex flex-col gap-gutter-xs"><p className="font-body text-body-md">{l.text}</p><RefLinks line={l} /></li>))}</ul>
+                <li key={l.key} id={lineId(l.key)} tabIndex={-1} className="rounded bg-light-surface-container-low border border-light-outline-variant p-gutter-sm flex flex-col gap-gutter-xs"><p className="font-body text-body-md">{l.text}</p><RefLinks line={l} /></li>))}</ul>
             </Card>); })}
         </div>
-        <p className="font-body text-body-sm text-light-on-surface-variant">Counted by fixed rules from the records you can see, across electrical, gas and building faults. No AI is involved.</p>
+        <p className="font-body text-body-sm text-light-on-surface-variant">Counted by fixed rules from the records you can see, across electrical, gas and building faults. No AI is involved in these lines.</p>
       </>}</Loaded>
     </Page>
   );

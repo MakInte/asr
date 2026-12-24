@@ -212,6 +212,15 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
       for (const [type, one, more] of [['roadblock', 'roadblock is', 'roadblocks are'], ['flooding', 'flooding alert is', 'flooding alerts are']]) { const a = w.alerts.filter((x) => x.status === 'active' && x.alert_type === type); if (a.length) add(`alerts.${type}`, `${many(a.length, one, more)} in force.`, a.length, 'crew_alert', a); }
       return { as_of: new Date(t).toISOString(), since: new Date(since).toISOString(), storm_event_id: q.get('storm_event_id'), territory_id: ter, hours, truncated: false, lines };
     },
+    // The AI draft (digestdraft.py): here the rules' own first lines, ready a moment after it is asked for.
+    'GET /digest/draft': ({ q }) => {
+      const now = routes['GET /digest']({ q }), said = (d) => JSON.stringify(d.lines.map((l) => [l.key, l.count])), of = `${q.get('storm_event_id')} ${q.get('territory_id')} ${now.hours}`, x = w.draft?.of === of ? w.draft : null;
+      if (x?.state === 'waiting' && Date.now() > x.due) x.state = w.draftFails ? 'failed' : 'ready';
+      const ready = x?.state === 'ready';
+      return { state: w.draftOff ? 'off' : x?.state ?? 'none', reason: x?.state === 'failed' ? w.draftFails : null, as_of: ready ? x.digest.as_of : null, model: ready ? 'demo' : null, current: ready && said(x.digest) === said(now),
+        sentences: ready ? x.digest.lines.filter((l, i) => i < 2 || l.section === 'attention').map((l) => ({ text: l.text, lines: [l.key] })) : [] };
+    },
+    'POST /digest/draft': ({ q }) => { const digest = routes['GET /digest']({ q }); w.draft = { of: `${q.get('storm_event_id')} ${q.get('territory_id')} ${digest.hours}`, state: 'waiting', due: Date.now() + 1500, digest }; return routes['GET /digest/draft']({ q }); },
     'GET /hazard-flags': ({ q }) => { const at = [Number(q.get('lon')), Number(q.get('lat'))]; return { flags: w.faults.filter((f) => !CLOSED.includes(f.status)).map((f) => ({ ...flag(f), distance_m: Math.round(meters(at, f.point.coordinates) * 10) / 10 })).filter((f) => f.distance_m <= Number(q.get('radius_m') ?? 500)).sort((a, b) => a.distance_m - b.distance_m) }; },
     'POST /hazard-flags': ({ body }) => {
       const existing = w.faults.filter((f) => !CLOSED.includes(f.status) && f.hazard_type === body.hazard_type).map((f) => ({ ...flag(f), distance_m: Math.round(meters(body.point.coordinates, f.point.coordinates) * 10) / 10 })).filter((f) => f.distance_m <= 45.72);
