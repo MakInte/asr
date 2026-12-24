@@ -124,6 +124,41 @@ def test_a_late_lead_in_places_the_urgent_report_and_the_fast_path_files_it(tcli
     superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE args->>'session_id' = %s", (sid,))
 
 
+def test_the_fast_path_and_its_late_run_at_once_file_one_flag(tclient, pg, store, org_t, superuser):
+    """The phone sends its lead-in right after the open: the open's fast path and the late one placing the report
+    can run at the same moment. One files the flag, the other finds it (a load run hit a UniqueViolation)."""
+    import asyncio
+
+    from fieldvoice_api import fastpath, jobqueue
+    from fieldvoice_api.db import Database
+
+    w = Caller(tclient, org="T")
+    device = w.enrol()
+
+    async def both(sid):
+        db = Database(pg["app"])
+        await db.open()
+        jobqueue.bind(jobqueue.Resources(db, store))
+        try:
+            return await asyncio.gather(
+                *(fastpath.hazard_fast_path(org_id=str(org_t), session_id=sid, late=late) for late in (False, True)),
+                return_exceptions=True)
+        finally:
+            jobqueue.bind(None)
+            await db.close()
+
+    for _ in range(4):  # a race: a few sessions
+        sid = ulid()
+        body = open_body(sid, device, urgent=True, user_id=w.sub)
+        assert tclient.put(f"/api/v1/sessions/{sid}", headers=w.upload, json=body).status_code == 201
+        boot, start = body["boot"], body["start"]["mono_ns"]
+        assert put(w, device, lead_batch_id(sid), fixes(boot, start - 3 * 10**9)).status_code == 201
+        assert [r for r in asyncio.run(both(sid)) if isinstance(r, BaseException)] == []
+        assert superuser.execute("SELECT count(*) FROM app.hazard_flag WHERE report_id IN "
+                                 "(SELECT id FROM app.report WHERE session_id = %s)", (sid,)).fetchone()[0] == 1
+        superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE args->>'session_id' = %s", (sid,))
+
+
 def test_a_fix_from_another_boot_or_too_old_does_not_place_it(tclient, superuser, org_t):
     w = Caller(tclient, org="T")
     device = w.enrol()

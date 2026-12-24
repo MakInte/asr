@@ -81,7 +81,10 @@ async def hazard_fast_path(org_id: str, session_id: str, throttled: bool = False
     async with res.db.tx(org) as conn:
         if not await jobqueue.step(conn, org, session_id, "fast_path_late" if late else "fast_path"):
             return
-        session = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (session_id,))).fetchone()
+        # Locked: the open's run and the late one (a fix right after the open) can start together; the second
+        # waits here and then finds the first one's flag.
+        session = await (await conn.execute("SELECT * FROM app.session WHERE id = %s FOR UPDATE",
+                                            (session_id,))).fetchone()
         ph = await (await conn.execute(
             "SELECT id, body FROM app.report WHERE session_id = %s ORDER BY placeholder DESC, created_at LIMIT 1",
             (session_id,))).fetchone()
