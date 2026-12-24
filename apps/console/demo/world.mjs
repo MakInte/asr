@@ -113,14 +113,14 @@ export function makeWorld({ role = 'supervisor', now = Date.now() } = {}) {
       detail: {
         report: {
           id, version: 2, type: x.type, severity: x.sev, urgent: !!x.urgent, review_state: x.state, auto_accept_eligible: false, title: x.title, fields: { hazard: x.hazard }, transcript_verification: 'verified',
-          slots: [{ key: 'hazard', label: 'Hazard', display: type, confidence: 0.93, evidence: { text: x.text.split('.')[0], start_ms: 600, end_ms: 3400 }, editable: true }, { key: 'location', label: 'Location', display: at ? 'On the map' : 'Not pinned down', confidence: x.geo, evidence: null, editable: true }],
+          slots: [{ key: 'hazard', label: 'Hazard', display: type, confidence: 0.93, evidence: { text: x.text.split('.')[0], start_ms: 600, end_ms: 3400 }, editable: true }, { key: 'location', label: 'Location', display: at ? 'On the map' : 'Not pinned down', confidence: x.geo, editable: true }],
           location: x.loc, confidence: { asr_mean: 0.94, low_conf_word_share: 0.03, geo: x.geo, overall: 0.88 }, review_policy: { kind: 'explicit', offer_escalation: true }, spoken_summary: x.sum,
         },
         protocols: null, verification: { ok: true, flags: [] },
         session: { id: sid, user_id: uuid(x.by), device_id: uuid(900 + x.by), purpose: 'report', tz: 'America/Los_Angeles', t0_utc: iso(start), state: 'processed', stage: null, outcome: 'report', completed_at: created },
         transcript: { source: 'server', engine: 'demo', text: x.text, audio_ms: 12_000, body: null }, photos: [],
         audio: [1, 2, 3].map((seq) => ({ seq, bytes: 64_044, codec: 'flac', offset_ms: (seq - 1) * 4000, dur_ms: 4000, encrypted: true })), trail, trail_truncated: false,
-        revisions: x.state === 'confirmed' ? [{ version: 2, kind: 'confirmation', actor: uuid(x.by), request: { decision: 'confirm' }, before: {}, after: {}, rerun: null, at: iso(start + 55_000) }] : [],
+        revisions: x.state === 'confirmed' ? [{ version: 2, kind: 'confirmation', actor: uuid(x.by), request: { action: 'confirm', channel: 'screen' }, before: {}, after: {}, rerun: null, at: iso(start + 55_000) }] : [],
       },
     };
   });
