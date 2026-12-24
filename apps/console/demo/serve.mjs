@@ -76,7 +76,7 @@ const quantile = (v, q) => (v.length ? v.sort((a, b) => a - b)[Math.min(v.length
 export async function start({ port = 0, role = 'supervisor', basemap = null } = {}) {
   if (!existsSync(join(DIST, 'index.html'))) throw new Error('Build the console first: npm run build');
   const w = makeWorld({ role });
-  const log = { problems: [], requests: [], writes: [] };
+  const log = { problems: [], requests: [], queries: [], writes: [] };
   const streams = new Set();
   const say = (type) => { for (const s of streams) s.write(`data: ${JSON.stringify({ t: 'sync', type })}\n\n`); };
   const stamp = () => new Date().toISOString();
@@ -270,6 +270,7 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
     const path = url.pathname.slice('/api/v1'.length), method = req.method;
     if (!/^DPoP demo-/.test(req.headers.authorization ?? '') || !req.headers.dpop) throw new Problem(401, 'dpop_required', 'Every request is signed.');
     log.requests.push(`${method} ${path}`);
+    if (url.search) log.queries.push([path, url.searchParams]);
     // The server registers no browser for a field worker.
     if (role === 'worker') throw path === '/web-keys' && method === 'POST' ? new Problem(403, 'forbidden', 'your role can’t register a browser') : new Problem(401, 'device_key_unknown', 'register this key first');
     if (path === '/events/dashboard') {

@@ -1,4 +1,5 @@
 // Demo answers for the screens beside the map: the feed, work orders, storms, drills and guides.
+import { analysis } from './analysis.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { admin } from './admin.mjs';
@@ -172,6 +173,6 @@ export function more({ w, role, say, stamp, find, match, order, move, Problem, p
     [/^\/guides\/(\w+)\/versions\/(\d+)\/content$/, (m) => w.files.get(`${m[1]}/${m[2]}`) ?? none('version')],
     [/^\/work-orders\/(\w+)\/evidence-pack$/, (m) => ({ type: 'application/zip', name: `evidence-${find(w.orders, m[1], 'work order').id.slice(-4)}.zip`, data: Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1') })],
   ];
-  const rest = admin({ w, role, stamp, find, say, Problem }), rules = governance({ w, stamp, find, say, Problem }), work = desk({ w, stamp, find, say, move, Problem }), filed = reports({ w, stamp, say, Problem }), people = field({ w, stamp, find, say, Problem });
-  return { routes: { ...routes, ...rest.routes, ...rules.routes, ...work.routes, ...filed.routes, ...people.routes }, files: [...files, ...rest.files, ...rules.files, ...work.files] };
+  const rest = admin({ w, role, stamp, find, say, Problem }), rules = governance({ w, stamp, find, say, Problem }), work = desk({ w, stamp, find, say, move, Problem }), filed = reports({ w, stamp, say, Problem }), people = field({ w, stamp, find, say, Problem }), counted = analysis({ w, find, Problem });
+  return { routes: { ...routes, ...rest.routes, ...rules.routes, ...work.routes, ...filed.routes, ...people.routes, ...counted.routes }, files: [...files, ...rest.files, ...rules.files, ...work.files] };
 }
