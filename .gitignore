@@ -31,6 +31,8 @@ drive_token.json
 **/server/config.toml
 speakers.json
 *.pem
+# Synthetic test certificates (no keys; see that folder's README)
+!/apps/android/sync/src/test/resources/tls/*.pem
 *.key
 
 # --- Firmware build output, downloads and device images ---
