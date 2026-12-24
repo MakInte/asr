@@ -1,6 +1,7 @@
 // Demo answers for the screens beside the map: the feed, work orders, storms, drills and guides.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { admin } from './admin.mjs';
 import { flt, GALE } from './world.mjs';
 
 const MIN = 60_000, pad = (n, w = 32) => String(n).padStart(w, '0'), uuid = (n) => `00000000-0000-4000-8000-${pad(n, 12)}`;
@@ -167,5 +168,6 @@ export function more({ w, role, say, stamp, find, match, order, Problem, picture
     [/^\/guides\/(\w+)\/versions\/(\d+)\/content$/, (m) => w.files.get(`${m[1]}/${m[2]}`) ?? none('version')],
     [/^\/work-orders\/(\w+)\/evidence-pack$/, (m) => ({ type: 'application/zip', name: `evidence-${find(w.orders, m[1], 'work order').id.slice(-4)}.zip`, data: Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1') })],
   ];
-  return { routes, files };
+  const rest = admin({ w, role, stamp, find, say, Problem });
+  return { routes: { ...routes, ...rest.routes }, files: [...files, ...rest.files] };
 }

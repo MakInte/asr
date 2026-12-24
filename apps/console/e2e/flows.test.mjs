@@ -396,3 +396,110 @@ it('adds a guide: who it is for, then its file', async () => {
   await button('Retire', page.getByRole('dialog')).click();
   await until(() => t.demo.world.guides.at(-1).retired, 'retired');
 });
+
+it('exports a layer with only the filters it has, and says what came', async () => {
+  await start();
+  await t.go('/exports');
+  const card = page.getByRole('region', { name: 'Export a layer' });
+  await card.getByLabel('From').fill('2026-12-01T00:00');
+  await card.getByLabel('Layer').selectOption('assets');
+  await card.getByLabel('Format').selectOption('gpx');
+  await button('Download', card).click();
+  await card.getByText('Saved rscribe-assets.gpx: 16 rows. Columns included: id, name.').waitFor();
+  assert.deepEqual(t.demo.world.exports, [{ layer: 'assets', format: 'gpx' }]);
+  t.demo.world.exportTooLarge = true;
+  await button('Download', card).click();
+  await card.getByText(/more than one file holds.*narrow it/).waitFor();
+  // A trail is personal: a week at most, and never without saying so.
+  const trails = page.getByRole('region', { name: 'Export trails' });
+  await trails.getByText('Trails show where people were. This download is recorded.').waitFor();
+  await trails.getByLabel('From', { exact: true }).fill('2026-12-01T00:00');
+  await trails.getByLabel('To', { exact: true }).fill('2026-12-09T00:00');
+  await trails.getByText('Trails cover at most 7 days at a time.').waitFor();
+  assert.equal(await button('Download trails', trails).isDisabled(), true);
+});
+
+it('shows a new GIS key once, and revokes one', async () => {
+  await start();
+  await t.go('/exports');
+  await button('New key').click();
+  const box = page.getByRole('dialog');
+  await box.getByLabel('Name').fill('ArcGIS, storm room');
+  await button('Make the key', box).click();
+  await box.getByText(/^fvk_0+3_demo-notarealkey$/).waitFor();
+  await box.getByText(/\/api\/v1\/ogc$/).waitFor();
+  await button('I’ve saved it', box).click();
+  await box.waitFor({ state: 'detached' });
+  assert.equal(await page.getByText('notarealkey').count(), 0);
+  await button('Revoke', page.getByRole('row', { name: /ArcGIS, storm room/ })).click();
+  await button('Revoke', page.getByRole('dialog')).click();
+  await page.getByRole('row', { name: /ArcGIS, storm room.*Revoked/ }).waitFor();
+});
+
+it('makes a code for a visiting crew, drawn as a QR code here', async () => {
+  await start();
+  await t.go('/mutual-aid');
+  await button('New code').click();
+  const box = page.getByRole('dialog'), make = button('Make the code', box);
+  assert.equal(await make.isDisabled(), true);
+  await box.getByLabel('Territory').selectOption({ label: 'East Harbor' });
+  await box.getByLabel('Line crews').check();
+  await box.getByLabel('Who it is for').fill('Mesa Electric');
+  await make.click();
+  await box.getByText('DEMO-7KQ2-M9XW').waitFor();
+  await box.getByRole('img', { name: 'The same code as a QR code' }).waitFor();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${dir}aid-code.png` });
+  const sent = wrote('POST', /^\/mutual-aid\/codes$/)[0].body;
+  assert.deepEqual([sent.work_functions, sent.crew_id, sent.guest_hours, sent.valid_hours, sent.max_uses, sent.note], [['line'], null, null, 24, 20, 'Mesa Electric']);
+  await button('I’ve saved it', box).click();
+  await button('End access now', page.getByRole('row', { name: /B\. Haines/ })).click();
+  await button('End access now', page.getByRole('dialog')).click();
+  await page.getByRole('row', { name: /B\. Haines.*Ended/ }).waitFor();
+});
+
+it('erases a lost phone only after saying which recordings go with it', async () => {
+  await start({ role: 'admin' });
+  await t.go('/fleet');
+  const row = page.getByRole('region', { name: 'Phone list' }).getByRole('row', { name: /R\. Novak/ });
+  await button('Details', row).click();
+  await button('Revoke this phone', page.getByRole('dialog')).click();
+  const box = page.getByRole('dialog');
+  await box.getByLabel('Reason').fill('Left on a truck');
+  await box.getByLabel('Also erase the phone').check();
+  await button('Revoke and erase', box).click();
+  await box.getByText(/2 recordings the server hasn’t received.*Nothing has changed yet/).waitFor();
+  await page.screenshot({ path: `${dir}phone-erase.png` });
+  assert.equal(await button('Revoke and erase', box).isDisabled(), true);
+  assert.equal(t.demo.world.devices[2].status, 'live');
+  await box.getByLabel('Erase it and lose these 2 recordings').check();
+  await button('Revoke and erase', box).click();
+  await page.getByRole('dialog').getByText('Not yet. The phone erases itself').waitFor();
+  assert.deepEqual(wrote('POST', /revoke$/).at(-1).body, { reason: 'Left on a truck', wipe: true, unsent_sessions: 2 });
+});
+
+it('uploads a weather layer after checking it here, and sets what the pull asks for', async () => {
+  await start();
+  await t.go('/weather');
+  await button('Upload a layer').click();
+  const box = page.getByRole('dialog'), file = (x) => ({ name: 'wx.geojson', mimeType: '', buffer: Buffer.from(JSON.stringify(x)) });
+  const at = (...c) => ({ type: 'FeatureCollection', features: [{ type: 'Feature', properties: { gust: 61 }, geometry: { type: 'Polygon', coordinates: [c] } }] });
+  await box.getByLabel('GeoJSON file').setInputFiles(file(at([47.6, -122.3], [47.7, -122.3], [47.6, -122.2], [47.6, -122.3])));
+  await box.getByText('Feature 1 has a position off the map (it must be longitude, latitude).').waitFor();
+  await box.getByLabel('GeoJSON file').setInputFiles(file(at([-122.36, 47.6], [-122.3, 47.6], [-122.3, 47.62], [-122.36, 47.6])));
+  await box.getByText('1 shape:').waitFor();
+  await box.getByLabel('Name').fill('Gusts, 6 pm run');
+  await box.getByLabel('Source').fill('Forecaster');
+  await box.getByLabel('Kind').fill('wind');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${dir}weather-new.png` });
+  await button('Put it on the map', box).click();
+  await page.getByRole('row', { name: /Gusts, 6 pm run/ }).waitFor();
+  await button('Change areas and stations').click();
+  await page.getByRole('dialog').getByLabel('NWS areas').fill('wa, washington');
+  await page.getByRole('dialog').getByText('Not a two-letter area code: WASHINGTON').waitFor();
+  await page.getByRole('dialog').getByLabel('NWS areas').fill('wa pz');
+  await button('Save', page.getByRole('dialog')).click();
+  await until(() => wrote('PUT', /^\/weather-pull$/).length, 'saved');
+  assert.deepEqual(wrote('PUT', /^\/weather-pull$/)[0].body, { nws_areas: ['WA', 'PZ'], stations: ['KSEA', 'KBFI'] });
+});

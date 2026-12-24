@@ -299,9 +299,9 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
     if ((m = /^\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(path)) && indexes[m[1]]) { const t = indexes[m[1]].getTile(+m[2], +m[3], +m[4]); return send('application/vnd.mapbox-vector-tile', Buffer.from(t ? fromGeojsonVt({ [m[1]]: t }, { version: 2 }) : [])); }
     if ((m = /^\/photos\/(\w{26})\/content$/.exec(path))) { pictures ??= [insulator(false), insulator(true)]; return send('image/png', pictures[m[1].endsWith('1') ? 0 : 1]); }
     if ((m = /^\/sessions\/\w+\/audio\/(\d+)$/.exec(path))) return send('audio/wav', tone(Number(m[1])));
-    if ((m = /^\/(exports\/faults|storm-events\/\w+\/summary\.pdf|reports\/\w+\/gpx)$/.exec(path))) return send('text/plain', 'demo export\n', { 'Content-Disposition': 'attachment; filename="demo.txt"' });
+    if ((m = /^\/(storm-events\/\w+\/summary\.pdf|reports\/\w+\/gpx)$/.exec(path))) return send('text/plain', 'demo export\n', { 'Content-Disposition': 'attachment; filename="demo.txt"' });
     const asFile = method === 'GET' && extra.files.map(([rx, run]) => [rx.exec(path), run]).find(([x]) => x);
-    if (asFile) { const f = asFile[1](asFile[0], url.searchParams); return send(f.type, f.data, f.name ? { 'Content-Disposition': `attachment; filename="${f.name}"` } : {}); }
+    if (asFile) { const f = asFile[1](asFile[0], url.searchParams); return send(f.type, f.data, { ...f.head, ...(f.name ? { 'Content-Disposition': `attachment; filename="${f.name}"` } : {}) }); }
     const hit = table.map((r) => ({ r, m: r.method === method && r.rx.exec(path) })).find((x) => x.m);
     if (!hit) { log.problems.push(`no demo answer for ${method} ${path}`); throw new Problem(404, 'not_found', 'The demo server has no answer for this.'); }
     const { template } = hit.r;
