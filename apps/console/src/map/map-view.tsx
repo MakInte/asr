@@ -111,7 +111,7 @@ export function MapView(p: Props) {
   }), [map, p.padding]);
 
   return (
-    <div className={cx('relative overflow-hidden bg-light-surface', p.className)}>
+    <div className={cx('relative shrink-0 overflow-hidden bg-light-surface', p.className)}>
       <div ref={box} role="region" aria-label={p.label} className={cx('!absolute inset-0', p.crosshair && '[&_canvas]:!cursor-crosshair [&_.maplibregl-marker]:pointer-events-none')} />
       {map && (p.markers ?? []).map((m) => <Pin key={m.id} map={map} spec={m} />)}
       {failed && <NoData className="absolute inset-x-gutter-lg bottom-gutter-lg">This browser can’t draw the map (it needs WebGL 2). The lists beside it show the same faults, crews and reports.</NoData>}

@@ -74,7 +74,7 @@ export function FileFaultDialog({ at, from, onClose, onFiled }: { at: LonLat; fr
 }
 const keys = new Map<string, string>();
 /** The same request keeps its key, so a retry after a dropped connection can't file twice. */
-const keyFor = (s: string) => { let k = keys.get(s); if (!k) { k = crypto.randomUUID(); keys.set(s, k); } return k; };
+export const keyFor = (s: string) => { let k = keys.get(s); if (!k) { k = crypto.randomUUID(); keys.set(s, k); } return k; };
 
 /** Marks a fault a duplicate of one nearby. */
 export function DuplicateDialog({ fault, onClose, onDone }: { fault: Flag; onClose: () => void; onDone?: (original: string) => void }) {

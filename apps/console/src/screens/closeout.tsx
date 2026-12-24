@@ -9,7 +9,7 @@ import { navigate } from '../lib/router.tsx';
 import { AssetChip, MoveDialog, StatusBadge } from '../ui/fault-bits.tsx';
 import { Badge, Button, Card, CardHeader, cx, ErrorNote, Input, Loaded, Mono, NoData, Select } from '../ui/kit.tsx';
 import { Banners } from '../ui/shell.tsx';
-import { BackHeader, Chip, Photo } from './report.tsx';
+import { BackHeader, Chip, Photo, Caption } from './report.tsx';
 
 const CODE = 'safe_to_reenergize';
 type Fault = Schemas['HazardFlag'];
@@ -97,7 +97,7 @@ function Evidence({ kind, all }: { kind: 'before' | 'after'; all: Schemas['Photo
     <figure className={cx('rounded border overflow-hidden bg-light-surface-container-low flex flex-col', kind === 'after' ? 'border-success' : 'border-light-outline-variant')}>
       <div className="flex items-center justify-between px-gutter-sm py-gutter-xs"><Badge tone={kind === 'after' ? 'success' : 'error'}>{kind}</Badge>{p && <Mono>{clock(p.taken_at)} · {person(p.uploaded_by)}</Mono>}</div>
       {p ? <><div className="relative"><Photo p={p} />{drawing && <div className="absolute inset-0 pointer-events-none"><Photo p={drawing} className="h-full !bg-transparent" /></div>}</div>
-        <figcaption className="p-gutter-sm font-body text-body-sm flex flex-col gap-gutter-xs">{p.caption?.text ?? 'No caption.'}<Mono>{coords(p.point.coordinates[0]!, p.point.coordinates[1]!)}</Mono>{p.trail_check === 'mismatch' && <span className="text-warning">Taken away from where the phone’s trail was.</span>}
+        <figcaption className="p-gutter-sm font-body text-body-sm flex flex-col gap-gutter-xs"><Caption p={p} /><Mono>{coords(p.point.coordinates[0]!, p.point.coordinates[1]!)}</Mono>
           {mine.length > 1 && <span className="flex items-center gap-gutter-xs"><Button small disabled={n === 0} onClick={() => setN(n - 1)}>Previous</Button><Mono>{n + 1} / {mine.length}</Mono><Button small disabled={n >= mine.length - 1} onClick={() => setN(n + 1)}>Next</Button></span>}</figcaption></>
         : <p className="p-gutter-lg font-body text-body-sm text-light-on-surface-variant">No {kind} photo yet.</p>}
     </figure>

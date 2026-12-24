@@ -141,6 +141,7 @@ const CODE_TEXT: Record<string, string> = {
   not_transcribed: 'This recording has no transcript to correct yet.',
   too_many_cells: 'Too many cells for this area. Use larger cells or a shorter window.',
   too_many_buckets: 'Too many bars for this window. Use wider bars or a shorter window.',
+  gone: 'This was deleted under the retention rule.',
   version_conflict: 'Someone changed this while you had it open. It has been reloaded; check it and try again.',
 };
 

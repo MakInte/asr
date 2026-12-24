@@ -70,7 +70,7 @@ function Ask({ onOpen }: { onOpen: (c: Citation) => void }) {
   );
 }
 
-function View({ id, title, version, type, cite, versions, onVersion, onClose }: { id: string; title: string; version: number; type?: string; cite?: Citation; versions?: Guide['versions']; onVersion: (v: number) => void; onClose: () => void }) {
+export function View({ id, title, version, type, cite, versions, onVersion, onClose }: { id: string; title: string; version: number; type?: string; cite?: Citation; versions?: Guide['versions']; onVersion: (v: number) => void; onClose: () => void }) {
   const path = `/guides/${id}/versions/${version}/content`;
   const { url, blob, error } = useBlobUrl(path);
   const [got, setGot] = useState<{ type: string; text?: string } | null>(null);
