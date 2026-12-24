@@ -161,6 +161,9 @@ small bonus for similar descriptions. About 0.7 GB of GPU memory. `FV_EMBED_URL`
 and nothing else changes. After switching `FV_EMBED_MODEL`, run `fieldvoice-admin reembed` (one job per org;
 `--prune` drops the old model's vectors). Measurements: `evals/embed/result.json` (`fieldvoice-embed-eval`).
 
+On a Mac, give Docker Desktop's VM at least 8 GB and 4 CPUs (Settings → Resources). In a 4 GB VM the speech worker is
+killed for memory under load and reports arrive minutes late (`evals/gpu-sizing/README.md`).
+
 On a Mac, Docker has no GPU: `birdseye ai install` runs Homebrew's `llama-server` natively under launchd,
 listening on 127.0.0.1 only (containers reach it as `host.docker.internal`; Caddy never routes to it), and
 sets `COMPOSE_PROFILES=ai-mac` (the worker without the `ai` container) and `FV_LLM_URL`. When the models

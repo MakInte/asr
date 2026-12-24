@@ -965,6 +965,11 @@ Mark each with the ticket that must land first. The user builds the frontend fro
   - **CI:** the unsigned release APK is kept as artifact `app-release-unsigned`; `apps/android/README.md` and `deploy/README.md` say how the utility signs and imports it. Commit d5424279.
   - **Fixes found on the way to a green CI:** a stale wake-word engine test, android.util.Log in the auth graph, lint (NewApi, MissingPermission, LocalContextGetResourceValueCall), the gitignored TLS test certificates, and the compose check's missing attestation allowlist.
   - **Deviations:** releases are unsigned until the utility signs them with its own key; not tried on a real phone; the macOS replay job seldom gets a GitHub runner, so it shows as cancelled.
+- **T8.16 Mac half done (2026-12-23); NVIDIA half waits on a GPU server.** `evals/gpu-sizing/README.md` has the method, figures and limits; `loadgen.py` uploads synthetic reports as a phone does.
+  - **Measured (M5 Pro, 48 GB, worker native):** p95 from upload to map 6.8 s at 12 reports/min and 60 s at 30/min, all within 5 minutes. Extraction is the limit, at 17 a minute (26 with two at a time, not the default).
+  - **Docker Desktop's default VM (3.8 GB) is too small:** the speech worker was killed for memory repeatedly, and only 88 to 92% were within 5 minutes at 1 to 2 reports/min. `deploy/README.md` now asks for 8 GB.
+  - **Bugs found:** two runs of the urgent fast path could collide (011114d6); a dead worker's jobs were never retried (7345149a; failed after ten dead workers, 1994289e and 2bae1228).
+  - **Left:** NVIDIA figures (Linode wants a deposit and the account holder's details before it allows GPU servers) and a surge lasting an hour or more.
 
 **Blocked; plan only when unblocked**
 - **[HW]:** T1.8 earbud mic, T5.10 Samsung battery killer, T5.11 battery mitigations, T5.12 headset button, T6.1 offline sign-in on devices, T6.3 rugged use, M1 data review.

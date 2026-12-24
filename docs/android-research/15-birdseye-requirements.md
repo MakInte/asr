@@ -194,7 +194,7 @@ A *fault* is a `HazardFlag` (14 T6.5). Its status values are fixed here, which e
 | ID | Requirement | Test | Src | Status | Ticket |
 |---|---|---|---|---|---|
 | SRV-TRI-1 | A real-time queue of field reports for the control center and crews, filtered by StormEvent, territory, status and severity | API tests; SSE stream test | R | ✗ | T6.22 |
-| SRV-TRI-2 | 95 % of uploads are processed and on the map within 5 minutes of arrival | Load test with a post-storm burst | P | ✗ | T6.22 |
+| SRV-TRI-2 | 95 % of uploads are processed and on the map within 5 minutes of arrival | Load test with a post-storm burst | P | ◐ met on a Mac in short bursts up to 30/min (`evals/gpu-sizing/README.md`); no NVIDIA or hours-long run | T6.22, T8.16 |
 | SRV-TRI-3 | **Smart prioritization:** each WorkOrder gets a priority score from customers affected, critical loads on the circuit (hospitals, water, emergency services), place in the circuit hierarchy and estimated repair time. The score shows its reasons | Scoring tests on fixtures; reasons shown on the dashboard | ON | ✗ | T6.34 |
 | SRV-TRI-4 | Push notifications to crews in range for alerts and assignments, content-free | Push tests | R | ◐ the sender is a stub | T5.15, T6.15 |
 
@@ -255,7 +255,7 @@ A *fault* is a `HazardFlag` (14 T6.5). Its status values are fixed here, which e
 
 | ID | Requirement | Test | Src | Status | Ticket |
 |---|---|---|---|---|---|
-| OPS-REL-1 | Source, CI and release notes on GitHub (D10) | A green CI run on GitHub | R | ◐ CI written, not run there | T6.7 |
+| OPS-REL-1 | Source, CI and release notes on GitHub (D10) | A green CI run on GitHub | R | ◐ runs there and passes, except the macOS replay job, which gets no runner | T6.7 |
 | OPS-REL-2 | A documented way for the customer's IT to deliver updates: Managed Google Play (Android), Apple Business Manager (iOS) or their MDM, with an in-app "update available" notice | Emulator test of the notice | R | ✗ | T6.7, T5.13 |
 | OPS-SEC-1 | A security pack for buyers: control mapping, SBOM, threat model, pen-test summary | Documents reviewed | ON, P | ✗ | after M6 |
 | OPS-DATA-1 | Stage public data: OSM power assets, EIA, NCES, USGS and CMS critical loads, NWS weather (per 33-34) | Nightly loader test | R | ◐ research done | T6.23, T6.38 |
