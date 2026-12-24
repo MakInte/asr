@@ -5912,11 +5912,16 @@ paths:
       tags: [audit]
       summary: The audit log's 15-minute checkpoints (admins and auditors)
       description: |
-        Oldest first. Each checkpoint covers the events since the one before it: the chain's hash at its
+        Oldest first, or newest first with `order=desc`. Each checkpoint covers the events since the one before it: the chain's hash at its
         last event and the RFC 6962 Merkle root of those events' hashes, chained to the previous checkpoint
         and time-stamped (RFC 3161) by the appliance's local TSA, whose certificate comes with the list.
       parameters:
         - { name: after_seq, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+        - name: before_seq
+          in: query
+          description: Only checkpoints before this one, to page back from the newest
+          schema: { type: integer, minimum: 1 }
+        - { name: order, in: query, schema: { enum: [asc, desc], default: asc } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 100 } }
       responses:
         '200':
@@ -5924,6 +5929,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuditCheckpointList' }
+        '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }

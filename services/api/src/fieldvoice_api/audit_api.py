@@ -1,6 +1,7 @@
 """The audit log for records officers and SIEMs (plan 5.4): checkpoints, daily anchor files, event export.
 
-* `GET /audit/checkpoints`: the 15-minute checkpoints with their time-stamp tokens, and the TSA certificate.
+* `GET /audit/checkpoints`: the 15-minute checkpoints with their time-stamp tokens, and the TSA certificate;
+  oldest first, or newest first with `order=desc` (page back with `before_seq`).
 * `GET /audit/anchors`, `GET /audit/anchors/{day}`: the signed daily anchor files (`anchoring.py`); the
   records officer downloads each and keeps it off the appliance.
 * `GET /audit/events?after_seq=N&format=jsonl|syslog`: events after N, oldest first, as JSON lines or
@@ -39,11 +40,15 @@ def _cert_pem(request: Request) -> str | None:
 @router.get("/audit/checkpoints", operation_id="listAuditCheckpoints")
 async def list_checkpoints(request: Request, p: Principal = Depends(permit("audit.read")),
                            after_seq: Annotated[int, Query(ge=0)] = 0,
+                           before_seq: Annotated[int | None, Query(ge=1)] = None,
+                           order: Annotated[Literal["asc", "desc"], Query()] = "asc",
                            limit: Annotated[int, Query(ge=1, le=1000)] = 100) -> dict[str, Any]:
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         rows = await (await conn.execute(
             f"SELECT {anchoring.CHECKPOINT_COLUMNS} FROM app.audit_checkpoint WHERE org_id = %s AND seq > %s "
-            "ORDER BY seq LIMIT %s", (p.org_id, after_seq, limit))).fetchall()
+            "AND (%s::bigint IS NULL OR seq < %s) "
+            f"ORDER BY seq {'DESC' if order == 'desc' else 'ASC'} LIMIT %s",
+            (p.org_id, after_seq, before_seq, before_seq, limit))).fetchall()
     return {"checkpoints": [anchoring.checkpoint_json(p.org_id, r) for r in rows],
             "tsa_certificate": _cert_pem(request)}
 

@@ -189,6 +189,10 @@ def test_checkpoints_and_a_daily_anchor_verify(client, pg, store, org_k, people,
     assert [c["seq"] for c in got["checkpoints"]] == [1, 2] and got["tsa_certificate"].startswith("-----BEGIN")
     assert [c["seq"] for c in client.get(f"{AUDIT}/checkpoints", headers=admin_.read,
                                          params={"after_seq": 1}).json()["checkpoints"]] == [2]
+    newest = lambda **q: [c["seq"] for c in client.get(f"{AUDIT}/checkpoints", headers=auditor.read,  # noqa: E731
+                                                       params={"order": "desc", **q}).json()["checkpoints"]]
+    assert newest() == [2, 1] and newest(limit=1) == [2] and newest(before_seq=2) == [1]
+    assert client.get(f"{AUDIT}/checkpoints", headers=auditor.read, params={"order": "up"}).status_code == 400
     listed = client.get(f"{AUDIT}/anchors", headers=auditor.read).json()["anchors"]
     assert listed[0]["day"] == today.isoformat() and listed[0]["checkpoints"] == 2
     r = client.get(f"{AUDIT}/anchors/{today.isoformat()}", headers=auditor.read)
