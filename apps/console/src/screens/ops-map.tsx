@@ -6,22 +6,26 @@ import { FAULT_QUERIES, moveFault, usePeople } from '../api/people.ts';
 import { useApp } from '../app.tsx';
 import { GROUPS, grouped, onNetwork, RULE, titleOf, type Attention, type GroupBy } from '../lib/attention.ts';
 import { isReady } from '../lib/crews.ts';
-import { ago, bandOf, clock, CLOSED, coords, distance, duration, faultName, OPEN, reportName, STATUS_LABEL, words, type Band } from '../lib/format.ts';
+import { ago, bandOf, clock, CLOSED, coords, count, distance, duration, faultName, OPEN, reportName, STATUS_LABEL, words, type Band } from '../lib/format.ts';
+import { onMap, sideBySide } from '../lib/scouters.ts';
+import { during, readSpan } from '../lib/span.ts';
 import { Link, navigate, setQuery, useLocation } from '../lib/router.tsx';
 import { boundsOf, MapView, type LonLat, type MapHandle, type MarkerSpec } from '../map/map-view.tsx';
 import { NEAR } from '../map/style.ts';
 import { anchorOf, locationOf, outline, reportShapes } from '../map/shapes.ts';
 import { AssetChip, MoveDialog, SeverityBadge } from '../ui/fault-bits.tsx';
-import { Badge, Button, Card, CardHeader, cx, ErrorNote, Icon, Loaded, Mono, NoData, Segments, Select, Toggle } from '../ui/kit.tsx';
-import { CrewPin, FaultPin, Tag, Triangle } from '../ui/map-pins.tsx';
+import { Badge, Button, Card, CardHeader, cx, ErrorNote, Icon, Loaded, Mono, NoData, Segments, Select } from '../ui/kit.tsx';
+import { CrewPin, FaultPin, ScouterPin, Tag, Triangle } from '../ui/map-pins.tsx';
 import { Banners, Header, LiveChip, StormSelect } from '../ui/shell.tsx';
 import { AreaDialog, DrawArea, type Inside } from './area-count.tsx';
 import { AssetPanel } from './asset.tsx';
 import { DispatchDialog } from './dispatch.tsx';
 import { DuplicateDialog, FileFaultDialog } from './fault.tsx';
 import { LinksSection } from './links.tsx';
+import { credit, ImageryPicker, PublicSwitches, Switch } from './map-layers.tsx';
 import { MessageDialog, MessagesAbout } from './message.tsx';
 import { CandidateRow } from './notify.tsx';
+import { TimeStrip } from './time-strip.tsx';
 
 type Item = Schemas['QueueItem'];
 type Summary = Schemas['ReportSummary'];
@@ -33,16 +37,17 @@ const date = (iso: string | null) => (iso ? iso.slice(0, 10) : 'no date');
 const waiting = (r: Summary) => r.review_state === 'machine_draft' || r.review_state === 'pending_review';
 
 export default function OpsMap() {
-  const { can, storm, inNetwork, hazardName, network, now } = useApp();
+  const { can, me, storm, inNetwork, hazardName, network, now } = useApp();
   const { query } = useLocation();
-  const { views, names } = useCrews();
+  const { views, names, roster } = useCrews();
   const map = useRef<MapHandle>(null);
   const [territory, setTerritory] = useState('');
   const [band, setBand] = useState<'all' | Band>('all');
   const [crew, setCrew] = useState<'' | 'none' | 'silent'>('');
   const [group, setGroup] = useState<GroupBy>('');
   const [closed, showClosed] = useState(false);
-  const [on, setOn] = useState({ feeders: true, crews: true, reports: true, clouds: true, critical: true, prisons: false, customers: false, density: false });
+  const [on, setOn] = useState({ feeders: true, crews: true, reports: true, clouds: true, critical: true, prisons: false, customers: false, density: false, estimate: false, history: false, scouters: me.roles.includes('dispatcher') || !!query.get('scouter') });
+  const [imagery, setImagery] = useState<string[]>([]), [timeline, showTimeline] = useState(!!query.get('time'));
   const [weatherOff, setWeatherOff] = useState<Record<string, boolean>>({});
   const [placing, place] = useState(false), [area, setArea] = useState<LonLat[] | null>(null);
   const [open, setOpen] = useState<Open>(null);
@@ -57,8 +62,9 @@ export default function OpsMap() {
   const layers = useGet('/layers', { enabled: can('layer.read') });
 
   const all = useMemo(() => (queue.data?.flags ?? []).filter((f) => inNetwork(f.hazard_type)), [queue.data, inNetwork]);
-  const rows = all.filter((f) => band === 'all' || bandOf(f.severity) === band);
-  const list = reports.data?.reports ?? [];
+  const time = query.get('time'), span = useMemo(() => readSpan(time), [time]);
+  const rows = all.filter((f) => (band === 'all' || bandOf(f.severity) === band) && during(f.created_at, span));
+  const everyReport = reports.data?.reports ?? [], list = useMemo(() => everyReport.filter((r) => during(r.created_at, span)), [reports.data, span]);
   // A link (from search, say) may name a fault this queue leaves out: closed, filtered away or of another storm.
   const wanted = query.get('fault'), listed = (queue.data?.flags ?? []).find((f) => f.id === wanted);
   const other = useGet('/queue', { query: { flag_id: wanted ?? undefined }, enabled: can('triage.read') && !!wanted && !!queue.data && !listed });
@@ -88,9 +94,13 @@ export default function OpsMap() {
   const faulted = useMemo(() => [...new Set(all.filter((f) => ['reported', 'assigned', 'in_progress'].includes(f.status) && f.asset_id).map((f) => f.asset_id!))], [all]);
 
   const bounds = useMemo(() => {
-    const pts = [...all.map((f) => f.point.coordinates as LonLat), ...list.map((r) => anchorOf(locationOf(r))).filter((x): x is LonLat => !!x), ...views.filter((v) => v.place).map((v) => [v.place!.lon, v.place!.lat])];
+    const pts = [...all.map((f) => f.point.coordinates as LonLat), ...everyReport.map((r) => anchorOf(locationOf(r))).filter((x): x is LonLat => !!x), ...views.filter((v) => v.place).map((v) => [v.place!.lon, v.place!.lat])];
     return queue.data && reports.data ? boundsOf(pts) : null;
-  }, [all, list, views]);
+  }, [all, reports.data, views]);
+  const scouter = query.get('scouter'), scouters = useMemo(() => onMap(roster.data?.scouters ?? []), [roster.data]);
+  const found = scouters.find((s) => s.user_id === scouter);
+  useEffect(() => { if (found) map.current?.flyTo([found.position!.lon, found.position!.lat], 14); }, [found?.user_id, bounds === null]);
+  const pictures = (layers.data?.layers ?? []).filter((l) => l.group === 'imagery' && ['png', 'jpg', 'webp', 'avif'].includes(l.tile_type ?? '')), shownPictures = imagery.flatMap((id) => pictures.find((l) => l.id === id) ?? []);
   const wide = matchMedia('(min-width: 1024px)').matches;
 
   const markers: MarkerSpec[] = [];
@@ -110,6 +120,8 @@ export default function OpsMap() {
   const pinned = rows.slice(0, PIN_LIMIT);
   for (const f of selected && !pinned.includes(selected) ? [...pinned, selected] : pinned) markers.push({ id: f.id, at: f.point.coordinates as LonLat, front: f.id === selected?.id, node: <FaultPin fault={f} name={hazardName(f.hazard_type)} on={f.id === selected?.id} onPick={() => pick(f)} /> });
 
+  if (on.scouters) for (const [p, side] of sideBySide(scouters.slice(0, PIN_LIMIT))) markers.push({ id: `scouter ${p.user_id}`, at: [p.position!.lon, p.position!.lat], anchor: 'bottom', offset: [side * 30, -12], front: p.user_id === scouter, node: <ScouterPin s={p} now={now} on={p.user_id === scouter} onPick={() => navigate(`/roster?person=${p.user_id}`)} /> });
+
   const ready = views.filter(isReady).length;
   const chip = 'px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant whitespace-nowrap';
   const located = layers.data?.layers.filter((l) => l.group === 'reference' && l.id !== 'assets') ?? [];
@@ -118,16 +130,17 @@ export default function OpsMap() {
     <div className="relative min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-light-surface">
       <div className="relative z-20">
         <Header title="Ops Map" right={<>
-          <span className={chip} title="Reports a scouter hasn’t confirmed yet">ACTIVE REPORTS <span className="font-mono text-mono-md text-light-primary ml-gutter-xs tabular-nums">{list.filter(waiting).length}</span></span>
+          <span className={chip} title="Reports a scouter hasn’t confirmed yet">ACTIVE REPORTS <span className="font-mono text-mono-md text-light-primary ml-gutter-xs tabular-nums">{everyReport.filter(waiting).length}</span></span>
           <span className={chip}>CREWS READY <span className="font-mono text-mono-md text-light-secondary ml-gutter-xs tabular-nums">{ready} / {views.length}</span></span>
           <Button small aria-label="Show everything on the map" title="Show everything" onClick={() => bounds && map.current?.fit(bounds)}><Icon name="my_location" className="text-title-md" /></Button>
         </>} />
         <Banners />
         {placing && <div role="status" className="mx-gutter-lg mt-gutter-sm px-gutter-md py-gutter-xs rounded border border-light-secondary bg-light-secondary-container text-light-on-secondary-container flex items-center justify-between font-body text-body-md"><span>Click the map where the fault is.</span><Button small onClick={() => place(false)}>Cancel</Button></div>}
+        {timeline && can('analysis.read') && <TimeStrip span={span} set={(v) => setQuery({ time: v && v.join('~') })} shown={`${count(rows.length)} ${rows.length === 1 ? 'fault' : 'faults'} and ${count(plotted.length)} ${plotted.length === 1 ? 'report' : 'reports'} from then`} onClose={() => { showTimeline(false); setQuery({ time: null }); }} />}
         {area && <DrawArea points={area} set={setArea} onCounted={(r, name) => setOpen({ kind: 'area', r, storm: name })} />}
       </div>
       <MapView handle={map} label="Operations map" className="h-[55vh] lg:h-auto lg:!absolute lg:inset-0 mt-gutter-md lg:mt-0" markers={markers} padding={wide ? PAD : undefined} bounds={bounds} fitKey={storm?.id ?? 'none'}
-        data={drawn} on={on} weather={weatherOn} faulted={faulted} crosshair={placing || !!area} onAsset={placing || area || !can('asset.read') ? undefined : (id) => setQuery({ asset: id, fault: null })}
+        data={drawn} on={on} imagery={shownPictures} notes={shownPictures.map(credit)} weather={weatherOn} faulted={faulted} crosshair={placing || !!area} onAsset={placing || area || !can('asset.read') ? undefined : (id) => setQuery({ asset: id, fault: null })}
         onClick={(at) => { if (area) setArea([...area, at]); else if (placing) { place(false); setOpen({ kind: 'file', at }); } }} />
 
       <main className="relative z-10 flex-1 min-h-0 p-gutter-lg flex flex-col lg:flex-row lg:justify-between gap-gutter-md lg:pointer-events-none [&>*]:pointer-events-auto">
@@ -144,6 +157,8 @@ export default function OpsMap() {
             <div className="grid grid-cols-2 gap-gutter-xs">
               {(['feeders', 'crews', 'reports', 'clouds'] as const).map((k) => <Switch key={k} label={words(k)} on={on[k]} onChange={(v) => setOn({ ...on, [k]: v })} />)}
             </div>
+            {can('roster.read') && <><Switch label="Scouters" on={on.scouters} onChange={(v) => { setOn({ ...on, scouters: v }); if (!v) setQuery({ scouter: null }); }} sub={roster.data ? `${scouters.length} on shift with a place` : 'Loading'} />
+              {on.scouters && roster.data && <p className="font-body text-body-sm text-light-on-surface-variant">{roster.data.live_positions ? 'Where each phone is now, or was last heard.' : 'Live positions are off: each pin is where someone last reported from.'} The ring fades as a place gets older{scouters.length > PIN_LIMIT && `. The first ${PIN_LIMIT} are drawn`}.</p>}</>}
             <div className="flex items-center justify-between pt-gutter-xs border-t border-light-outline-variant"><h3 className="font-label text-label-sm text-light-on-surface-variant uppercase">Overlays</h3>{!can('customer_count.read') && <Badge tone="warning">Some locked</Badge>}</div>
             {located.map((l) => {
               const key = ({ critical_loads: 'critical', prisons: 'prisons', customer_counts: 'customers' } as const)[l.id as 'prisons'];
@@ -154,9 +169,12 @@ export default function OpsMap() {
               {on.density && <p className="flex items-center gap-gutter-xs font-mono text-mono-sm text-light-on-surface-variant">Faults nearby{NEAR.map(([n, c], i) => <span key={n} className="flex items-center gap-0.5"><span aria-hidden className="w-3 h-3" style={{ background: c, opacity: 0.7 }} />{n}{i === NEAR.length - 1 && '+'}</span>)}</p>}</>}
             {weather.map((l) => <Switch key={l.id} label={l.title} on={!weatherOff[l.id]} onChange={(v) => setWeatherOff({ ...weatherOff, [l.id]: !v })} sub={`${l.sources[0]?.source ?? 'Weather'} · ${l.sources[0]?.as_of ? clock(l.sources[0].as_of) : 'no time'}`} />)}
             {layers.data && !weather.length && <Switch label="Weather" on={false} disabled sub="No current layer" onChange={() => {}} />}
+            {layers.data && <ImageryPicker layers={pictures} chosen={imagery} set={setImagery} />}
+            {layers.data && <PublicSwitches layers={layers.data.layers.filter((l) => l.group === 'public')} on={on} set={(k, v) => setOn({ ...on, [k]: v })} />}
             {!can('customer_count.read') && <Switch label="Customer Counts" locked on={false} disabled sub="Not open to your role" onChange={() => {}} />}
             <Switch label="Medical Baseline" locked on={false} disabled sub="This server holds no such list" onChange={() => {}} />
             <ErrorNote error={layers.error} />
+            {can('analysis.read') && !timeline && <Button small icon="timer" onClick={() => showTimeline(true)}>Show the timeline</Button>}
             {can('summary.read') && !area && <Button small icon="polyline" onClick={() => { place(false); setArea([]); }}>Count faults in an area</Button>}
           </Card>
           <Card label="Uncertainty regions">
@@ -165,7 +183,7 @@ export default function OpsMap() {
               <Link key={r.id} to={`/reports/${r.id}`} className="block rounded bg-light-surface-container-low border border-light-outline-variant px-gutter-sm py-1.5 hover:bg-light-surface-container tr">
                 <span className="flex items-center justify-between gap-gutter-sm"><span className="font-title text-title-md">{cloudName.get(r.id)} · {reportName(r.id)}</span><Mono className={r.severity === 'critical' ? 'text-light-primary' : 'text-light-tertiary'}>{distance(l.radius68_m ?? 0)}</Mono></span>
                 <span className="block font-body text-body-sm text-light-on-surface-variant line-clamp-2">95% within {distance(l.radius95_m ?? 0)}{r.spoken_summary && ` · ${r.spoken_summary}`}</span></Link>); })}
-            {!clouds.length && <p className="font-body text-body-sm text-light-on-surface-variant">Every placed report has a firm location.</p>}
+            {!clouds.length && <p className="font-body text-body-sm text-light-on-surface-variant">{span ? 'No report from the time shown has an uncertain location.' : 'Every placed report has a firm location.'}</p>}
           </Card>
           <Card label="Equipment telemetry">
             <CardHeader title="Equipment Telemetry" icon="show_chart" />
@@ -217,15 +235,6 @@ export default function OpsMap() {
       {open?.kind === 'cancel' && <MoveDialog fault={open.fault} to="cancelled" title="Close without a repair" action="Close fault" placeholder="False alarm, withdrawn by the scouter…" required onClose={() => setOpen(null)} onDone={() => pick(null)} />}
       {open?.kind === 'area' && <AreaDialog r={open.r} storm={open.storm} onClose={() => { setOpen(null); setArea(null); }} onFault={(id) => { setOpen(null); setArea(null); setQuery({ fault: id, asset: null }); }} />}
       {open?.kind === 'file' && <FileFaultDialog at={open.at} onClose={() => setOpen(null)} onFiled={(id) => { setOpen(null); setQuery({ fault: id }); }} />}
-    </div>
-  );
-}
-
-function Switch({ label, sub, on, onChange, disabled, locked }: { label: string; sub?: string; on: boolean; onChange: (v: boolean) => void; disabled?: boolean; locked?: boolean }) {
-  return (
-    <div className={cx('flex items-center justify-between gap-gutter-sm px-gutter-sm py-1.5 rounded border border-light-outline-variant bg-light-surface-container-low', disabled && 'border-dashed')}>
-      <div className="min-w-0"><p className="font-body text-body-md flex items-center gap-gutter-xs">{label}{locked && <Icon name="lock" className="text-warning" label="Locked" />}</p>{sub && <p className="font-mono text-mono-sm text-light-on-surface-variant truncate" title={sub}>{sub}</p>}</div>
-      <Toggle label={label} on={on} onChange={onChange} disabled={disabled} />
     </div>
   );
 }
