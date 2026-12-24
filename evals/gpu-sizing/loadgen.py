@@ -313,12 +313,16 @@ def main() -> int:
 
     done = [x for x in sessions if x.t_map is not None]
     lat = [x.t_map - x.t_final for x in done]
+    urgent = [x.t_map - x.t_final for x in done if x.urgent]
+    routine = [x.t_map - x.t_final for x in done if not x.urgent]
     summary = {
         "sessions": a.sessions, "rate_per_min": a.rate, "uploaded": sum(x.t_final is not None for x in sessions),
         "errors": sum(x.error is not None for x in sessions), "on_map": len(done),
         "no_report": sum(x.t_map is None and x.state in ("processed", "failed") for x in sessions),
         "upload_to_map_s": {"p50": pct(lat, 50), "p95": pct(lat, 95), "max": pct(lat, 100),
                             "mean": round(statistics.mean(lat), 2) if lat else None},
+        # Urgent reports are on the map from the fast path (before speech to text); routine ones after extraction.
+        "urgent_p95_s": pct(urgent, 95), "routine_p95_s": pct(routine, 95),
         "share_on_map_within_5_min": round(sum(t <= ON_MAP_S for t in lat) / max(1, a.sessions), 3),
         "audio_s_total": round(sum(x.seconds for x in sessions), 1),
     }
