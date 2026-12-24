@@ -1,20 +1,9 @@
 // What people do with the console. Each test starts from a fresh invented storm.
 import assert from 'node:assert/strict';
-import { afterEach, beforeEach, it } from 'node:test';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { it } from 'node:test';
+import { readFileSync } from 'node:fs';
 import { flt, rpt } from '../demo/world.mjs';
-import { open } from './browser.mjs';
-
-const dir = new URL('shots/', import.meta.url).pathname;
-mkdirSync(dir, { recursive: true });
-let t, page;
-const start = async (o) => { t = await open(o); page = t.page; page.setDefaultTimeout(8000); };
-const button = (name, within = page) => within.getByRole('button', { name });
-const wrote = (method, path) => t.demo.log.writes.filter((w) => w.method === method && path.test(w.path));
-const until = async (f, what) => { for (let i = 0; i < 80; i++) { const v = await f(); if (v) return v; await page.waitForTimeout(100); } assert.fail(`never happened: ${what}`); };
-const fault = (n) => t.demo.world.faults.find((f) => f.id === flt(n));
-beforeEach(() => { t = null; });
-afterEach(async () => { const p = t?.demo.log.problems ?? []; await t?.close(); assert.deepEqual(p, [], 'the API contract'); });
+import { button, dir, fault, page, start, t, until, wrote } from './flow.mjs';
 
 it('dispatches a crew to a fault', async () => {
   await start();
@@ -175,8 +164,7 @@ it('says so when there are no crews to send', async () => {
 });
 
 it('tells a field worker the console is not for them, and signs them out', async () => {
-  t = await open({ role: 'worker', refused: true });
-  page = t.page;
+  await start({ role: 'worker', refused: true });
   await page.getByLabel('Browser name').fill('Desk 4');
   await button('Continue').click();
   await button('Sign out').waitFor();
