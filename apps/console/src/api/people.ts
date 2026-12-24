@@ -22,4 +22,4 @@ export function usePeople(): (id: string | null | undefined) => string {
 /** Moves a fault, only from the version on screen. */
 export const moveFault = (f: { id: string; version: number }, to: Schemas['HazardFlagStatus'], extra: { note?: string; duplicate_of?: string } = {}) =>
   apiSend<Schemas['HazardFlag']>('POST', `/hazard-flags/${f.id}/transitions`, { to, ...extra }, { ifMatch: f.version });
-export const FAULT_QUERIES = ['/queue', '/attention', '/hazard-flags', '/work-orders', '/fault-summaries', '/storm-events'];
+export const FAULT_QUERIES = ['/queue', '/attention', '/hazard-flags', '/work-orders', '/fault-summaries', '/storm-events', '/fault-groups'];

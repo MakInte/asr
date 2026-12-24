@@ -14,7 +14,7 @@ type Flag = Schemas['HazardFlag'];
 const SEVERITIES = ['info', 'low', 'medium', 'high', 'critical'] as const;
 const Title = 'Fault Filing & Duplicate Resolution';
 
-function Existing({ flags, value, onPick }: { flags: Flag[]; value: string | null; onPick: (id: string) => void }) {
+export function Existing({ flags, value, onPick }: { flags: Flag[]; value: string | null; onPick: (id: string) => void }) {
   const { hazardName } = useApp();
   const person = usePeople();
   return (
@@ -84,7 +84,7 @@ export function DuplicateDialog({ fault, onClose, onDone }: { fault: Flag; onClo
   const [pick, setPick] = useState<string | null>(null);
   const chosen = pick ?? flags[0]?.id ?? null;
   const [note, setNote] = useState('');
-  const mark = useSend(() => moveFault(fault, 'duplicate', { duplicate_of: chosen!, ...(note.trim() ? { note: note.trim() } : {}) }), FAULT_QUERIES, () => { onClose(); onDone?.(chosen!); });
+  const mark = useSend(() => moveFault(fault, 'duplicate', { duplicate_of: chosen!, ...(note.trim() ? { note: note.trim() } : {}) }), FAULT_QUERIES, (f) => { onClose(); onDone?.(f.duplicate_of ?? chosen!); }); // the original it joined may be its group’s
   return (
     <Dialog title={Title} sub={`${faultName(fault.id)} · ${coords(lon, lat)}`} onClose={onClose}
       footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" icon="link" disabled={!chosen || mark.isPending} onClick={() => mark.mutate(undefined)}>{chosen ? `Mark duplicate of ${faultName(chosen)}` : 'Mark duplicate'}</Button></>}>

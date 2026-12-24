@@ -8,7 +8,7 @@ type Frame = Schemas['StreamEvent'];
 /** Paths to refetch for each `sync` type. A prefix matches the query keys made by useGet. */
 export const REFETCH: Record<string, string[]> = {
   report: ['/reports', '/queue', '/attention', '/digest', '/storm-events'],
-  hazard_flag: ['/queue', '/attention', '/digest', '/hazard-flags', '/storm-events', '/fault-summaries', '/work-orders'],
+  hazard_flag: ['/queue', '/attention', '/digest', '/hazard-flags', '/storm-events', '/fault-summaries', '/work-orders', '/fault-groups'],
   crew_alert: ['/crew-alerts', '/digest'],
   work_order: ['/work-orders', '/queue', '/attention', '/digest', '/crews'],
   patrol_zone: ['/patrol-zones'],
@@ -16,7 +16,7 @@ export const REFETCH: Record<string, string[]> = {
   transcript_ready: ['/reports'],
   transcript_verified: ['/reports', '/digest'],
   scouter_state: ['/roster', '/attention', '/digest', '/hazard-flags/{fid}/candidates'],
-  message: ['/messages'],
+  message: ['/messages', '/recommendations'],
   break_glass: ['/me', '/break-glass'],
   feed: ['/feed'],
   guide: ['/guides'],
