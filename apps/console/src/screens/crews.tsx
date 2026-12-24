@@ -6,6 +6,7 @@ import { ago, clockZone, faultName, words, zoneName } from '../lib/format.ts';
 import { CREW_STATUS, isReady, type CrewStatus, type CrewView } from '../lib/crews.ts';
 import { Badge, Button, Card, cx, ErrorNote, Icon, Loading, NoData, Segments, Stat } from '../ui/kit.tsx';
 import { LiveChip, Page } from '../ui/shell.tsx';
+import { EditMembers, NewCrew } from './crew-edit.tsx';
 import { DispatchDialog, FaultPicker } from './dispatch.tsx';
 import { MessageDialog } from './message.tsx';
 
@@ -25,7 +26,8 @@ const currentShift = (now: number): Shift => { const h = new Date(now).getHours(
 
 export default function CrewsScreen() {
   const { can, now, storm } = useApp();
-  const { views, crews, roster } = useCrews();
+  const { views, crews, roster, names } = useCrews();
+  const [making, setMaking] = useState(false);
   const [shift, setShift] = useState<Shift>(() => currentShift(Date.now()));
   const [filter, setFilter] = useState<'all' | CrewStatus>('all');
   const [picked, pick] = useState<string | null>(null);
@@ -73,7 +75,7 @@ export default function CrewsScreen() {
         <Card labelledBy="roster" className="lg:col-span-8 overflow-hidden flex flex-col">
           <header className="px-gutter-md py-gutter-sm bg-light-surface-container-low border-b border-light-outline-variant flex items-center justify-between gap-gutter-sm">
             <div className="flex items-center gap-gutter-xs"><Icon name="badge" className="text-title-md text-light-tertiary" /><h2 id="roster" className="font-headline text-title-md">Field Crew Roster</h2></div>
-            <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">{on.length} UNITS ACTIVE</span>
+            <span className="flex items-center gap-gutter-sm font-mono text-mono-sm text-light-on-surface-variant tabular-nums">{on.length} UNITS ACTIVE{can('crew.manage') && <Button small icon="add" onClick={() => setMaking(true)}>New crew</Button>}</span>
           </header>
           <div className="overflow-x-auto flex-1">
             <table className="w-full text-left border-collapse">
@@ -85,8 +87,9 @@ export default function CrewsScreen() {
             </table>
           </div>
         </Card>
-        {selected && <Inspector key={selected.crew.id} v={selected} shift={shift} from={win.from} hours={crewHours(selected)} length={length} fleet={fleet.data?.devices ?? []} />}
+        {selected && <Inspector key={selected.crew.id} v={selected} shift={shift} from={win.from} hours={crewHours(selected)} length={length} fleet={fleet.data?.devices ?? []} crewName={(id) => names.get(id) ?? 'another crew'} />}
       </div>
+      {making && <NewCrew onClose={() => setMaking(false)} onMade={(c) => { setMaking(false); setFilter('all'); pick(c.id); }} />}
     </Page>
   );
 }
@@ -117,11 +120,11 @@ function Row({ v, on, hours, length, onPick }: { v: CrewView; on: boolean; hours
   );
 }
 
-function Inspector({ v, shift, from, hours, length, fleet }: { v: CrewView; shift: Shift; from: string; hours: number; length: number; fleet: { user_id: string; battery?: { pct?: number } | null }[] }) {
+function Inspector({ v, shift, from, hours, length, fleet, crewName }: { crewName: (id: string) => string; v: CrewView; shift: Shift; from: string; hours: number; length: number; fleet: { user_id: string; battery?: { pct?: number } | null }[] }) {
   const { can, now } = useApp();
   const [picking, setPicking] = useState(false);
   const [fault, setFault] = useState<string | null>(null);
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState(false), [editing, setEditing] = useState(false);
   const [text, tone] = CREW_STATUS[v.status];
   const share = Math.min(1, hours / length);
   const h3 = 'font-label text-label-sm text-light-on-surface-variant uppercase mb-2';
@@ -138,7 +141,7 @@ function Inspector({ v, shift, from, hours, length, fleet }: { v: CrewView; shif
         <div className="flex items-center justify-between font-mono text-mono-sm text-light-on-surface-variant tabular-nums"><span>{clockZone(from)} IN</span><span>{clockZone(new Date(Date.parse(from) + length * 3_600_000))} OUT</span></div>
       </div>
       <div>
-        <h3 className={h3}>People and phones</h3>
+        <div className="flex items-start justify-between"><h3 className={h3}>People and phones</h3>{can('crew.manage') && <Button small icon="edit" onClick={() => setEditing(true)}>Edit members</Button>}</div>
         <ul className="p-gutter-sm rounded bg-light-surface-container-low border border-light-outline-variant space-y-2">
           {v.crew.members.map((m) => {
             const s = v.members.find((x) => x.user_id === m.user_id);
@@ -157,6 +160,7 @@ function Inspector({ v, shift, from, hours, length, fleet }: { v: CrewView; shif
       </div>
       {picking && <FaultPicker title={`Assign ${v.crew.name}`} near={v.place} onClose={() => setPicking(false)} onPick={(id) => { setPicking(false); setFault(id); }} />}
       {fault && <DispatchDialog faultId={fault} crewId={v.crew.id} onClose={() => setFault(null)} />}
+      {editing && <EditMembers crew={v.crew} crewName={crewName} onClose={() => setEditing(false)} />}
       {writing && <MessageDialog to={{ crew_id: v.crew.id }} name={v.crew.name} onClose={() => setWriting(false)} />}
     </aside>
   );
