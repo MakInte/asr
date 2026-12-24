@@ -192,6 +192,21 @@ restarted for you) and `birdseye routing status`; preflight warns when the graph
 old, or not answering. Memory: osrm-extract peaks at about 9× the extract (Colorado's 373 MB took 3.2 GB
 and 130 s on 2 vCPUs); Docker Desktop's default 4 GB VM can't build a state that size with the stack running.
 
+## Phone app updates (Rscribe T8.11)
+
+The api serves one phone build from `FV_APP_RELEASE_DIR` (`./app-data` here, read-only). The app asks for it at
+most every 12 h, downloads it with resume and checks its size and sha256. It installs only after the shift ends,
+and only with Android's own prompt. Android refuses a build signed by a key other than the installed app's.
+
+```sh
+# sign CI's unsigned release with the utility's key first (apps/android/README.md), then:
+(cd packages/birdseye && uv run birdseye app import ~/Downloads/app-fieldcrew-release.apk --data-dir ../../deploy/app-data)
+(cd packages/birdseye && uv run birdseye app status --data-dir ../../deploy/app-data)
+```
+
+`app import` refuses an unsigned APK. On the appliance it is `sudo birdseye app import FILE.apk`, with
+`app status` and `app remove`.
+
 ## Tunnel
 
 Quick tunnels (`trycloudflare.com`) change hostname every run, which breaks the token issuer, so `tunnel.sh` supports only a **named Cloudflare Tunnel** (runs `cloudflared` as the Compose `tunnel` profile) or **Tailscale Funnel** (`https://<machine>.<tailnet>.ts.net`, runs on the Mac). Set `FV_PUBLIC_URL` first, then `up.sh`, then `tunnel.sh`.

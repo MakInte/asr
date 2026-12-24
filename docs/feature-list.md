@@ -182,7 +182,7 @@ Checked against the code on 2026-12-14. Every item is ticketed in [14-utility-ga
 | Review, edit and approve | The phone's review, edit and approve screens are built (T4.3–T4.7), but against canned stub Reports, because the server has no real speech-to-text yet (section K). | 📋 T6.2 [EXT] |
 | Fault pin to the server | A location-stamped hazard Report reaches the server, and the review screen draws one Report's pin (T4.6, no tile style set). There is no red fault pin, no fault map, and no way to load nearby faults. | 📋 T6.12 |
 | Rugged usability | Large screens and 72 dp targets, a home-screen widget, notification actions and hands-free capture. Nothing has been checked for glare, gloves or contrast. | 📋 T6.3 [HW] |
-| App updates | CI is written, but the progress log says it hasn't run on GitHub. There is no distribution path (T5.13 waits on the Play Console). | 📋 T6.7 [EXT], T5.13 [EXT] |
+| App updates | CI runs on GitHub. The appliance serves a signed build (`birdseye app import`), and the app offers, downloads and installs it after the shift. Play and MDM delivery (T5.13) wait on accounts. | ✅ T8.11, 📋 T5.13 [EXT] |
 
 #### Doesn't exist
 

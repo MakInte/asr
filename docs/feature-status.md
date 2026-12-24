@@ -122,8 +122,8 @@ Ticket numbers (T6.x, B6.x) refer to `docs/android-research/14-utility-gap-plan.
 
 | Requirement | Status | Notes |
 |---|---|---|
-| Publish updates to GitHub | Partial | A CI workflow is written. It has not been confirmed running on GitHub, and the latest commits are unpushed. T6.7. |
-| A way for IT to deliver updates to users | Missing | T6.7, T5.13. |
+| Publish updates to GitHub | Done | CI runs on GitHub (the fork). The supply-chain job builds the release twice, checks that the two builds match, and keeps the unsigned APK as an artifact. The utility signs it with its own key; CI never holds one. T8.11. |
+| A way for IT to deliver updates to users | Done | `birdseye app import` puts a signed build on the appliance. The app offers it on Home, downloads it with resume and hash checks, and installs it after the shift with Android's prompt. Not tried on a real phone yet. T8.11. Play or MDM (T5.13) waits on accounts. |
 | Public data to stage | Partial | Stub report and audio fixtures exist. `feature-research` has a study of public map layers. No utility dataset is staged. |
 | Data to simulate | Partial | Simulated reports and synthetic-voice audio exist. No simulated assets, crews or storm. |
 | Demo method | Built | `docs/demo/`: a wind-storm drill scenario (`schemas/examples/drill-demo.json`), a synthetic guide, the presenter's script, and a server-side dry run (`services/api/tests/test_demo.py`). Not yet rehearsed on phones. T8.18 (B6.1). |
