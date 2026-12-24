@@ -100,7 +100,7 @@ class ListItem(BaseModel):
 
 def check_attrs(list_: str, code: str, attrs: dict[str, Any]) -> dict[str, Any]:
     """Per list: what `attrs` may hold. Unknown keys are refused, so a typo doesn't silently do nothing."""
-    allowed = {"hazard_type": {"spoken", "severity", "safety", "repair_hours"}, "damage_code": {"description"}, "circuit": {"aliases", "substation"},
+    allowed = {"hazard_type": {"spoken", "severity", "safety", "repair_hours", "network"}, "damage_code": {"description"}, "circuit": {"aliases", "substation"},
                "asset_id_format": {"pattern", "example"}}[list_]
     if extra := set(attrs) - allowed:
         raise ApiError(422, "invalid_attrs", f"{list_} items take only {', '.join(sorted(allowed))}: not "
@@ -116,6 +116,8 @@ def check_attrs(list_: str, code: str, attrs: dict[str, Any]) -> dict[str, Any]:
             raise ApiError(422, "invalid_attrs", "severity is one of info, low, medium, high, critical")
         if attrs.get("safety", "no") not in ("yes", "no"):
             raise ApiError(422, "invalid_attrs", "safety is yes or no (a safety hazard alerts at once)")
+        if attrs.get("network", "electrical") not in ("electrical", "gas", "building"):
+            raise ApiError(422, "invalid_attrs", "network is electrical, gas or building (what the console's switch shows)")
         if "repair_hours" in attrs:   # the typical repair time, for prioritization (plan 4.5)
             try:
                 hours = float(attrs["repair_hours"])

@@ -99,6 +99,7 @@ def test_lists_take_only_their_own_attributes(client, admin_):
                             ("damage_code", {"colour": "red"}, "take only"),
                             ("hazard_type", {"severity": "dire"}, "severity is one of"),
                             ("hazard_type", {"safety": "true"}, "safety is yes or no"),
+                            ("hazard_type", {"network": "water"}, "network is electrical, gas or building"),
                             ("hazard_type", {"repair_hours": "soon"}, "repair_hours is a number"),
                             ("hazard_type", {"repair_hours": "0"}, "repair_hours is a number")):
         r = put(lst, f"bad_{RUN}", {"name": "X", "attrs": attrs})

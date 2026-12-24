@@ -1666,7 +1666,8 @@ paths:
       summary: One of the org's lists, inactive items included
       description: |
         Plan 1.6 (SRV-CFG-4). `hazard_type` (attrs `spoken`: comma-separated phrases crews say; `severity`, the
-        least a report of it gets; `safety`: `yes` files and announces the fault at once), `damage_code` (attrs `description`), `circuit`
+        least a report of it gets; `safety`: `yes` files and announces the fault at once; `network`: `electrical`, `gas`
+        or `building`, the console's filter), `damage_code` (attrs `description`), `circuit`
         (attrs `aliases`, `substation`: names crews say, for speech recognition) and `asset_id_format` (attrs
         `pattern`, a regular expression the utility's ids of that asset type match, and an `example`).
       responses:
