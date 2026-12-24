@@ -193,6 +193,7 @@ import fieldvoice.capture.sdk.speech.SpeechScheduler
 import fieldvoice.sync.workorders.WorkOrderApi
 import fieldvoice.sync.briefing.BriefingApi
 import fieldvoice.sync.briefing.BriefingRepository
+import fieldvoice.sync.trust.WipeOrder
 import fieldvoice.sync.workorders.WorkOrderRepository
 import fieldvoice.context.sensors.location.CurrentLocation
 import fieldvoice.context.sensors.location.LatLon
@@ -249,6 +250,11 @@ data class CaptureSdkConfig(
      * uploader never see it (12 R5/R6).
      */
     val readClient: () -> ReadClient? = { null },
+    /**
+     * A revoked device's wipe order, from the device stream's end frame (T8.19). The app verifies it against
+     * the pinned org key before anything is erased; ignore it and nothing happens.
+     */
+    val onWipe: (WipeOrder) -> Unit = {},
     /**
      * Logging (08 §10, T2.10): every SDK log line goes here, redacted; nothing in the SDK calls
      * `android.util.Log` itself.
@@ -588,6 +594,7 @@ object CaptureSdk {
                 config.readClient,
                 ResultEventSink({ results }, { _serverChanges.tryEmit(it) }),
                 log = { config.telemetry.event("device_events", mapOf("detail" to it)) },
+                onWipe = config.onWipe,
             )
         }
 
@@ -1065,6 +1072,20 @@ object CaptureSdk {
 
     fun stopShift(source: Trigger = Trigger.APP_BUTTON) {
         service?.post { it.stopShift(source) }
+    }
+
+    /**
+     * Before a remote wipe erases anything (T8.19, 08 `RemoteWipe`): ends the shift (waiting up to [timeoutMs]
+     * for the service to stop), closes the device stream and cancels every queued job. Blocking: not on the
+     * main thread.
+     */
+    fun haltForWipe(timeoutMs: Long = 5_000) {
+        val rt = runtime ?: return
+        stopShift(Trigger.SYSTEM)
+        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+        while (_shift.value.phase != UiPhase.OFF && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(100)
+        rt.uploads.events.stop()
+        runCatching { WorkManager.getInstance(rt.app).cancelAllWork().result.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }
     }
 
     /**

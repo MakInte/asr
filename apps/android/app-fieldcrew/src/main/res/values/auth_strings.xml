@@ -15,6 +15,10 @@
     <string name="auth_public_title">Rscribe</string>
     <string name="auth_public_text">Unlock to see details</string>
 
+    <!-- Remote wipe (T8.19): shown after the phone erased itself; no account or org detail. -->
+    <string name="wipe_title">Rscribe was reset</string>
+    <string name="wipe_text">Your company removed this phone from Rscribe and its data was erased. To use it again, ask your supervisor.</string>
+
     <!-- Connect screen: which Birdseye server this phone uses. -->
     <string name="connect_title">Connect to your company\'s server</string>
     <string name="connect_explainer">Type the server address from your setup sheet. The phone must be on the company network.</string>

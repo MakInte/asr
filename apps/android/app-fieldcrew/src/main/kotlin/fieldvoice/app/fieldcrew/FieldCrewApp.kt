@@ -3,6 +3,7 @@ package fieldvoice.app.fieldcrew
 import android.app.Application
 import dagger.hilt.android.HiltAndroidApp
 import fieldvoice.app.fieldcrew.auth.AuthGraph
+import fieldvoice.app.fieldcrew.auth.DeviceWipe
 import fieldvoice.app.fieldcrew.devtools.DevTools
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.CaptureSdkConfig
@@ -29,6 +30,8 @@ class FieldCrewApp : Application() {
                 uploadTrust = { AuthGraph.get(this)?.uploadTrust() },
                 // The read slot, for the result fetch and push-token workers only (T4.2).
                 readClient = { AuthGraph.get(this)?.clients?.read },
+                // A revoked device's wipe order from the stream's end frame (T8.19); verified before anything goes.
+                onWipe = { DeviceWipe.order(this, it) },
                 // Bench build only (T1.10, 08 §9.4): the 5-min battery sampler. Null in debug and release.
                 bench = DevTools.bench,
                 // T6.21: keeps the newest redacted log lines for "Report a problem"; logcat as before.
@@ -36,5 +39,7 @@ class FieldCrewApp : Application() {
             ),
         )
         ShiftWidgetUpdater.install(this)
+        // A wipe's ack the server didn't get (T8.19) goes at the next start.
+        Thread({ runCatching { DeviceWipe.sendPending(this) } }, "fv-wipe-ack").start()
     }
 }

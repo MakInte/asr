@@ -21,7 +21,10 @@ import fieldvoice.sync.connect.ServerConnection
 import fieldvoice.sync.connect.ServerTrust
 import fieldvoice.sync.trust.DeviceUploadTrust
 import fieldvoice.sync.trust.ReceiptKeyPins
+import fieldvoice.sync.trust.RemoteWipe
 import fieldvoice.sync.trust.UploadTrust
+import fieldvoice.sync.trust.WipeSteps
+import fieldvoice.sync.trust.WipeVerifier
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -40,7 +43,7 @@ class AuthGraph private constructor(context: Context, val connection: ServerConn
     private val secrets = AndroidSecurity.create(app).secrets
     // The API and token endpoint never redirect; a 3xx would resend the request (and its DPoP proof)
     // elsewhere, so it is an error instead (ApiClients also forces this). The browser sign-in is AppAuth's.
-    private val http = ServerTrust.apply(OkHttpClient.Builder(), connection)
+    internal val http = ServerTrust.apply(OkHttpClient.Builder(), connection)
         .followRedirects(false)
         .followSslRedirects(false)
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -61,7 +64,8 @@ class AuthGraph private constructor(context: Context, val connection: ServerConn
         onSignInRequired = { SignInNotifier.post(app) },
     )
     // Every accepted authenticated call resets the read gate's offline lock (T5.6, 10 §6.6).
-    val clients = ApiClients(config, http, auth, CaptureSdk.serverContact)
+    // A revoked device's wipe order rides any refused call (T8.19): DeviceWipe verifies it before erasing.
+    val clients = ApiClients(config, http, auth, CaptureSdk.serverContact, wipes = { DeviceWipe.order(app, it) })
 
     /** The org receipt key pinned at enrolment, and those it endorsed since (T5.4). */
     private val receiptPins = ReceiptKeyPins(secrets)
@@ -80,6 +84,14 @@ class AuthGraph private constructor(context: Context, val connection: ServerConn
     )
 
     fun signInFlow() = SignInFlow(auth, enrolment)
+
+    /** The remote wipe (T8.19): obeyed only if the pinned org key signed it for this device and its key. */
+    internal fun remoteWipe(steps: WipeSteps): RemoteWipe = RemoteWipe(
+        WipeVerifier(receiptPins, deviceKey, enrolment::deviceId, enrolment::installId),
+        deviceKey,
+        steps,
+        log = { Log.i(TAG, it) },
+    )
 
     /** For `CaptureSdkConfig.uploadTrust`: null until the device key exists and a receipt key is pinned. */
     fun uploadTrust(): UploadTrust? =
