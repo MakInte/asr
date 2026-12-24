@@ -17,6 +17,7 @@ shows, what it leaves out and why.
 | **Closeout** `/faults/:id/closeout` | Before/after photos with drawings, measurements against limits, checklist, signature, verify or send back | Nothing to sign until an administrator adds the `safe_to_reenergize` template; the screen says so |
 | **Patrol and hazards** `/patrol` | Zones, coverage, assign, draw a zone, clear alerts | |
 | **Area reports** `/areas` | Faults per territory and per scouter, shift state | Customers out and median restore time per territory: no source. Shift schedules: no source |
+| **Digest** `/digest` | What is open, what needs attention, what changed in the last 4 to 24 hours and what is due, for a storm or one territory; each line links to its records; copies as text | |
 | **Search** `/search` | Reports, transcripts, fault notes and assets, in one storm or all; each result says why it matched and marks the words. Only what the person's role and territories allow | Says so when the embedding model isn't answering; it then matches words only |
 | **Signed-in browsers** `/browsers` | List and remove (not in the mockups; sign-in needs it) | |
 
@@ -34,6 +35,14 @@ shows, what it leaves out and why.
 "No recent crew update" in the queue uses the same limit. A fault's feeder is its asset's circuit in the imported GIS data; without one it is under "No known feeder".
 
 Requirement codes printed on the mockups are left out. Sizes are in feet and miles.
+
+## Digest
+
+`GET /digest` (`services/api/src/fieldvoice_api/situation.py`) writes one sentence for each count, by fixed rules, and
+lists the records it counted (the first 20, then how many more). It counts only what the person's territories allow, so
+two supervisors can see different numbers. It covers all three trades, whatever the console's trade filter says. A
+count of zero is left out, except "No fault is open" and "Nothing was filed...". It refreshes when a fault, report,
+order or alert changes, and every minute.
 
 ## Search
 
