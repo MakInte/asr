@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { answered, unfinished } from '../src/screens/closeout.tsx';
 import { funnel, samples } from '../src/screens/kpis.tsx';
+import { reasons } from '../src/screens/search.tsx';
 
 describe('closeout checklist', () => {
   const torque = { id: 't', text: 'Torque', kind: 'number' as const, min: 42, max: 48 };
@@ -30,5 +31,12 @@ describe('storm numbers', () => {
     expect(samples('2026-12-18T18:30:00Z', null, now)).toEqual(['2026-12-18T19:00:00.000Z', '2026-12-18T20:00:00.000Z']);
     expect(samples('2026-12-17T00:00:00Z', null, now)).toHaveLength(7);
     expect(samples('2026-12-17T00:00:00Z', '2026-12-17T01:10:00Z', now)).toEqual(['2026-12-17T00:00:00.000Z', '2026-12-17T01:00:00.000Z']);
+  });
+});
+
+describe('search', () => {
+  it('says why a result is there', () => {
+    expect(reasons({ kind: 'fault', matched: ['asset', 'meaning'], asset: 'Feeder 12' })).toBe('On Feeder 12, similar meaning');
+    expect(reasons({ kind: 'report', matched: ['some_words'], asset: null })).toBe('Some of the words');
   });
 });

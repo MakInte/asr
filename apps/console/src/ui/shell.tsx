@@ -113,6 +113,7 @@ export function Header({ title, right, compact, className }: { title: string; ri
       </div>
       <div className="flex items-center gap-gutter-sm">
         {right}
+        {path !== '/search' && can('report.read') && <Link to="/search" title="Search reports and faults" className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low tr font-label text-label-lg"><Icon name="search" className="text-light-primary" />Search</Link>}
         <RoleMenu />
         {path !== '/' && <Link to="/" className="inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low tr font-label text-label-lg"><Icon name="map" className="text-light-primary" />Ops Map</Link>}
       </div>

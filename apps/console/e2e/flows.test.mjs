@@ -196,3 +196,27 @@ it('changes on screen when the server says so', async () => {
   t.demo.say('hazard_flag');
   await page.getByText('Bushing B is on fire.').first().waitFor();
 });
+
+it('searches, says why each result is there, and opens a fault the queue does not list', async () => {
+  await start();
+  await t.go('/');
+  await page.getByRole('link', { name: 'Search' }).click();
+  const box = page.getByRole('searchbox');
+  await box.fill('phase');
+  await box.press('Enter');
+  const results = page.getByRole('region', { name: 'Results' });
+  await results.getByText('Matched: The words').first().waitFor();
+  assert.ok((await results.locator('mark').allTextContents()).every((x) => /^phase/i.test(x)));
+  assert.match(page.url(), /\?q=phase/);
+  await page.goBack(); await page.goForward();
+  await results.getByRole('listitem').first().waitFor();
+
+  t.demo.world.meaning = false;
+  const shut = t.demo.world.faults.find((f) => f.status === 'verified');
+  await box.fill(`flt-${shut.id.slice(-4)}`);
+  await button('Search').click();
+  await results.getByText('Matched: Its number').waitFor();
+  await results.getByText(/Searched by words only/).waitFor();
+  await results.getByRole('listitem').first().getByRole('heading').getByRole('link').click();
+  await page.getByRole('region', { name: `Fault FLT-${shut.id.slice(-4).toUpperCase()}` }).waitFor();
+});

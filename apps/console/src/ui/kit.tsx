@@ -1,5 +1,5 @@
 // The mockups' building blocks: hairline cards, chips, toggles, dialogs. Class names are the design system's.
-import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react';
 import { ApiProblem } from '../api/client.ts';
 import { full, clockZone } from '../lib/format.ts';
 import { ICONS } from './icons.gen.ts';
@@ -89,7 +89,7 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 export function Select({ className, ...rest }: SelectHTMLAttributes<HTMLSelectElement>) {
   return <select {...rest} className={cx('rounded bg-light-surface-container-low border border-light-outline-variant px-gutter-sm py-gutter-xs text-light-on-surface min-w-0', className ?? 'font-body text-body-sm')} />;
 }
-export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement>) {
+export function Input({ className, ...rest }: InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   return <input {...rest} className={cx('rounded bg-light-surface-container-low border border-light-outline-variant px-gutter-sm py-1.5 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant w-full min-w-0', className)} />;
 }
 

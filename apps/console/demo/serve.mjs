@@ -141,9 +141,29 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
       return { from: q.get('from') ?? w.storms[0].started_at, to: q.get('to') ?? stamp(), storm_event_id: q.get('storm'), totals: { ...one(null, 0), scouters: 12 }, scouters: w.scouters.map((s, i) => ({ user_id: s.user_id, display_name: s.display_name, ...one(s.state === 'off_shift' ? null : s, i) })) };
     },
     'GET /fleet': () => ({ as_of: stamp(), stale_after_min: 30, summary: { devices: 12, stale: 1, low_battery: 0, sessions_receiving: 1, app_versions: [{ app_version: '1.8.0', devices: 12 }] }, devices: w.scouters.map((s, i) => ({ device_id: s.device_id, user_id: s.user_id, display_name: s.display_name, model: 'Demo phone', app_version: '1.8.0', os_sdk: 36, enrolled_at: w.storms[1].started_at, last_upload_at: i === 10 ? w.storms[1].ended_at : stamp(), stale: i === 10, sessions_receiving: i === 11 ? 1 : 0, reported_queue: null, battery: s.battery ? { pct: s.battery, charging: false, at: stamp() } : null })) }),
+    // Words only, and only every word: enough to show the screen. The server's search.py does the real matching.
+    'GET /search': ({ q }) => {
+      const text = q.get('q'), terms = text.toLowerCase().match(/[a-z0-9]+/g) ?? [], storm = !q.get('storm_event_id') || q.get('storm_event_id') === w.storm;
+      const parts = (s) => s.split(/([a-z0-9]+)/i).filter(Boolean).map((t) => ({ text: t, hit: terms.some((x) => x.length > 1 && t.toLowerCase().startsWith(x)) }));
+      const has = (s) => terms.length > 0 && terms.every((x) => s.toLowerCase().includes(x));
+      const items = [];
+      const add = (f, r) => {
+        const sources = [['note', f?.note], ['transcript', r?.detail.transcript.text], ['report', r?.summary.spoken_summary]].filter((x) => x[1]);
+        const id = (f ?? r.summary).id, number = new RegExp(`^${f ? 'flt' : 'rpt'}-?${id.slice(-4)}$`, 'i').test(text.trim()), on = f && circuit(f), asset = on && on.name.toLowerCase() === text.trim().toLowerCase() ? on.name : null;
+        const by = [number && 'number', asset && 'asset', sources.some(([, s]) => has(s)) && 'words'].filter(Boolean);
+        if (!by.length) return;
+        const [where, s] = sources.find(([, x]) => has(x)) ?? sources[0] ?? [null, ''];
+        items.push({ kind: f ? 'fault' : 'report', id, report_id: r?.summary.id ?? null, matched: by, asset, title: r?.detail.report.title ?? null, hazard_type: f?.hazard_type ?? r.detail.report.fields.hazard, severity: (f ?? r.summary).severity,
+          state: f ? f.status : r.summary.review_state, urgent: !!r?.summary.urgent, created_at: (f ?? r.summary).created_at, point: f?.point ?? null, where, snippet: parts(s) });
+      };
+      const of = (f) => w.reports.find((r) => r.summary.id === f.report_id);
+      if (storm && q.get('kind') !== 'report') for (const f of w.faults) add(f, of(f));
+      if (storm && q.get('kind') !== 'fault') for (const r of w.reports) if (q.get('kind') === 'report' || !w.faults.some((f) => f.report_id === r.summary.id)) add(null, r);
+      return { query: text, meaning: w.meaning ?? true, count: items.length, items: items.slice(0, Number(q.get('limit') ?? 20)) };
+    },
     'GET /queue': ({ q }) => {
       const st = q.getAll('status'), sev = q.getAll('severity');
-      let list = inStorm(q).filter((f) => (st.length ? st.includes(f.status) : !CLOSED.includes(f.status)) && (!sev.length || sev.includes(f.severity)) && (!q.get('territory_id') || near(f) === q.get('territory_id'))
+      let list = inStorm(q).filter((f) => (!q.get('flag_id') || f.id === q.get('flag_id')) && (q.get('flag_id') || (st.length ? st.includes(f.status) : !CLOSED.includes(f.status))) && (!sev.length || sev.includes(f.severity)) && (!q.get('territory_id') || near(f) === q.get('territory_id'))
         && (q.get('crew') !== 'none' || (ACTIVE.includes(f.status) && !f.work_order?.crew_id)) && (q.get('crew') !== 'silent' || quiet(f)));
       list = list.toSorted((a, b) => (q.get('sort') === 'newest' ? Date.parse(b.created_at) - Date.parse(a.created_at) : b.priority.score - a.priority.score)).slice(0, Number(q.get('limit') ?? 100));
       return { flags: list.map(item), count: list.length };

@@ -53,7 +53,12 @@ export default function OpsMap() {
   const all = useMemo(() => (queue.data?.flags ?? []).filter((f) => inNetwork(f.hazard_type)), [queue.data, inNetwork]);
   const rows = all.filter((f) => band === 'all' || bandOf(f.severity) === band);
   const list = reports.data?.reports ?? [];
-  const selected = (queue.data?.flags ?? []).find((f) => f.id === query.get('fault')) ?? null;
+  // A link (from search, say) may name a fault this queue leaves out: closed, filtered away or of another storm.
+  const wanted = query.get('fault'), listed = (queue.data?.flags ?? []).find((f) => f.id === wanted);
+  const other = useGet('/queue', { query: { flag_id: wanted ?? undefined }, enabled: can('triage.read') && !!wanted && !!queue.data && !listed });
+  const linked = wanted && !listed ? other.data?.flags.find((f) => f.id === wanted) : undefined;
+  const selected = listed ?? linked ?? null;
+  useEffect(() => { if (linked) map.current?.flyTo(linked.point.coordinates as LonLat, 13); }, [linked?.id]);
   const pick = (f: Item | null) => { setQuery({ fault: f?.id ?? null }); if (f) map.current?.flyTo(f.point.coordinates as LonLat, 13); };
 
   const alerts = onNetwork(attention.data?.items ?? [], inNetwork);
@@ -94,7 +99,8 @@ export default function OpsMap() {
     else if (l.verdict === 'candidates' && on.clouds) mark('text-light-tertiary', `${reportName(r.id)} · ${l.candidates?.length ?? 0} CANDIDATES`);
     else if (l.verdict === 'corridor' && on.clouds) mark('text-warning', `${reportName(r.id)} · CORRIDOR`);
   }
-  for (const f of rows.slice(0, PIN_LIMIT)) markers.push({ id: f.id, at: f.point.coordinates as LonLat, front: f.id === selected?.id, node: <FaultPin fault={f} name={hazardName(f.hazard_type)} on={f.id === selected?.id} onPick={() => pick(f)} /> });
+  const pinned = rows.slice(0, PIN_LIMIT);
+  for (const f of selected && !pinned.includes(selected) ? [...pinned, selected] : pinned) markers.push({ id: f.id, at: f.point.coordinates as LonLat, front: f.id === selected?.id, node: <FaultPin fault={f} name={hazardName(f.hazard_type)} on={f.id === selected?.id} onPick={() => pick(f)} /> });
 
   const ready = views.filter(isReady).length;
   const chip = 'px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant whitespace-nowrap';
