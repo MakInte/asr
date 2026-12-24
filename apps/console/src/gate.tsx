@@ -36,6 +36,7 @@ const Setup = lazy(() => import('./screens/setup.tsx'));
 const Imports = lazy(() => import('./screens/imports.tsx'));
 const License = lazy(() => import('./screens/license.tsx'));
 const Search = lazy(() => import('./screens/search.tsx'));
+const Reports = lazy(() => import('./screens/reports.tsx'));
 
 type Phase = { at: 'starting' } | { at: 'signed-out'; reason?: string } | { at: 'register' } | { at: 'refused' } | { at: 'in'; me: Schemas['Me'] } | { at: 'failed'; error: unknown };
 
@@ -181,6 +182,7 @@ function Routes() {
   if (path === '/access') return <Access />;
   if (path === '/retention') return <Retention />;
   if (path === '/messages') return <Messages />;
+  if (path === '/reports') return <Reports />;
   const rec = match('/recommendations/:id', path);
   if (rec) return <Recommendation key={rec.id} id={rec.id!} />;
   if (path === '/audit') return <Audit />;
