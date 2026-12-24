@@ -16,7 +16,8 @@ import { CrewPin, Tag } from '../ui/map-pins.tsx';
 import { Banners } from '../ui/shell.tsx';
 import { DispatchDialog } from './dispatch.tsx';
 import { DuplicateDialog, FileFaultDialog } from './fault.tsx';
-import { MessageDialog } from './message.tsx';
+import { MessageDialog, MessagesAbout } from './message.tsx';
+import { NotifyDialog } from './notify.tsx';
 
 type Detail = Schemas['ReportDetail'];
 type Body = Schemas['report'];
@@ -51,7 +52,7 @@ function ReportView({ d }: { d: Detail }) {
   const queue = useGet('/queue', { query: { status: [...OPEN, ...CLOSED], limit: 500, sort: 'newest' }, enabled: can('triage.read') });
   const faults = (queue.data?.flags ?? []).filter((f) => f.report_id === r.id);
   const primary = faults.find((f) => !CLOSED.includes(f.status)) ?? faults[0] ?? null;
-  const [open, setOpen] = useState<'dispatch' | 'file' | 'message' | 'duplicate' | 'cancel' | null>(null);
+  const [open, setOpen] = useState<'dispatch' | 'file' | 'message' | 'duplicate' | 'cancel' | 'notify' | null>(null);
   const scouter = d.session?.user_id;
   const at = (r.location?.point?.coordinates as LonLat | undefined) ?? null;
   const mine = useGet('/reports', { query: { user_id: scouter, limit: 200 }, enabled: !!scouter });
@@ -70,6 +71,7 @@ function ReportView({ d }: { d: Detail }) {
   return (
     <div className="min-h-screen bg-light-surface">
       <BackHeader right={<>
+        {can('recommend.read') && can('message.send') && r.review_state !== 'withdrawn' && <Button icon="campaign" onClick={() => setOpen('notify')}>Who should hear</Button>}
         {started && <Chip>{storm ? `${storm.name} · ` : ''}{clock(started)}</Chip>}
         {openFault && can('work_order.manage') && <Button kind="primary" icon="local_shipping" onClick={() => setOpen('dispatch')}>{openFault.work_order?.crew_id ? 'Reassign' : 'Dispatch'}{!openFault.work_order?.crew_id && near ? ` ${near.v.crew.name}` : ''}</Button>}
       </>}>
@@ -123,6 +125,7 @@ function ReportView({ d }: { d: Detail }) {
         <div className="flex flex-col gap-gutter-lg min-w-0">
           <VerdictCard d={d} fault={openFault} hasFault={!!primary} onAct={setOpen} />
           <PinContext r={r} near={near} trail={d.trail.map((t) => t.point.coordinates as LonLat)} />
+          <MessagesAbout id={r.id} />
           <Timeline d={d} fault={primary?.id ?? null} />
         </div>
       </main>
@@ -130,6 +133,7 @@ function ReportView({ d }: { d: Detail }) {
       {open === 'duplicate' && openFault && <DuplicateDialog fault={openFault} onClose={() => setOpen(null)} />}
       {open === 'cancel' && openFault && <MoveDialog fault={openFault} to="cancelled" title="False alarm" action="Close fault" placeholder="Why this isn’t a fault" required onClose={() => setOpen(null)} />}
       {open === 'file' && at && <FileFaultDialog at={at} from={{ hazard: typeof hazard === 'string' ? hazard : undefined, severity: r.severity, note: `From ${reportName(r.id)}: ${title}`.slice(0, 500) }} onClose={() => setOpen(null)} onFiled={(fid) => navigate(`/?fault=${fid}`)} />}
+      {open === 'notify' && <NotifyDialog rid={r.id} onClose={() => setOpen(null)} />}
       {open === 'message' && scouter && <MessageDialog to={{ to_user_ids: [scouter] }} name={person(scouter)} refs={{ report_id: r.id }} draft={`Please take another look at ${title} and report back.`} onClose={() => setOpen(null)} />}
     </div>
   );

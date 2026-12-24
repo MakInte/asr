@@ -16,6 +16,9 @@ import { CrewPin, FaultPin, Tag, Triangle } from '../ui/map-pins.tsx';
 import { Banners, Header, LiveChip, StormSelect } from '../ui/shell.tsx';
 import { DispatchDialog } from './dispatch.tsx';
 import { DuplicateDialog, FileFaultDialog } from './fault.tsx';
+import { LinksSection } from './links.tsx';
+import { MessageDialog, MessagesAbout } from './message.tsx';
+import { CandidateRow } from './notify.tsx';
 
 type Item = Schemas['QueueItem'];
 type Summary = Schemas['ReportSummary'];
@@ -253,11 +256,28 @@ function QueueCard({ f, on, crew, onPick, onDispatch }: { f: Item; on: boolean; 
   );
 }
 
+/** The three scouters who could get there soonest, by the server's score, and the rest when asked. */
+function Nearby({ fid, first }: { fid: string; first: { data?: Schemas['FaultCandidates']; error: Error | null } }) {
+  const { can } = useApp();
+  const [more, setMore] = useState(false), [to, setTo] = useState<Schemas['Candidate'] | null>(null);
+  const all = useGet('/hazard-flags/{fid}/candidates', { params: { fid }, query: { limit: 20 }, enabled: more });
+  const d = (more ? all.data : undefined) ?? first.data;
+  return (
+    <>
+      <div className="flex items-center justify-between"><h3 className="font-label text-label-sm text-light-on-surface-variant uppercase">Who could go</h3>{d && <Mono title="Estimated minutes to reach the fault, with penalties for being busy, short of shift time or unqualified">{d.considered} CONSIDERED</Mono>}</div>
+      {d && <ul className="flex flex-col gap-gutter-xs">{d.candidates.map((c) => <CandidateRow key={c.user_id} c={c}>{can('message.send') && <Button small icon="mail" aria-label={`Message ${c.display_name ?? 'this scouter'}`} onClick={() => setTo(c)}>Message</Button>}</CandidateRow>)}{!d.candidates.length && <li className="font-body text-body-sm text-light-on-surface-variant">Nobody is on shift with a known place.</li>}</ul>}
+      {d && !more && d.considered > d.candidates.length && <Button small onClick={() => setMore(true)}>More…</Button>}
+      <ErrorNote error={first.error ?? all.error} />
+      {to && d && <MessageDialog to={{ to_user_ids: [to.user_id] }} name={to.display_name ?? 'this scouter'} refs={{ flag_id: fid }} source={d.recommendation_id} onClose={() => setTo(null)} />}
+    </>
+  );
+}
+
 function Inspector({ f, names, onClose, onOpen }: { f: Item; names: Map<string, string>; onClose: () => void; onOpen: (k: 'dispatch' | 'duplicate' | 'cancel') => void }) {
   const { hazardName, can } = useApp();
   const person = usePeople();
   const full = useGet('/hazard-flags/{fid}', { params: { fid: f.id } });
-  const near = useGet('/hazard-flags/{fid}/candidates', { params: { fid: f.id }, query: { limit: 1 }, enabled: can('recommend.read') && !CLOSED.includes(f.status) });
+  const near = useGet('/hazard-flags/{fid}/candidates', { params: { fid: f.id }, query: { limit: 3 }, enabled: can('recommend.read') && !CLOSED.includes(f.status) });
   const start = useSend(() => moveFault(f, 'in_progress'), FAULT_QUERIES);
   const c = near.data?.candidates[0], open = !CLOSED.includes(f.status);
   const [lon, lat] = f.point.coordinates as LonLat;
@@ -280,6 +300,9 @@ function Inspector({ f, names, onClose, onOpen }: { f: Item; names: Map<string, 
       <div className="flex items-center justify-between"><h3 className="font-label text-label-sm text-light-on-surface-variant uppercase">Revision history</h3><Mono>{history.length} {history.length === 1 ? 'EVENT' : 'EVENTS'}</Mono></div>
       <ul className="flex flex-col gap-gutter-xs">{history.slice().reverse().slice(0, 6).map((h) => (
         <li key={h.version} className="flex items-center justify-between gap-gutter-sm px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant"><div><Mono className="text-light-on-surface">{h.from ? words(h.from).toLowerCase() : 'new'} → {words(h.to).toLowerCase()} · {person(h.actor)}</Mono>{h.note && <p className="font-body text-body-sm text-light-on-surface-variant">“{h.note}”</p>}</div><Mono>{clock(h.at)}</Mono></li>))}</ul>
+      <LinksSection f={f} />
+      {open && can('recommend.read') && <Nearby fid={f.id} first={near} />}
+      <MessagesAbout id={f.id} bare />
       <ErrorNote error={start.error ?? full.error} />
       {open && <div className="flex flex-wrap gap-gutter-xs pt-gutter-sm border-t border-light-outline-variant">
         {can('work_order.manage') && f.status !== 'remediated' && <Button small kind="primary" icon="local_shipping" onClick={() => onOpen('dispatch')}>{crewId ? 'Reassign crew' : 'Dispatch crew'}</Button>}

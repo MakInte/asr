@@ -29,6 +29,8 @@ const MutualAid = lazy(() => import('./screens/mutual-aid.tsx'));
 const Weather = lazy(() => import('./screens/weather.tsx'));
 const Access = lazy(() => import('./screens/access.tsx'));
 const Retention = lazy(() => import('./screens/retention.tsx'));
+const Messages = lazy(() => import('./screens/messages.tsx'));
+const Recommendation = lazy(() => import('./screens/notify.tsx'));
 const Audit = lazy(() => import('./screens/audit.tsx'));
 const Setup = lazy(() => import('./screens/setup.tsx'));
 const Imports = lazy(() => import('./screens/imports.tsx'));
@@ -178,6 +180,9 @@ function Routes() {
   if (path === '/weather') return <Weather />;
   if (path === '/access') return <Access />;
   if (path === '/retention') return <Retention />;
+  if (path === '/messages') return <Messages />;
+  const rec = match('/recommendations/:id', path);
+  if (rec) return <Recommendation key={rec.id} id={rec.id!} />;
   if (path === '/audit') return <Audit />;
   if (path === '/setup') return <Setup />;
   if (path === '/imports') return <Imports />;

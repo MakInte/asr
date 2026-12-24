@@ -83,7 +83,7 @@ export function receipt(r: Pick<Got, 'delivered_at' | 'spoken_at' | 'acknowledge
 }
 
 export function MessageItem({ m, open: first = false }: { m: Message; open?: boolean }) {
-  const { now } = useApp();
+  const { now, can } = useApp();
   const [open, setOpen] = useState(first);
   const c = m.counts, one = m.recipients.length === 1 ? m.recipients[0]! : null;
   const steps: [string, number][] = [['on the phone', c.delivered], ['read aloud', c.spoken], ['acknowledged', c.acknowledged]];
@@ -99,6 +99,7 @@ export function MessageItem({ m, open: first = false }: { m: Message; open?: boo
         {one ? <Got r={one} /> : steps.map(([t, n]) => <span key={t}>{n} of {c.recipients} {t}</span>)}
         {!one && !!c.replied && <span>{c.replied} replied</span>}
         <About refs={m.refs} />
+        {m.source_recommendation_id && can('recommend.read') && <Link to={`/recommendations/${m.source_recommendation_id}`} className="underline">From a suggestion</Link>}
         {m.expires_at && !m.expired && <span title={full(m.expires_at)}>Stops at {clock(m.expires_at)}</span>}
         {!one && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="inline-flex items-center underline">Each person<Icon name="keyboard_arrow_down" className={cx('text-title-md tr', open && 'rotate-180')} /></button>}
       </div>
