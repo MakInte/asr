@@ -154,6 +154,9 @@ def _image(ref: str) -> str:
 def _run(image: str, *args: str, entrypoint: str, mounts: dict[Path, str], env: dict[str, str] | None = None):
     cmd = ["docker", "run", "--rm", "--network", "none", "--entrypoint", entrypoint]
     for src, dst in mounts.items():
+        # The images run as nobody; pytest's tmp dirs are 0700 on Linux (CI), so let others in.
+        if src.is_dir():
+            src.chmod(src.stat().st_mode | 0o055)
         cmd += ["-v", f"{src}:{dst}"]
     for k, v in (env or {}).items():
         cmd += ["-e", f"{k}={v}"]
