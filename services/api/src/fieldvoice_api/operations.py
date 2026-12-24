@@ -99,6 +99,14 @@ async def list_users(request: Request, p: Principal = Depends(permit("user.read"
                        "status": r["status"], "crew_id": r["crew_id"], "lead": bool(r["lead"])} for r in rows]}
 
 
+@router.get("/work-functions", operation_id="listWorkFunctions")
+async def list_work_functions(request: Request, p: Principal = Depends(permit("user.read"))):
+    """The codes a guide or an enrollment code can name. They are added with `fieldvoice-admin`."""
+    async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
+        rows = await (await conn.execute("SELECT code, name FROM app.work_function ORDER BY name, code")).fetchall()
+    return {"work_functions": [{"code": r["code"], "name": r["name"]} for r in rows]}
+
+
 # ---- storm events -------------------------------------------------------------------------------
 
 

@@ -529,7 +529,7 @@ READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body":
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
 ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataImportFile", "putSetupListItem",
               "putMaterial", "uploadMaterials", "saveTemplate", "listAccuracyReports", "runAccuracyReport",
-              "putBoostTerm", "deleteBoostTerm", "listUsers", "createStormEvent", "closeStormEvent", "createCrew",
+              "putBoostTerm", "deleteBoostTerm", "listUsers", "listWorkFunctions", "createStormEvent", "closeStormEvent", "createCrew",
               "putCrewMember", "deleteCrewMember", "createWorkOrder", "createGuide", "listGuides",
               "updateGuide", "putGuideFile", "createEnrolmentCode", "listEnrolmentCodes", "revokeEnrolmentCode",
               "listGuests", "endGuest", "getQueue", "getAttention", "getDigest", "getDigestDraft", "askDigestDraft", "getHazardFlagPriority", "createPatrolZone",
@@ -589,7 +589,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "getTranscriptCorrection", "listAccuracyReports", "runAccuracyReport",
                                          "listBoostTerms", "putBoostTerm", "deleteBoostTerm", "createCrewAlert",
                                          "listCrewAlerts", "getCrewAlertCredits", "getCrewAlert", "clearCrewAlert",
-                                         "listUsers", "createStormEvent", "listStormEvents", "getStormEvent",
+                                         "listUsers", "listWorkFunctions", "createStormEvent", "listStormEvents", "getStormEvent",
                                          "closeStormEvent", "createCrew", "listCrews", "getMyCrew", "getCrew",
                                          "putCrewMember", "deleteCrewMember", "createWorkOrder", "listWorkOrders",
                                          "getWorkOrder", "updateWorkOrder", "listPhotos", "listSessionPhotos", "getPhoto", "searchPhotos",

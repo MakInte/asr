@@ -90,6 +90,7 @@ EXPECTED = {
     ("get", "/crew-alerts/{aid}"): "getCrewAlert",
     ("post", "/crew-alerts/{aid}/clearance"): "clearCrewAlert",
     ("get", "/users"): "listUsers",
+    ("get", "/work-functions"): "listWorkFunctions",
     ("post", "/storm-events"): "createStormEvent",
     ("get", "/storm-events"): "listStormEvents",
     ("get", "/storm-events/{storm_id}"): "getStormEvent",

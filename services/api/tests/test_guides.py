@@ -112,6 +112,9 @@ def test_each_worker_gets_the_guides_for_their_work_functions(client, pg, org_h,
 
 def test_only_supervisors_and_admins_manage_guides(client, pg, org_h, functions):
     boss, worker = Caller(client, org="H", roles=("admin",)), Caller(client, org="H")
+    assert client.get("/api/v1/work-functions", headers=worker.read).status_code == 403
+    offered = client.get("/api/v1/work-functions", headers=boss.read).json()["work_functions"]
+    assert {"code": functions["line"], "name": functions["line"]} in offered
     assert client.post("/api/v1/guides", headers=worker.read, json={"title": "x"}).status_code == 403
     assert client.get("/api/v1/guides", headers=worker.read).status_code == 403
     r = client.post("/api/v1/guides", headers=boss.read, json={"title": "x", "work_functions": ["no_such_fn"]})

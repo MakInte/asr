@@ -2260,6 +2260,34 @@ paths:
         '403': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /work-functions:
+    get:
+      operationId: listWorkFunctions
+      security:
+        - oidc: [read]
+      tags: [operations]
+      summary: The work functions a guide or an enrollment code can name (supervisor, admin, auditor)
+      responses:
+        '200':
+          description: Work functions, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [work_functions]
+                properties:
+                  work_functions:
+                    type: array
+                    items:
+                      type: object
+                      required: [code, name]
+                      properties:
+                        code: { type: string }
+                        name: { type: string }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /storm-events:
     post:
       operationId: createStormEvent
