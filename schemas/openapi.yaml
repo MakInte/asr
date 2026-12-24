@@ -3485,6 +3485,56 @@ paths:
 
   /hazard-flags/{fid}/priority:
     parameters:
+  /search:
+    get:
+      operationId: searchReportsAndFaults
+      security:
+        - oidc: [read]
+      tags: [reports]
+      summary: Search reports, their transcripts and fault notes
+      description: |
+        Records matching `q`, best first. Four ways to match; an item's `matched` says which:
+
+        * `number`: its short name (`FLT-0413`, `RPT-1A2B`: the end of the id) or whole id. These come first.
+        * `asset`: `q` is the id or name of an asset, and the fault is on it or on anything it feeds (a feeder's
+          name finds the faults on that feeder). `asset` is the asset's name.
+        * `words`: every word, in any form, in a report's title, summary, hazard or asset, in its transcript (the
+          scouter's checked words where there are some), or in a fault's note or the notes of its changes.
+          Web-search syntax: "a phrase", -word, or.
+        * `meaning`: the transcript says something similar, by the embedding model.
+
+        `meaning: false` at the top means the embedding model is not set up or did not answer in 3 seconds: the
+        other ways still work, and if no record has every word, those with some of the words are given
+        (`some_words`).
+
+        A report that filed a fault is listed as that fault, with `report_id`; `kind=report` lists reports only,
+        each as itself. Only what the caller may see: field workers find their own reports, and everyone only what
+        is in their territories. `storm_event_id`: that storm's faults, and the reports made while it was on.
+        `count` is what was found, at most about 200 for each way of matching.
+      parameters:
+        - { name: q, in: query, required: true, schema: { type: string, minLength: 2, maxLength: 200 } }
+        - { name: kind, in: query, schema: { type: string, enum: [fault, report] } }
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: The matches
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [query, meaning, count, items]
+                properties:
+                  query: { type: string }
+                  meaning: { type: boolean, description: Whether records were compared by meaning too }
+                  count: { type: integer, minimum: 0 }
+                  items: { type: array, items: { $ref: '#/components/schemas/SearchItem' } }
+        '400': { $ref: '#/components/responses/Problem' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
       - $ref: '#/components/parameters/Fid'
     get:
       operationId: getHazardFlagPriority
@@ -8279,6 +8329,41 @@ components:
     PatrolZone:
       type: object
       required: [id, version, storm_event_id, name, geometry, crew_id, status, created_by, created_at, updated_at]
+    SearchItem:
+      type: object
+      required: [kind, id, report_id, matched, asset, title, hazard_type, severity, state, urgent, created_at, point,
+                 where, snippet]
+      properties:
+        kind: { type: string, enum: [fault, report] }
+        id: { type: string }
+        report_id: { type: [string, 'null'], description: 'The report itself, or the one a fault was filed from' }
+        matched:
+          type: array
+          minItems: 1
+          items: { type: string, enum: [number, asset, words, some_words, meaning] }
+        asset: { type: [string, 'null'], description: The asset a fault was found by }
+        title: { type: [string, 'null'], description: The report's title }
+        hazard_type: { type: [string, 'null'] }
+        severity: { type: string, enum: [info, low, medium, high, critical] }
+        state: { type: string, description: 'A fault''s status, or a report''s review state' }
+        urgent: { type: boolean }
+        created_at: { type: string, format: date-time }
+        point:
+          oneOf: [{ $ref: './review-bundle.schema.json#/$defs/point' }, { type: 'null' }]
+        where:
+          type: [string, 'null']
+          enum: [note, transcript, report, history, null]
+          description: What `snippet` is from. `history` is the note of a change to the fault
+        snippet:
+          type: array
+          description: The text around the match, in parts; `hit` marks the matching words
+          items:
+            type: object
+            required: [text, hit]
+            properties:
+              text: { type: string }
+              hit: { type: boolean }
+
       properties:
         id: { type: string, pattern: '^pz_[0-9a-f]{32}$' }
         version: { type: integer, minimum: 1 }

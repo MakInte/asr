@@ -596,7 +596,7 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "createGuide", "listGuides", "getGuideManifest", "updateGuide",
                                          "putGuideFile", "getGuideContent", "createEnrolmentCode",
                                          "listEnrolmentCodes", "revokeEnrolmentCode", "listGuests", "endGuest",
-                                         "getBriefing", "getQueue", "getAttention", "getHazardFlagPriority",
+                                         "getBriefing", "getQueue", "getAttention", "getHazardFlagPriority", "searchReportsAndFaults",
                                          "createPatrolZone", "listPatrolZones", "getPatrolZone",
                                          "updatePatrolZone", "getPatrolCoverage", "listReports", "getReport",
                                          "getSessionAudio", "getStormKpis", "getMaterialRollup",
