@@ -174,7 +174,7 @@ def test_an_edited_pack_fails(xclient, work_order, tmp_path):
     photo = f"photos/{wo['photos'][0]}.jpg"
 
     # A swapped photo: its digest no longer matches the manifest.
-    code, out = check(tmp_path, rezip(data, lambda n, b: b[:-3] + b"\x00\xff\xd9" if n == photo else b))
+    code, out = check(tmp_path, rezip(data, lambda n, b: b[:-3] + bytes([b[-3] ^ 1]) + b[-2:] if n == photo else b))
     assert code == 1 and f"{photo} was changed" in out and "the image doesn't match its digest" in out, out
 
     # Audio swapped and the manifest re-listed to match: the manifest's signature no longer holds.
