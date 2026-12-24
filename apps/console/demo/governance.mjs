@@ -1,4 +1,6 @@
 // Demo answers for setup, imports, temporary access, retention, the audit log and the license.
+import { PUBLIC_DATA } from './layers.mjs';
+
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR, pad = (n, w = 20) => String(n).padStart(w, '0'), uuid = (n) => `00000000-0000-4000-8000-${pad(n, 12)}`;
 const hash = (n) => (n * 2654435761 % 4294967296).toString(16).padStart(8, '0').repeat(8);
 
@@ -80,8 +82,7 @@ export function governance({ w, stamp, find, say, Problem }) {
       return [202, { ...i }];
     },
     'GET /assets/coverage': () => ({ assets: 9840, sources: [{ source: 'gis', assets: 9210, by_type: { pole: 7400, transformer: 1650, switch: 160 }, share: 0.936, bbox: [-122.4, 47.55, -122.28, 47.68], updated_at: ago(3 * HOUR), attribution: null }, { source: 'osm', assets: 630, by_type: { substation: 12, pole: 618 }, share: 0.064, bbox: [-122.4, 47.55, -122.28, 47.68], updated_at: ago(60 * DAY), attribution: '© OpenStreetMap contributors' }] }),
-    'GET /public-data': () => ({ public_estimate: true, counties: { count: 39, vintage: 2025, states: ['WA'], housing_units: 3_300_000, population: 7_900_000, customers_modeled: null, modeled_counties: 0 }, blocks: { count: 0, vintage: null }, eia: { year: 2024, utilities: [{ utility_number: 99001, name: 'HarborGrid (demo)', state: 'WA', ownership: 'Municipal', customers: 41_200, parts: {}, counties: ['53033'] }] }, outage_history: { counties: 0, from_month: null, to_month: null, customer_hours: null }, attribution: { census: 'U.S. Census Bureau' } }),
-    'GET /imagery': () => ({ layers: [] }),
+    'GET /public-data': () => PUBLIC_DATA,
 
     'GET /break-glass': ({ q }) => ({ grants: w.grants.filter((g) => sees(g) && (!q.get('state') || g.state === q.get('state'))) }),
     'POST /break-glass': ({ body }) => { if (w.grants.some((g) => g.requested_by === w.me && ['pending', 'active'].includes(g.state))) throw new Problem(409, 'already_open', 'you already have a request or grant open'); const g = grant(10 + w.grants.length, { minutes: 60, ...body, requested_by: w.me, requested_by_name: 'M. Chen', requested_at: stamp() }); w.grants.unshift(g); say('break_glass', { id: g.id }); return [201, g]; },

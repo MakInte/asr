@@ -8,7 +8,7 @@ export function field({ w, stamp, find, say, Problem }) {
   const crewsOf = (id) => w.crews.filter((c) => c.active && c.members.some((m) => m.user_id === id)).map((c) => ({ id: c.id, name: c.name, lead: c.members.find((m) => m.user_id === id).lead }));
 
   // One that lost signal, and one waiting on a part, so the roster has something to say.
-  Object.assign(w.scouters.find((s) => s.display_name === 'T. Brooks'), { stale: true, heartbeat_at: w.iso(w.now - 14 * 60_000) });
+  Object.assign(w.scouters.find((s) => s.display_name === 'T. Brooks'), { stale: true, heartbeat_at: w.iso(w.now - 14 * 60_000), last_fix_at: w.iso(w.now - 40 * 60_000), position_source: 'last_report' });
   const roster = (q) => {
     const all = w.scouters.map((s) => ({ ...s, crews: crewsOf(s.user_id) })), crew = q.get('crew_id');
     const scouters = all.filter((s) => (!crew || s.crews.some((c) => c.id === crew)) && (q.get('off_shift') !== 'false' || s.state !== 'off_shift'));
