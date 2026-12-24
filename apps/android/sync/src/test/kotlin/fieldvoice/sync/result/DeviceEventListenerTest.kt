@@ -75,6 +75,18 @@ class DeviceEventListenerTest {
         assertEquals("7", lastEventIdSent())
     }
 
+    @Test fun `a revoked device's end frame hands its wipe order over, and the stream stops`() {
+        val orders = CopyOnWriteArrayList<fieldvoice.sync.trust.WipeOrder>()
+        val l = DeviceEventListener({ read }, sink, sleep = {}, random = Random(1), onWipe = { orders += it })
+        stream("event: end\ndata: {\"t\":\"end\",\"reason\":\"device_revoked\",\"wipe\":\"a.b.c\",\"endorsements\":[\"e.f.g\"]}\n\n")
+        assertEquals(Step.Stop, l.connectOnce())
+        assertEquals(listOf(fieldvoice.sync.trust.WipeOrder("a.b.c", listOf("e.f.g"))), orders)
+        // Only a revocation's end frame counts: a wipe member on any other end is ignored.
+        stream("event: end\ndata: {\"t\":\"end\",\"reason\":\"token_expired\",\"wipe\":\"a.b.c\"}\n\n")
+        assertEquals(Step.Now, l.connectOnce())
+        assertEquals(1, orders.size)
+    }
+
     @Test fun `stops for a revoked device, no credential, or a refused stream`() {
         stream("event: ready\ndata: {}\n\nevent: end\ndata: {\"t\":\"end\",\"reason\":\"device_revoked\"}\n\n")
         assertEquals(Step.Stop, listener.connectOnce())

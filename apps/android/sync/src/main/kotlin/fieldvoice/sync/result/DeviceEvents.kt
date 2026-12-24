@@ -5,6 +5,7 @@ import fieldvoice.sync.api.ApiFailure
 import fieldvoice.sync.api.ApiResult
 import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.api.SseEvent
+import fieldvoice.sync.trust.WipeOrder
 import kotlinx.serialization.Serializable
 import okhttp3.Call
 import kotlin.random.Random
@@ -57,6 +58,7 @@ class DeviceEventListener(
     private val log: (String) -> Unit = {},
     private val sleep: (Long) -> Unit = Thread::sleep,
     private val random: Random = Random.Default,
+    private val onWipe: (WipeOrder) -> Unit = {},
 ) {
     @Volatile var lastEventId: String? = null
         private set
@@ -146,7 +148,10 @@ class DeviceEventListener(
                     sink.resync()
                 }
                 "end" -> {
-                    ended = runCatching { FieldVoiceJson.decodeFromString(Wire.serializer(), e.data).reason }.getOrNull() ?: "unknown"
+                    val w = runCatching { FieldVoiceJson.decodeFromString(Wire.serializer(), e.data) }.getOrNull()
+                    ended = w?.reason ?: "unknown"
+                    // A revoked device's last frame carries the wipe, if one was ordered (T8.19): verified by onWipe.
+                    if (w?.reason == "device_revoked" && w.wipe != null) onWipe(WipeOrder(w.wipe, w.endorsements.orEmpty()))
                     return@streamDeviceEvents false
                 }
                 "message" -> message(e)
@@ -193,7 +198,14 @@ class DeviceEventListener(
     }
 
     @Serializable
-    private data class Wire(val t: String? = null, val type: String? = null, val high: Boolean = false, val reason: String? = null)
+    private data class Wire(
+        val t: String? = null,
+        val type: String? = null,
+        val high: Boolean = false,
+        val reason: String? = null,
+        val wipe: String? = null,
+        val endorsements: List<String>? = null,
+    )
 
     companion object {
         const val DEFAULT_RETRY_MS = 5_000L

@@ -3,6 +3,8 @@ package fieldvoice.sync.auth
 import fieldvoice.core.security.ServerContact
 import fieldvoice.sync.api.ReadClient
 import fieldvoice.sync.api.UploadClient
+import fieldvoice.sync.trust.RevocationWatch
+import fieldvoice.sync.trust.WipeOrder
 import okhttp3.Authenticator
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -64,6 +66,7 @@ internal class ContactObserver(private val contact: ServerContact, private val n
  * Builds the API clients with their slots wired in. Each client gets its own OkHttp client (sharing [base]'s
  * pool and dispatcher) whose authenticator refreshes only that client's slot. The capture process should
  * be handed [upload] alone (R6). [contact], when given, hears every accepted authenticated call (T5.6).
+ * [wipes], when given, hears a revoked device's wipe order on any refused call (T8.19).
  *
  * Redirects are never followed, whatever [base] says: a 3xx would replay the request (its body, and its
  * DPoP proof, which OkHttp doesn't strip across hosts) to wherever `Location` points. A 3xx reaches the
@@ -75,6 +78,7 @@ class ApiClients(
     private val auth: AuthManager,
     private val contact: ServerContact? = null,
     private val nowUtcMs: () -> Long = System::currentTimeMillis,
+    private val wipes: ((WipeOrder) -> Unit)? = null,
 ) {
     private fun client(slot: TokenSlot): OkHttpClient = base.newBuilder()
         .followRedirects(false)
@@ -82,6 +86,7 @@ class ApiClients(
         .authenticator(SlotAuthenticator(auth, slot))
         .addNetworkInterceptor(ConstraintObserver(auth.constraint))
         .apply { contact?.let { addNetworkInterceptor(ContactObserver(it, nowUtcMs)) } }
+        .apply { wipes?.let { addNetworkInterceptor(RevocationWatch(it)) } }
         .build()
 
     val upload: UploadClient = UploadClient(config.apiBaseUrl, client(TokenSlot.UPLOAD), auth.tokenSource(TokenSlot.UPLOAD))
