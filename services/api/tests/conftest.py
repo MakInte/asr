@@ -178,8 +178,19 @@ def pgbouncer(pg):
         pytest.skip(f"no PgBouncer: start Docker ({why})")
     parts = urlsplit(pg["app"])
     name = f"fv-bouncer-test-{uuid.uuid4().hex[:8]}"
+    # Reach a Postgres container by its address on Docker's bridge: on Linux (CI) the host gateway can't
+    # reach a port published on 127.0.0.1. Postgres from FV_TEST_PG_URL is reached through the host.
+    db_host, db_port = "host.docker.internal", parts.port
+    listed = subprocess.run(["docker", "ps", "--format", "{{.ID}} {{.Ports}}"], capture_output=True, text=True,
+                            timeout=30).stdout.splitlines()
+    owner = [line.split()[0] for line in listed if f":{parts.port}->5432/tcp" in line]
+    if owner:
+        ip = subprocess.run(["docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}",
+                             owner[0]], capture_output=True, text=True, timeout=30).stdout.split()
+        if ip:
+            db_host, db_port = ip[0], 5432
     subprocess.run(["docker", "run", "-d", "--rm", "--name", name, "--add-host", "host.docker.internal:host-gateway",
-                    "-e", f"DATABASE_URL=postgres://fv_app:{APP_PW}@host.docker.internal:{parts.port}{parts.path}",
+                    "-e", f"DATABASE_URL=postgres://fv_app:{APP_PW}@{db_host}:{db_port}{parts.path}",
                     "-e", "POOL_MODE=transaction", "-e", "AUTH_TYPE=scram-sha-256", "-e", "DEFAULT_POOL_SIZE=2",
                     "-e", "MAX_CLIENT_CONN=200", "-e", "MAX_PREPARED_STATEMENTS=200", "-p", "127.0.0.1::5432",
                     PGBOUNCER_IMAGE], check=True, capture_output=True, timeout=120)
