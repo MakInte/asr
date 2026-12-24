@@ -71,10 +71,13 @@ From `frontend-ui-requirements.md`, in the Views menu:
 | Work orders (§7.6) | List, new order, changes with a reason, status moves, history, evidence pack | Checking a pack's signatures (use the verifier tool) |
 | Storm events (§7.4) | Open and close | |
 | Drills (§7.14) | Script upload, cast, call sheet with map, result by call, end | |
+| Phones (§7.9) | Fleet health, enrolled phones, recordings a phone hasn't sent, revoke, erase | A link from an unsent recording: no screen shows one recording |
+| Exports and GIS keys (§7.11) | Layers and trails in five formats, read-only keys for ArcGIS and QGIS | |
+| Mutual aid (§7.12) | Codes for visiting crews with a QR code drawn in the page, guests, ending access | |
+| Weather layers (§7.17) | Upload checked in the page, retire, what the weather pull asks for and when it last worked | Turning the pull on: a server setting |
 | Guides and questions (§7.13, §7.26) | Guides by work function, versions, reading in place, answers with the quote marked in its guide | PDFs are downloaded: the CSP lets no page show one |
 
-Not built yet; the API is there: fleet health (§7.9), exports beyond the storm PDF and a report's GPX (§7.11), mutual
-aid (§7.12), setup (§7.15), imports (§7.16), weather management (§7.17), break-glass (§7.18), retention (§7.19), audit
+Not built yet; the API is there: setup (§7.15), imports (§7.16), break-glass (§7.18), retention (§7.19), audit
 (§7.20) and license and support (§7.21).
 
 ## How it was checked
