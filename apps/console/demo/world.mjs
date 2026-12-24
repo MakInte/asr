@@ -8,7 +8,7 @@ const uuid = (n) => `00000000-0000-4000-8000-${pad(n, 12)}`;
 export const flt = (n) => `flt_${pad(n, 32)}`;
 export const rpt = (n) => `rpt_${pad(n, 26)}`;
 const AST = [...Array(9).keys()].map((i) => hex('ast', i + 1)); // transformer, tie line, substation, two feeders, three poles, valve
-export const FEEDER = AST[3], GALE = hex('wx', 1);
+export const FEEDER = AST[3], CIRCUIT = { [AST[0]]: AST[3], [AST[3]]: AST[3], [AST[1]]: AST[1], [AST[4]]: AST[4] }, GALE = hex('wx', 1);
 const pt = (lon, lat) => ({ type: 'Point', coordinates: [lon, lat] });
 
 /** Small seeded generator, so every run draws the same storm. */
@@ -72,9 +72,13 @@ export function makeWorld({ role = 'supervisor', now = Date.now() } = {}) {
   fault(409, 'voltage_sag', 'critical', 'reported', [-122.3412, 47.6041], 9, { asset: AST[0], report: rpt(409), note: 'Phase B sagging at Pier 4 transformer bay 2.' });
   fault(412, 'transformer_damage', 'high', 'assigned', [-122.3205, 47.6012], 34, { by: uuid(12), crew: 2, asset: AST[1], report: rpt(412), note: 'Load drifting on Tie-Line B7.', step: 12, notes: { assigned: 'Crew 2 is closest.' }, eta: 75 });
   fault(405, 'insulator_flashover', 'medium', 'remediated', [-122.3318, 47.6098], 118, { by: uuid(11), crew: 1, asset: AST[2], note: 'Tracking across a crossarm insulator.', step: 36, notes: { remediated: 'New polymer insulator fitted and torqued.' }, eta: 5 });
-  fault(404, 'voltage_sag', 'medium', 'reported', [-122.34152, 47.6043], 47, { by: uuid(12), note: 'Warm conduit at the same bay.' });
+  fault(404, 'voltage_sag', 'medium', 'reported', [-122.34152, 47.6043], 47, { by: uuid(12), asset: AST[3], note: 'Warm conduit at the same bay.' });
   fault(501, 'gas_leak', 'critical', 'in_progress', [-122.3548, 47.6139], 62, { by: uuid(13), crew: 6, note: 'Hissing at Valve G-9.', step: 20, eta: 40 });
   fault(403, 'hvac_overload', 'low', 'reported', [-122.3475, 47.5998], 80, { by: uuid(15), note: 'Warehouse 3 rooftop unit tripping.' });
+  // For the attention list: a fault nobody has, a crew gone quiet past its restore time, and with 404 and 409 four on one feeder.
+  fault(413, 'wire_down', 'high', 'reported', [-122.3372, 47.6066], 41, { by: uuid(24), asset: AST[3], note: 'Span down behind the cannery.' });
+  fault(414, 'vegetation_contact', 'medium', 'reported', [-122.3345, 47.6080], 12, { by: uuid(24), asset: AST[3], note: 'Limb resting on the primary.' });
+  fault(410, 'broken_pole', 'high', 'assigned', [-122.3480, 47.6128], 190, { by: uuid(23), crew: 6, note: 'Pole snapped at the base.', step: 20, eta: -18 });
   const r = rng(7), kinds = HAZARDS.map((h) => h[0]), sev = ['critical', 'high', 'high', 'medium', 'medium', 'medium', 'low', 'info'];
   const plan = [...Array(24).fill('verified'), ...Array(5).fill('remediated'), ...Array(3).fill('in_progress'), ...Array(3).fill('assigned'), ...Array(3).fill('reported'), 'cancelled', ...Array(5).fill('duplicate')];
   const free = [[4, 5], [1, 2, 3, 4, 5, 6]];

@@ -78,6 +78,55 @@ it('verifies without a checklist only when none is set up and the server allows 
   assert.equal(wrote('POST', /^\/sign-offs$/).length, 0);
 });
 
+it('says what needs attention and why, and takes you to it', async () => {
+  await start();
+  await t.go('/');
+  const list = page.getByRole('region', { name: 'Needs attention' }), queue = page.getByRole('region', { name: 'Fault queue' });
+  await list.getByText(/^No update from Crew 6 since it got the work order 170 min ago/).waitFor();
+  assert.deepEqual(await list.getByRole('listitem').locator('button:first-child').first().allInnerTexts(), ['Fault cluster · CKT-14A']);
+  assert.equal(await list.getByRole('listitem').count(), 4);
+  // Picking one clears a filter that would hide it.
+  await page.getByLabel('Crew', { exact: true }).selectOption('silent');
+  await until(async () => (await queue.getByRole('listitem').count()) === 1, 'one fault with a silent crew');
+  await list.getByRole('button', { name: 'FLT-0413' }).last().click();
+  await page.getByRole('heading', { name: 'Wire down' }).waitFor();
+  assert.equal(await page.getByLabel('Crew', { exact: true }).inputValue(), '');
+  // Sending a crew takes the fault off the list.
+  await button('Dispatch', list).click();
+  const box = page.getByRole('dialog');
+  await box.getByText('Crew 5').first().click();
+  await button(/Confirm Dispatch/, box).click();
+  await until(async () => (await list.getByText(/^No crew for/).count()) === 0, 'off the list');
+  assert.equal(fault(413).status, 'assigned');
+});
+
+it('filters the queue to faults with no crew, and groups it by feeder', async () => {
+  await start();
+  await t.go('/');
+  const queue = page.getByRole('region', { name: 'Fault queue' });
+  await page.getByLabel('Crew', { exact: true }).selectOption('none');
+  await until(async () => (await queue.getByText('No crew yet').count()) === (await queue.getByRole('listitem').count()) && (await queue.getByRole('listitem').count()) > 0, 'only faults with no crew');
+  await page.getByLabel('Group the queue').selectOption('feeder');
+  const feeder = queue.getByRole('region', { name: 'CKT-14A' });
+  await feeder.waitFor();
+  assert.equal(await feeder.getByRole('listitem').count(), 4);
+  await page.getByLabel('Crew', { exact: true }).selectOption('');
+  await queue.getByRole('region', { name: 'No known feeder' }).waitFor();
+  await page.screenshot({ path: `${dir}grouped.png` });
+});
+
+it('still dispatches when the attention list cannot be read', async () => {
+  await start();
+  await page.route('**/api/v1/attention*', (r) => r.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal","title":"down"}' }));
+  await page.reload(); // the first read came before the route
+  await button('Sign in').click();
+  await page.getByRole('heading', { name: 'Ops Map' }).waitFor();
+  await t.go(`/?fault=${flt(409)}`);
+  await page.getByRole('region', { name: 'Needs attention' }).getByRole('alert').waitFor();
+  await button('Dispatch crew').click();
+  await page.getByRole('dialog').getByText('Crew 5').first().waitFor();
+});
+
 it('says so when there are no crews to send', async () => {
   await start({ prepare: (w) => { w.crews.length = 0; } });
   await t.go(`/?fault=${flt(409)}`);

@@ -11,7 +11,7 @@ import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import Ajv from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { parse } from 'yaml';
-import { FEEDER, flt, GALE, makeWorld, meters, TILES } from './world.mjs';
+import { CIRCUIT, FEEDER, flt, GALE, makeWorld, meters, TILES } from './world.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url)), ROOT = join(here, '../../..'), DIST = join(here, '../dist');
 const CSP = /header Content-Security-Policy "([^"]+)"/.exec(readFileSync(join(ROOT, 'deploy/caddy-routes.caddy'), 'utf8'))[1];
@@ -66,6 +66,7 @@ const indexes = Object.fromEntries(Object.entries(TILES).map(([k, features]) => 
 
 class Problem extends Error { constructor(status, code, detail, extra = {}) { super(detail); Object.assign(this, { status, code, extra }); } }
 const STATUSES = ['reported', 'assigned', 'in_progress', 'remediated', 'verified', 'cancelled', 'duplicate'], SEVERITIES = ['critical', 'high', 'medium', 'low', 'info'];
+const ACTIVE = ['reported', 'assigned', 'in_progress'];
 const CLOSED = ['verified', 'cancelled', 'duplicate'];
 const MOVES = { reported: ['assigned', 'in_progress', 'cancelled', 'duplicate'], assigned: ['in_progress', 'reported', 'cancelled', 'duplicate'], in_progress: ['remediated', 'assigned', 'cancelled', 'duplicate'], remediated: ['verified', 'in_progress'] };
 const tally = (keys, items, of) => Object.fromEntries(keys.map((k) => [k, items.filter((x) => of(x) === k).length]));
@@ -81,7 +82,15 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
   const find = (list, id, what) => list.find((x) => x.id === id) ?? (() => { throw new Problem(404, 'not_found', `no such ${what}`); })();
   const match = (req, x) => { const m = /"?(\d+)"?/.exec(req.headers['if-match'] ?? ''); if (m && Number(m[1]) !== x.version) throw new Problem(412, 'version_conflict', `It is at version ${x.version} now.`, { current_version: x.version }); };
   const flag = (f) => { const { asset_id, storm_event_id, work_order, priority, history, ...rest } = f; return rest; };
-  const item = (f) => { const { history, ...rest } = f; return rest; };
+  const circuit = (f) => { const id = CIRCUIT[f.asset_id]; return id ? { id, name: TILES.assets.find((a) => a.properties.id === id).properties.name } : null; };
+  const crewOf = (o) => w.crews.find((c) => c.id === o?.crew_id) ?? null;
+  const word = (f) => { // when the crew got the fault, and its last change to it
+    if (!crewOf(f.work_order)) return { assigned_at: null, crew_update_at: null };
+    const at = f.history.findLast((h) => h.to === 'assigned')?.at ?? f.created_at, own = new Set(crewOf(f.work_order).members.map((m) => m.user_id));
+    return { assigned_at: at, crew_update_at: f.history.findLast((h) => own.has(h.actor) && h.at >= at)?.at ?? null };
+  };
+  const quiet = (f, t = Date.now()) => !!crewOf(f.work_order) && ACTIVE.includes(f.status) && t - Date.parse(word(f).crew_update_at ?? word(f).assigned_at) >= 120 * 60_000;
+  const item = (f) => { const { history, ...rest } = f; return { ...rest, circuit: circuit(f), work_order: f.work_order && { ...f.work_order, ...word(f) } }; };
   const move = (f, to, { note = null, duplicate_of } = {}) => {
     if (!MOVES[f.status]?.includes(to)) throw new Problem(409, 'invalid_transition', `A ${f.status} fault can’t become ${to}.`);
     f.version += 1;
@@ -134,9 +143,24 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
     'GET /fleet': () => ({ as_of: stamp(), stale_after_min: 30, summary: { devices: 12, stale: 1, low_battery: 0, sessions_receiving: 1, app_versions: [{ app_version: '1.8.0', devices: 12 }] }, devices: w.scouters.map((s, i) => ({ device_id: s.device_id, user_id: s.user_id, display_name: s.display_name, model: 'Demo phone', app_version: '1.8.0', os_sdk: 36, enrolled_at: w.storms[1].started_at, last_upload_at: i === 10 ? w.storms[1].ended_at : stamp(), stale: i === 10, sessions_receiving: i === 11 ? 1 : 0, reported_queue: null, battery: s.battery ? { pct: s.battery, charging: false, at: stamp() } : null })) }),
     'GET /queue': ({ q }) => {
       const st = q.getAll('status'), sev = q.getAll('severity');
-      let list = inStorm(q).filter((f) => (st.length ? st.includes(f.status) : !CLOSED.includes(f.status)) && (!sev.length || sev.includes(f.severity)) && (!q.get('territory_id') || near(f) === q.get('territory_id')));
+      let list = inStorm(q).filter((f) => (st.length ? st.includes(f.status) : !CLOSED.includes(f.status)) && (!sev.length || sev.includes(f.severity)) && (!q.get('territory_id') || near(f) === q.get('territory_id'))
+        && (q.get('crew') !== 'none' || (ACTIVE.includes(f.status) && !f.work_order?.crew_id)) && (q.get('crew') !== 'silent' || quiet(f)));
       list = list.toSorted((a, b) => (q.get('sort') === 'newest' ? Date.parse(b.created_at) - Date.parse(a.created_at) : b.priority.score - a.priority.score)).slice(0, Number(q.get('limit') ?? 100));
       return { flags: list.map(item), count: list.length };
+    },
+    'GET /attention': ({ q }) => { // the server's rules (attention.py) at their default limits, one fault to a work order
+      const t = Date.now(), min = (iso) => Math.floor((t - Date.parse(iso)) / 60_000), items = [];
+      const add = (rule, key, reason, since, faults, extra = {}) => { const by = faults.toSorted((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)); items.push({ id: `${rule}:${key}`, rule, severity: by[0].severity, reason, since, faults: by.map(({ id, hazard_type, severity, status, point }) => ({ id, hazard_type, severity, status, point })), work_order_id: null, crew: null, circuit: null, ...extra }); };
+      const open = inStorm(q).filter((f) => ACTIVE.includes(f.status) && (!q.get('territory_id') || near(f) === q.get('territory_id')));
+      for (const f of open) {
+        const crew = crewOf(f.work_order), on = crew && { work_order_id: f.work_order.id, crew: { id: crew.id, name: crew.name } }, { assigned_at, crew_update_at } = word(f);
+        if (!crew && ['critical', 'high'].includes(f.severity) && min(f.created_at) >= 30) add('unassigned', f.id, `No crew for ${min(f.created_at)} min. The limit for critical and high faults is 30 min.`, f.created_at, [f]);
+        if (quiet(f, t)) add('crew_silent', on.work_order_id, crew_update_at ? `No update from ${crew.name} for ${min(crew_update_at)} min; their phones are connected.` : `No update from ${crew.name} since it got the work order ${min(assigned_at)} min ago; their phones are connected.`, crew_update_at ?? assigned_at, [f], on);
+        if (crew && f.work_order.etr && Date.parse(f.work_order.etr) < t) add('etr_overdue', on.work_order_id, `The restore time passed ${min(f.work_order.etr)} min ago and 1 fault is still open.`, f.work_order.etr, [f], on);
+      }
+      for (const [id, group] of Map.groupBy(open.filter((f) => circuit(f) && min(f.created_at) <= 60), (f) => circuit(f).id)) if (group.length >= 4) add('fault_cluster', id, `${group.length} faults filed on ${circuit(group[0]).name} in the last 60 min. They may share a cause.`, group.map((f) => f.created_at).sort()[0], group, { circuit: circuit(group[0]) });
+      items.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.since.localeCompare(b.since));
+      return { as_of: stamp(), count: items.length, truncated: false, items };
     },
     'GET /hazard-flags': ({ q }) => { const at = [Number(q.get('lon')), Number(q.get('lat'))]; return { flags: w.faults.filter((f) => !CLOSED.includes(f.status)).map((f) => ({ ...flag(f), distance_m: Math.round(meters(at, f.point.coordinates) * 10) / 10 })).filter((f) => f.distance_m <= Number(q.get('radius_m') ?? 500)).sort((a, b) => a.distance_m - b.distance_m) }; },
     'POST /hazard-flags': ({ body }) => {
