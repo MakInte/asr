@@ -22,7 +22,9 @@ interface Props {
   /** Fitted when it first arrives and when `fitKey` changes. */
   bounds?: Bounds | null; fitKey?: string;
   padding?: { top: number; right: number; bottom: number; left: number };
-  onClick?: (at: LonLat) => void; crosshair?: boolean; still?: boolean;
+  onClick?: (at: LonLat) => void;
+  /** The `cells` square under the pointer, and where on the map's box that is; null when it leaves. */
+  onHover?: (cell: Record<string, unknown> | null, x: number, y: number) => void; crosshair?: boolean; still?: boolean;
 }
 
 const NONE = { top: 40, right: 40, bottom: 40, left: 40 };
@@ -41,6 +43,8 @@ export function MapView(p: Props) {
   const tiles = useGet('/tiles');
   const click = useRef(p.onClick);
   click.current = p.onClick;
+  const hover = useRef(p.onHover);
+  hover.current = p.onHover;
   const catalogue = tiles.data;
 
   useEffect(() => {
@@ -63,6 +67,8 @@ export function MapView(p: Props) {
       m.addImage('hatch-red', red); m.addImage('hatch-blue', blue);
       grid(); m.on('moveend', grid);
       m.on('click', (e) => click.current?.([e.lngLat.lng, e.lngLat.lat]));
+      m.on('mousemove', 'cells-fill', (e) => hover.current?.(e.features?.[0]?.properties ?? null, e.point.x, e.point.y));
+      m.on('mouseleave', 'cells-fill', () => hover.current?.(null, 0, 0));
       setMap(m);
     });
     m.on('error', () => { /* one tile that fails leaves a hole; the lists beside the map still have the data */ });
@@ -80,7 +86,7 @@ export function MapView(p: Props) {
 
   useEffect(() => {
     if (!map) return;
-    for (const name of ['regions', 'traces', 'zones', 'trail', 'draw'] as const)
+    for (const name of ['cells', 'regions', 'traces', 'zones', 'trail', 'draw'] as const)
       (map.getSource(name) as maplibregl.GeoJSONSource).setData({ type: 'FeatureCollection', features: p.data?.[name] ?? [] });
   }, [map, p.data]);
 

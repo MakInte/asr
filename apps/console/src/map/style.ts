@@ -10,7 +10,7 @@ export const FONT = ['Source Code Pro'];
 
 /** What the layer switches turn on and off. */
 export type Group = 'feeders' | 'clouds' | 'critical' | 'prisons' | 'customers' | 'weather' | 'zones';
-export const GEOJSON = ['grid', 'regions', 'traces', 'zones', 'trail', 'draw'] as const;
+export const GEOJSON = ['grid', 'cells', 'regions', 'traces', 'zones', 'trail', 'draw'] as const;
 export type DataName = Exclude<(typeof GEOJSON)[number], 'grid'>;
 
 const byTone = (e: Record<string, string>, rest: string): ExpressionSpecification =>
@@ -90,6 +90,10 @@ export function buildStyle(tiles: TileInfo[], basemap: { attribution: string } |
     sources.basemap = { type: 'vector', url: 'pmtiles://basemap', attribution: escapeHtml(basemap.attribution) };
     layers.push(...BASEMAP);
   }
+  layers.push(
+    { id: 'cells-fill', type: 'fill', source: 'cells', paint: { 'fill-color': ['get', 'color'], 'fill-opacity': ['get', 'opacity'], 'fill-antialias': false } },
+    { id: 'cells-over', type: 'line', source: 'cells', filter: ['==', ['get', 'over'], true], paint: { 'line-color': C.ink, 'line-width': 2 } },
+  );
   for (const id of Object.keys(TILES)) {
     const t = tiles.find((x) => x.id === id);
     if (!t) continue; // this role isn't given the layer
