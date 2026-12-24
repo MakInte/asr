@@ -151,7 +151,7 @@ def build(open_faults: list[dict], items: list[dict], changed: list[dict], done:
     new = [r for r in reports if r["created_at"] >= since]
     urgent = sum(1 for r in new if r["urgent"])
     change("reports", sorted(new, key=lambda r: not r["urgent"]),
-           f"{many(len(new), 'report')} came in" + (f", {urgent} of them urgent," if urgent else ""), "report")
+           f"{many(len(new), 'report')} {was(len(new))} received" + (f", {urgent} of them urgent," if urgent else ""), "report")
     if len(out) == before:
         out.append(line("changes", "none", f"Nothing was filed, fixed, verified or reported in the last {window}.", 0, "fault", ()))
 

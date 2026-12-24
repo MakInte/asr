@@ -82,7 +82,7 @@ def test_reports_and_alerts():
     got = lines(reports=[report(1, 1), report(2, 2, "pending_review", True), report(3, 30, "machine_draft")],
                 alerts=[{"id": "alr_1", "alert_type": "roadblock"}, {"id": "alr_2", "alert_type": "roadblock"},
                         {"id": "alr_3", "alert_type": "flooding"}], done=[{"id": "wo_1", "faults": ["flt_1", "flt_2"]}])
-    assert got["changes.reports"]["text"] == "2 reports came in, 1 of them urgent, in the last 12 h."
+    assert got["changes.reports"]["text"] == "2 reports were received, 1 of them urgent, in the last 12 h."
     assert ids(got["changes.reports"]) == [2, 1], "urgent first"
     assert got["reports.unconfirmed"]["text"] == "2 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 30 h ago."
     assert [got[f"alerts.{k}"]["text"] for k in ("roadblock", "flooding")] == ["2 roadblocks are in force.", "1 flooding alert is in force."]
