@@ -88,11 +88,12 @@ def dumps(obj: Any) -> bytes:
 
 
 async def rows(conn, sql: str, *args) -> list[dict[str, Any]]:
-    """Rows without PostGIS columns: a `geom` comes back as GeoJSON in `location`."""
+    """Rows without PostGIS columns (a `geom` comes back as GeoJSON in `location`) or the search index."""
     out = []
     for r in await (await conn.execute(sql, args)).fetchall():
         r = dict(r)
         r.pop("geom", None)
+        r.pop("search", None)
         out.append(r)
     return out
 

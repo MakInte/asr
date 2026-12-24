@@ -19,7 +19,7 @@ from fastapi.responses import JSONResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import audit, feed
+from . import audit, embed, feed
 from .auth import READ
 from .db import Database, Principal
 from .deps import db, require
@@ -191,6 +191,7 @@ async def record_submission(conn, p: Principal, session, body: SubmitBody, diges
     else:   # urgent: the report exists (or is about to); make it again from the checked words
         await conn.execute("UPDATE app.session_result SET transcript = %s WHERE session_id = %s", (Jsonb(checked), sid))
         await enqueue_reextract(conn, p.org_id, sid, p.user_id, "verify")
+        await embed.enqueue(conn, p.org_id, "transcript", sid)
     session = await (await conn.execute("SELECT * FROM app.session WHERE id = %s", (sid,))).fetchone()
     await transcript_done(conn, p.org_id, session["user_id"], sid, "verified")   # T7.11
     await audit.record(conn, p.org_id, str(p.user_id), "session.verified", sid,

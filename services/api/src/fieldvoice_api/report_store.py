@@ -92,6 +92,8 @@ async def create_result(conn, session: dict[str, Any], source: str, bundle: dict
 
     from . import protocols
 
+    if ids:
+        await embed.enqueue(conn, session["org_id"], "transcript", sid)   # for search
     for rid in ids:                                             # T7.25: its vector, once this commits
         await embed.enqueue(conn, session["org_id"], "report", rid)
         await protocols.enqueue_refs(conn, session["org_id"], rid)   # T7.26: the procedures that apply

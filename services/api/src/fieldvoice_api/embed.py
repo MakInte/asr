@@ -9,14 +9,16 @@ What is embedded:
 
 * a **report**: its title and summary (`report_text`), as a document, with no instruction. Fault linking
   compares two reports' vectors (`similarity`);
-* a **guide chunk** (T7.26, protocols.py): its guide's title, its heading path and its text, as a document.
+* a **guide chunk** (T7.26, protocols.py): its guide's title, its heading path and its text, as a document;
+* a **transcript** (search.py): the scouter's checked words, or what speech recognition heard, as a document.
+  Its owner is the session.
 
-A query (protocols.py: a report's summary, or a question) is embedded with Qwen3-Embedding's instruction
+A query (protocols.py: a report's summary, or a question; search.py: what was typed) is embedded with Qwen3-Embedding's instruction
 prefix (`query_text`); documents never are.
 
 The job runs on the `extract` queue, where the worker that talks to the models is. It is queued when a
-report's fields are extracted (`fv:extract`, `fv:reextract`), when a guide version is indexed, and by
-`fieldvoice-admin reembed` after a model change. A text whose sha256 and model match the stored row is not embedded again. With no
+report's fields are extracted (`fv:extract`, `fv:reextract`), when a scouter's check changes the words, when a
+guide version is indexed, and by `fieldvoice-admin reembed` after a model change. A text whose sha256 and model match the stored row is not embedded again. With no
 `FV_EMBED_URL` the job does nothing, and everything that reads embeddings works without them.
 """
 
@@ -37,12 +39,14 @@ import procrastinate
 from . import jobqueue
 
 DIM = 1024
-KINDS = ("report", "guide_chunk")
+KINDS = ("report", "guide_chunk", "transcript")
+TRANSCRIPT_CHARS = 6000   # of a long one, its start
 # Qwen3-Embedding's query format: "Instruct: {task}\nQuery: {text}". One task per use.
 TASKS = {
     "protocol": "Given a utility field report or a field worker's question, retrieve the procedure "
                 "sections that apply",
     "related_reports": "Given a utility field report, retrieve other field reports about the same hazard",
+    "search": "Given a search by a utility dispatcher, retrieve the field reports that match it",
 }
 
 
@@ -140,6 +144,12 @@ async def source_text(conn, kind: str, owner_id: str) -> str | None:
         if row is None:
             return None
         return chunk_text(row["title"], row["section_path"], row["text"])
+    if kind == "transcript":
+        row = await (await conn.execute(
+            "SELECT coalesce(v.verified_text, t.text) AS text FROM app.session_transcript t "
+            "LEFT JOIN app.session_verification v ON v.session_id = t.session_id "
+            "AND v.mode IN ('scouter', 'urgent_after') WHERE t.session_id = %s", (owner_id,))).fetchone()
+        return (row["text"][:TRANSCRIPT_CHARS].strip() or None) if row else None
     raise ValueError(f"no text source for {kind!r}")
 
 
@@ -244,14 +254,20 @@ SELECT 'guide_chunk', c.id, c.created_at FROM app.guide_chunk c
 JOIN app.guide g ON g.id = c.guide_id AND g.current_version = c.version AND g.retired_at IS NULL
 WHERE NOT EXISTS (SELECT 1 FROM app.text_embedding e WHERE e.owner_kind = 'guide_chunk' AND e.owner_id = c.id
                   AND e.model = %(m)s)
-ORDER BY kind, created_at DESC  -- guide_chunk sorts before report
+UNION ALL
+SELECT 'transcript', t.session_id, t.created_at FROM app.session_transcript t
+WHERE EXISTS (SELECT 1 FROM app.report r WHERE r.session_id = t.session_id)
+  AND NOT EXISTS (SELECT 1 FROM app.text_embedding e WHERE e.owner_kind = 'transcript' AND e.owner_id = t.session_id
+                  AND e.model = %(m)s)
+ORDER BY kind, created_at DESC  -- guide_chunk sorts first
 """
 
 
 @jobqueue.tasks.task(name="reembed", queue="maint")
 async def reembed(org_id: str, model: str) -> None:
-    """`fieldvoice-admin reembed`: an `fv:embed` job for each of the org's reports, and each chunk of its live
-    guides, with no vector from [model]: guides first (retrieval needs them all), then reports, newest first."""
+    """`fieldvoice-admin reembed`: an `fv:embed` job for each of the org's reports and transcripts, and each chunk
+    of its live guides, with no vector from [model]: guides first (retrieval needs them all), then the rest, newest
+    first."""
     res = jobqueue.resources()
     org = UUID(org_id)
     async with res.db.tx(org) as conn:
