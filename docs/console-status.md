@@ -17,6 +17,7 @@ shows, what it leaves out and why.
 | **Closeout** `/faults/:id/closeout` | Before/after photos with drawings, measurements against limits, checklist, signature, verify or send back | Nothing to sign until an administrator adds the `safe_to_reenergize` template; the screen says so |
 | **Patrol and hazards** `/patrol` | Zones, coverage, assign, draw a zone, clear alerts | |
 | **Area reports** `/areas` | Faults per territory and per scouter, shift state | Customers out and median restore time per territory: no source. Shift schedules: no source |
+| **Search** `/search` | Reports, transcripts, fault notes and assets, in one storm or all; each result says why it matched and marks the words. Only what the person's role and territories allow | Says so when the embedding model isn't answering; it then matches words only |
 | **Signed-in browsers** `/browsers` | List and remove (not in the mockups; sign-in needs it) | |
 
 ## Needs attention
@@ -33,6 +34,18 @@ shows, what it leaves out and why.
 "No recent crew update" in the queue uses the same limit. A fault's feeder is its asset's circuit in the imported GIS data; without one it is under "No known feeder".
 
 Requirement codes printed on the mockups are left out. Sizes are in feet and miles.
+
+## Search
+
+`GET /search` matches a fault or report number, an asset and everything it feeds, words in any form, and meaning
+(the embedding model, on this server). Figures: `evals/search/README.md`. A fault filed at the desk has no vector, so
+it is found by words, number or asset. Results for a fault link to the ops map, which opens it even when the queue
+on screen leaves it out (closed, filtered away, or of another storm).
+
+Speed: the word match reads every report the person may see, so it grows with their number. Measured with Postgres
+under amd64 emulation on an M5 Pro laptop, so slower than a native server: 5,000 reports 0.4-0.5 s for a manager and
+0.6-0.7 s for a field worker; 20,000 reports 1.8-2.1 s and 2.9-3.4 s. Not yet measured natively. If a real store gets
+that large and it is too slow, the next step is an index lookup of candidates ahead of the access check.
 
 ## In the requirements document, not in the mockups, not built
 
