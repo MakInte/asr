@@ -91,6 +91,16 @@ jobs:
         with:
           name: apk-supply-chain
           path: apps/android/build/repro/*.json
+      # Rscribe T8.11: the build for `birdseye app import`, unsigned: sign it with the release key, which
+      # never leaves the utility, beside output-metadata.json (apps/android/README.md, Release builds).
+      - run: cp apps/android/build/repro/build1.apk "$RUNNER_TEMP/app-fieldcrew-release-unsigned.apk" &&
+          cp apps/android/app-fieldcrew/build/outputs/apk/release/output-metadata.json "$RUNNER_TEMP/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-unsigned
+          path: |
+            ${{ runner.temp }}/app-fieldcrew-release-unsigned.apk
+            ${{ runner.temp }}/output-metadata.json
 
   # 08 §9.2 fixture replay with the real engines (T3.7). macOS: the case audio is composed from `say`
   # clips (tools/make-kws-fixtures.sh), which only macOS can make; the models are pinned by sha256.
