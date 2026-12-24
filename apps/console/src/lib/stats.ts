@@ -1,5 +1,6 @@
 // Roster statistics (§7.23): which columns there are, how each reads, and the same answer as a spreadsheet.
 import type { Schemas } from '../api/client.ts';
+import { csv } from './csv.ts';
 
 export type Row = Schemas['RosterStats']['scouters'][number];
 type Figures = Omit<Row, 'user_id' | 'display_name'>;
@@ -49,11 +50,9 @@ export function sorted(rows: readonly Row[], key: string, down: boolean): Row[] 
   return rows.toSorted((a, b) => { const x = c.of(a), y = c.of(b); if (x == null || y == null) return x == null && y == null ? name(a, b) : x == null ? 1 : -1; return (down ? y - x : x - y) || name(a, b); });
 }
 
-/** A name that begins like a formula gets an apostrophe, so a spreadsheet shows it and never runs it. */
-const cell = (v: string | number | null | undefined) => { let s = String(v ?? ''); if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`; return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s; };
 const SUFFIX: Record<Kind, string> = { time: ' (seconds)', count: '', rate: '', share: ' (0 to 1)' };
 export const toCsv = (rows: readonly Row[]): string =>
-  [['Name', 'User id', ...COLUMNS.map((c) => c.head + SUFFIX[c.kind])], ...rows.map((r) => [r.display_name, r.user_id, ...COLUMNS.map((c) => c.of(r))])].map((l) => l.map(cell).join(',')).join('\r\n') + '\r\n';
+  csv([['Name', 'User id', ...COLUMNS.map((c) => c.head + SUFFIX[c.kind])], ...rows.map((r) => [r.display_name, r.user_id, ...COLUMNS.map((c) => c.of(r))])]);
 
 /** What is wrong with a window the user typed, or null. The server refuses the same ones. */
 export function windowProblem(from: string | null, to: string | null, now: number): string | null {

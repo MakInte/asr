@@ -1,21 +1,23 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { Schemas } from '../api/client.ts';
 import { download, useGet } from '../api/hooks.ts';
 import { useApp } from '../app.tsx';
 import { useCrews } from '../api/crews.ts';
+import { usePeople } from '../api/people.ts';
 import { count } from '../lib/format.ts';
+import { amount, costOf, dollars, sumOf, type Line } from '../lib/materials.ts';
 import { Button, Card, cx, ErrorNote, Loaded, NoData, Stat } from '../ui/kit.tsx';
 import { Page } from '../ui/shell.tsx';
 
-type Tab = 'area' | 'identified' | 'resolved';
+type Tab = 'area' | 'identified' | 'resolved' | 'alerts' | 'materials';
 type Person = Schemas['FaultSummaryByUser']['users'][number];
-const TABS: [Tab, string][] = [['area', 'By Area / Territory'], ['identified', 'By Identified By'], ['resolved', 'By Resolved By']];
+const TABS: [Tab, string][] = [['area', 'By Area / Territory'], ['identified', 'By Identified By'], ['resolved', 'By Resolved By'], ['alerts', 'Hazard Alerts'], ['materials', 'Materials']];
 const TH = 'px-gutter-md py-gutter-sm font-label text-label-sm text-light-on-surface-variant uppercase';
 const TD = 'px-gutter-md py-gutter-sm text-right font-mono text-mono-md tabular-nums';
 const share = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '—');
 
 export default function AreasScreen() {
-  const { storm } = useApp();
+  const { storm, can } = useApp();
   const [tab, setTab] = useState<Tab>('area');
   const [by, setBy] = useState<'territory' | 'zone' | 'circuit'>('territory');
   const [error, setError] = useState<unknown>(null);
@@ -42,7 +44,7 @@ export default function AreasScreen() {
       </section>
       <Card label="Report" className="px-gutter-md py-gutter-sm flex flex-wrap items-center justify-between gap-gutter-md">
         <div role="tablist" aria-label="Report" className="flex items-center gap-gutter-xs bg-light-surface-container-low p-gutter-xs rounded border border-light-outline-variant">
-          {TABS.map(([id, text]) => <button key={id} role="tab" type="button" aria-selected={tab === id} aria-controls="report" onClick={() => setTab(id)}
+          {TABS.filter(([id]) => (id !== 'alerts' || can('crew_alert.read')) && (id !== 'materials' || can('kpi.read'))).map(([id, text]) => <button key={id} role="tab" type="button" aria-selected={tab === id} aria-controls="report" onClick={() => setTab(id)}
             className={cx('px-gutter-md py-gutter-xs rounded-sm font-label text-label-lg tr', tab === id ? 'bg-light-tertiary text-light-on-tertiary' : 'bg-light-surface-container-lowest text-light-on-surface')}>{text}</button>)}
         </div>
         <div className="flex items-center gap-gutter-sm flex-wrap">
@@ -66,6 +68,7 @@ export default function AreasScreen() {
             })}
             {!d.areas.length && <tr><td colSpan={5} className="p-gutter-md font-body text-body-sm text-light-on-surface-variant">Nothing is set up to group by here.</td></tr>}
           </Table>)}</Loaded>
+          : tab === 'alerts' ? <Alerts storm={storm.id} crewOf={crewOf} /> : tab === 'materials' ? <Materials storm={storm.id} />
           : <Loaded query={people} what="people">{(d) => {
             const k = tab, other = tab === 'identified' ? 'resolved' : 'identified';
             const rows = d.users.filter((u) => u[k] > 0).sort((a, b) => b[k] - a[k]);
@@ -79,6 +82,44 @@ export default function AreasScreen() {
     </Page>
   );
 }
+
+/** Who reported roadblocks and flooding, and who cleared them. */
+function Alerts({ storm, crewOf }: { storm: string; crewOf: (id: string) => string | undefined }) {
+  const person = usePeople(), q = useGet('/crew-alerts/credits', { query: { storm_event_id: storm } });
+  return <Loaded query={q} what="alert credits">{({ credits }) => (
+    <Table title="Credit for Hazard Alerts" right={`${credits.reduce((s, c) => s + c.cleared, 0)} CLEARED · ${credits.reduce((s, c) => s + c.reported, 0)} REPORTED`} head={['Person', 'Cleared', 'Reported']}>
+      {credits.map((c) => <tr key={c.user_id}><Name main={`${person(c.user_id)}${c.me ? ' (you)' : ''}`} sub={crewOf(c.user_id) ?? 'Not on a crew'} /><td className={cx(TD, 'text-light-secondary')}>{c.cleared}</td><td className={TD}>{c.reported}</td></tr>)}
+      {!credits.length && <tr><td colSpan={3} className="p-gutter-md font-body text-body-sm text-light-on-surface-variant">Nobody has reported a hazard alert in this storm.</td></tr>}
+    </Table>)}</Loaded>;
+}
+
+const CUTS = [['all', 'Whole storm'], ['circuit', 'Feeder'], ['zone', 'Patrol zone']] as const;
+/** What the storm's reports say was used or is needed, for the yard to load. */
+function Materials({ storm }: { storm: string }) {
+  const { can } = useApp(), [cut, setCut] = useState<'all' | 'circuit' | 'zone'>('all');
+  const q = useGet('/storm-events/{storm_id}/materials', { params: { storm_id: storm } });
+  const list = useGet('/setup/materials', { enabled: can('setup.read') });
+  const prices = new Map((list.data?.materials ?? []).map((m) => [m.code, m.unit_cost ?? null]));
+  return <Loaded query={q} what="materials">{(d) => {
+    const parts: [string, string | null, Line[]][] = cut === 'all' ? [['all', null, d.totals]] : cut === 'circuit' ? d.by_circuit.map((c) => [c.circuit ?? '-', c.circuit ?? 'No feeder named', c.materials]) : d.by_zone.map((z) => [z.zone_id ?? '-', z.zone_name ?? 'Outside every patrol zone', z.materials]);
+    const sum = sumOf(d.totals, prices);
+    return <div className="flex flex-col gap-gutter-sm">
+      <Table title="Materials Named in Reports" right={<span className="flex items-center gap-gutter-md">{d.reports_with_materials} OF {d.reports} REPORTS<span role="group" aria-label="Group by" className="flex gap-gutter-xs">{CUTS.map(([k, text]) => <Button key={k} small aria-pressed={cut === k} kind={cut === k ? 'dark' : 'plain'} onClick={() => setCut(k)}>{text}</Button>)}</span></span>}
+        head={['Material', 'Amount', 'Reports', 'Price each', 'Cost']}>
+        {parts.map(([key, name, lines]) => <Fragment key={key}>
+          {name && <tr className="bg-light-surface-container-low"><th scope="rowgroup" colSpan={5} className="px-gutter-md py-gutter-xs font-label text-label-lg">{name}</th></tr>}
+          {lines.map((l) => { const cost = costOf(l, prices), each = prices.get(l.code); return <tr key={l.code}><Name main={l.name ?? l.code} sub={l.name ? l.code : 'Not in the catalog'} />
+            <td className={TD}>{amount(l)}{l.unquantified > 0 && l.quantity > 0 && <span className="block text-mono-sm text-light-on-surface-variant">+ {l.unquantified} with no amount</span>}</td><td className={TD}>{l.reports}</td>
+            <td className={TD}>{each == null ? <Quiet>Not priced</Quiet> : dollars(each)}</td><td className={TD}>{cost === null ? <Quiet>–</Quiet> : l.quantity ? dollars(cost) : <Quiet>–</Quiet>}</td></tr>; })}
+        </Fragment>)}
+        {!d.totals.length && <tr><td colSpan={5} className="p-gutter-md font-body text-body-sm text-light-on-surface-variant">No report in this storm names a material.</td></tr>}
+      </Table>
+      {d.totals.length > 0 && <p className="font-body text-body-md">{sum.total > 0 ? `At least ${dollars(sum.total)} of materials.` : 'No cost can be worked out.'}{(sum.unpriced > 0 || sum.vague > 0) && ` Left out: ${[sum.unpriced > 0 && `${sum.unpriced} with no price in the catalog`, sum.vague > 0 && `${sum.vague} that some reports named without an amount`].filter(Boolean).join(', and ')}.`}</p>}
+      <p className="font-body text-body-sm text-light-on-surface-variant">Added up from what scouters said, not from stock records.</p>
+    </div>;
+  }}</Loaded>;
+}
+const Quiet = ({ children }: { children: string }) => <span className="font-body text-body-sm text-light-on-surface-variant">{children}</span>;
 
 const Name = ({ main, sub }: { main: string; sub: string }) => <td className="px-gutter-md py-gutter-sm"><div className="font-title text-title-md">{main}</div><div className="font-mono text-mono-sm text-light-on-surface-variant">{sub}</div></td>;
 
