@@ -22,9 +22,13 @@ export const VIEWS: { group: string; views: View[] }[] = [
     { to: '/storms', label: 'Storm Events', icon: 'thunderstorm', needs: 'storm.read' },
     { to: '/kpis', label: 'Storm KPIs', icon: 'monitoring', needs: 'kpi.read' },
     { to: '/drills', label: 'Drills', icon: 'exercise', needs: 'drill.manage' },
+    { to: '/mutual-aid', label: 'Mutual Aid', icon: 'handshake', needs: 'guest.manage' },
+    { to: '/weather', label: 'Weather Layers', icon: 'cloud', needs: 'weather.read' },
   ] },
   { group: 'Insights', views: [
     { to: '/areas', label: 'Area Reports', icon: 'analytics', needs: 'summary.read' },
+    { to: '/fleet', label: 'Phones', icon: 'devices', needs: 'device.read' },
+    { to: '/exports', label: 'Exports & GIS', icon: 'cloud_download', needs: 'export.read' },
   ] },
   { group: 'Admin', views: [
     { to: '/guides', label: 'Guides', icon: 'menu_book', needs: 'guide.read' },

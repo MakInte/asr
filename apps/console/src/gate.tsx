@@ -23,6 +23,10 @@ const Orders = lazy(() => import('./screens/orders.tsx'));
 const Storms = lazy(() => import('./screens/storms.tsx'));
 const Drills = lazy(() => import('./screens/drills.tsx'));
 const Guides = lazy(() => import('./screens/guides.tsx'));
+const Exports = lazy(() => import('./screens/exports.tsx'));
+const Fleet = lazy(() => import('./screens/fleet.tsx'));
+const MutualAid = lazy(() => import('./screens/mutual-aid.tsx'));
+const Weather = lazy(() => import('./screens/weather.tsx'));
 const Search = lazy(() => import('./screens/search.tsx'));
 
 type Phase = { at: 'starting' } | { at: 'signed-out'; reason?: string } | { at: 'register' } | { at: 'refused' } | { at: 'in'; me: Schemas['Me'] } | { at: 'failed'; error: unknown };
@@ -162,6 +166,10 @@ function Routes() {
   if (path === '/browsers') return <Browsers />;
   if (path === '/feed') return <Feed />;
   if (path === '/storms') return <Storms />;
+  if (path === '/exports') return <Exports />;
+  if (path === '/fleet') return <Fleet />;
+  if (path === '/mutual-aid') return <MutualAid />;
+  if (path === '/weather') return <Weather />;
   if (path === '/guides') return <Guides />;
   if (path === '/orders' || match('/orders/:id', path)) return <Orders key={path} id={match('/orders/:id', path)?.id} />;
   if (path === '/drills' || match('/drills/:id', path)) return <Drills key={path} id={match('/drills/:id', path)?.id} />;
