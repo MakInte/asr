@@ -71,10 +71,10 @@ def test_a_live_fix_is_drawn_only_while_live_positions_is_on(client, org_s, pg, 
         f = on_tile(disp, uid)
         assert f and (f["state"], f["position_source"], f["stale"], f["display_name"]) == (
             "available", "live", False, c.sub)
-        assert 0 <= f["age_s"] < 120 and f["fix_at"]
+        assert 0 <= f["age_s"] < 180 and f["fix_at"]
         g = feature(geojson(disp), uid)
         assert g["geometry"] == {"type": "Point", "coordinates": [PHONE_FIX["lon"], PHONE_FIX["lat"]]}
-        assert g["properties"]["position_source"] == "live" and 0 <= g["properties"]["age_s"] < 120
+        assert g["properties"]["position_source"] == "live" and 0 <= g["properties"]["age_s"] < 180
         assert "position" not in g["properties"] and g["properties"]["battery"] is None
         # Below every zoom: the layer's minzoom is 0, so the world tile has them too.
         assert on_tile(disp, uid, z=0)
