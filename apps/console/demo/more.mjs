@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { admin } from './admin.mjs';
 import { desk } from './desk.mjs';
+import { field } from './field.mjs';
 import { reports } from './reports.mjs';
 import { governance } from './governance.mjs';
 import { flt, GALE } from './world.mjs';
@@ -171,6 +172,6 @@ export function more({ w, role, say, stamp, find, match, order, move, Problem, p
     [/^\/guides\/(\w+)\/versions\/(\d+)\/content$/, (m) => w.files.get(`${m[1]}/${m[2]}`) ?? none('version')],
     [/^\/work-orders\/(\w+)\/evidence-pack$/, (m) => ({ type: 'application/zip', name: `evidence-${find(w.orders, m[1], 'work order').id.slice(-4)}.zip`, data: Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1') })],
   ];
-  const rest = admin({ w, role, stamp, find, say, Problem }), rules = governance({ w, stamp, find, say, Problem }), work = desk({ w, stamp, find, say, move, Problem }), field = reports({ w, stamp, say, Problem });
-  return { routes: { ...routes, ...rest.routes, ...rules.routes, ...work.routes, ...field.routes }, files: [...files, ...rest.files, ...rules.files, ...work.files] };
+  const rest = admin({ w, role, stamp, find, say, Problem }), rules = governance({ w, stamp, find, say, Problem }), work = desk({ w, stamp, find, say, move, Problem }), filed = reports({ w, stamp, say, Problem }), people = field({ w, stamp, find, say, Problem });
+  return { routes: { ...routes, ...rest.routes, ...rules.routes, ...work.routes, ...filed.routes, ...people.routes }, files: [...files, ...rest.files, ...rules.files, ...work.files] };
 }
