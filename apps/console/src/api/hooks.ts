@@ -44,13 +44,14 @@ export function useBlobUrl(path: string | null): { url: string | null; blob?: Bl
 }
 
 /** Saves a signed download under the server's file name, or `fallback`. */
-export async function download(path: string, fallback: string): Promise<void> {
+export async function download(path: string, fallback: string): Promise<{ name: string; headers: Headers }> {
   const r = await apiFetch(path);
   const name = /filename="?([^";]+)/.exec(r.headers.get('Content-Disposition') ?? '')?.[1] ?? fallback;
   const url = URL.createObjectURL(await r.blob());
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return { name, headers: r.headers };
 }
 
 export const isProblem = (e: unknown, code?: string): e is ApiProblem => e instanceof ApiProblem && (!code || e.code === code);
