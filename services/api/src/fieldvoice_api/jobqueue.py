@@ -55,17 +55,19 @@ tasks = procrastinate.Blueprint()
 
 DEFER_SQL = """
 SELECT unnest(jobs.procrastinate_defer_jobs_v2(ARRAY[
-  ROW(%(queue)s, %(task)s, 0, NULL, %(key)s, %(args)s::jsonb, %(at)s, NULL)::jobs.procrastinate_job_to_defer_v2
+  ROW(%(queue)s, %(task)s, %(priority)s, NULL, %(key)s, %(args)s::jsonb, %(at)s, NULL)::jobs.procrastinate_job_to_defer_v2
 ])) AS id"""
 
 
 async def enqueue(conn, task: str, *, queue: str, args: dict, key: str | None = None,
-                  at: datetime | None = None) -> int | None:
+                  at: datetime | None = None, priority: int = 0) -> int | None:
     """Queues `task` on class `queue` in the caller's transaction; its id, or None when `key` is already
-    queued (a duplicate is not an error). `args` must be JSON: ids, never content."""
+    queued (a duplicate is not an error). `args` must be JSON: ids, never content.
+    A job of lower `priority` is taken only when its queue has none of a higher one that is due."""
     if queue not in CLASSES:
         raise ValueError(f"unknown queue class {queue!r}")
-    params = {"queue": queue, "task": task, "key": key, "args": json.dumps(args, default=str), "at": at}
+    params = {"queue": queue, "task": task, "key": key, "args": json.dumps(args, default=str), "at": at,
+              "priority": priority}
     if key is None:
         row = await (await conn.execute(DEFER_SQL, params)).fetchone()
     else:

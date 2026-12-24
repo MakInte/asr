@@ -596,7 +596,7 @@ def reembed(slug: str | None = None, model: str | None = None, prune: bool = Fal
             try:
                 with conn.transaction():          # one already queued for the org is not an error
                     conn.execute(DEFER_SQL, {"queue": "maint", "task": "fv:reembed", "key": f"reembed:{org_id}",
-                                             "at": None, "args": json.dumps({"org_id": str(org_id), "model": model})})
+                                             "at": None, "priority": 0, "args": json.dumps({"org_id": str(org_id), "model": model})})
                 queued += 1
             except psycopg.errors.UniqueViolation:
                 pass
