@@ -165,4 +165,7 @@ jobs:
         run: uv run --locked pytest -q tests/test_object_store.py tests/test_api.py tests/test_hardened_upload.py tests/test_discard.py tests/test_audit.py
       - name: Compose file is valid
         working-directory: deploy
+        # The example leaves the attestation allowlist for gen-env.sh to fill; the api requires one.
+        env:
+          FV_ATTESTATION_APPS: "ci.example:0000"
         run: cp .env.example .env && docker compose config --quiet
