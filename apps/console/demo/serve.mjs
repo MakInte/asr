@@ -11,6 +11,7 @@ import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import Ajv from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { parse } from 'yaml';
+import { densityTiles } from './analysis.mjs';
 import { more } from './more.mjs';
 import { CIRCUIT, FEEDER, flt, GALE, makeWorld, meters, TILES } from './world.mjs';
 
@@ -256,16 +257,17 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
     'GET /fault-summaries/areas': ({ q }) => { const list = inStorm(q); return { ...scope(q), ...counts(list), by: q.get('by'), areas: q.get('by') === 'territory' ? w.territories.map(([id, name]) => ({ id, name, ...counts(list.filter((f) => near(f) === id)) })) : [], outside: counts(q.get('by') === 'territory' ? [] : list) }; },
     'GET /fault-summaries/users': ({ q }) => { const list = inStorm(q), n = (k, id) => list.filter((f) => f[k] === id && f.status !== 'duplicate').length; const users = [...w.person].map(([user_id, display_name]) => ({ user_id, display_name, identified: n('identified_by', user_id), resolved: n('resolved_by', user_id), verified: n('verified_by', user_id) })).filter((u) => u.identified + u.resolved + u.verified); return { ...scope(q), users, totals: Object.fromEntries(['identified', 'resolved', 'verified'].map((k) => [k, users.reduce((s, u) => s + u[k], 0)])) }; },
     'GET /layers': () => ({ layers: [{ id: GALE, title: 'Gale warning', group: 'weather', href: '/api/v1/weather/layers/' + GALE, count: 1, sources: [{ source: 'NWS', as_of: stamp(), count: 1 }], kind: 'warning', valid_from: w.storms[0].started_at, valid_to: w.iso(Date.now() + 6 * 3_600_000), storm_event_id: null }, { id: 'critical_loads', title: 'Critical loads', group: 'reference', href: '/api/v1/tiles/critical_loads', count: 3, sources: [{ source: 'GIS', as_of: '2026-12-01T00:00:00Z', count: 3 }], categories: ['hospital', 'water', 'prison'] }] }),
-    'GET /tiles': () => ({ layers: Object.keys(TILES).filter((id) => id !== 'customer_counts' || w.permissions.includes('customer_count.read')).map((id) => ({ id, minzoom: 0, maxzoom: 14, tiles: [`/api/v1/tiles/${id}/{z}/{x}/{y}.mvt`], fields: {} })), basemap }),
+    'GET /tiles': () => ({ layers: Object.keys(TILES).filter((id) => id !== 'customer_counts' || w.permissions.includes('customer_count.read')).concat(w.permissions.includes('analysis.read') ? ['fault_density'] : []).map((id) => ({ id, minzoom: id === 'fault_density' ? 6 : 0, maxzoom: 14, tiles: [`/api/v1/tiles/${id}/{z}/{x}/{y}.mvt`], fields: {} })), basemap }),
     'GET /assets/{asset_id}': ({ p }) => { const f = find(TILES.assets.map((x) => ({ ...x, id: x.properties.id })), p.asset_id, 'asset'); return { type: 'Feature', id: f.id, geometry: f.geometry, properties: { source: 'gis', external_id: f.properties.name, asset_type: f.properties.asset_type, name: f.properties.name, parent_id: f.properties.parent_id ?? null, attributes: {}, retired: false, updated_at: w.storms[1].started_at, attribution: null }, customers: { count: 1140, as_of: '2026-12-18', source: 'CIS' }, customers_below: 1140, parent: f.properties.parent_id ? { id: FEEDER, external_id: 'CKT-14A', asset_type: 'feeder', name: 'CKT-14A' } : null, children: 0 }; },
     'GET /web-keys': () => ({ keys: w.keys }),
     'DELETE /web-keys/{web_key_id}': ({ p }) => { find(w.keys, p.web_key_id, 'browser').revoked_at = stamp(); return [204]; },
   };
-  const extra = more({ w, role, say, stamp, find, match, order, move, Problem, picture: () => (pictures ??= [insulator(false), insulator(true)])[0] });
+  const extra = more({ w, counts, role, say, stamp, find, match, order, move, Problem, picture: () => (pictures ??= [insulator(false), insulator(true)])[0] });
   Object.assign(routes, extra.routes);
   // A path that is spelled out wins over one with a parameter.
   const table = Object.entries(routes).sort(([a], [b]) => a.includes('{') - b.includes('{')).map(([k, run]) => { const [method, template] = k.split(' '); return { method, template, run, rx: new RegExp(`^${template.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}$`) }; });
 
+  let dense;
   async function api(req, res, url) {
     const path = url.pathname.slice('/api/v1'.length), method = req.method;
     if (!/^DPoP demo-/.test(req.headers.authorization ?? '') || !req.headers.dpop) throw new Problem(401, 'dpop_required', 'Every request is signed.');
@@ -282,7 +284,7 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
     }
     const send = (type, body, head = {}) => { res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store', ...head }); res.end(body); };
     let m;
-    if ((m = /^\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(path)) && indexes[m[1]]) { const t = indexes[m[1]].getTile(+m[2], +m[3], +m[4]); return send('application/vnd.mapbox-vector-tile', Buffer.from(t ? fromGeojsonVt({ [m[1]]: t }, { version: 2 }) : [])); }
+    if ((m = /^\/tiles\/(\w+)\/(\d+)\/(\d+)\/(\d+)\.mvt$/.exec(path)) && (indexes[m[1]] || m[1] === 'fault_density')) { const t = (indexes[m[1]] ?? (dense ??= new GeoJSONVT({ type: 'FeatureCollection', features: densityTiles(w) }, { maxZoom: 14 }))).getTile(+m[2], +m[3], +m[4]); return send('application/vnd.mapbox-vector-tile', Buffer.from(t ? fromGeojsonVt({ [m[1]]: t }, { version: 2 }) : [])); }
     if ((m = /^\/photos\/(\w{26})\/content$/.exec(path))) { pictures ??= [insulator(false), insulator(true)]; return send('image/png', pictures[m[1].endsWith('1') ? 0 : 1]); }
     if ((m = /^\/sessions\/\w+\/audio\/(\d+)$/.exec(path))) return send('audio/wav', tone(Number(m[1])));
     if ((m = /^\/(storm-events\/\w+\/summary\.pdf|reports\/\w+\/gpx)$/.exec(path))) return send('text/plain', 'demo export\n', { 'Content-Disposition': 'attachment; filename="demo.txt"' });

@@ -1,12 +1,26 @@
 // Demo answers for report analysis: hot spots, density and faults over time, worked out from the made-up faults and a made-up month before them.
-import { M_LAT, mLon } from './world.mjs';
+import { M_LAT, mLon, TILES } from './world.mjs';
 
 const pad = (n, w = 32) => String(n).padStart(w, '0'), BUCKET = { '15m': 900, '1h': 3600, '1d': 86_400 }, DAY = 86_400_000;
 function rng(seed) { return () => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return seed / 2_147_483_648; }; }
 /** Upper tail of the normal curve, standing in for the server's permutations. */
 const tail = (z) => { const t = 1 / (1 + 0.2316419 * Math.abs(z)); return 0.3989423 * Math.exp((-z * z) / 2) * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); };
 
-export function analysis({ w, find, Problem }) {
+/** One square grid of how many faults are near each square, as the server's `fault_density` tiles have. */
+export function densityTiles(w) {
+  const cell = 200, near = cell * 1.5, squares = new Map();
+  for (const f of w.faults.filter((x) => ['reported', 'assigned', 'in_progress', 'remediated'].includes(x.status))) {
+    const [lon, lat] = f.point.coordinates, x = (lon * mLon(47.606)) / cell, y = (lat * M_LAT) / cell;
+    for (let c = Math.floor(x) - 2; c <= Math.floor(x) + 2; c++) for (let r = Math.floor(y) - 2; r <= Math.floor(y) + 2; r++) {
+      const far = Math.hypot(c + 0.5 - x, r + 0.5 - y) * cell, was = squares.get(`${c},${r}`) ?? { c, r, n: 0, density: 0 };
+      if (far < near) squares.set(`${c},${r}`, { ...was, n: was.n + 1, density: was.density + ((1 - (far / near) ** 2) ** 2 * 3e6) / (Math.PI * near * near) });
+    }
+  }
+  const at = (c, r) => [(c * cell) / mLon(47.606), (r * cell) / M_LAT];
+  return [...squares.values()].map(({ c, r, n, density }) => ({ type: 'Feature', properties: { n, density: Math.round(density * 1000) / 1000 }, geometry: { type: 'Polygon', coordinates: [[at(c, r), at(c + 1, r), at(c + 1, r + 1), at(c, r + 1), at(c, r)]] } }));
+}
+
+export function analysis({ w, find, counts, Problem }) {
   const r = rng(29), kinds = w.hazards.map((h) => h[0]), old = w.storms.find((s) => s.name === 'Dec-04 Squall') ?? w.storms[1];
   const near = ([lon, lat], spread) => [lon + ((r() + r() - 1) * spread) / mLon(lat), lat + ((r() + r() - 1) * spread) / M_LAT];
   // A month of ordinary days, one squall, and two corners of the network that keep failing.
@@ -33,7 +47,28 @@ export function analysis({ w, find, Problem }) {
   };
   const round = (n, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
 
+  const line = (code, quantity, reports, unquantified = 0) => { const m = w.materials.find((x) => x.code === code); return { code, name: m?.name ?? null, unit: m?.unit ?? null, quantity, reports, unquantified }; };
+  const inside = ([x, y], ring) => ring.reduce((odd, [x1, y1], i) => { const [x2, y2] = ring[(i + 1) % ring.length]; return (y1 > y) !== (y2 > y) && x < ((x2 - x1) * (y - y1)) / (y2 - y1) + x1 ? !odd : odd; }, false);
   const routes = {
+    'GET /storm-events/{storm_id}/materials': ({ p }) => {
+      const s = find(w.storms, p.storm_id, 'storm'), none = { storm_event_id: s.id, exercise: s.exercise, reports: 0, reports_with_materials: 0, totals: [], by_circuit: [], by_zone: [] };
+      if (s.id !== w.storm) return none;
+      return { ...none, reports: 31, reports_with_materials: 9, totals: [line('WIRE-40', 640, 4), line('INS-15', 11, 5, 2), line('POLE-45', 3, 3), line('XFMR-50', 1, 1), line('sleeve', 0, 1, 1)],
+        by_circuit: [{ circuit: 'CKT-14A', materials: [line('WIRE-40', 420, 3), line('INS-15', 8, 3, 1), line('XFMR-50', 1, 1)] }, { circuit: 'CKT-07B', materials: [line('WIRE-40', 220, 1), line('POLE-45', 3, 3)] }, { circuit: null, materials: [line('INS-15', 3, 2, 1), line('sleeve', 0, 1, 1)] }],
+        by_zone: [{ zone_id: w.zones[0].id, zone_name: w.zones[0].name, materials: [line('WIRE-40', 420, 3), line('INS-15', 9, 4, 1)] }, { zone_id: null, zone_name: null, materials: [line('WIRE-40', 220, 1), line('INS-15', 2, 1, 1), line('POLE-45', 3, 3), line('XFMR-50', 1, 1), line('sleeve', 0, 1, 1)] }] };
+    },
+    'GET /crew-alerts/credits': ({ q }) => {
+      const list = w.alerts.filter((a) => !q.get('storm_event_id') || a.storm_event_id === q.get('storm_event_id')), n = (k, id) => list.filter((a) => a[k] === id).length;
+      return { credits: [...new Set(list.flatMap((a) => [a.created_by, a.cleared_by]).filter(Boolean))].map((user_id) => ({ user_id, reported: n('created_by', user_id), cleared: n('cleared_by', user_id), me: user_id === w.me })).sort((a, b) => b.cleared - a.cleared || b.reported - a.reported) };
+    },
+    'POST /fault-summaries/area': ({ body }) => {
+      const s = body.storm_event_id ?? null, list = w.faults.filter((f) => f.status !== 'duplicate' && (!s || f.storm_event_id === s) && inside(f.point.coordinates, body.area.coordinates[0])).sort((a, b) => b.created_at.localeCompare(a.created_at)), limit = body.limit ?? 200;
+      return { storm_event_id: s, exercise: s ? false : null, from: body.from ?? null, to: body.to ?? null, ...counts(list), faults: list.slice(0, limit).map((f) => ({ id: f.id, status: f.status, severity: f.severity, hazard_type: f.hazard_type, created_at: f.created_at, lon: f.point.coordinates[0], lat: f.point.coordinates[1] })), truncated: list.length > limit };
+    },
+    'GET /assets/{asset_id}/faults': ({ p }) => {
+      const below = (id) => TILES.assets.filter((a) => a.properties.parent_id === id).map((a) => a.properties.id), kids = below(p.asset_id);
+      return { faults: w.faults.filter((f) => ['reported', 'assigned', 'in_progress', 'remediated'].includes(f.status) && f.asset_id && (f.asset_id === p.asset_id || kids.includes(f.asset_id))).map((f) => ({ id: f.id, hazard_type: f.hazard_type, severity: f.severity, status: f.status, asset_id: f.asset_id, depth: f.asset_id === p.asset_id ? 0 : 1 })).sort((a, b) => a.depth - b.depth) };
+    },
     'GET /analysis/hotspots': ({ q }) => {
       const g = grid(q, Number(q.get('cell_m') ?? 500), 1), n = g.cols * g.rows, counts = new Map(), key = (c, y) => c * 100_000 + y, features = [];
       for (const [x, y] of g.at ?? []) { const k = key(Math.floor(x), Math.floor(y)); counts.set(k, (counts.get(k) ?? 0) + 1); }

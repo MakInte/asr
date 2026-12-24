@@ -37,7 +37,7 @@ Treat every downed line as energized until it is tested and grounded.
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n');
 const SCRIPT = JSON.parse(readFileSync(new URL('../../../schemas/examples/drill-demo.json', import.meta.url), 'utf8'));
 
-export function more({ w, role, say, stamp, find, match, order, move, Problem, picture }) {
+export function more({ w, counts, role, say, stamp, find, match, order, move, Problem, picture }) {
   const iso = w.iso, now = w.now, ago = (min) => iso(now - min * MIN);
   const allowed = (a) => (w.permissions ?? []).includes(a);
   const none = (what) => { throw new Problem(404, 'not_found', `no such ${what}`); };
@@ -173,6 +173,6 @@ export function more({ w, role, say, stamp, find, match, order, move, Problem, p
     [/^\/guides\/(\w+)\/versions\/(\d+)\/content$/, (m) => w.files.get(`${m[1]}/${m[2]}`) ?? none('version')],
     [/^\/work-orders\/(\w+)\/evidence-pack$/, (m) => ({ type: 'application/zip', name: `evidence-${find(w.orders, m[1], 'work order').id.slice(-4)}.zip`, data: Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1') })],
   ];
-  const rest = admin({ w, role, stamp, find, say, Problem }), rules = governance({ w, stamp, find, say, Problem }), work = desk({ w, stamp, find, say, move, Problem }), filed = reports({ w, stamp, say, Problem }), people = field({ w, stamp, find, say, Problem }), counted = analysis({ w, find, Problem });
+  const rest = admin({ w, role, stamp, find, say, Problem }), rules = governance({ w, stamp, find, say, Problem }), work = desk({ w, stamp, find, say, move, Problem }), filed = reports({ w, stamp, say, Problem }), people = field({ w, stamp, find, say, Problem }), counted = analysis({ w, find, counts, Problem });
   return { routes: { ...routes, ...rest.routes, ...rules.routes, ...work.routes, ...filed.routes, ...people.routes, ...counted.routes }, files: [...files, ...rest.files, ...rules.files, ...work.files] };
 }
