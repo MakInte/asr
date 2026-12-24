@@ -66,6 +66,7 @@ fun ConnectScreen(
     onCodeDiffers: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    wiped: Boolean = false,
 ) {
     val primary = Modifier.fillMaxWidth().heightIn(min = 56.dp)
     when (state) {
@@ -112,6 +113,8 @@ fun ConnectScreen(
                     OutlinedButton(onClick = onClose, modifier = primary) { Text(stringResource(R.string.auth_not_now)) }
                 },
             ) {
+                // After a remote wipe (T8.19): why the phone is back at the start.
+                if (wiped) FieldBanner(title = stringResource(R.string.wipe_title), body = stringResource(R.string.wipe_text), tone = BannerTone.Info)
                 FieldCard {
                     OutlinedTextField(
                         value = address,

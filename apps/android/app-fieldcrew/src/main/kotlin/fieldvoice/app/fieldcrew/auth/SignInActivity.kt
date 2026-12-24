@@ -111,6 +111,7 @@ class SignInActivity : ComponentActivity() {
                         onCodeMatches = { confirm(it.connection, it.sha256) },
                         onCodeDiffers = { connectUi.value = ConnectUi.CodeDiffers },
                         onClose = ::finish,
+                        wiped = remember { DeviceWipe.wipedAt(this) != null },
                     )
                 } else {
                     SignInScreen(
