@@ -30,6 +30,7 @@ fieldvoice-worker = "fieldvoice_api.jobqueue:main"
 fieldvoice-stt-eval = "fieldvoice_api.pipeline.evalset:main"
 fieldvoice-extract-eval = "fieldvoice_api.pipeline.extract_eval:main"
 fieldvoice-embed-eval = "fieldvoice_api.pipeline.embed_eval:main"
+fieldvoice-search-eval = "fieldvoice_api.pipeline.search_eval:main"
 fieldvoice-protocol-eval = "fieldvoice_api.pipeline.protocol_eval:main"
 fieldvoice-caption-eval = "fieldvoice_api.pipeline.caption_eval:main"
 
