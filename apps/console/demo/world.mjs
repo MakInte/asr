@@ -6,7 +6,7 @@ const pad = (n, w) => String(n).padStart(w, '0');
 const hex = (prefix, n) => `${prefix}_${pad(n, 32)}`;
 const uuid = (n) => `00000000-0000-4000-8000-${pad(n, 12)}`;
 export const flt = (n) => `flt_${pad(n, 32)}`;
-export const rpt = (n) => `rpt_${pad(n, 26)}`;
+export const rpt = (n) => `rpt_${pad(n, 32)}`;
 const AST = [...Array(9).keys()].map((i) => hex('ast', i + 1)); // transformer, tie line, substation, two feeders, three poles, valve
 export const FEEDER = AST[3], CIRCUIT = { [AST[0]]: AST[3], [AST[3]]: AST[3], [AST[1]]: AST[1], [AST[4]]: AST[4] }, GALE = hex('wx', 1);
 const pt = (lon, lat) => ({ type: 'Point', coordinates: [lon, lat] });
