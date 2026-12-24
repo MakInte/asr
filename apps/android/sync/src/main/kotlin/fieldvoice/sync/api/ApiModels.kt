@@ -701,3 +701,14 @@ data class PatrolZoneList(val zones: List<PatrolZone>)
 
 /** One `getBasemap` answer the sink took: [append] when it continues the bytes already held (206). */
 data class BasemapBody(val etag: String?, val append: Boolean)
+
+/** `AppRelease` (Rscribe T8.11): a phone build the appliance offers to the in-app update check. */
+@Serializable
+data class AppRelease(
+    @SerialName("version_code") val versionCode: Long,
+    @SerialName("version_name") val versionName: String,
+    val sha256: String,
+    val size: Long,
+    @SerialName("published_at") val publishedAt: String? = null,
+    val notes: String? = null,
+)

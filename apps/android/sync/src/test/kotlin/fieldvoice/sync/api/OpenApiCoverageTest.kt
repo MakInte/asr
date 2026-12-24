@@ -82,6 +82,8 @@ class OpenApiCoverageTest {
             "listDeviceMessages", "postMessageReceipt",
             // Nearby assets for the review screen's picker (Rscribe T8.1).
             "listAssets",
+            // The in-app update check (Rscribe T8.11).
+            "getAppRelease", "getAppReleaseApk",
         )
 
         /** Upload-scope operations the phone doesn't call yet. */

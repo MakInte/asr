@@ -392,6 +392,32 @@ class ReadClient(baseUrl: HttpUrl, http: OkHttpClient, readToken: TokenSource) {
         { r -> r.body.byteStream().use(sink); ApiResult.Ok(Unit, r.code) },
     )
 
+    /**
+     * The newest phone build on the appliance (Rscribe T8.11): `Ok(null, 404)` when it holds none. The phone
+     * offers it only when its version code is above the phone's own.
+     */
+    @ApiOperation("getAppRelease")
+    fun getAppRelease(): ApiResult<AppRelease?> = core.exchange(
+        { url(core.url("app", "release")).get() },
+        { f -> if (f is ApiFailure.Http && f.status == 404) ApiResult.Ok(null, 404) else f },
+        { ApiResult.Ok(core.decode(it, AppRelease.serializer()), it.code) },
+    )
+
+    /**
+     * Streams that build's APK to [sink], from byte [from] on (a `Range` request, to resume). [sink] gets the
+     * body and whether the server answered with the range (206) or the whole file (200). The caller checks the
+     * size and SHA-256 against [getAppRelease].
+     */
+    @ApiOperation("getAppReleaseApk")
+    fun getAppReleaseApk(from: Long = 0, sink: (InputStream, partial: Boolean) -> Unit): ApiResult<Unit> = core.exchange(
+        {
+            url(core.url("app", "release.apk")).get()
+            if (from > 0) header("Range", "bytes=$from-")
+        },
+        { it },
+        { r -> r.body.byteStream().use { sink(it, r.code == 206) }; ApiResult.Ok(Unit, r.code) },
+    )
+
     /** Which tile layers the caller may use and whether a basemap is installed (with its size). */
     @ApiOperation("listTileLayers")
     fun listTileLayers(): ApiResult<TileLayers> = core.exchange(
