@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import shutil
 import subprocess
 from datetime import UTC, datetime
@@ -50,7 +51,7 @@ def test_the_der_helpers_round_trip():
 def openssl() -> str | None:
     # LibreSSL (macOS /usr/bin) won't take a self-signed TSA certificate as its own trust anchor.
     for path in ("/opt/homebrew/bin/openssl", "/opt/homebrew/opt/openssl@3/bin/openssl", shutil.which("openssl")):
-        if path and "OpenSSL" in subprocess.run([path, "version"], capture_output=True, text=True).stdout:
+        if path and os.path.exists(path) and "OpenSSL" in subprocess.run([path, "version"], capture_output=True, text=True).stdout:
             return path
     return None
 
