@@ -3485,6 +3485,58 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /digest:
+    get:
+      operationId: getDigest
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: What is open, what changed and what is due, in sentences with their sources
+      description: |
+        For a shift change or a call. Made by rules on every request; no model is involved. Each line is a
+        sentence about a count, with the things it counts in `refs` (the first 20, worst or most urgent first;
+        `more` says how many are left out), so it can be checked. A line whose count is zero is left out, except
+        `open.total` and `changes.none` (nothing happened in the window). Sections, in order:
+
+        * `open`: open faults by severity (`total`), those with no crew (`no_crew`), fixed ones waiting for a
+          sign-off (`to_verify`).
+        * `attention`: one line for each rule of `/attention` that fired, named as there.
+        * `changes`: in the last `hours`: faults `filed`, `fixed`, `verified` and `closed` (duplicate or without a
+          repair), `orders_done`, and `reports` received. A fault counts if that is still its state.
+        * `crews`: crews on open work (`working`) and restore times due within 4 hours (`etr_due`).
+        * `feeders`: up to five circuits with two or more open faults, keyed by asset id.
+        * `reports`: those their scouters have not confirmed yet (`unconfirmed`).
+        * `alerts`: `roadblock` and `flooding` alerts in force, whichever storm they were raised in unless it is
+          another one.
+
+        Only what the caller may see. With `territory_id`, reports without a place are left out. `truncated`: there
+        was more than the rules look at (2000 open faults, 5000 of anything else), so counts are too low.
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: territory_id, in: query, schema: { type: string, pattern: '^ter_[0-9a-f]{32}$' } }
+        - { name: hours, in: query, schema: { type: integer, minimum: 1, maximum: 72, default: 12 } }
+      responses:
+        '200':
+          description: The digest
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [as_of, since, storm_event_id, territory_id, hours, truncated, lines]
+                properties:
+                  as_of: { type: string, format: date-time }
+                  since: { type: string, format: date-time }
+                  storm_event_id: { type: [string, 'null'] }
+                  territory_id: { type: [string, 'null'] }
+                  hours: { type: integer }
+                  truncated: { type: boolean }
+                  lines: { type: array, minItems: 1, items: { $ref: '#/components/schemas/DigestLine' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /search:
     get:
       operationId: searchReportsAndFaults
@@ -8328,6 +8380,25 @@ components:
             name: { type: string }
         circuit:
           oneOf: [{ $ref: '#/components/schemas/CircuitRef' }, { type: 'null' }]
+
+    DigestLine:
+      type: object
+      required: [key, section, text, count, refs, more]
+      properties:
+        key: { type: string, description: 'Section and name, unique in the digest: `open.total`, `feeders.ast_…`' }
+        section: { type: string, enum: [open, attention, changes, crews, feeders, reports, alerts] }
+        text: { type: string }
+        count: { type: integer, minimum: 0 }
+        refs:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [kind, id]
+            properties:
+              kind: { type: string, enum: [fault, report, crew_alert] }
+              id: { type: string }
+        more: { type: integer, minimum: 0, description: How many are not in `refs` }
 
     SearchItem:
       type: object

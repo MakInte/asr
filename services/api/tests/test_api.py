@@ -531,7 +531,7 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "putBoostTerm", "deleteBoostTerm", "listUsers", "createStormEvent", "closeStormEvent", "createCrew",
               "putCrewMember", "deleteCrewMember", "createWorkOrder", "createGuide", "listGuides",
               "updateGuide", "putGuideFile", "createEnrolmentCode", "listEnrolmentCodes", "revokeEnrolmentCode",
-              "listGuests", "endGuest", "getQueue", "getAttention", "getHazardFlagPriority", "createPatrolZone",
+              "listGuests", "endGuest", "getQueue", "getAttention", "getDigest", "getHazardFlagPriority", "createPatrolZone",
               "updatePatrolZone", "getSessionAudio", "getStormKpis", "getMaterialRollup", "getFleetHealth",
               "importWeatherLayer", "retireWeatherLayer", "listCustomerCounts", "getFaultSummaryByArea",
               "getFaultSummaryForPolygon", "getFaultSummaryByUser", "getStormSummaryPdf", "createGisKey",

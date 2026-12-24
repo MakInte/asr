@@ -129,6 +129,7 @@ EXPECTED = {
     ("get", "/briefing"): "getBriefing",
     ("get", "/queue"): "getQueue",
     ("get", "/attention"): "getAttention",
+    ("get", "/digest"): "getDigest",
     ("get", "/search"): "searchReportsAndFaults",
     ("get", "/hazard-flags/{fid}/priority"): "getHazardFlagPriority",
     ("post", "/patrol-zones"): "createPatrolZone",
