@@ -188,3 +188,41 @@ def test_a_job_whose_worker_died_goes_back_to_its_queue(pg, superuser):
                                     (dead, alive)).fetchall())
     assert n >= 1 and states == {dead: "todo", alive: "doing"}
     superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE id IN (%s, %s)", (dead, alive))
+
+
+def test_a_job_that_keeps_killing_its_worker_is_failed_with_its_session(pg, superuser, monkeypatch):
+    """Requeued for ever, a clip that runs the STT worker out of memory would kill every worker in turn."""
+    from fieldvoice_api.pipeline import jobs as pipeline_jobs
+
+    org, tag, sid = org_id(pg), uuid.uuid4().hex[:8], str(uuid.uuid4())
+    failed: list[tuple] = []
+
+    async def fake_fail(db, org_id, sid, stage, engine, error, started, audio_ms=None):
+        failed.append((org_id, sid, stage, engine, error))
+
+    monkeypatch.setattr(pipeline_jobs, "_fail", fake_fail)
+    monkeypatch.setattr(jobqueue, "_resources", type("R", (), {"db": object()})())
+    app = procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=pg["app"], min_size=1, max_size=2))
+
+    async def go():
+        c = await app_conn(pg, org)
+        async with c, c.transaction():
+            third = await enqueue(c, "fv:transcribe", queue="stt", args={"org_id": str(org), "session_id": sid},
+                                  key=f"stt:{tag}")
+            first = await enqueue(c, f"first.{tag}", queue="stt", args={})
+        dead = superuser.execute("INSERT INTO jobs.procrastinate_workers (last_heartbeat) "
+                                 "VALUES (now() - interval '10 minutes') RETURNING id").fetchone()[0]
+        superuser.execute("UPDATE jobs.procrastinate_jobs SET status = 'doing', worker_id = %s, attempts = 2 "
+                          "WHERE id = %s", (dead, third))
+        superuser.execute("UPDATE jobs.procrastinate_jobs SET status = 'doing', worker_id = %s WHERE id = %s",
+                          (dead, first))
+        async with app.open_async():
+            await jobqueue.requeue_stalled.func(type("Ctx", (), {"app": app})(), timestamp=0)
+        return third, first
+
+    third, first = asyncio.run(go())
+    states = dict(superuser.execute("SELECT id, status FROM jobs.procrastinate_jobs WHERE id IN (%s, %s)",
+                                    (third, first)).fetchall())
+    assert states == {third: "failed", first: "todo"}
+    assert failed == [(org, sid, "stt", "worker", "the worker died 3 times on this session")]
+    superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE id IN (%s, %s)", (third, first))

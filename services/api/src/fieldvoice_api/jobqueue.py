@@ -20,6 +20,7 @@ import asyncio
 import json
 import logging
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -116,6 +117,10 @@ def resources() -> Resources:
 
 #: A worker beats every 10 s (Procrastinate's default); after this long without one it is taken for dead.
 STALLED_AFTER_S = 120
+#: A job whose worker died this many times is failed instead: it is what kills them (say, out of memory).
+STALLED_MAX_ATTEMPTS = 3
+#: Speech pipeline tasks → their stage: a failed one fails its session, so it doesn't stay `processing`.
+PIPELINE_STAGES = {"fv:transcribe": "stt", "fv:extract": "extract", "fv:reextract": "extract"}
 
 
 @tasks.periodic(cron="* * * * *", periodic_id="requeue_stalled")
@@ -127,6 +132,17 @@ async def requeue_stalled(context, timestamp: int) -> int:
     manager = context.app.job_manager
     jobs = list(await manager.get_stalled_jobs(seconds_since_heartbeat=STALLED_AFTER_S))
     for job in jobs:
+        if job.attempts + 1 >= STALLED_MAX_ATTEMPTS:
+            log.error("job %s (%s) failed: its worker died %d times running it", job.id, job.task_name,
+                      job.attempts + 1)
+            await manager.finish_job(job, status=procrastinate.jobs.Status.FAILED, delete_job=False)
+            stage, args = PIPELINE_STAGES.get(job.task_name), job.task_kwargs
+            if stage and "org_id" in args and "session_id" in args:
+                from .pipeline.jobs import _fail
+
+                await _fail(resources().db, UUID(args["org_id"]), args["session_id"], stage, "worker",
+                            f"the worker died {job.attempts + 1} times on this session", time.monotonic())
+            continue
         log.warning("requeueing job %s (%s on %s): its worker stopped", job.id, job.task_name, job.queue)
         await manager.retry_job(job)
     if jobs:
