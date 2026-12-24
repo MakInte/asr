@@ -280,6 +280,31 @@ def test_the_stream_ends_when_the_device_is_revoked(server, client, pg, superuse
     s.close()
 
 
+def test_the_stream_end_carries_the_wipe_command(server, client, pg):
+    """T8.19: a phone that is listening learns of its wipe at once, from the stream's last frame."""
+    from fieldvoice_api.signing import WIPE_TYP, public_key_of, verify_jws
+
+    from .conftest import DpopCaller
+    from .test_revocation import admin, revoke
+
+    caller = DpopCaller(client)
+    device = caller.enrol()
+    path = "/api/v1/events/device"
+    hdrs = {"Authorization": f"DPoP {caller.tokens['read']}",
+            "DPoP": caller.key.proof("GET", server + path, caller.tokens["read"], caller.nonce)}
+    s = Sse(server, "/events/device", hdrs)
+    assert s.next()["event"] == "ready"
+    assert revoke(client, device, admin(), wipe=True).status_code == 200
+    emit_as_app(pg, org_id(pg, "org-a"), "device", "hazard_flag")
+    frame = s.next()
+    while frame == {"comment": "hb"}:
+        frame = s.next()
+    assert frame["event"] == "end" and frame["data"]["reason"] == "device_revoked"
+    _, payload = verify_jws(public_key_of(caller.receipt_key["jwk"]), frame["data"]["wipe"], WIPE_TYP)
+    assert json.loads(payload)["device_id"] == device and frame["data"]["endorsements"] == []
+    s.close()
+
+
 def test_a_console_stream_ends_when_its_web_key_is_revoked(server, client, pg):
     """T7.35: a browser signed with a registered web key gets the dashboard stream until the key is revoked,
     then `end` with reason web_key_revoked (not device_revoked: the console has no device)."""

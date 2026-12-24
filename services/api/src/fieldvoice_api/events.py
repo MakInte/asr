@@ -205,6 +205,8 @@ class Stream:
                     """SELECT id FROM app.device WHERE user_id = %s AND revoked_at IS NULL
                        AND (%s::text IS NULL OR jkt = %s)""", (self.p.user_id, self.p.jkt, self.p.jkt))).fetchall()]
                 if self.p.jkt is not None and not devices:
+                    from .revocation import wipe_order
+                    self.end_extra = await wipe_order(conn, jkt=self.p.jkt)   # T8.19: a wipe, if ordered
                     return [], head, False
             if self.p.web_key_id is not None:   # a console's stream ends when its browser key is revoked (T7.35)
                 live = await (await conn.execute("SELECT revoked_at IS NULL AS live FROM app.web_key WHERE id = %s",
@@ -241,7 +243,7 @@ class Stream:
             rows, head, enrolled = await self.page(cursor)
             if not enrolled:
                 reason = "web_key_revoked" if self.p.web_key_id is not None else "device_revoked"
-                yield frame({"t": "end", "reason": reason}, event="end")
+                yield frame({"t": "end", "reason": reason, **getattr(self, "end_extra", {})}, event="end")
                 return
             for r in rows:
                 if self.feed is not None and r["type"] == "feed":
