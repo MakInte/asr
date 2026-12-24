@@ -17,7 +17,8 @@ export const REFETCH: Record<string, string[]> = {
   transcript_verified: ['/reports', '/digest'],
   scouter_state: ['/roster', '/attention', '/digest', '/hazard-flags/{fid}/candidates'],
   message: ['/messages'],
-  break_glass: ['/me'],
+  break_glass: ['/me', '/break-glass'],
+  feed: ['/feed'],
   guide: ['/guides'],
   catalogue: ['/setup'],
 };

@@ -13,29 +13,30 @@ export function useGet<P extends GetPath>(path: P, { params, query, enabled = tr
   });
 }
 
-/** A write. On success the given paths refetch. */
+/** A write. On success the given paths refetch, and on a version conflict too. */
 export function useSend<V, R = unknown>(run: (v: V) => Promise<R>, refetch: string[], onDone?: (r: R, v: V) => void) {
   const client = useQueryClient();
+  const reload = () => client.invalidateQueries({ predicate: (q) => refetch.some((p) => String(q.queryKey[0]).startsWith(p)) });
   return useMutation<R, Error, V>({
     mutationFn: run,
-    onSuccess: async (r, v) => {
-      onDone?.(r, v);
-      await client.invalidateQueries({ predicate: (q) => refetch.some((p) => String(q.queryKey[0]).startsWith(p)) });
-    },
+    onSuccess: async (r, v) => { onDone?.(r, v); await reload(); },
+    // Someone else changed it first: show what it is now, which the next try will be about.
+    onError: (e) => { if (e instanceof ApiProblem && e.status === 412) void reload(); },
   });
 }
 
 /** Media behind the signed wrapper, as an object URL that goes away with the component. */
-export function useBlobUrl(path: string | null): { url: string | null; error: Error | null } {
-  const [state, set] = useState<{ url: string | null; error: Error | null }>({ url: null, error: null });
+export function useBlobUrl(path: string | null): { url: string | null; blob?: Blob; error: Error | null } {
+  const [state, set] = useState<{ url: string | null; blob?: Blob; error: Error | null }>({ url: null, error: null });
   useEffect(() => {
-    if (!path) { set({ url: null, error: null }); return; }
+    set({ url: null, error: null });
+    if (!path) return;
     let url: string | null = null, gone = false;
     const abort = new AbortController();
     apiFetch(path, { signal: abort.signal }).then((r) => r.blob()).then((b) => {
       if (gone) return;
       url = URL.createObjectURL(b);
-      set({ url, error: null });
+      set({ url, blob: b, error: null });
     }).catch((error: Error) => { if (!gone) set({ url: null, error }); });
     return () => { gone = true; abort.abort(); if (url) URL.revokeObjectURL(url); };
   }, [path]);

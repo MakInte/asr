@@ -123,6 +123,8 @@ const CODE_TEXT: Record<string, string> = {
   forbidden: 'Your role can’t do this.',
   not_found: 'Not found, or not yours to see.',
   too_many_keys: 'You already use the console on five browsers, which is the limit. On one of them, open the account menu, choose Signed-in browsers and remove one, or ask an administrator to. Then continue here.',
+  invalid_transition: 'That step isn’t possible from where this stands now.',
+  precondition_failed: 'Someone changed this while you had it open. It has been reloaded; check it and try again.',
   version_conflict: 'Someone changed this while you had it open. It has been reloaded; check it and try again.',
 };
 
