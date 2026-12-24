@@ -1,21 +1,16 @@
 // Everyone in the field (§7.23): what each scouter is doing now, and activity counts over a window.
 import { useMemo, useState } from 'react';
-import type { Schemas } from '../api/client.ts';
 import { useCrews } from '../api/crews.ts';
 import { save, useGet } from '../api/hooks.ts';
 import { useApp } from '../app.tsx';
 import { ago, count, orderName } from '../lib/format.ts';
 import { Link, setQuery, useLocation } from '../lib/router.tsx';
+import { placeText, STATE, type Scouter } from '../lib/scouters.ts';
 import { COLUMNS, hm, show, sorted, toCsv, windowProblem } from '../lib/stats.ts';
 import { Check, Field, fromLocal, stampText, Table, toLocal } from '../ui/forms.tsx';
 import { Badge, Button, Card, CardHeader, cx, ErrorNote, Icon, Input, Loaded, Segments, Select, Stat, type Tone } from '../ui/kit.tsx';
 import { LiveChip, Page } from '../ui/shell.tsx';
 import { MessageDialog } from './message.tsx';
-
-type Scouter = Schemas['RosterScouter'];
-const STATE: Record<string, [string, Tone]> = {
-  off_shift: ['Off shift', 'info'], available: ['Available', 'success'], reporting: ['Recording a report', 'blue'], verifying: ['Checking a transcript', 'blue'], en_route: ['On the way', 'teal'], on_job: ['On a job', 'error'], unavailable: ['Unavailable', 'warning'],
-};
 
 export default function RosterScreen() {
   const { query } = useLocation(), tab = query.get('view') === 'statistics' ? 'statistics' : 'now';
@@ -27,10 +22,14 @@ export default function RosterScreen() {
   );
 }
 
+/** Brings the row the map sent us to into view, once. */
+const scrollTo = (row: HTMLTableRowElement | null) => row?.scrollIntoView({ block: 'center' });
+
 function Now() {
   const { can, now } = useApp(), { crews } = useCrews();
   const [crew, setCrew] = useState(''), [off, setOff] = useState(true), [writing, setWriting] = useState<Scouter | 'crew' | null>(null);
   const roster = useGet('/roster', { query: { crew_id: crew || undefined, off_shift: off }, keep: true });
+  const person = useLocation().query.get('person');
   const crewName = crews.data?.crews.find((c) => c.id === crew)?.name;
   return (
     <Loaded query={roster} what="the roster">{(r) => <>
@@ -43,10 +42,10 @@ function Now() {
           <Check label="Show people off shift" checked={off} onChange={setOff} />{crew && can('message.send') && <Button small icon="mail" onClick={() => setWriting('crew')}>Message {crewName ?? 'this crew'}</Button>}</div>
         <Table label="Scouter list" head={['Name', 'State', 'Place', 'Phone', 'Work', '']} empty={!r.scouters.length && 'Nobody matches.'}>{r.scouters.map((s) => {
           const [text, tone] = STATE[s.state] ?? [s.state, 'info' as Tone];
-          return <tr key={s.user_id} className={cx(s.stale && 'bg-light-surface-container text-light-on-surface-variant')}>
+          return <tr key={s.user_id} ref={s.user_id === person ? scrollTo : undefined} aria-current={s.user_id === person || undefined} className={cx(s.user_id === person && 'outline outline-2 -outline-offset-2 outline-light-secondary', s.stale && 'bg-light-surface-container text-light-on-surface-variant')}>
             <td><span className="font-label text-label-lg">{s.display_name}</span><span className="block text-light-on-surface-variant">{[...s.crews.map((c) => (c.lead ? `${c.name} lead` : c.name)), ...s.work_functions].join(', ') || 'No crew'}</span></td>
             <td><Badge tone={tone}>{text}</Badge><span className="block mt-gutter-xs">{s.since ? `for ${ago(s.since, now)}` : 'No word yet'}{s.source === 'server' && ', set by the server'}{s.reason && `: ${s.reason}`}</span>{s.stale && <span className="block">No word for {s.heartbeat_at ? ago(s.heartbeat_at, now) : 'a while'}</span>}</td>
-            <td>{s.position_source === 'none' || !s.position ? 'No place' : `${s.position_source === 'live' ? 'Live' : 'Last report'}${s.last_fix_at ? `, ${ago(s.last_fix_at, now)} ago` : ''}`}</td>
+            <td>{placeText(s, now)}{s.position && s.state !== 'off_shift' && can('triage.read') && <Link to={`/?scouter=${s.user_id}`} aria-label={`Show on map: ${s.display_name}`} className="block underline text-light-primary">Show on map</Link>}</td>
             <td>{s.device_id ? <>{s.battery == null ? 'Battery unknown' : <span className={cx(s.battery < 20 && 'text-light-primary')}>{s.battery}% battery</span>}<span className="block text-light-on-surface-variant">{s.heartbeat_at ? `Heard ${ago(s.heartbeat_at, now)} ago` : 'Never heard from'}{s.app_version && `, app ${s.app_version}`}</span></> : 'No phone'}</td>
             <td>{s.work_order_id ? <Link to={`/orders/${s.work_order_id}`} className="underline text-light-primary">{orderName(s.work_order_id)}</Link> : s.session_id ? 'Recording' : '–'}</td>
             <td className="text-right">{can('message.send') && <Button small aria-label={`Message ${s.display_name}`} onClick={() => setWriting(s)}>Message</Button>}</td>
