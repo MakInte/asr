@@ -75,7 +75,9 @@ PERMISSIONS: dict[str, Rule] = {
     "storm.read": Rule(ALL_ROLES),
     "storm.manage": Rule(MANAGERS),
     "licence.read": Rule(ALL_ROLES),    # plan 6.6: the licence banner
-    "drill.manage": Rule(MANAGERS),     # plan 6.8: make a storm drill and read its result
+    "drill.manage": Rule(MANAGERS),
+    "device.read": Rule(OVERSIGHT),     # T8.19: the org's phones, revoked and wiped ones included
+    "device.manage": Rule(frozenset({"admin"})),   # revoke, order a wipe; step-up (revocation.py)     # plan 6.8: make a storm drill and read its result
     "crew.read": Rule(ALL_ROLES),
     "crew.manage": Rule(MANAGERS),
     "work_order.read": Rule(ALL_ROLES),                  # field workers: their own crew's only

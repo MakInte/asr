@@ -629,6 +629,33 @@ paths:
               schema: { $ref: '#/components/schemas/AttestationChallenge' }
 
   /devices:
+    get:
+      operationId: listDevices
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: The org's phones, live, revoked and wiped
+      description: |
+        Rscribe T8.19. `device.read` (supervisors, admins, auditors). Sorted by user name, newest enrolment
+        first. `status` and `user_id` filter; at most `limit` (1..1000, default 500).
+      parameters:
+        - { name: status, in: query, schema: { enum: [live, revoked, wipe_pending, wiped] } }
+        - { name: user_id, in: query, schema: { type: string, format: uuid } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 1000, default: 500 } }
+      responses:
+        '200':
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices: { type: array, items: { $ref: '#/components/schemas/ManagedDevice' } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
     post:
       operationId: registerDevice
       security:
@@ -665,6 +692,121 @@ paths:
         '400': { $ref: '#/components/responses/Problem' }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /devices/wipe-acks:
+    post:
+      operationId: postWipeAck
+      security: []
+      tags: [devices]
+      summary: A wiped phone says it erased its data
+      description: |
+        Rscribe T8.19 (10 §6.6). No token: the phone deleted its tokens with everything else. The proof is
+        `ack`, a compact ES256 JWS, typ `fv-wipe-ack+jws`, signed by the device key the phone enrolled with
+        (it signs before deleting that key). Its payload is `{cmd: "wipe_ack", org_id, device_id,
+        command_sha256, wiped_at}`, where `command_sha256` is the SHA-256 (hex) of the wipe command's JWS
+        as the phone received it.
+
+        204 when it verifies; the device's `wipe_confirmed_at` is set the first time (audited as
+        `device.wipe_confirmed`) and a repeat changes nothing. 400 `invalid_ack` when it isn't a wipe
+        acknowledgement, its signature isn't the device key's, or it is for another command. 404 when no
+        wipe was ordered for that device in that org.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [ack]
+              properties:
+                ack: { type: string, maxLength: 8192 }
+      responses:
+        '204':
+          description: Recorded
+        '400': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /devices/{device_id}:
+    parameters:
+      - { name: device_id, in: path, required: true, schema: { type: string, maxLength: 64 } }
+    get:
+      operationId: getDevice
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: One device, with the sessions a wipe would lose
+      description: |
+        Rscribe T8.19. `device.read` (supervisors, admins, auditors). `unsent_session_ids` lists the
+        sessions the server opened for the device and hasn't received in full (at most 1000): what a wipe
+        would lose. 404 for an unknown id or another org's device.
+      responses:
+        '200':
+          description: The device
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: '#/components/schemas/ManagedDevice' }
+                  - type: object
+                    required: [unsent_session_ids]
+                    properties:
+                      unsent_session_ids: { type: array, items: { type: string } }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /devices/{device_id}/revoke:
+    parameters:
+      - { name: device_id, in: path, required: true, schema: { type: string, maxLength: 64 } }
+    post:
+      operationId: revokeDevice
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: Revoke a phone, and optionally order it to erase itself
+      description: |
+        Rscribe T8.19 (10 §6.6). `device.manage` (admins) and a fresh sign-in (401 `step_up_required`).
+
+        Revoking: every later call with the device's key is refused with 403 `device_revoked`, its event
+        stream ends, and the key can't enrol again. Audited as `device.revoked` with the reason. Revoking
+        a revoked device changes nothing.
+
+        `wipe: true` (now, or in a later call) also signs a wipe command with the org's receipt key, the
+        key the phone pinned at enrolment. Every `device_revoked` refusal of that device then carries it
+        as `wipe`, with the org's key `endorsements`, and so does the `end` frame of its event stream. The
+        phone verifies it, erases its data and keys, and acknowledges with `postWipeAck`. A wipe can't be
+        taken back. Audited as `device.wipe_ordered` with the sessions it loses.
+
+        When the server has sessions for the device it hasn't received in full, a wipe loses them: the
+        request needs `unsent_sessions` equal to their count, otherwise 409 `unsent_sessions` with
+        `unsent_sessions` and `session_ids`, and nothing changes (not even the revocation).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason]
+              properties:
+                reason: { type: string, minLength: 1, maxLength: 500, description: Kept on the server; never sent to the phone }
+                wipe: { type: boolean, default: false }
+                unsent_sessions: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: The device as it is now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ManagedDevice' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
@@ -6652,9 +6794,21 @@ components:
             invalid_dpop_proof, invalid_token, dpop_required, device_key_unknown, device_key_mismatch;
             attestation (T5.3): attestation_failed; signed manifest (T5.4): manifest_signature_invalid;
             hardened mode (T5.8): decrypt_failed, chunk_plaintext_mismatch, hardened_unavailable;
-            seal sequence: seal_conflict; trail (SEC-29): trail_upload_off.
+            seal sequence: seal_conflict; trail (SEC-29): trail_upload_off; device wipe (T8.19):
+            unsent_sessions, invalid_ack.
             Clients must accept unknown codes.
         request_id: { type: string }
+        wipe:
+          type: string
+          description: |
+            On `device_revoked`, when an admin ordered this device wiped (T8.19): a compact ES256 JWS, typ
+            `fv-wipe+jws`, by the org's receipt key, over `{cmd: "wipe", org_id, device_id, install_id, jkt,
+            issued_at}`. The phone accepts it only from a key it pinned (or one those keys endorsed, see
+            `endorsements`) and only for its own device id and key.
+        endorsements:
+          type: array
+          items: { type: string }
+          description: With `wipe`, the org's receipt-key endorsements, oldest first, as in a finalize receipt
         errors:
           type: array
           items:
@@ -6662,6 +6816,32 @@ components:
             properties:
               pointer: { type: string }
               message: { type: string }
+
+    ManagedDevice:
+      type: object
+      description: A phone as the console manages it (T8.19)
+      required: [device_id, user_id, display_name, install_id, enrolled_at, status, unsent_sessions, sessions_lost_to_wipe]
+      properties:
+        device_id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        display_name: { type: string }
+        install_id: { type: string }
+        manufacturer: { type: [string, 'null'] }
+        model: { type: [string, 'null'] }
+        os_sdk: { type: [integer, 'null'] }
+        app_version: { type: [string, 'null'] }
+        enrolled_at: { type: string, format: date-time }
+        status:
+          enum: [live, revoked, wipe_pending, wiped]
+          description: "`wipe_pending`: ordered, the phone hasn't acknowledged it; `wiped`: it has"
+        revoked_at: { type: [string, 'null'], format: date-time }
+        revoked_by: { type: [string, 'null'], format: uuid }
+        revoke_reason: { type: [string, 'null'] }
+        wipe_requested_at: { type: [string, 'null'], format: date-time }
+        wipe_requested_by: { type: [string, 'null'], format: uuid }
+        wipe_confirmed_at: { type: [string, 'null'], format: date-time }
+        unsent_sessions: { type: integer, minimum: 0, description: Sessions opened for it and not received in full }
+        sessions_lost_to_wipe: { type: array, items: { type: string }, description: The unsent sessions when the wipe was ordered }
 
     SessionState:
       type: string
@@ -7067,6 +7247,10 @@ components:
         reason:
           enum: [token_expired, device_revoked, web_key_revoked]
           description: "`web_key_revoked`: the console browser's key was revoked (T7.35 B1); sign in again"
+        wipe:
+          type: string
+          description: On `end` with `device_revoked`, the wipe command when one was ordered (T8.19; see Problem.wipe)
+        endorsements: { type: array, items: { type: string } }
 
     TrailReceipt:
       type: object

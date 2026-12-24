@@ -24,6 +24,7 @@ from .deps import db, require
 from .digest import parse_repr_digest
 from .dpop import b64u
 from .problems import ApiError, not_found, unavailable
+from .revocation import revoked, wipe_order
 from .sessions import ULID_RE, iso, ndjson_lines, read_body, read_json, require_media_type, validation_errors
 from .signing import HPKE_ALG
 
@@ -146,8 +147,9 @@ async def register_device(request: Request, p: Principal = Depends(require(READ,
 
 
 class RevokedKey(ApiError):
-    def __init__(self, jkt: str) -> None:
-        super().__init__(403, "device_revoked", "this device key was revoked; reinstall to enrol a new key")
+    def __init__(self, jkt: str, order: dict | None = None) -> None:
+        super().__init__(403, "device_revoked", "this device key was revoked; reinstall to enrol a new key",
+                         extra=order)
         self.jkt = jkt
 
 
@@ -159,12 +161,12 @@ async def refuse_revoked_key(conn, jkt: str | None) -> None:
     revoked = await (await conn.execute(
         "SELECT 1 FROM app.device WHERE jkt = %s AND revoked_at IS NOT NULL LIMIT 1", (jkt,))).fetchone()
     if revoked is not None:
-        raise RevokedKey(jkt)
+        raise RevokedKey(jkt, await wipe_order(conn, jkt=jkt))
 
 
 async def existing_device(conn, install_id: str):
     return await (await conn.execute(
-        "SELECT id, user_id, enrolled_at, revoked_at, jkt FROM app.device WHERE install_id = %s",
+        "SELECT id, user_id, install_id, enrolled_at, revoked_at, jkt FROM app.device WHERE install_id = %s",
         (install_id,))).fetchone()
 
 
@@ -172,7 +174,8 @@ async def confirm_existing(conn, request: Request, p: Principal, row) -> JSONRes
     if row["user_id"] != p.user_id:
         raise ApiError(403, "device_not_owned", "this install is enrolled to another user")
     if row["revoked_at"] is not None:
-        raise ApiError(403, "device_revoked", "this install was revoked; reinstall to enrol again")
+        raise revoked("this install was revoked; reinstall to enrol again",
+                      await wipe_order(conn, install_id=row["install_id"], jkt=row["jkt"]))
     check_dpop_key(p, row["jkt"])
     return JSONResponse(await device_view(conn, request, p, row), status_code=200)
 

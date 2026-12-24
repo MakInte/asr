@@ -522,6 +522,7 @@ READ_BODIES["createLegalHold"] = lambda: {"scope": "session", "subject": "probe"
 READ_BODIES["releaseLegalHold"] = lambda: {"reason": "probe"}
 READ_BODIES["createDrill"] = lambda: {"scenario": {}, "cast": {}}
 READ_BODIES["putWeatherPull"] = lambda: {"nws_areas": ["KS"], "stations": []}
+READ_BODIES["revokeDevice"] = lambda: {"reason": "probe"}   # a made-up device id: 404, nothing revoked
 READ_BODIES["saveTemplate"] = lambda: {"kind": "checklist", "name": "T", "body": {
     "items": [{"id": "ok", "text": "OK", "kind": "check"}]}}
 # Admin-only operations: the read-slot probe below calls them with an admin's token.
@@ -541,7 +542,8 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "getRoster", "getRosterStats", "listFeed", "createFeedFilter", "listFeedFilters", "getFeedFilter",
               "updateFeedFilter", "deleteFeedFilter", "sendMessage", "listMessages", "getMessage",
               "getFaultCandidates", "suggestNotifications", "getRecommendation", "getHotspots", "getFaultDensity",
-              "getFaultTimeline", "putWeatherPull", "exportTrails"}
+              "getFaultTimeline", "putWeatherPull", "exportTrails",
+              "listDevices", "getDevice", "revokeDevice"}
 # Console operations an admin may not use: probed with this role's token instead.
 PROBE_ROLE = {"sendMessage": "supervisor"}
 
@@ -569,7 +571,8 @@ def concrete(path: str, sid: str, device: str) -> str:
             .replace("{data_type}", "audio").replace("{drill_id}", "drl_" + "0" * 20)
             .replace("{web_key_id}", "wk_" + "0" * 32).replace("{filter_id}", "ff_" + "0" * 32)
             .replace("{message_id}", "msg_" + "0" * 32).replace("{rec_id}", "rec_" + "0" * 32)
-            .replace("{link_id}", "lnk_" + "0" * 32).replace("{group_id}", "grp_" + "0" * 32))
+            .replace("{link_id}", "lnk_" + "0" * 32).replace("{group_id}", "grp_" + "0" * 32)
+            .replace("{device_id}", "00000000-0000-0000-0000-000000000000"))
 
 
 def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
@@ -621,7 +624,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "confirmFaultLink", "rejectFaultLink", "getFaultGroup", "splitFaultGroup",
                                          "getHotspots", "getFaultDensity", "getFaultTimeline", "askProtocols",
                                          "getReportProtocols", "getWeatherPull", "putWeatherPull",
-                                         "getPublicData", "getReportGpx", "exportTrails"}
+                                         "getPublicData", "getReportGpx", "exportTrails",
+                                         "listDevices", "getDevice", "revokeDevice"}
     assert all(m == "GET" or op in READ_BODIES for op, (m, _) in READ_ONLY_OPERATIONS.items())
 
 

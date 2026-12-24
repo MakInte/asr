@@ -10,7 +10,7 @@ from fieldvoice_api import (accuracy_api, assets, audit_api, breakglass, config,
                             materialuse, mutualaid, ogc, operations, patrol, photos, reports, reportview, retention,
                             sessions, setup, signoffs, stormpdf, summaries, support, telemetry, tiles, triage,
                             verification, webkeys, me, scouterstate, roster, feed, messages, recommend, links, analysis,
-                            protocols, imagery, weatherpull, publicdata)
+                            protocols, imagery, weatherpull, publicdata, revocation)
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import API_PREFIX, PUBLIC_ROUTES, create_app
 from fieldvoice_api.settings import Settings
@@ -44,7 +44,7 @@ def all_routes():
                    triage, patrol, reportview, kpis, materialuse, fleet, layers, tiles, summaries,
                    exports, stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention, drill, licence,
                    webkeys, me, verification, scouterstate, roster, feed, messages, recommend, links, analysis,
-                   protocols, imagery, weatherpull, publicdata):
+                   protocols, imagery, weatherpull, publicdata, revocation):
         yield from ((API_PREFIX + r.path, r) for r in module.router.routes)
 
 
@@ -70,8 +70,9 @@ def test_only_health_routes_are_public():
     assert paths - {p for _, p, _ in spec_operations().values()} == PUBLIC_ROUTES
 
 
-def test_the_attestation_challenge_and_guest_enrolment_are_the_only_unauthenticated_operations():
+def test_the_attestation_challenge_guest_enrolment_and_wipe_acks_are_the_only_unauthenticated_operations():
     # The phone fetches the challenge before it has a key or a token (T5.3); a visiting worker redeems an
     # enrolment code before they have an account (plan 3.7).
+    # A wiped phone acknowledges with its device key's signature, its tokens gone (T8.19).
     assert sorted(op for op, (_, _, scopes) in spec_operations().items() if not scopes) == [
-        "enrolGuest", "getAttestationChallenge"]
+        "enrolGuest", "getAttestationChallenge", "postWipeAck"]

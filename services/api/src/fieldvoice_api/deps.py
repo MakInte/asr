@@ -101,7 +101,8 @@ async def resolve(database: Database, tok: Token, rid: str, *, enrolment: bool =
                           bool_or(user_id = %s AND revoked_at IS NULL) AS live
                    FROM app.device WHERE jkt = %s""", (user["id"], tok.jkt))).fetchone()
             if device["revoked"]:
-                raise ApiError(403, "device_revoked", "the device holding this DPoP key was revoked")
+                from .revocation import revoked, wipe_order   # revocation imports this module
+                raise revoked("the device holding this DPoP key was revoked", await wipe_order(conn, jkt=tok.jkt))
             if not device["live"]:
                 web_key_id = await web_key(conn, user, tok.jkt)
     return Principal(org_id=org_id, user_id=user["id"], roles=tuple(user["roles"]), scopes=tok.scopes, sub=tok.sub,
