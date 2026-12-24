@@ -115,6 +115,22 @@ it('filters the queue to faults with no crew, and groups it by feeder', async ()
   await page.screenshot({ path: `${dir}grouped.png` });
 });
 
+it('sums up the storm, and every line leads to its records', async () => {
+  await start();
+  await t.go('/digest');
+  const now = page.getByRole('region', { name: 'Open Now' });
+  const before = await now.getByText(/open: /).innerText();
+  fault(413).status = 'verified'; t.demo.say('hazard_flag');
+  await until(async () => (await now.getByText(/open: /).innerText()) !== before, 'the digest follows the storm');
+  await page.getByRole('group', { name: 'Changes in the last' }).getByRole('button', { name: '4 h', exact: true }).click();
+  await page.getByText(/in the last 4 h\.$/).first().waitFor();
+  await page.getByRole('region', { name: 'Reports to Confirm' }).getByRole('link').first().click();
+  await until(async () => /\/reports\/rpt_/.test(page.url()), 'the report');
+  await page.goBack();
+  await now.getByRole('link').first().click();
+  await page.getByRole('region', { name: /^Fault FLT-/ }).waitFor();
+});
+
 it('still dispatches when the attention list cannot be read', async () => {
   await start();
   await page.route('**/api/v1/attention*', (r) => r.fulfill({ status: 500, contentType: 'application/problem+json', body: '{"code":"internal","title":"down"}' }));

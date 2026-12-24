@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { flt, rpt } from '../demo/world.mjs';
 import { open } from './browser.mjs';
 
-const SCREENS = { ops: `/?fault=${flt(409)}`, crews: '/crews', kpis: '/kpis', report: `/reports/${rpt(409)}`, closeout: `/faults/${flt(405)}/closeout`, patrol: '/patrol', areas: '/areas', search: '/search?q=phase', browsers: '/browsers' };
+const SCREENS = { ops: `/?fault=${flt(409)}`, crews: '/crews', kpis: '/kpis', report: `/reports/${rpt(409)}`, closeout: `/faults/${flt(405)}/closeout`, patrol: '/patrol', areas: '/areas', digest: '/digest', search: '/search?q=phase', browsers: '/browsers' };
 const dir = new URL('shots/', import.meta.url).pathname, want = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const t = await open();

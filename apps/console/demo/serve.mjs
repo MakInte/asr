@@ -182,6 +182,36 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
       items.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity) || a.since.localeCompare(b.since));
       return { as_of: stamp(), count: items.length, truncated: false, items };
     },
+    // Most of the server's lines (situation.py), over the same made-up storm.
+    'GET /digest': ({ q }) => {
+      const t = Date.now(), hours = Number(q.get('hours') ?? 12), since = t - hours * 3_600_000, ter = q.get('territory_id'), lines = [];
+      const span = (ms) => { const m = Math.max(0, Math.floor(ms / 60_000)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`; };
+      const many = (n, one, more) => `${n} ${n === 1 ? one : more}`, by = (list) => SEVERITIES.map((s) => [list.filter((f) => f.severity === s).length, s]).filter(([n]) => n).map((x) => x.join(' ')).join(', ');
+      const add = (key, text, count, kind, list) => lines.push({ key, section: key.split('.')[0], text, count, refs: list.slice(0, 20).map((x) => ({ kind, id: x.id })), more: Math.max(0, list.length - 20) });
+      const mine = inStorm(q).filter((f) => !ter || near(f) === ter).toSorted((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity)), open = mine.filter((f) => ACTIVE.includes(f.status));
+      add('open.total', open.length ? `${many(open.length, 'fault is', 'faults are')} open: ${by(open)}.` : 'No fault is open.', open.length, 'fault', open);
+      const free = open.filter((f) => !crewOf(f.work_order)), fixed = mine.filter((f) => f.status === 'remediated');
+      if (free.length) add('open.no_crew', `${many(free.length, 'open fault has', 'open faults have')} no crew: ${by(free)}.`, free.length, 'fault', free);
+      if (fixed.length) add('open.to_verify', `${many(fixed.length, 'fixed fault waits', 'fixed faults wait')} for a sign-off.`, fixed.length, 'fault', fixed);
+      const items = routes['GET /attention']({ q }).items, rule = (r) => items.filter((i) => i.rule === r), oldest = (g) => span(t - Math.min(...g.map((i) => Date.parse(i.since))));
+      const say4 = { unassigned: (g) => `${many(g.length, 'critical or high fault has', 'critical or high faults have')} waited over 30 min for a crew; the longest for ${oldest(g)}.`, crew_silent: (g) => `${many(g.length, 'work order has', 'work orders have')} had no crew update for over 2 h (${g.map((i) => i.crew.name).join(', ')}); the longest for ${oldest(g)}.`,
+        etr_overdue: (g) => `${many(g.length, 'restore time has', 'restore times have')} passed with faults still open (${g.map((i) => i.crew.name).join(', ')}); the oldest ${oldest(g)} ago.`, fault_cluster: (g) => `${many(g.length, 'group', 'groups')} of new faults may share a cause: ${g.map((i) => `${i.faults.length} on ${i.circuit.name}`).join(', ')}.` };
+      for (const [r, text] of Object.entries(say4)) { const g = rule(r); if (g.length) add(`attention.${r}`, text(g), g.length, 'fault', g.flatMap((i) => i.faults)); }
+      const at = (f, to) => { const h = f.history.findLast((x) => x.to === to); return h && Date.parse(h.at) >= since; }, start = lines.length;
+      const change = (key, text, list, kind = 'fault') => { if (list.length) add(`changes.${key}`, `${text} in the last ${hours} h.`, list.length, kind, list); };
+      const filed = mine.filter((f) => Date.parse(f.created_at) >= since), repaired = mine.filter((f) => ['remediated', 'verified'].includes(f.status) && at(f, 'remediated')), verified = mine.filter((f) => f.status === 'verified' && at(f, 'verified'));
+      change('filed', `${many(filed.length, 'fault was', 'faults were')} filed (${by(filed)})`, filed); change('fixed', `${many(repaired.length, 'fault was', 'faults were')} fixed`, repaired); change('verified', `${many(verified.length, 'repair was', 'repairs were')} verified`, verified);
+      const reps = inStorm(q).length && !ter ? w.reports.map((r) => r.summary) : [], news = reps.filter((r) => Date.parse(r.created_at) >= since), wait = reps.filter((r) => ['machine_draft', 'pending_review'].includes(r.review_state));
+      change('reports', `${many(news.length, 'report was', 'reports were')} received`, news, 'report');
+      if (lines.length === start) add('changes.none', `Nothing was filed, fixed, verified or reported in the last ${hours} h.`, 0, 'fault', []);
+      const busy = open.filter((f) => crewOf(f.work_order)), due = busy.filter((f) => f.work_order.etr && Date.parse(f.work_order.etr) >= t && Date.parse(f.work_order.etr) <= t + 4 * 3_600_000).toSorted((a, b) => a.work_order.etr.localeCompare(b.work_order.etr)), crews = new Set(busy.map((f) => f.work_order.crew_id)).size;
+      if (busy.length) add('crews.working', `${many(crews, 'crew is', 'crews are')} on ${many(busy.length, 'open work order', 'open work orders')}.`, crews, 'fault', busy);
+      if (due.length) add('crews.etr_due', `${many(due.length, 'restore time falls', 'restore times fall')} due in the next 4 h; the first in ${span(Date.parse(due[0].work_order.etr) - t)} (${crewOf(due[0].work_order).name}).`, due.length, 'fault', due);
+      for (const g of [...Map.groupBy(open.filter(circuit), (f) => circuit(f).id).values()].filter((x) => x.length > 1)) add(`feeders.${circuit(g[0]).id}`, `${circuit(g[0]).name} has ${g.length} open faults: ${by(g)}.`, g.length, 'fault', g);
+      if (wait.length) add('reports.unconfirmed', `${many(wait.length, 'report is', 'reports are')} not confirmed by the scouter yet; the oldest came in ${span(t - Math.min(...wait.map((r) => Date.parse(r.created_at))))} ago.`, wait.length, 'report', wait);
+      for (const [type, one, more] of [['roadblock', 'roadblock is', 'roadblocks are'], ['flooding', 'flooding alert is', 'flooding alerts are']]) { const a = w.alerts.filter((x) => x.status === 'active' && x.alert_type === type); if (a.length) add(`alerts.${type}`, `${many(a.length, one, more)} in force.`, a.length, 'crew_alert', a); }
+      return { as_of: new Date(t).toISOString(), since: new Date(since).toISOString(), storm_event_id: q.get('storm_event_id'), territory_id: ter, hours, truncated: false, lines };
+    },
     'GET /hazard-flags': ({ q }) => { const at = [Number(q.get('lon')), Number(q.get('lat'))]; return { flags: w.faults.filter((f) => !CLOSED.includes(f.status)).map((f) => ({ ...flag(f), distance_m: Math.round(meters(at, f.point.coordinates) * 10) / 10 })).filter((f) => f.distance_m <= Number(q.get('radius_m') ?? 500)).sort((a, b) => a.distance_m - b.distance_m) }; },
     'POST /hazard-flags': ({ body }) => {
       const existing = w.faults.filter((f) => !CLOSED.includes(f.status) && f.hazard_type === body.hazard_type).map((f) => ({ ...flag(f), distance_m: Math.round(meters(body.point.coordinates, f.point.coordinates) * 10) / 10 })).filter((f) => f.distance_m <= 45.72);

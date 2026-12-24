@@ -17,6 +17,7 @@ const Closeout = lazy(() => import('./screens/closeout.tsx'));
 const Patrol = lazy(() => import('./screens/patrol.tsx'));
 const Areas = lazy(() => import('./screens/areas.tsx'));
 const Browsers = lazy(() => import('./screens/browsers.tsx'));
+const Digest = lazy(() => import('./screens/digest.tsx'));
 const Search = lazy(() => import('./screens/search.tsx'));
 
 type Phase = { at: 'starting' } | { at: 'signed-out'; reason?: string } | { at: 'register' } | { at: 'refused' } | { at: 'in'; me: Schemas['Me'] } | { at: 'failed'; error: unknown };
@@ -151,6 +152,7 @@ function Routes() {
   if (path === '/kpis') return <Kpis />;
   if (path === '/patrol') return <Patrol />;
   if (path === '/areas') return <Areas />;
+  if (path === '/digest') return <Digest />;
   if (path === '/search') return <Search />;
   if (path === '/browsers') return <Browsers />;
   const r = match('/reports/:id', path);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answered, unfinished } from '../src/screens/closeout.tsx';
+import { asText } from '../src/screens/digest.tsx';
 import { funnel, samples } from '../src/screens/kpis.tsx';
 import { reasons } from '../src/screens/search.tsx';
 
@@ -38,5 +39,14 @@ describe('search', () => {
   it('says why a result is there', () => {
     expect(reasons({ kind: 'fault', matched: ['asset', 'meaning'], asset: 'Feeder 12' })).toBe('On Feeder 12, similar meaning');
     expect(reasons({ kind: 'report', matched: ['some_words'], asset: null })).toBe('Some of the words');
+  });
+});
+
+describe('digest', () => {
+  it('copies as text, section by section, in the order of the screen', () => {
+    const line = (key: string, text: string) => ({ key, section: key.split('.')[0] as 'open', text, count: 1, refs: [], more: 0 });
+    const text = asText({ as_of: '2026-12-24T18:00:00Z', lines: [line('open.total', '1 fault is open: 1 high.'), line('changes.filed', '1 fault was filed.'), line('changes.fixed', '1 fault was fixed.')] }, 'Storm A');
+    expect(text.split('\n').slice(1)).toEqual(['', 'Open Now', '- 1 fault is open: 1 high.', '', 'What Changed', '- 1 fault was filed.', '- 1 fault was fixed.']);
+    expect(text).toMatch(/^Storm A, as of \d\d:\d\d /);
   });
 });

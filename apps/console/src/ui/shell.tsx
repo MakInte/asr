@@ -9,6 +9,7 @@ import { cx, Icon, Select, type IconName } from './kit.tsx';
 const NETWORKS: [Network, string, IconName][] = [['electrical', 'Electrical', 'bolt'], ['gas', 'Gas', 'local_fire_department'], ['building', 'Building', 'apartment']];
 export const VIEWS: { to: string; label: string; icon: IconName; needs: string }[] = [
   { to: '/', label: 'Ops Map', icon: 'map', needs: 'triage.read' },
+  { to: '/digest', label: 'Digest', icon: 'summarize', needs: 'triage.read' },
   { to: '/crews', label: 'Crew Roster', icon: 'groups', needs: 'roster.read' },
   { to: '/kpis', label: 'Storm KPIs', icon: 'monitoring', needs: 'kpi.read' },
   { to: '/patrol', label: 'Patrol Zones', icon: 'polyline', needs: 'patrol.read' },
