@@ -77,6 +77,10 @@ def worst(faults: Iterable[dict]) -> list[dict]:
     return sorted(faults, key=lambda f: (-RANK[f["severity"]], f["created_at"], f["id"]))
 
 
+def urgent_of(urgent: int, total: int) -> str:
+    return "" if not urgent else ", marked urgent" if total == 1 else f", {urgent} of them urgent"
+
+
 def by_severity(faults: Iterable[dict]) -> str:
     """2 critical, 5 high."""
     n = Counter(f["severity"] for f in faults)
@@ -151,7 +155,7 @@ def build(open_faults: list[dict], items: list[dict], changed: list[dict], done:
     new = [r for r in reports if r["created_at"] >= since]
     urgent = sum(1 for r in new if r["urgent"])
     change("reports", sorted(new, key=lambda r: not r["urgent"]),
-           f"{many(len(new), 'report')} {was(len(new))} received" + (f", {urgent} of them urgent," if urgent else ""), "report")
+           f"{many(len(new), 'report')} {was(len(new))} received" + (f"{urgent_of(urgent, len(new))}," if urgent else ""), "report")
     if len(out) == before:
         out.append(line("changes", "none", f"Nothing was filed, fixed, verified or reported in the last {window}.", 0, "fault", ()))
 
@@ -179,7 +183,7 @@ def build(open_faults: list[dict], items: list[dict], changed: list[dict], done:
     if wait := sorted((r for r in reports if r["review_state"] in UNCONFIRMED), key=lambda r: (not r["urgent"], r["created_at"])):
         n = sum(1 for r in wait if r["urgent"])
         out.append(line("reports", "unconfirmed", f"{many(len(wait), 'report is', 'reports are')} not confirmed by the scouter yet"
-                        + (f", {n} of them urgent" if n else "") + f"; the oldest came in {span(now - min(r['created_at'] for r in wait))} ago.",
+                        + urgent_of(n, len(wait)) + f"; the oldest came in {span(now - min(r['created_at'] for r in wait))} ago.",
                         len(wait), "report", ids(wait)))
     kinds = Counter(a["alert_type"] for a in alerts)
     for kind, one in (("roadblock", "roadblock"), ("flooding", "flooding alert")):
