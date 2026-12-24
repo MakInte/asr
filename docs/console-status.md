@@ -11,7 +11,7 @@ shows, what it leaves out and why.
 | **Ops map** `/` | Electrical/gas/building switch, layer and overlay toggles, a "Needs attention" list (see below), live fault queue with storm, territory, severity and crew filters (no crew, no recent crew update) and grouping by feeder, crew or status, fault card with history, report clouds (68% and 95% rings), reports with no location, crew pins | Equipment telemetry (voltage, load, temperature): no source. Medical baseline: no source. Streets need an offline basemap on the server (`FV_BASEMAP_PATH`) |
 | **Dispatch** (dialog) | Priority score and its reasons, crews with status, travel time and distance, restore time, note; reassigns an existing order | |
 | **File fault / duplicate** (dialog) | Click the map to place, the server's duplicate check, link to the existing fault or confirm a new one | |
-| **Crews** `/crews` | Derived status, members, current order, zone, last position, phones reporting, message and dispatch | Vehicle, equipment, fuel and certifications: no source. Fleet readiness %: replaced by phones reporting. Setting a crew's status by hand: the server derives it. Creating crews: not on this screen yet; the API has it |
+| **Crews** `/crews` | Derived status, members, current order, zone, last position, phones reporting, message and dispatch | Vehicle, equipment, fuel and certifications: no source. Fleet readiness %: replaced by phones reporting. Setting a crew's status by hand: the server derives it. |
 | **Storm KPIs** `/kpis` | Funnel, time in each status, severities, reports, customers-out estimate, work by crew, a point in time, PDF | SLA target: no setting for one |
 | **Report** `/reports/:id` | Transcript, audio, extracted fields, location rings and trail, linked fault, supervisor verdict on the fault | "68% confidence" as a score: the 68% and 95% distances are shown instead. Confirming the report itself: only its author can |
 | **Closeout** `/faults/:id/closeout` | Before/after photos with drawings, measurements against limits, checklist, signature, verify or send back | Nothing to sign until an administrator adds the `safe_to_reenergize` template; the screen says so |
@@ -82,10 +82,18 @@ From `frontend-ui-requirements.md`, in the Views menu:
 | Retention (§7.19) | Rules with what each change will delete, legal holds, deletion receipts | |
 | Audit (§7.20) | Export for a SIEM, daily anchor files, checkpoints, the time-stamp certificate, how to run the checking tool | Checking the log in the page: the checking tool does that, away from this server |
 | License and support (§7.21) | License state, the commands to install one and to make a support bundle | Doing either from the browser: both are server commands |
+| Messages (§7.24) | Everything sent and who has read it; write to a crew, a zone, a role or chosen people | |
+| Fault links (§7.2) | Settle suggested links, link by hand, split a group, who could take a fault | |
+| Reports (§7.3) | List, photo search by caption, edit with a reason, transcript correction, the author's own review, every revision, who should hear about it | |
+| Making crews (§7.5) | A crew, its members and its lead | |
+| Scouters (§7.23) | Who is doing what now, statistics over a window | "Show on map" from a person's row |
+| Fault analysis (§7.25) | Counts over time, hot spots, density, linked reports; each chart also as a table | |
+| Area reports, more tabs | Credit for hazard alerts; materials named in reports with their cost, by storm, feeder or patrol zone | Cost of a material with no price in the catalog: the page says what was left out |
+| Ops map tools (§7.1) | Click a line, pole or station for its open faults; draw an area and count or export the faults in it; fault density | |
 
-Not built yet; the API is there: suggested links and groups of faults (§7.2), correcting a transcript, revising and
-confirming a report and photo search (§7.3), creating crews and moving members (§7.5), statistics (§7.23), who should
-hear about a report and the list of messages (§7.24), and report analysis (§7.25).
+Not built yet; the API is there: these layers of the ops map (§7.1): scouters, aerial imagery with a before/after
+swipe, public customer data, and the timeline strip. Support tickets are a phone feature; the console has no page for
+them.
 
 ## How it was checked
 
