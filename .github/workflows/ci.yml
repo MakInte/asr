@@ -39,6 +39,30 @@ jobs:
       - name: Rules and model, the committed result of the last run with a model
         run: python3 tools/extract-gate.py
 
+  # The web console: types from the API contract, logic, then every screen and flow in Chrome under the
+  # appliance's own CSP, with requests and answers checked against schemas/openapi.yaml.
+  console:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/console/package-lock.json
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run build
+      - run: npm test
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        with:
+          name: console
+          path: apps/console/dist
+
   android:
     runs-on: ubuntu-latest
     defaults:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The appliance makes no outbound internet connections (plan "Working rules"). This check fails CI when:
 
-* the appliance's configuration or server code names a host outside the appliance: an http(s) URL whose
+* the appliance's configuration, server code or web console names a host outside the appliance: an http(s) URL whose
   host is not loopback, a Compose service, or a reserved test name (.invalid, .example, .test, .local);
 * Compose runs an image that exists to reach the internet (tunnels);
 * the Android app depends on Google services: `com.google.firebase`, `com.google.android.gms`,
@@ -23,7 +23,8 @@ BASELINE = ROOT / "tools" / "egress-baseline.txt"
 
 SERVER_GLOBS = ["deploy/*.yml", "deploy/*.yaml", "deploy/Caddyfile", "deploy/.env.example", "deploy/*.sh",
                 "deploy/keycloak/**/*", "deploy/initdb/**/*", "deploy/appliance/**/*", "services/api/src/**/*.py",
-                "services/api/src/**/*.ini", "services/api/src/**/*.json", "services/api/sql/*.sql"]
+                "services/api/src/**/*.ini", "services/api/src/**/*.json", "services/api/sql/*.sql",
+                "apps/console/index.html", "apps/console/src/**/*.ts", "apps/console/src/**/*.tsx", "apps/console/src/**/*.css"]
 APP_GLOBS = ["apps/android/**/*.kts", "apps/android/**/*.toml", "apps/android/**/AndroidManifest.xml",
              "apps/android/**/*.kt", "apps/android/**/*.json"]
 SKIP_PARTS = {"build", ".gradle", "node_modules", "__pycache__", ".venv"}
