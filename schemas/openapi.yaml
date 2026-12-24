@@ -4912,6 +4912,55 @@ paths:
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
 
+  /app/release:
+    get:
+      operationId: getAppRelease
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: The newest phone app build on this appliance (the in-app update check)
+      description: |
+        Rscribe T8.11. Put there with `birdseye app import APK`; nothing is fetched from outside. The phone
+        offers the download when `version_code` is above its own. 404 `no_release` when there is none, or
+        when the release file doesn't check out (a half-copied build is never offered).
+      responses:
+        '200':
+          description: The build
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppRelease' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
+  /app/release.apk:
+    get:
+      operationId: getAppReleaseApk
+      security:
+        - oidc: [read]
+      tags: [devices]
+      summary: The newest phone app build's APK
+      description: |
+        Rscribe T8.11. `X-Content-SHA256` repeats `getAppRelease`'s `sha256`; the phone checks it before
+        handing the file to Android's installer, which in turn refuses an update signed by another key.
+        Byte ranges resume a broken download. 404 `no_release` as for `getAppRelease`.
+      parameters:
+        - { name: Range, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: The APK
+          content:
+            application/vnd.android.package-archive:
+              schema: { type: string, contentMediaType: application/vnd.android.package-archive }
+        '206':
+          description: The byte range asked for
+          content:
+            application/vnd.android.package-archive:
+              schema: { type: string, contentMediaType: application/vnd.android.package-archive }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+
   /imagery:
     get:
       operationId: listImagery
@@ -9414,6 +9463,19 @@ components:
       items: { type: number }
       minItems: 4
       maxItems: 4
+    AppRelease:
+      type: object
+      additionalProperties: false
+      description: A phone app build on the appliance (Rscribe T8.11)
+      required: [version_code, version_name, sha256, size, published_at, notes]
+      properties:
+        version_code: { type: integer, minimum: 1 }
+        version_name: { type: string, maxLength: 64 }
+        sha256: { type: string, pattern: '^[0-9a-f]{64}$' }
+        size: { type: integer, minimum: 1 }
+        published_at: { type: [string, 'null'], format: date-time }
+        notes: { type: [string, 'null'], description: What changed, as the admin wrote it at import }
+
     ImageryLayers:
       type: object
       required: [layers]

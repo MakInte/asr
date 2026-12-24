@@ -226,6 +226,8 @@ EXPECTED = {
     ("get", "/devices/{device_id}"): "getDevice",
     ("post", "/devices/{device_id}/revoke"): "revokeDevice",
     ("post", "/devices/wipe-acks"): "postWipeAck",
+    ("get", "/app/release"): "getAppRelease",
+    ("get", "/app/release.apk"): "getAppReleaseApk",
 }
 
 # 12 R5 (+ session create, event parts and the draft, which are part of the same upload; see 13-progress T0.7,

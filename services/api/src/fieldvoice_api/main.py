@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import (accuracy_api, analysis, assets, audit_api, breakglass, config, crewalerts, dataimport, devices, drill, events, feed, imagery,
                evidence, exports, faults, fleet, giskeys, guides, kpis, layers, licence, materialuse, messages,
                links, mutualaid, ogc, operations, patrol, photos, protocols, recommend, reports, reportview, retention, roster, scouterstate, sessions, setup, signoffs,
-               stormpdf, summaries, support, telemetry, tiles, triage, verification, weatherpull, webkeys, me, publicdata, revocation)
+               stormpdf, summaries, support, telemetry, tiles, triage, verification, weatherpull, webkeys, me, publicdata, revocation, apprelease)
 from .guests import GuestAccounts
 from .guests import from_settings as guest_accounts
 from .attestation import Attestor, Challenges, parse_apps, revocation_list
@@ -132,7 +132,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
                    reportview, kpis, materialuse, fleet, layers, tiles, summaries, exports,
                    stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention, drill, licence, webkeys, me,
                    verification, scouterstate, roster, feed, messages, recommend, links, analysis, protocols, imagery, weatherpull, publicdata,
-                   revocation):   # after devices: GET /devices/{device_id} must not shadow /devices/attestation-challenge
+                   revocation, apprelease):   # after devices: GET /devices/{device_id} must not shadow /devices/attestation-challenge
         app.include_router(module.router, prefix=API_PREFIX)
     return app
 
