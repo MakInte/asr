@@ -7,13 +7,28 @@ import { Link, useLocation } from '../lib/router.tsx';
 import { cx, Icon, Select, type IconName } from './kit.tsx';
 
 const NETWORKS: [Network, string, IconName][] = [['electrical', 'Electrical', 'bolt'], ['gas', 'Gas', 'local_fire_department'], ['building', 'Building', 'apartment']];
-export const VIEWS: { to: string; label: string; icon: IconName; needs: string }[] = [
-  { to: '/', label: 'Ops Map', icon: 'map', needs: 'triage.read' },
-  { to: '/digest', label: 'Digest', icon: 'summarize', needs: 'triage.read' },
-  { to: '/crews', label: 'Crew Roster', icon: 'groups', needs: 'roster.read' },
-  { to: '/kpis', label: 'Storm KPIs', icon: 'monitoring', needs: 'kpi.read' },
-  { to: '/patrol', label: 'Patrol Zones', icon: 'polyline', needs: 'patrol.read' },
-  { to: '/areas', label: 'Area Reports', icon: 'analytics', needs: 'summary.read' },
+type View = { to: string; label: string; icon: IconName; needs: string };
+/** The Views menu, by what the work is. Each entry shows only to those who may open it. */
+export const VIEWS: { group: string; views: View[] }[] = [
+  { group: 'Operations', views: [
+    { to: '/', label: 'Ops Map', icon: 'map', needs: 'triage.read' },
+    { to: '/feed', label: 'Live Feed', icon: 'rss_feed', needs: 'feed.read' },
+    { to: '/digest', label: 'Digest', icon: 'summarize', needs: 'triage.read' },
+    { to: '/crews', label: 'Crew Roster', icon: 'groups', needs: 'roster.read' },
+    { to: '/orders', label: 'Work Orders', icon: 'assignment', needs: 'work_order.read_all' },
+    { to: '/patrol', label: 'Patrol Zones', icon: 'polyline', needs: 'patrol.read' },
+  ] },
+  { group: 'Storm', views: [
+    { to: '/storms', label: 'Storm Events', icon: 'thunderstorm', needs: 'storm.read' },
+    { to: '/kpis', label: 'Storm KPIs', icon: 'monitoring', needs: 'kpi.read' },
+    { to: '/drills', label: 'Drills', icon: 'exercise', needs: 'drill.manage' },
+  ] },
+  { group: 'Insights', views: [
+    { to: '/areas', label: 'Area Reports', icon: 'analytics', needs: 'summary.read' },
+  ] },
+  { group: 'Admin', views: [
+    { to: '/guides', label: 'Guides', icon: 'menu_book', needs: 'guide.read' },
+  ] },
 ];
 
 /** A button with a panel under it that closes on Escape and on a click elsewhere. */
@@ -104,10 +119,15 @@ export function Header({ title, right, compact, className }: { title: string; ri
         </div>
         <Rule />
         <Menu label="Views" className="font-label text-label-lg" button={<><Icon name="apps" className="text-body-md text-light-primary" />Views<Icon name="keyboard_arrow_down" /></>}>
-          {(close) => <nav aria-label="Views">{VIEWS.filter((v) => can(v.needs)).map((v) => (
-            <Link key={v.to} to={v.to} onClick={close} aria-current={path === v.to ? 'page' : undefined}
-              className={cx('flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm font-label text-label-lg hover:bg-light-surface-container-low', path === v.to && 'bg-light-surface-container')}>
-              <Icon name={v.icon} className="text-title-md text-light-primary" />{v.label}</Link>
+          {(close) => <nav aria-label="Views" className="p-gutter-sm grid grid-cols-[repeat(2,minmax(170px,1fr))] lg:grid-cols-[repeat(3,minmax(170px,1fr))] gap-gutter-md max-h-[75vh] overflow-y-auto">{VIEWS.map((g) => ({ ...g, views: g.views.filter((v) => can(v.needs)) })).filter((g) => g.views.length).map((g) => (
+            <div key={g.group} role="group" aria-label={g.group}>
+              <p className="px-gutter-sm pb-gutter-xs font-label text-label-sm uppercase text-light-on-surface-variant">{g.group}</p>
+              {g.views.map((v) => (
+                <Link key={v.to} to={v.to} onClick={close} aria-current={path === v.to ? 'page' : undefined}
+                  className={cx('flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm font-label text-label-lg whitespace-nowrap hover:bg-light-surface-container-low', path === v.to && 'bg-light-surface-container')}>
+                  <Icon name={v.icon} className="text-title-md text-light-primary" />{v.label}</Link>
+              ))}
+            </div>
           ))}</nav>}
         </Menu>
         {compact}
