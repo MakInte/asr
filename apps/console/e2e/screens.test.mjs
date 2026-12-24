@@ -10,12 +10,12 @@ const SCREENS = {
   'Pier 4 transformer sag': `/reports/${rpt(409)}`, 'Insulator flashover · Closeout': `/faults/${flt(405)}/closeout`,
   'Live feed': '/feed', 'Work orders': '/orders', 'WO-0412': `/orders/wo_${'412'.padStart(32, '0')}`, 'Storm events': '/storms', 'Drills': '/drills', 'Rscribe demo: wind storm on the east side': `/drills/drl_${'1'.padStart(20, '0')}`, 'Guides': '/guides',
   'Reports': '/reports', 'Find a photo': '/reports?view=photos&q=insulator',
-  'Messages': '/messages', 'Scouters': '/roster', 'Activity over a window': '/roster?view=statistics', 'Suggestion': `/recommendations/rec_${'1'.padStart(32, '0')}`,
+  'Messages': '/messages', 'Scouters': '/roster', 'Activity over a window': '/roster?view=statistics', 'Fault Analysis': '/analysis', 'Suggestion': `/recommendations/rec_${'1'.padStart(32, '0')}`,
   'Phones': '/fleet', 'Exports and GIS': '/exports', 'Mutual aid': '/mutual-aid', 'Weather layers': '/weather',
 };
 
 const SETUP = { 'Setup': '/setup', 'Materials': '/setup?tab=materials', 'Checklists and briefings': '/setup?tab=templates', 'Words speech recognition favors': '/setup?tab=words', 'Speech recognition accuracy': '/setup?tab=accuracy' };
-const OVERSIGHT = { 'Temporary access': '/access', 'Retention': '/retention', 'Audit': '/audit', 'License and support': '/license' };
+const OVERSIGHT = { 'Fault Analysis': '/analysis', 'Temporary access': '/access', 'Retention': '/retention', 'Audit': '/audit', 'License and support': '/license' };
 const { 'Speech recognition accuracy': _, ...DISPATCH } = SETUP; // needs accuracy.read
 const ROLES = { supervisor: { ...SCREENS, ...SETUP, 'Temporary access': '/access' }, dispatcher: { ...SCREENS, ...DISPATCH, 'License and support': '/license' }, admin: { ...SETUP, ...OVERSIGHT, 'Imports': '/imports' }, auditor: { ...SETUP, ...OVERSIGHT } };
 

@@ -29,6 +29,7 @@ export const VIEWS: { group: string; views: View[] }[] = [
     { to: '/weather', label: 'Weather Layers', icon: 'cloud', needs: 'weather.read' },
   ] },
   { group: 'Insights', views: [
+    { to: '/analysis', label: 'Fault Analysis', icon: 'show_chart', needs: 'analysis.read' },
     { to: '/areas', label: 'Area Reports', icon: 'analytics', needs: 'summary.read' },
     { to: '/fleet', label: 'Phones', icon: 'devices', needs: 'device.read' },
     { to: '/exports', label: 'Exports & GIS', icon: 'cloud_download', needs: 'export.read' },
