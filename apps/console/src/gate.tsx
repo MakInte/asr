@@ -27,6 +27,12 @@ const Exports = lazy(() => import('./screens/exports.tsx'));
 const Fleet = lazy(() => import('./screens/fleet.tsx'));
 const MutualAid = lazy(() => import('./screens/mutual-aid.tsx'));
 const Weather = lazy(() => import('./screens/weather.tsx'));
+const Access = lazy(() => import('./screens/access.tsx'));
+const Retention = lazy(() => import('./screens/retention.tsx'));
+const Audit = lazy(() => import('./screens/audit.tsx'));
+const Setup = lazy(() => import('./screens/setup.tsx'));
+const Imports = lazy(() => import('./screens/imports.tsx'));
+const License = lazy(() => import('./screens/license.tsx'));
 const Search = lazy(() => import('./screens/search.tsx'));
 
 type Phase = { at: 'starting' } | { at: 'signed-out'; reason?: string } | { at: 'register' } | { at: 'refused' } | { at: 'in'; me: Schemas['Me'] } | { at: 'failed'; error: unknown };
@@ -170,6 +176,12 @@ function Routes() {
   if (path === '/fleet') return <Fleet />;
   if (path === '/mutual-aid') return <MutualAid />;
   if (path === '/weather') return <Weather />;
+  if (path === '/access') return <Access />;
+  if (path === '/retention') return <Retention />;
+  if (path === '/audit') return <Audit />;
+  if (path === '/setup') return <Setup />;
+  if (path === '/imports') return <Imports />;
+  if (path === '/license') return <License />;
   if (path === '/guides') return <Guides />;
   if (path === '/orders' || match('/orders/:id', path)) return <Orders key={path} id={match('/orders/:id', path)?.id} />;
   if (path === '/drills' || match('/drills/:id', path)) return <Drills key={path} id={match('/drills/:id', path)?.id} />;

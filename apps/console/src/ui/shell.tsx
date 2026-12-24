@@ -32,11 +32,19 @@ export const VIEWS: { group: string; views: View[] }[] = [
   ] },
   { group: 'Admin', views: [
     { to: '/guides', label: 'Guides', icon: 'menu_book', needs: 'guide.read' },
+    { to: '/setup', label: 'Setup', icon: 'settings', needs: 'setup.read' },
+    { to: '/imports', label: 'Imports', icon: 'upload', needs: 'data.import' },
+  ] },
+  { group: 'Governance', views: [
+    { to: '/access', label: 'Temporary Access', icon: 'shield_person', needs: 'break_glass.request' },
+    { to: '/retention', label: 'Retention', icon: 'inventory_2', needs: 'retention.read' },
+    { to: '/audit', label: 'Audit', icon: 'policy', needs: 'audit.read' },
+    { to: '/license', label: 'License & Support', icon: 'workspace_premium', needs: 'licence.read' },
   ] },
 ];
 
 /** A button with a panel under it that closes on Escape and on a click elsewhere. */
-export function Menu({ label, title, button, children, align = 'left', className }: { label?: string; title?: string; button: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; className?: string }) {
+export function Menu({ title, button, children, align = 'left', className }: { title?: string; button: ReactNode; children: (close: () => void) => ReactNode; align?: 'left' | 'right'; className?: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -50,12 +58,20 @@ export function Menu({ label, title, button, children, align = 'left', className
   }, [open]);
   return (
     <div ref={root} className="relative">
-      <button ref={trigger} type="button" aria-label={label} title={title} aria-expanded={open} onClick={() => setOpen(!open)}
+      <button ref={trigger} type="button" title={title} aria-expanded={open} onClick={() => setOpen(!open)}
         className={cx('flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container tr', className)}>{button}</button>
       {open && <div className={cx('surface-in absolute top-full mt-gutter-xs z-50 min-w-56 rounded bg-light-surface-container-lowest border border-light-outline-variant p-gutter-xs', align === 'right' ? 'right-0' : 'left-0')}>{children(() => setOpen(false))}</div>}
     </div>
   );
 }
+
+/** How many requests for temporary access wait for this person. They can't decide their own, and one lapses after an hour. */
+function useWaiting() {
+  const { me, can, now } = useApp();
+  const q = useGet('/break-glass', { query: { state: 'pending' }, enabled: can('break_glass.decide') });
+  return (q.data?.grants ?? []).filter((g) => g.requested_by !== me.user.id && Date.parse(g.requested_at) + 3_600_000 > now).length;
+}
+const Waiting = ({ n }: { n: number }) => (n ? <span role="img" aria-label={`${n} waiting for you`} className="ml-auto min-w-5 px-gutter-xs rounded-full bg-light-error text-light-on-error font-mono text-mono-sm text-center">{n}</span> : null);
 
 const Rule = () => <div className="h-6 w-px bg-light-outline-variant" />;
 const LIVE = { live: ['LIVE', 'text-light-secondary'], connecting: ['CONNECTING', 'text-light-on-surface-variant'], reconnecting: ['RECONNECTING', 'text-warning'], offline: ['OFFLINE', 'text-light-error'] } as const;
@@ -92,6 +108,7 @@ function RoleMenu() {
               <p className="font-body text-body-sm text-light-on-surface-variant">{area === 'All' ? 'All territories' : `Limited to ${me.territories!.map((t) => t.name).join(', ')}`}</p>
             </div>
             {can('web_key.register') && <Link to="/browsers" onClick={close} className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm hover:bg-light-surface-container-low font-body text-body-md"><Icon name="key" /> Signed-in browsers</Link>}
+            {can('break_glass.request') && <Link to="/access" onClick={close} className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm hover:bg-light-surface-container-low font-body text-body-md"><Icon name="shield_person" /> Request temporary access</Link>}
             <button type="button" onClick={signOut} className="flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm hover:bg-light-surface-container-low font-body text-body-md text-left"><Icon name="logout" /> Sign out</button>
           </div>
         )}
@@ -102,6 +119,7 @@ function RoleMenu() {
 
 export function Header({ title, right, compact, className }: { title: string; right?: ReactNode; compact?: ReactNode; className?: string }) {
   const { me, can, network, setNetwork } = useApp();
+  const asks = useWaiting();
   const { path } = useLocation();
   return (
     <header className={cx('flex flex-wrap items-center justify-between gap-gutter-md px-gutter-md py-gutter-sm rounded bg-light-surface-container-lowest border border-light-outline-variant', className ?? 'mx-gutter-lg mt-gutter-lg')}>
@@ -122,14 +140,14 @@ export function Header({ title, right, compact, className }: { title: string; ri
           ))}
         </div>
         <Rule />
-        <Menu label="Views" className="font-label text-label-lg" button={<><Icon name="apps" className="text-body-md text-light-primary" />Views<Icon name="keyboard_arrow_down" /></>}>
+        <Menu className="font-label text-label-lg" button={<><Icon name="apps" className="text-body-md text-light-primary" />Views <Waiting n={asks} /><Icon name="keyboard_arrow_down" /></>}>
           {(close) => <nav aria-label="Views" className="p-gutter-sm grid grid-cols-[repeat(2,minmax(170px,1fr))] lg:grid-cols-[repeat(3,minmax(170px,1fr))] gap-gutter-md max-h-[75vh] overflow-y-auto">{VIEWS.map((g) => ({ ...g, views: g.views.filter((v) => can(v.needs)) })).filter((g) => g.views.length).map((g) => (
             <div key={g.group} role="group" aria-label={g.group}>
               <p className="px-gutter-sm pb-gutter-xs font-label text-label-sm uppercase text-light-on-surface-variant">{g.group}</p>
               {g.views.map((v) => (
                 <Link key={v.to} to={v.to} onClick={close} aria-current={path === v.to ? 'page' : undefined}
                   className={cx('flex items-center gap-gutter-sm px-gutter-sm py-gutter-sm rounded-sm font-label text-label-lg whitespace-nowrap hover:bg-light-surface-container-low', path === v.to && 'bg-light-surface-container')}>
-                  <Icon name={v.icon} className="text-title-md text-light-primary" />{v.label}</Link>
+                  <Icon name={v.icon} className="text-title-md text-light-primary" />{v.label}{v.to === '/access' && <Waiting n={asks} />}</Link>
               ))}
             </div>
           ))}</nav>}
@@ -160,7 +178,7 @@ export function Banners() {
   return (
     <>
       {storm?.exercise && <Banner tone="bg-light-tertiary text-light-on-tertiary border-light-tertiary" icon="info"><strong>EXERCISE.</strong> {storm.name} is a drill. Nothing here is a real outage.</Banner>}
-      {me.break_glass.map((g) => <Banner key={g.id} tone={amber} icon="shield_person">Break-glass access as {words(g.role).toLowerCase()} ends in {Math.max(0, Math.ceil((Date.parse(g.expires_at) - now) / 60000))} minutes. Everything you do is recorded.</Banner>)}
+      {me.break_glass.map((g) => <Banner key={g.id} tone={amber} icon="shield_person">Break-glass access as {words(g.role).toLowerCase()} ends in {Math.max(0, Math.ceil((Date.parse(g.expires_at) - now) / 60000))} minutes. Everything you do is recorded. {can('break_glass.request') && <Link to="/access" className="underline">See it or end it</Link>}</Banner>)}
       {l && <Banner tone={l.level === 'warning' ? amber : 'bg-light-surface-container-low border-light-outline-variant'} icon="info">{l.message}</Banner>}
       {busyUntil !== null && <Banner tone={amber} icon="schedule">The server is busy. What you see may be out of date.</Banner>}
       {live === 'offline' && <Banner tone={red} icon="cloud_off">Not connected. What you see may be out of date.</Banner>}
