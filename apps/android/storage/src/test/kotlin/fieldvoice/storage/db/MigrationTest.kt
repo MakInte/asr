@@ -98,7 +98,7 @@ class MigrationTest {
             val repo = SessionRepository(db, TestWallClock(), keys.cipher())
             assertEquals(4, repo.sealPlaintext())
             assertEquals(0, repo.sealPlaintext(), "idempotent")
-            assertFalse(rawContent(db).any { "gas" in it || "41.88" in it || "Elm" in it || "{}" == it }, "plaintext left: ${rawContent(db)}")
+            assertFalse(rawContent(db).any { "gas leak" in it || "\"gas\"" in it || "41.88" in it || "Elm St" in it || "{}" == it }, "plaintext left: ${rawContent(db)}")
             keys.locked = true
             // what this process sealed it reads back while locked; a restart needs an unlock
             assertEquals(PAYLOAD, repo.report(REPORT)!!.payloadJson)

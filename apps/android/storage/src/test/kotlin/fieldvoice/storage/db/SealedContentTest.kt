@@ -81,7 +81,8 @@ class SealedContentTest {
 
     private fun assertNoPlaintext() {
         val r = raw()
-        for (secret in listOf("Elm", "gas", "north gate", "41.88", "87.62", "812.5", "smell")) assertFalse(secret in r, "'$secret' stored in the clear:\n$r")
+        // Each has a space, quote or dot: sealed values are base64url, where a bare "gas" turns up by chance.
+        for (secret in listOf("12 Elm St", "gas smell", "\"gas\"", "north gate", "41.88", "87.62", "812.5")) assertFalse(secret in r, "'$secret' stored in the clear:\n$r")
     }
 
     @Test fun `everything stored while locked is sealed, and the same process reads it back`(): Unit = runBlocking {
