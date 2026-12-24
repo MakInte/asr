@@ -76,17 +76,25 @@ From `frontend-ui-requirements.md`, in the Views menu:
 | Mutual aid (§7.12) | Codes for visiting crews with a QR code drawn in the page, guests, ending access | |
 | Weather layers (§7.17) | Upload checked in the page, retire, what the weather pull asks for and when it last worked | Turning the pull on: a server setting |
 | Guides and questions (§7.13, §7.26) | Guides by work function, versions, reading in place, answers with the quote marked in its guide | PDFs are downloaded: the CSP lets no page show one |
+| Setup (§7.15) | Lists, materials with spreadsheet upload, checklists and briefings with every earlier version, speech words, accuracy by week as a chart or table | Editing a template as JSON: the form covers every field |
+| Imports (§7.16) | Column mapping guessed from a CSV's header, trial run, upload with progress, refused rows as CSV, history, where the assets come from, public data and imagery on the server | Reading the columns of a file that isn't a CSV: type their names |
+| Temporary access (§7.18) | Ask, approve or deny, end, every request; a count on the menu while one waits for you | |
+| Retention (§7.19) | Rules with what each change will delete, legal holds, deletion receipts | |
+| Audit (§7.20) | Export for a SIEM, daily anchor files, checkpoints, the time-stamp certificate, how to run the checking tool | Checking the log in the page: the checking tool does that, away from this server |
+| License and support (§7.21) | License state, the commands to install one and to make a support bundle | Doing either from the browser: both are server commands |
 
-Not built yet; the API is there: setup (§7.15), imports (§7.16), break-glass (§7.18), retention (§7.19), audit
-(§7.20) and license and support (§7.21).
+Not built yet; the API is there: suggested links and groups of faults (§7.2), correcting a transcript, revising and
+confirming a report and photo search (§7.3), creating crews and moving members (§7.5), statistics (§7.23), who should
+hear about a report and the list of messages (§7.24), and report analysis (§7.25).
 
 ## How it was checked
 
-- `npm test` and `npm run e2e` in `apps/console`: every screen as supervisor and as dispatcher, and the main flows, in
+- `npm test` and `npm run e2e` in `apps/console`: every screen as supervisor, dispatcher, administrator and auditor, and the main flows, in
   Chromium under the appliance's CSP. Fails on a CSP violation, a request to another host, an answer that breaks
   `openapi.yaml`, a WCAG A/AA finding or sideways scrolling.
 - By hand on 2026-12-23 against a real local stack (Caddy, Keycloak, API, Postgres): sign-in, browser registration, a
   fault arriving live, dispatch, duplicate link, checklist sign-off and verify by a second person, drawing a zone,
   clearing an alert. For that run the checklist was written straight into the test database and `after_photo_required`
   was off, because an after photo needs an enrolled phone.
+- The screens under "Beyond the mockups" were checked against the demo server only, not a real one.
 - Not checked: Firefox and Safari, a screen reader, a real basemap, a server with a real storm's volume of data.

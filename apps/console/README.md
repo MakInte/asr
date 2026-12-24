@@ -28,4 +28,4 @@ Ship it with `birdseye-release build --console apps/console/dist`; on a dev stac
 
 `src/screens` has one file per screen, `src/ui` the shared pieces, `src/map` the map, `src/api` the client, live
 updates (`/events`) and queries. `demo/serve.mjs` is the demo
-server; `demo/more.mjs` and `demo/admin.mjs` add the routes of the screens beyond the mockups. `demo/permissions.json` is copied from `access.py` for the four roles that use the console.
+server; `demo/more.mjs`, `demo/admin.mjs` and `demo/governance.mjs` add the routes of the screens beyond the mockups. `demo/permissions.json` is copied from `access.py` for the four roles that use the console.
