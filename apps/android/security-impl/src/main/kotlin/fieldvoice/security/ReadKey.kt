@@ -98,7 +98,5 @@ class KeystoreReadKey(context: Context, user: String = KeystoreWrappingKey.DEFAU
     companion object {
         private const val PROVIDER = "AndroidKeyStore"
 
-        /** Hardened mode needs API 35 (10 §4.3); below it nothing changes. */
-        val supported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM
     }
 }

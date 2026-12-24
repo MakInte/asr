@@ -1,5 +1,6 @@
 package fieldvoice.security
 
+import android.os.Build
 import android.content.Context
 import android.app.KeyguardManager
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -80,7 +81,8 @@ class AndroidSecurity private constructor(
             val root = File(app.noBackupFilesDir, "fieldvoice-keys")
             val wrapping = KeystoreWrappingKey(app, user)
             val secrets = EncryptedSecretStore(File(root, "secrets"), wrapping)
-            val hardened = if (uploadKey != null && KeystoreReadKey.supported) {
+            // Hardened mode needs API 35 (10 §4.3); below it nothing changes.
+            val hardened = if (uploadKey != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
                 HardenedKeys(KeystoreReadKey(app, user)) { uploadKey(secrets) }
             } else {
                 null
