@@ -45,16 +45,20 @@ were in Rscribe's own code. The rest were in a separate firmware prototype, whic
 | `test_audit.py`, `test_anchoring.py`, `test_tsa.py` | CI | An edited, deleted or reordered event is detected; anchors and time-stamp tokens verify offline |
 | Merged-manifest policy check | Every APK build | No backup, no cleartext, no user CAs, no Firebase, only allowlisted exported components |
 | Gradle dependency verification | Every Android build | Every dependency matches its pinned checksum |
+| `test_revocation.py`, `RemoteWipeTest.kt` | CI | Revocation refuses the device's key; a wipe is obeyed only when the pinned org key signed it for this device, install and key; the ack is checked against the device key |
+| `tools/repro-build.sh` | CI (`supply-chain`) | Two clean release builds hold the same 1573 entries, signatures aside (first run 2026-12-23); provenance statement written |
+| `tools/sbom-gate.py` | CI (`supply-chain`) | No component with a CVE in CISA's KEV catalog. 2026-12-23: APK 192 components, 1 advisory (Guava, fixed in 33.7.2), 0 known exploited; API Python 65 components, 1 advisory (pypdf, fixed in 7.2.0), 0 known exploited |
 | Restore drill | By hand | RPO 45.6 s, RTO 27.4 s on synthetic data |
 
 ## 3. Known open issues
 
 | Issue | Effect | Plan |
 |---|---|---|
-| No remote wipe | A lost phone's existing data stays behind its screen lock and the read gate; the device can be revoked so it gets nothing new | T8.19 |
+| A remote wipe needs the phone to reach the server | An offline lost phone keeps its data behind its screen lock, the read gate and the 7-day lock | The utility's MDM wipe |
 | No MFA requirement for console users; no IdP brokering or SCIM | Console sign-in is a password, plus a passkey if the user set one; access ends when the Keycloak account is disabled, by hand | SRV-SEC-1, SRV-SEC-2 |
 | Hardened columns open whenever the phone is unlocked | Not only after the app's read gate | Open from round 2 |
-| No dependency vulnerability scan in CI | Known CVEs in dependencies are caught only by the utility's own scan of the SBOM | To add (pip-audit/OSV against the lock files) |
+| CVE gate covers packages, not container images | OS packages inside the images are checked only by the utility's own scanner | To add (image SBOMs into the same gate) |
+| Two open, not-known-exploited advisories | Guava 33.3.1-android (deserialization memory use; the app doesn't deserialize untrusted Java objects) and pypdf 7.1.1 (crafted CMap memory use; only admins upload guides) | Upgrade both |
 | Service names reach the site's DNS while a container restarts | Docker forwards a bare name such as `idp` to the host's resolver. No data goes with it. | Documented in [egress.md](egress.md) |
 | Not FIPS 140-validated cryptography | Standard algorithms, but not validated modules | A FIPS build if a buyer requires it |
 

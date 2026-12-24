@@ -20,10 +20,10 @@ what is built, as of 2026-12-23.
 | Actor | Can | Main controls |
 |---|---|---|
 | Outsider on the utility network | Reach Caddy on 443 | TLS; OIDC; DPoP-bound tokens; attested device keys; body caps; only the product realm routed |
-| Thief of a phone | Hold a locked or unlocked phone | Keystore keys; screen lock; read gate; hardened mode on API 35+; device revocation (no remote wipe yet) |
+| Thief of a phone | Hold a locked or unlocked phone | Keystore keys; screen lock; read gate; hardened mode on API 35+; device revocation; signed remote wipe |
 | Malicious or curious insider (dispatcher, supervisor) | Use a valid account | Permission table; forced RLS by org and territory; every read of reports, photos and exports audited |
 | Admin or DB superuser | Change data directly | Hash chain plus no-update trigger; time-stamped checkpoints; daily anchors kept off the box; break-glass needs a second admin |
-| Compromised dependency or tampered release | Ship code | Signed bundles checked at install and at each preflight; locked hashes; Gradle checksum verification; SBOM |
+| Compromised dependency or tampered release | Ship code | Signed bundles checked at install and at each preflight; locked hashes; Gradle checksum verification; SBOMs for the appliance and the APK; known-exploited CVE gate in CI; reproducible APK builds with provenance |
 | A vendor or cloud service | Receive data | Nothing leaves: no outbound connections, proven by the egress lab; no Firebase; no telemetry |
 
 ## Trust boundaries
@@ -48,7 +48,7 @@ what is built, as of 2026-12-23.
 | Fake or emulated phone enrolls | Android key attestation to Google's roots; offline revocation list; software keys refused unless the dev flag is set | A stale revocation list (preflight warns after 30 days) |
 | Cross-tenant or cross-territory read | Forced RLS on every tenant table, tested from the catalog; the API refuses a bypass role | The role table is provisional (D6) |
 | Insider edits or deletes evidence | Hash chain; no-update trigger; signed manifests from the phone; receipts; evidence packs checkable offline | A superuser can rewrite the chain *and* the checkpoints; only anchors kept off the box catch that |
-| Lost phone | Screen lock; read gate (5 min idle, 7 days offline); hardened mode; revocation | No remote wipe; hardened columns open whenever the phone is unlocked |
+| Lost phone | Screen lock; read gate (5 min idle, 7 days offline); hardened mode; revocation; remote wipe signed by the org key the phone pinned, acknowledged by the device key | A phone that never reaches the server again never gets the wipe (the 7-day lock and the utility's MDM wipe cover it); hardened columns open whenever the phone is unlocked |
 | Upload abuse (squatting, oversized, malformed) | Per-route caps; validation; SHA-256-keyed objects; squatted parts dropped | A volume flood from a valid device (bounded per worker, not rate-limited globally) |
 | Data leaves the site | No outbound features by default; egress check in CI; egress lab | Docker forwards bare service names to the site's DNS while a container restarts |
 | Tampered release | Bundle signature before unpack; manifest re-checked by preflight | The release signing key's custody at the vendor |

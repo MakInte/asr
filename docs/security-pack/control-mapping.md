@@ -27,7 +27,7 @@ Paths are relative to the repository root. `api/` means `services/api/src/fieldv
 | AC-7 Unsuccessful logon attempts | Keycloak brute-force protection: after 10 failures in 12 h, a wait that starts at 60 s and grows to 15 min. Never a permanent lockout, so nobody can lock a crew out during a storm. | `deploy/keycloak/realm-fieldvoice.json`; `deploy/README.md` | Built |
 | AC-11/AC-12 Device lock, session termination | On the phone, content screens need the screen lock or a strong biometric after 5 min idle (read gate). They lock after 7 days without server contact. Server sessions: 10 min access tokens; the read grant ends after 7 d idle or 30 d at most. Refresh tokens can be used once. | `android/core-model/.../security/ReadGate.kt`; realm `accessTokenLifespan`, `revokeRefreshToken` | Built |
 | AC-17 Remote access | All access is HTTPS through Caddy. The Keycloak admin console and master realm aren't routed. The vendor has no remote access path; support uses a support bundle the utility exports, with secrets removed. | `deploy/caddy-routes.caddy`; `api/supportbundle.py`; `tests/test_supportbundle.py` | Built |
-| AC-19 Access control for mobile devices | Each phone enrolls a hardware-backed key (StrongBox when present), proven with Android key attestation, and tokens are bound to it (DPoP). Revoking a device stops that key alone. Remote wipe is not built (T8.19). | `api/attestation.py`; `api/dpop.py`; `tests/test_attestation.py`, `tests/test_dpop.py` | Partial (no remote wipe) |
+| AC-19 Access control for mobile devices | Each phone enrolls a hardware-backed key (StrongBox when present), proven with Android key attestation, and tokens are bound to it (DPoP). Revoking a device stops that key alone; an admin revokes from the API and can order a remote wipe, after confirming how many of the phone's recordings haven't arrived. The wipe is signed by the org key the phone pinned at enrolment and names that device, install and key; the phone erases its database, files and Keystore keys, then sends an ack signed by its device key (T8.19). A phone that stays offline never gets it: the 7-day lock and the utility's MDM wipe cover that case. | `api/revocation.py`; `android/sync/.../trust/RemoteWipe.kt`; `app-fieldcrew/.../auth/DeviceWipe.kt`; `tests/test_revocation.py`, `RemoteWipeTest.kt` | Built |
 
 ### AU: Audit and accountability
 
@@ -48,7 +48,7 @@ Paths are relative to the repository root. `api/` means `services/api/src/fieldv
 | CM-2/CM-3 Baseline, change control | A release is one signed bundle: images, compose files, a manifest. `birdseye preflight` checks that the running files still match the signed manifest. Upgrades go through `birdseye upgrade` with a minimum from-version. | `birdseye/manifest.py`; `birdseye/lifecycle.py`; `birdseye/ops.py`; `packages/birdseye/tests/test_release.py` | Built |
 | CM-6 Configuration settings | One environment file, checked by preflight for every required setting. Secrets are generated at install, never defaulted. | `birdseye/lifecycle.py` (`generated_secrets`); `birdseye/ops.py` | Built |
 | CM-7 Least functionality | No outbound features unless an admin turns them on. The dev-only CLI client and tunnel aren't in the appliance bundle. Grafana's update checks and analytics are off. Keycloak's Liquibase analytics call is off (found by the egress lab). | [egress.md](egress.md); `deploy/appliance/docker-compose.yml` | Built |
-| CM-8 Component inventory | A CycloneDX 1.6 SBOM in each release. The APK SBOM is T8.19. | `birdseye/sbom.py` | Partial (APK) |
+| CM-8 Component inventory | A CycloneDX 1.6 SBOM in each release, and one for each APK variant (`<variant>Sbom`: Maven purls with the pinned SHA-256s, dependency edges). | `birdseye/sbom.py`; `app-fieldcrew/build.gradle.kts` (`ApkSbom`) | Built |
 | CM-14 Signed components | Bundle and manifest signatures are checked before unpacking and at each preflight. Licences are Ed25519-signed and data packs ES256-signed, each against keys shipped in the signed bundle. | `birdseye/sig.py`; `api/licence.py`; `api/datapack.py` | Built |
 
 ### CP: Contingency planning
@@ -76,7 +76,7 @@ Paths are relative to the repository root. `api/` means `services/api/src/fieldv
 | IR-4/IR-5 Incident handling, monitoring | Prometheus alert rules (16, with tests) for API health, backups, WAL archiving, certificates, disk, queues and licence. The incident process belongs to the utility. | `deploy/appliance/monitoring/alerts.yml`, `alerts.test.yml` | Built / Utility |
 | MA-4 Nonlocal maintenance | There is no vendor remote access. The support bundle the utility sends carries no user data and no secrets. | `api/supportbundle.py` | Built |
 | MP-6 Media sanitization | Retention deletes audio, photos and transcripts by rule, keeps their hashes, and propagates deletion to the object mirror. Disk disposal belongs to the utility. | `api/retention.py`; `tests/test_retention.py` | Built / Utility |
-| RA-5 Vulnerability scanning | The SBOM can be fed to the utility's scanner. No dependency vulnerability scan runs in CI yet. | `birdseye/sbom.py` | Partial |
+| RA-5 Vulnerability scanning | CI checks the APK SBOM and the API's Python packages against OSV advisories and fails on any CVE in CISA's Known Exploited Vulnerabilities catalog; other advisories are listed. A stale catalog or missing data fails rather than passes. The SBOMs can also go to the utility's scanner. Container images aren't scanned yet. | `tools/sbom-gate.py`; `tests/test_sbom_gate.py`; `.github/workflows/ci.yml` (`supply-chain`) | Built (images: partial) |
 | SA-11 Developer testing | CI runs the egress check, the RLS tests, the API tests against real Postgres and SeaweedFS, JVM tests and lint, merged-manifest checks on the APK, and the accuracy gates. | `.github/workflows/ci.yml` | Built |
 | SA-11(5) Penetration testing | None independent yet. See [assessment-summary.md](assessment-summary.md). | | Not built |
 
@@ -156,9 +156,9 @@ cover it under its CIP-011 program.
 1. No independent penetration test (SA-11(5)).
 2. No MFA policy for console users, and no brokering to the utility's IdP (IA-2(1), SRV-SEC-1). SCIM is not
    built (AC-2, SRV-SEC-2).
-3. No remote wipe of a lost phone (AC-19, T8.19). A revoked device can't sync or read new data, but what is
-   already on it stays behind the phone's screen lock and the read gate.
-4. No dependency vulnerability scan in CI (RA-5), and no APK SBOM (CM-8, T8.19).
+3. A remote wipe reaches only a phone that contacts the server again (AC-19). An offline phone keeps what it
+   holds behind the screen lock, the read gate and its 7-day lock until the utility's MDM wipes it.
+4. The CVE gate covers Maven and Python packages, not the container images' OS packages (RA-5).
 5. Cryptography uses standard algorithms but not FIPS 140-validated modules (SC-13).
 6. The role table is provisional (AC-3, D6).
 7. Audio from phones without hardened mode (below API 35), the database backups and the WAL archive aren't
