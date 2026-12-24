@@ -49,9 +49,24 @@ def version_of(apk: Path) -> tuple[int, str] | None:
         raise OpError(f"{apk.parent / 'output-metadata.json'}: application {meta.get('applicationId')}, "
                       f"not the Rscribe phone app ({APP_ID})")
     for el in meta.get("elements") or []:
-        if el.get("outputFile") == apk.name and isinstance(el.get("versionCode"), int):
+        # CI's build is unsigned; the copy signed beside it drops "-unsigned" from the name (apksigner --out).
+        out = str(el.get("outputFile") or "")
+        if apk.name in (out, out.replace("-unsigned", "")) and isinstance(el.get("versionCode"), int):
             return el["versionCode"], str(el.get("versionName") or el["versionCode"])
     return None
+
+
+def signed(apk: Path, names: set[str]) -> bool:
+    """An APK Signature Scheme v2+ block just before the central directory, or a v1 (JAR) signature."""
+    if any(n.startswith("META-INF/") and n.rsplit(".", 1)[-1] in ("RSA", "EC", "DSA") for n in names):
+        return True
+    with zipfile.ZipFile(apk) as z:
+        cd = z.start_dir  # type: ignore[attr-defined]  # where the central directory begins
+    if cd < 16:
+        return False
+    with apk.open("rb") as f:
+        f.seek(cd - 16)
+        return f.read(16) == b"APK Sig Block 42"
 
 
 def import_apk(layout: Layout, apk: Path, *, version_code: int | None = None, version_name: str | None = None,
@@ -67,6 +82,9 @@ def import_apk(layout: Layout, apk: Path, *, version_code: int | None = None, ve
     if "AndroidManifest.xml" not in names or not any(n.startswith("META-INF/") or n == "classes.dex"
                                                      for n in names):
         raise OpError(f"{apk}: not an APK (no AndroidManifest.xml)")
+    if not signed(apk, names):
+        raise OpError(f"{apk}: not signed, so no phone can install it: sign it with the release key first "
+                      "(apksigner sign --ks KEYSTORE --out app-fieldcrew-release.apk app-fieldcrew-release-unsigned.apk)")
     found = version_of(apk)
     if found is None and version_code is None:
         raise OpError(f"no output-metadata.json names {apk.name}: give --version-code and --version-name")

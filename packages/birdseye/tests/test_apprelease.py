@@ -18,16 +18,32 @@ def layout(tmp_path):
     return Layout(tmp_path / "root")
 
 
-def apk(path, *, code=7, name="0.2.0", app_id=apprelease.APP_ID, metadata=True, body=b"dex"):
+def apk(path, *, code=7, name="0.2.0", app_id=apprelease.APP_ID, metadata=True, body=b"dex", v1=True,
+        output_file=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(path, "w") as z:
         z.writestr("AndroidManifest.xml", b"\x03\x00\x08\x00")
         z.writestr("classes.dex", body)
-        z.writestr("META-INF/CERT.RSA", b"sig")
+        if v1:
+            z.writestr("META-INF/CERT.RSA", b"sig")
     if metadata:
         (path.parent / "output-metadata.json").write_text(json.dumps({
             "version": 3, "applicationId": app_id, "variantName": "release",
-            "elements": [{"type": "SINGLE", "versionCode": code, "versionName": name, "outputFile": path.name}]}))
+            "elements": [{"type": "SINGLE", "versionCode": code, "versionName": name,
+                          "outputFile": output_file or path.name}]}))
+    return path
+
+
+def v2_signed(path):
+    """What apksigner does, in outline: a signing block between the entries and the central directory."""
+    data = path.read_bytes()
+    with zipfile.ZipFile(path) as z:
+        cd = z.start_dir
+    block = b"\x00" * 8 + b"\x00" * 16 + b"\x00" * 8 + b"APK Sig Block 42"
+    eocd = data.rfind(b"PK\x05\x06")
+    tail = bytearray(data[eocd:])
+    tail[16:20] = (cd + len(block)).to_bytes(4, "little")  # the central directory moved by the block
+    path.write_bytes(data[:cd] + block + data[cd:eocd] + bytes(tail))
     return path
 
 
@@ -88,3 +104,15 @@ def test_cli_import_status_remove_and_a_broken_release(layout, tmp_path, capsys)
     apprelease.import_apk(layout, src, say=lambda *_: None)
     (layout.srv / "app" / "rscribe-7.apk").write_bytes(b"cut short")
     assert apprelease.checks(layout)[0][1] == "warn"
+
+
+def test_only_a_signed_build_is_offered_and_the_signed_copy_of_ci_s_build_keeps_its_version(layout, tmp_path):
+    unsigned = apk(tmp_path / "ci" / "app-fieldcrew-release-unsigned.apk", v1=False)
+    with pytest.raises(OpError, match="not signed"):
+        apprelease.import_apk(layout, unsigned, say=lambda *_: None)
+    # apksigner --out app-fieldcrew-release.apk, beside CI's output-metadata.json
+    signed = apk(tmp_path / "ci" / "app-fieldcrew-release.apk", v1=False, code=9, name="0.3.0",
+                 output_file="app-fieldcrew-release-unsigned.apk")
+    v2_signed(signed)
+    meta = apprelease.import_apk(layout, signed, say=lambda *_: None)
+    assert (meta["version_code"], meta["version_name"]) == (9, "0.3.0")
