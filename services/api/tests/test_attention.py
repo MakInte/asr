@@ -129,10 +129,10 @@ def test_the_worst_comes_first_then_the_longest_waiting():
 def world(client, pg):
     """An org with a supervisor, a crew of one, a feeder with two poles and a pole on no feeder."""
     slug = f"org-att-{uuid.uuid4().hex[:8]}"
-    ORG_CLAIMS["T"] = {slug: {"id": f"kc-{slug}"}}
+    ORG_CLAIMS["ATT"] = {slug: {"id": f"kc-{slug}"}}
     org = admin.seed_org(slug, "Org T", f"kc-{slug}", url=pg["migrate"])
     admin.require_dpop(slug, False, url=pg["migrate"])
-    boss, hand = Caller(client, org="T", roles=("supervisor",)), Caller(client, org="T")
+    boss, hand = Caller(client, org="ATT", roles=("supervisor",)), Caller(client, org="ATT")
     for c in (boss, hand):
         assert client.get("/api/v1/config", headers=c.read).status_code == 200
     ids = {u["display_name"]: u["id"] for u in client.get("/api/v1/users", headers=boss.read).json()["users"]}
@@ -147,7 +147,7 @@ def world(client, pg):
         poles = [asset("pole", f"P-{n}", feeder) for n in (1, 2)]
         lone = asset("pole", "P-3", sub)
     yield {"org": org, "slug": slug, "boss": boss, "hand": hand, "crew": crew, "feeder": feeder, "poles": poles, "lone": lone}
-    del ORG_CLAIMS["T"]
+    del ORG_CLAIMS["ATT"]
 
 
 @pytest.fixture
