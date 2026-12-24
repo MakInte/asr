@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.sync.messages.InboxMessageView
@@ -34,6 +35,7 @@ import java.util.Date
 @Composable
 fun MessagesRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val rows by remember { CaptureSdk.messages?.inbox() ?: flowOf(emptyList()) }.collectAsState(emptyList())
     LaunchedEffect(Unit) { CaptureSdk.syncMessages() }
@@ -55,7 +57,7 @@ fun MessagesRoute(go: (Route) -> Unit, modifier: Modifier = Modifier) {
             replyHint = stringResource(R.string.messages_reply_hint),
             send = stringResource(R.string.messages_send),
             yourReply = stringResource(R.string.messages_your_reply),
-            fromCrew = { f, c -> context.getString(R.string.messages_from_crew, f, c) },
+            fromCrew = { f, c -> resources.getString(R.string.messages_from_crew, f, c) },
         ),
         onAcknowledge = { id -> scope.launch { CaptureSdk.acknowledgeMessage(id) } },
         onReply = { id, text ->
