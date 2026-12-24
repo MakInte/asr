@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { admin } from './admin.mjs';
+import { governance } from './governance.mjs';
 import { flt, GALE } from './world.mjs';
 
 const MIN = 60_000, pad = (n, w = 32) => String(n).padStart(w, '0'), uuid = (n) => `00000000-0000-4000-8000-${pad(n, 12)}`;
@@ -53,7 +54,7 @@ export function more({ w, role, say, stamp, find, match, order, Problem, picture
   put(ago(3), 'link_suggested', 'Two voltage sags 78 ft apart may be the same fault', { severity: 'info', refs: { flag_id: flt(409), other_flag_id: flt(404), link_id: `lnk_${pad(90)}` } });
   put(ago(440), 'weather_alert', 'Weather: Gale warning (warning)', { severity: 'medium', refs: { weather_layer_id: GALE, storm_event_id: w.storm } });
   put(ago(6), 'scouter_state', 'D. Patel is on the way to a job', { severity: 'info', user: uuid(12), refs: {} });
-  if (['admin', 'auditor'].includes(role)) put(ago(25), 'break_glass', 'M. Torres asked for emergency access', { severity: 'high', user: uuid(16), refs: { break_glass_id: `bg_${pad(1)}` } });
+  if (['admin', 'auditor'].includes(role)) put(ago(25), 'break_glass', 'M. Torres asked for emergency access', { severity: 'high', user: uuid(16), refs: { break_glass_id: `bg_${pad(1, 20)}` } });
   raw.sort((a, b) => a.at.localeCompare(b.at));
   w.feed = raw.map((x, i) => ({ seq: i + 1, ...x }));
   w.addFeed = (type, headline, o) => { put(stamp(), type, headline, o); w.feed.push({ seq: w.feed.length + 1, ...raw.at(-1) }); say('feed'); return w.feed.at(-1); };
@@ -168,6 +169,6 @@ export function more({ w, role, say, stamp, find, match, order, Problem, picture
     [/^\/guides\/(\w+)\/versions\/(\d+)\/content$/, (m) => w.files.get(`${m[1]}/${m[2]}`) ?? none('version')],
     [/^\/work-orders\/(\w+)\/evidence-pack$/, (m) => ({ type: 'application/zip', name: `evidence-${find(w.orders, m[1], 'work order').id.slice(-4)}.zip`, data: Buffer.from('PK\x05\x06' + '\0'.repeat(18), 'latin1') })],
   ];
-  const rest = admin({ w, role, stamp, find, say, Problem });
-  return { routes: { ...routes, ...rest.routes }, files: [...files, ...rest.files] };
+  const rest = admin({ w, role, stamp, find, say, Problem }), rules = governance({ w, stamp, find, say, Problem });
+  return { routes: { ...routes, ...rest.routes, ...rules.routes }, files: [...files, ...rest.files, ...rules.files] };
 }

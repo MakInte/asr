@@ -1,7 +1,7 @@
 // What people do with the console. Each test starts from a fresh invented storm.
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, it } from 'node:test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { flt, rpt } from '../demo/world.mjs';
 import { open } from './browser.mjs';
 
@@ -23,7 +23,7 @@ it('dispatches a crew to a fault', async () => {
   const box = page.getByRole('dialog');
   await box.getByText('Crew 5').first().click();
   await box.getByLabel('Dispatch note').fill('Bay 2 is energized');
-  await page.screenshot({ path: `${dir}dispatch.png` });
+  await page.screenshot({ path: `${dir}dispatch.png`, animations: 'disabled' });
   await button(/Confirm Dispatch/, box).click();
   await box.waitFor({ state: 'detached' });
   const [{ body }] = wrote('POST', /^\/work-orders$/);
@@ -41,7 +41,7 @@ it('asks before filing a fault that may already be known, and links it', async (
   await box.getByLabel('What is wrong').selectOption('voltage_sag');
   await button('File fault', box).click();
   await box.getByText(/existing faults? close by/).waitFor();
-  await page.screenshot({ path: `${dir}duplicate.png` });
+  await page.screenshot({ path: `${dir}duplicate.png`, animations: 'disabled' });
   await button('Link to FLT-0409', box).click();
   await until(() => wrote('POST', /^\/fault-links$/).length === 1, 'the link');
   assert.equal(wrote('POST', /^\/hazard-flags$/).at(-1).body.confirm_new, true);
@@ -112,7 +112,7 @@ it('filters the queue to faults with no crew, and groups it by feeder', async ()
   assert.equal(await feeder.getByRole('listitem').count(), 4);
   await page.getByLabel('Crew', { exact: true }).selectOption('');
   await queue.getByRole('region', { name: 'No known feeder' }).waitFor();
-  await page.screenshot({ path: `${dir}grouped.png` });
+  await page.screenshot({ path: `${dir}grouped.png`, animations: 'disabled' });
 });
 
 it('sums up the storm, and every line leads to its records', async () => {
@@ -303,7 +303,7 @@ it('makes a work order, changes only what was edited, and moves it on', async ()
   await button('Work started', page.getByRole('dialog')).click();
   await page.getByText('Status: Assigned → In progress').waitFor();
   await page.getByText('Reason: Crew called in').waitFor();
-  await page.screenshot({ path: `${dir}order-history.png` });
+  await page.screenshot({ path: `${dir}order-history.png`, animations: 'disabled' });
   // Someone else changed it in the meantime: nothing is overwritten, and the newer one is shown.
   t.demo.world.orders.at(-1).version += 1;
   await button('Complete').click();
@@ -324,7 +324,7 @@ it('opens and closes a storm event', async () => {
   const row = page.getByRole('row', { name: /Dec-24 Ice/ });
   await row.waitFor();
   await button('Close event', row).click();
-  await page.screenshot({ path: `${dir}storm-close.png` });
+  await page.screenshot({ path: `${dir}storm-close.png`, animations: 'disabled' });
   await page.getByRole('dialog').getByRole('button', { name: /^Close (the )?event/ }).last().click();
   await until(() => t.demo.world.storms.at(-1).status === 'closed', 'closed');
 });
@@ -344,7 +344,7 @@ it('runs a drill: script, cast, and the end through its storm', async () => {
     const pick = box.getByRole('combobox', { name: part });
     await pick.selectOption(await pick.locator('option').filter({ hasText: who }).getAttribute('value'));
   }
-  await page.screenshot({ path: `${dir}drill-new.png` });
+  await page.screenshot({ path: `${dir}drill-new.png`, animations: 'disabled' });
   await go.click();
   await box.getByText(/K\. Alvarez is on a crew\. Take them off/).waitFor();
   await box.getByRole('combobox', { name: 'east-1' }).selectOption(await box.getByRole('combobox', { name: 'east-1' }).locator('option').filter({ hasText: /N\. Okafor/ }).getAttribute('value'));
@@ -364,7 +364,7 @@ it('answers from the guides, with the quote marked in its guide', async () => {
   await button(/Keep everyone at least 35 feet away/).click();
   const box = page.getByRole('dialog');
   await box.locator('[data-quoted]').getByText('35 feet').waitFor();
-  await page.screenshot({ path: `${dir}guide.png` });
+  await page.screenshot({ path: `${dir}guide.png`, animations: 'disabled' });
   await button(/^Version 1,/, box).click();
   await box.getByText('30 feet').waitFor();
   await page.keyboard.press('Escape');
@@ -449,7 +449,7 @@ it('makes a code for a visiting crew, drawn as a QR code here', async () => {
   await box.getByText('DEMO-7KQ2-M9XW').waitFor();
   await box.getByRole('img', { name: 'The same code as a QR code' }).waitFor();
   await page.waitForTimeout(400);
-  await page.screenshot({ path: `${dir}aid-code.png` });
+  await page.screenshot({ path: `${dir}aid-code.png`, animations: 'disabled' });
   const sent = wrote('POST', /^\/mutual-aid\/codes$/)[0].body;
   assert.deepEqual([sent.work_functions, sent.crew_id, sent.guest_hours, sent.valid_hours, sent.max_uses, sent.note], [['line'], null, null, 24, 20, 'Mesa Electric']);
   await button('I’ve saved it', box).click();
@@ -469,7 +469,7 @@ it('erases a lost phone only after saying which recordings go with it', async ()
   await box.getByLabel('Also erase the phone').check();
   await button('Revoke and erase', box).click();
   await box.getByText(/2 recordings the server hasn’t received.*Nothing has changed yet/).waitFor();
-  await page.screenshot({ path: `${dir}phone-erase.png` });
+  await page.screenshot({ path: `${dir}phone-erase.png`, animations: 'disabled' });
   assert.equal(await button('Revoke and erase', box).isDisabled(), true);
   assert.equal(t.demo.world.devices[2].status, 'live');
   await box.getByLabel('Erase it and lose these 2 recordings').check();
@@ -492,7 +492,7 @@ it('uploads a weather layer after checking it here, and sets what the pull asks 
   await box.getByLabel('Source').fill('Forecaster');
   await box.getByLabel('Kind').fill('wind');
   await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${dir}weather-new.png` });
+  await page.screenshot({ path: `${dir}weather-new.png`, animations: 'disabled' });
   await button('Put it on the map', box).click();
   await page.getByRole('row', { name: /Gusts, 6 pm run/ }).waitFor();
   await button('Change areas and stations').click();
@@ -502,4 +502,129 @@ it('uploads a weather layer after checking it here, and sets what the pull asks 
   await button('Save', page.getByRole('dialog')).click();
   await until(() => wrote('PUT', /^\/weather-pull$/).length, 'saved');
   assert.deepEqual(wrote('PUT', /^\/weather-pull$/)[0].body, { nws_areas: ['WA', 'PZ'], stations: ['KSEA', 'KBFI'] });
+});
+
+it('decides a request for temporary access, but never one’s own', async () => {
+  await start({ role: 'admin' });
+  await button(/^Views/).getByRole('img', { name: '1 waiting for you' }).waitFor();
+  await t.go('/access');
+  await button('Approve', page.getByRole('group', { name: 'Request by M. Torres' })).click();
+  const box = page.getByRole('dialog');
+  await box.getByLabel('Note (optional)').fill('Called back');
+  await button('Approve', box).click();
+  await page.getByRole('row', { name: /M\. Torres.*Active/ }).waitFor();
+  assert.deepEqual(wrote('POST', /decision$/)[0].body, { approve: true, note: 'Called back' });
+  await button('End now', page.getByRole('row', { name: /M\. Torres.*Active/ })).click();
+  await button('End now', page.getByRole('dialog')).click();
+  await page.getByRole('row', { name: /M\. Torres.*Revoked/ }).waitFor();
+  await button('Ask for access').click();
+  await page.getByRole('dialog').getByLabel('Why').fill('Cover the night desk');
+  await button('Send the request', page.getByRole('dialog')).click();
+  const own = page.getByRole('group', { name: 'Request by You' });
+  await own.getByText('A second person must decide your own request.').waitFor();
+  assert.equal(await button('Approve', own).count(), 0);
+  assert.equal(await page.getByRole('img', { name: /waiting for you/ }).count(), 0);
+});
+
+it('shows temporary access while it lasts, and ends it', async () => {
+  await start();
+  Object.assign(t.demo.world.grants[1], { state: 'active', role: 'admin', requested_by: t.demo.world.me, expires_at: new Date(Date.now() + 30 * 60_000).toISOString() });
+  await t.go('/access');
+  await page.getByRole('row', { name: /^You Admin/ }).waitFor();
+  assert.equal(await button('Ask for access').isDisabled(), true);
+  await button('End now', page.getByRole('row', { name: /^You Admin/ })).click();
+  await button('End now', page.getByRole('dialog')).click();
+  await until(() => t.demo.world.grants[1].state === 'revoked', 'ended');
+});
+
+it('says what a retention rule deletes before setting it, and puts a person on hold', async () => {
+  await start({ role: 'admin' });
+  await t.go('/retention');
+  await page.getByText('Retention is deleting nothing under 1 hold.').waitFor();
+  await button('Change', page.getByRole('row', { name: /^Audio 90 days/ })).click();
+  const box = page.getByRole('dialog');
+  await box.getByLabel('Days').fill('30');
+  await box.getByText('Audio older than 30 days will be deleted at the next daily run, unless on legal hold. This can’t be undone.').waitFor();
+  await page.screenshot({ path: `${dir}retention-change.png`, animations: 'disabled' });
+  await button('Delete after 30 days', box).click();
+  await page.getByRole('row', { name: /^Audio 30 days M\. Chen/ }).waitFor();
+  await button('New hold').click();
+  await box.getByRole('combobox', { name: 'Hold' }).selectOption('user');
+  await box.getByRole('combobox', { name: 'Person' }).selectOption({ label: 'M. Torres' });
+  await box.getByLabel('Reason').fill('Claim 26-130');
+  await button('Put on hold', box).click();
+  await page.getByText('Retention is deleting nothing under 2 holds.').waitFor();
+  await button('Receipt', page.getByRole('row', { name: /^Audio .*412/ })).click();
+  await box.getByText('Receipt fingerprint').first().waitFor();
+});
+
+it('exports the whole audit log as one file, page by page', async () => {
+  await start({ role: 'auditor' });
+  await t.go('/audit');
+  const [file] = await Promise.all([page.waitForEvent('download'), button('Export').click()]);
+  const lines = readFileSync(await file.path(), 'utf8').trim().split('\n');
+  assert.deepEqual([file.suggestedFilename(), lines.length, lines.at(-1)], ['audit-events-1-23412.jsonl', 23_412, '{"seq":23412}']);
+  await page.getByText('Saved 23,412 events, up to number 23412.').waitFor();
+  assert.equal(await page.getByLabel('After event number').inputValue(), '23412');
+  const points = page.getByRole('region', { name: 'Checkpoint list' });
+  await points.getByRole('row', { name: /^61 / }).waitFor();
+  await button('Older').click();
+  await points.getByRole('row', { name: /^36 / }).waitFor();
+});
+
+it('saves a new version of a checklist, and refuses a wrong one here', async () => {
+  await start({ role: 'admin' });
+  await t.go('/setup?tab=templates');
+  await button('Edit', page.getByRole('row', { name: /safe_to_reenergize/ })).click();
+  const box = page.getByRole('dialog');
+  await button('Add an item', box).click();
+  const added = box.getByRole('group', { name: 'Item 7' });
+  await added.getByLabel('Text').fill('Phase rotation?');
+  await added.getByRole('combobox', { name: /^Answer/ }).selectOption('choice');
+  await box.getByText('Item 7 needs 2 to 20 choices.').waitFor();
+  assert.equal(await button('Save version 4', box).isDisabled(), true);
+  await added.getByLabel('Choices').fill('ABC\nCBA');
+  await button('Move item 7 up', box).click();
+  await page.screenshot({ path: `${dir}template-edit.png`, animations: 'disabled' });
+  await button('Save version 4', box).click();
+  await box.waitFor({ state: 'detached' });
+  const { items } = wrote('POST', /^\/setup\/templates\/safe_to_reenergize$/)[0].body.body;
+  assert.deepEqual(items[5], { id: 'phase_rotation', text: 'Phase rotation?', kind: 'choice', choices: ['ABC', 'CBA'] });
+  assert.equal(items[6].id, 'notes');
+});
+
+it('retires a list entry, and uploads materials with the refused rows shown', async () => {
+  await start({ role: 'admin' });
+  await t.go('/setup');
+  await button('Edit', page.getByRole('row', { name: /^conduit_heat/ })).click();
+  const box = page.getByRole('dialog');
+  await box.getByLabel(/^In use/).uncheck();
+  await button('Save', box).click();
+  await page.getByLabel('Show 1 retired').waitFor();
+  assert.deepEqual(wrote('PUT', /hazard_type\/conduit_heat$/)[0].body.attrs, { network: 'electrical' });
+  await t.go('/setup?tab=materials');
+  await button('Upload a spreadsheet').click();
+  await box.locator('input[type=file]').setInputFiles({ name: 'm.csv', mimeType: 'text/csv', buffer: Buffer.from('code,name,unit\nBOLT-1,Bolt,each\nX1,,each\n') });
+  await button('Upload', box).click();
+  await box.getByRole('row', { name: '3 X1 no name' }).waitFor();
+});
+
+it('imports a CSV: guesses its columns, sends it signed, and saves the refused rows', async () => {
+  await start({ role: 'admin' });
+  await t.go('/imports');
+  await button('New import').click();
+  const box = page.getByRole('dialog');
+  await box.locator('input[type=file]').setInputFiles({ name: 'poles.csv', mimeType: 'text/csv', buffer: Buffer.from('asset_id,"Pole, name",latitude,longitude\nP-1,a,47.6,-122.3\nP-2,b,47.6,-122.3\n') });
+  await box.getByText('Asset type: choose a column, or give one value for all.').waitFor();
+  assert.equal(await box.getByLabel('Column for Latitude').inputValue(), 'latitude');
+  await box.getByLabel('Asset type: One type for all').fill('pole');
+  await box.getByLabel('Column for Name').selectOption('Pole, name');
+  await page.screenshot({ path: `${dir}import-new.png`, animations: 'disabled' });
+  await button('Try it', box).click();
+  await box.getByText('This was a trial. Nothing was changed.').waitFor();
+  assert.deepEqual(wrote('POST', /^\/data-imports$/)[0].body.mapping, { external_id: 'asset_id', asset_type_value: 'pole', name: 'Pole, name', lat: 'latitude', lon: 'longitude' });
+  assert.equal(wrote('PUT', /file$/)[0].body.size, 77);
+  const [file] = await Promise.all([page.waitForEvent('download'), button('Save these rows (CSV)', box).click()]);
+  assert.match(readFileSync(await file.path(), 'utf8'), /\r\n2,'=P-1,no location,no\r\n/);
+  assert.deepEqual(t.trouble, []);
 });

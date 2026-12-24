@@ -129,12 +129,9 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
 
   // Each handler returns [status, body, headers?], or a body for 200.
   const routes = {
-    'GET /me': () => ({ org: { id: '00000000-0000-4000-8000-00000000a001', slug: 'harborgrid', name: 'HarborGrid (demo)' }, user: { id: w.me, display_name: 'M. Chen' }, roles: [role], break_glass: [], permissions: w.permissions, break_glass_permissions: [], work_functions: [], territories: [], access_expires_at: null, credential: 'web_key', web_key_id: w.keys[0].id, signed_in_at: Math.floor(Date.now() / 1000) }),
-    'GET /licence': () => ({ state: 'valid', locked: false, id: 'lic_demo', licensee: 'HarborGrid (demo)', issued_at: '2026-01-01', expires_at: '2027-12-31', days_left: 373, features: [], users: null, banner: null }),
+    'GET /me': () => ({ org: { id: '00000000-0000-4000-8000-00000000a001', slug: 'harborgrid', name: 'HarborGrid (demo)' }, user: { id: w.me, display_name: 'M. Chen' }, roles: [role], break_glass: w.grants.filter((g) => g.state === 'active' && g.requested_by === w.me).map(({ id, role, expires_at }) => ({ id, role, expires_at })), permissions: w.permissions, break_glass_permissions: [], work_functions: [], territories: [], access_expires_at: null, credential: 'web_key', web_key_id: w.keys[0].id, signed_in_at: Math.floor(Date.now() / 1000) }),
     'GET /storm-events': () => ({ storm_events: w.storms }),
     'GET /storm-events/{storm_id}/kpis': ({ p, q }) => kpis(p.storm_id, q.get('as_of')),
-    'GET /setup/lists/{list_name}': ({ p }) => ({ list: p.list_name, items: p.list_name === 'hazard_type' ? w.hazards.map(([code, name, network], sort) => ({ code, name, attrs: { network }, active: true, sort, updated_at: w.storms[0].started_at })) : [] }),
-    'GET /setup/templates/{code}': () => { if (!w.checklist) throw new Problem(404, 'not_found', 'no such template'); return w.checklist; },
     'GET /crews': () => ({ crews: w.crews }),
     'GET /roster': () => ({ as_of: stamp(), stale_after_s: 300, live_positions: true, summary: { scouters: w.scouters.length, on_shift: w.scouters.filter((s) => s.state !== 'off_shift').length, stale: 0, by_state: tally(['off_shift', 'available', 'reporting', 'verifying', 'en_route', 'on_job', 'unavailable'], w.scouters, (s) => s.state) }, scouters: w.scouters }),
     'GET /roster/stats': ({ q }) => {

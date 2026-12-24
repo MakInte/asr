@@ -4,7 +4,7 @@ import { flt, rpt } from '../demo/world.mjs';
 import { open } from './browser.mjs';
 
 const SCREENS = { ops: `/?fault=${flt(409)}`, crews: '/crews', kpis: '/kpis', report: `/reports/${rpt(409)}`, closeout: `/faults/${flt(405)}/closeout`, patrol: '/patrol', areas: '/areas', digest: '/digest', search: '/search?q=phase', browsers: '/browsers',
-  feed: '/feed', orders: '/orders', order: `/orders/wo_${'412'.padStart(32, '0')}`, storms: '/storms', drills: '/drills', drill: `/drills/drl_${'1'.padStart(20, '0')}`, guides: '/guides', fleet: '/fleet', exports: '/exports', aid: '/mutual-aid', weather: '/weather' };
+  feed: '/feed', orders: '/orders', order: `/orders/wo_${'412'.padStart(32, '0')}`, storms: '/storms', drills: '/drills', drill: `/drills/drl_${'1'.padStart(20, '0')}`, guides: '/guides', fleet: '/fleet', exports: '/exports', access: '/access', retention: '/retention', audit: '/audit', setup: '/setup', materials: '/setup?tab=materials', templates: '/setup?tab=templates', words: '/setup?tab=words', accuracy: '/setup?tab=accuracy', imports: '/imports', license: '/license', aid: '/mutual-aid', weather: '/weather' };
 const dir = new URL('shots/', import.meta.url).pathname, want = process.argv.slice(2);
 mkdirSync(dir, { recursive: true });
 const t = await open({ role: process.env.ROLE });

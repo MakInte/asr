@@ -12,12 +12,17 @@ const SCREENS = {
   'Phones': '/fleet', 'Exports and GIS': '/exports', 'Mutual aid': '/mutual-aid', 'Weather layers': '/weather',
 };
 
-for (const role of ['supervisor', 'dispatcher']) {
+const SETUP = { 'Setup': '/setup', 'Materials': '/setup?tab=materials', 'Checklists and briefings': '/setup?tab=templates', 'Words speech recognition favors': '/setup?tab=words', 'Speech recognition accuracy': '/setup?tab=accuracy' };
+const OVERSIGHT = { 'Temporary access': '/access', 'Retention': '/retention', 'Audit': '/audit', 'License and support': '/license' };
+const { 'Speech recognition accuracy': _, ...DISPATCH } = SETUP; // needs accuracy.read
+const ROLES = { supervisor: { ...SCREENS, ...SETUP, 'Temporary access': '/access' }, dispatcher: { ...SCREENS, ...DISPATCH, 'License and support': '/license' }, admin: { ...SETUP, ...OVERSIGHT, 'Imports': '/imports' }, auditor: { ...SETUP, ...OVERSIGHT } };
+
+for (const [role, screens] of Object.entries(ROLES)) {
   describe(role, () => {
     let t;
     before(async () => { t = await open({ role }); });
     after(() => t?.close());
-    for (const [heading, path] of Object.entries(SCREENS)) {
+    for (const [heading, path] of Object.entries(screens)) {
       it(heading, async () => {
         t.trouble.length = 0; t.demo.log.problems.length = 0;
         await t.go(path);
