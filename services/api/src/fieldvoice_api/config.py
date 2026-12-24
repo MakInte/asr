@@ -82,6 +82,16 @@ SETTINGS: dict[str, Setting] = {
                                 "scouters this close to a new report are suggested to be told about it"),
     "notify_radius_wide_mi": Setting("number", 5.0, 0.1, 50.0, None,
                                      "the same for a wire down, a blocked road or flooding"),
+    # The dispatcher's attention list (attention.py): when each rule fires.
+    "attention_unassigned_min": Setting("int", 30, 1, 1440, None,
+                                        "minutes a critical or high fault may wait for a crew"),
+    "attention_crew_update_min": Setting("int", 120, 5, 1440, None,
+                                         "minutes a crew on a work order may go without an update"),
+    "attention_cluster_faults": Setting("int", 4, 2, 100, None,
+                                        "this many new faults on one circuit, or close together, are pointed out"),
+    "attention_cluster_window_min": Setting("int", 60, 5, 1440, None, "minutes in which those faults were filed"),
+    "attention_cluster_radius_mi": Setting("number", 0.5, 0.05, 10.0, None,
+                                           "how close together, for faults on no known circuit"),
     "guest_access_hours": Setting("int", 72, 1, 720, "down", "how long a storm guest account lasts at most"),
     "mfa_required": Setting("bool", True, tighten="on", doc="local accounts need a second factor"),
     # Rscribe T7.28: the vision model captions each photo (machine-made, searchable, never changes severity).
