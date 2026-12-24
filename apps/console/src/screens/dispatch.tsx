@@ -47,7 +47,7 @@ export function DispatchDialog({ faultId, crewId, onClose }: { faultId: string; 
     const body = { crew_id: pickedId, etr: etrAt, note: note.trim() || null };
     if (current) return apiSend<Schemas['WorkOrder']>('PATCH', `/work-orders/${current.id}`, { ...body, etr: etrAt ?? undefined, note: body.note ?? undefined }, { ifMatch: current.version });
     return apiSend<Schemas['WorkOrder']>('POST', '/work-orders', { ...body, flag_ids: [faultId], storm_event_id: storm?.status === 'active' ? storm.id : null, priority: orderPriority(priority.data?.score) });
-  }, ['/work-orders', '/queue', '/hazard-flags', '/crews', '/storm-events'], onClose);
+  }, ['/work-orders', '/queue', '/attention', '/hazard-flags', '/crews', '/storm-events'], onClose);
   const conflict = isProblem(send.error, 'version_conflict');
 
   return (

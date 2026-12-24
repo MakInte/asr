@@ -4,6 +4,7 @@ import type { Schemas } from '../api/client.ts';
 import { useGet, useSend } from '../api/hooks.ts';
 import { FAULT_QUERIES, moveFault, usePeople } from '../api/people.ts';
 import { useApp } from '../app.tsx';
+import { GROUPS, grouped, onNetwork, RULE, titleOf, type Attention, type GroupBy } from '../lib/attention.ts';
 import { isReady } from '../lib/crews.ts';
 import { ago, bandOf, clock, CLOSED, coords, distance, duration, faultName, OPEN, reportName, STATUS_LABEL, words, type Band } from '../lib/format.ts';
 import { Link, navigate, setQuery, useLocation } from '../lib/router.tsx';
@@ -18,7 +19,7 @@ import { DuplicateDialog, FileFaultDialog } from './fault.tsx';
 
 type Item = Schemas['QueueItem'];
 type Summary = Schemas['ReportSummary'];
-type Open = { kind: 'dispatch' | 'duplicate' | 'cancel'; fault: Item } | { kind: 'file'; at: LonLat } | null;
+type Open = { kind: 'dispatch'; fault: { id: string } } | { kind: 'duplicate' | 'cancel'; fault: Item } | { kind: 'file'; at: LonLat } | null;
 const GREEK = 'αβγδεζηθικλμνξοπρστυφχψω';
 const PIN_LIMIT = 300;
 const PAD = { top: 110, right: 370, bottom: 60, left: 330 };
@@ -32,6 +33,8 @@ export default function OpsMap() {
   const map = useRef<MapHandle>(null);
   const [territory, setTerritory] = useState('');
   const [band, setBand] = useState<'all' | Band>('all');
+  const [crew, setCrew] = useState<'' | 'none' | 'silent'>('');
+  const [group, setGroup] = useState<GroupBy>('');
   const [closed, showClosed] = useState(false);
   const [on, setOn] = useState({ feeders: true, crews: true, reports: true, clouds: true, critical: true, prisons: false, customers: false });
   const [weatherOff, setWeatherOff] = useState<Record<string, boolean>>({});
@@ -40,7 +43,9 @@ export default function OpsMap() {
   useEffect(() => { document.title = 'Ops Map · Rscribe'; }, []);
 
   const scope = storm ? { storm_event_id: storm.id } : {};
-  const queue = useGet('/queue', { query: { ...scope, territory_id: territory || undefined, status: closed ? [...OPEN, ...CLOSED] : undefined, limit: 500 }, enabled: can('triage.read'), keep: true });
+  const queue = useGet('/queue', { query: { ...scope, territory_id: territory || undefined, status: closed ? [...OPEN, ...CLOSED] : undefined, crew: crew || undefined, limit: 500 }, enabled: can('triage.read'), keep: true });
+  // Time passing alone puts things on this list, and nothing announces that: ask every minute.
+  const attention = useGet('/attention', { query: { ...scope, territory_id: territory || undefined }, enabled: can('triage.read'), keep: true, refetchMs: 60_000 });
   const reports = useGet('/reports', { query: { ...scope, limit: 200 }, enabled: can('report.read'), keep: true });
   const areas = useGet('/fault-summaries/areas', { query: { by: 'territory', ...scope }, enabled: can('summary.read') });
   const layers = useGet('/layers', { enabled: can('layer.read') });
@@ -50,6 +55,14 @@ export default function OpsMap() {
   const list = reports.data?.reports ?? [];
   const selected = (queue.data?.flags ?? []).find((f) => f.id === query.get('fault')) ?? null;
   const pick = (f: Item | null) => { setQuery({ fault: f?.id ?? null }); if (f) map.current?.flyTo(f.point.coordinates as LonLat, 13); };
+
+  const alerts = onNetwork(attention.data?.items ?? [], inNetwork);
+  /** Shows an alert's fault in the queue and on the map, whatever the filters were hiding. */
+  const show = (i: Attention, id: string) => {
+    setCrew(''); setBand('all'); setQuery({ fault: id });
+    const at = i.faults.map((f) => f.point.coordinates as LonLat), box = i.rule === 'fault_cluster' ? boundsOf(at) : null;
+    if (box) map.current?.fit(box); else map.current?.flyTo(i.faults.find((f) => f.id === id)!.point.coordinates as LonLat, 13);
+  };
 
   const plotted = list.filter((r) => r.review_state !== 'withdrawn');
   const shapes = useMemo(() => reportShapes(on.reports ? plotted : []), [list, on.reports]);
@@ -103,6 +116,13 @@ export default function OpsMap() {
 
       <main className="relative z-10 flex-1 min-h-0 p-gutter-lg flex flex-col lg:flex-row lg:justify-between gap-gutter-md lg:pointer-events-none [&>*]:pointer-events-auto">
         <div className="order-2 lg:order-none lg:w-[290px] shrink-0 flex flex-col gap-gutter-md lg:max-h-full lg:overflow-y-auto lg:self-start">
+          {can('triage.read') && <Card label="Needs attention" className="p-gutter-md flex flex-col gap-gutter-sm shrink-0 lg:max-h-[46vh]">
+            <CardHeader title="Needs Attention" icon="error" right={attention.data && <span className="px-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface">{alerts.length}{attention.data.truncated && '+'}</span>} />
+            <Loaded query={attention} what="what needs attention">{() => alerts.length ? <ul className="flex flex-col gap-gutter-xs lg:overflow-y-auto lg:min-h-0">
+              {alerts.slice(0, 50).map((i) => <AlertRow key={i.id} i={i} onShow={(id) => show(i, id)} onDispatch={() => setOpen({ kind: 'dispatch', fault: i.faults[0]! })} />)}
+              {alerts.length > 50 && <li className="font-body text-body-sm text-light-on-surface-variant">The worst 50 of {alerts.length} are listed.</li>}
+            </ul> : <p className="font-body text-body-sm text-light-on-surface-variant">Nothing in {network} right now: no urgent fault waiting too long for a crew, no silent crew, no passed restore time, no cluster.</p>}</Loaded>
+          </Card>}
           <Card label="Map layers">
             <CardHeader title="Modular Layers" icon="layers" tone="text-light-secondary" right={<Badge tone="primary">{network}</Badge>} />
             <div className="grid grid-cols-2 gap-gutter-xs">
@@ -142,6 +162,8 @@ export default function OpsMap() {
             <div className="grid grid-cols-2 gap-gutter-xs">
               <StormSelect className="font-body text-body-sm" />
               <Select aria-label="Territory" value={territory} onChange={(e) => setTerritory(e.target.value)}><option value="">All Territories</option>{(areas.data?.areas ?? []).map((a) => <option key={a.id} value={a.id}>{a.name ?? a.id}</option>)}</Select>
+              <Select aria-label="Crew" value={crew} onChange={(e) => setCrew(e.target.value as typeof crew)}><option value="">Any crew state</option><option value="none">No crew</option><option value="silent">No recent crew update</option></Select>
+              <Select aria-label="Group the queue" value={group} onChange={(e) => setGroup(e.target.value as GroupBy)}>{GROUPS.map(([k, name]) => <option key={k} value={k}>{name}</option>)}</Select>
             </div>
             <Segments label="Severity" value={band} onChange={setBand} options={[['all', 'All'], ['critical', 'Crit'], ['elevated', 'Elev'], ['advisory', 'Adv']]} />
             <div className="flex items-center justify-between gap-gutter-sm">
@@ -149,11 +171,13 @@ export default function OpsMap() {
               {can('fault.file') && <Button small icon="add_location_alt" onClick={() => place(true)}>File fault</Button>}
             </div>
             <div className="border-t border-light-outline-variant pt-gutter-sm lg:overflow-y-auto lg:min-h-0">
-              <Loaded query={queue} what="the queue">{() => <ul className="flex flex-col gap-gutter-sm">
-                {rows.slice(0, 100).map((f) => <QueueCard key={f.id} f={f} on={f.id === selected?.id} crew={f.work_order?.crew_id ? names.get(f.work_order.crew_id) ?? 'Crew' : null} onPick={() => pick(f)} onDispatch={() => setOpen({ kind: 'dispatch', fault: f })} />)}
-                {!rows.length && <li className="font-body text-body-sm text-light-on-surface-variant">No {band === 'all' ? '' : `${band} `}{network} faults{storm ? ` in ${storm.name}` : ''}.</li>}
-                {rows.length > 100 && <li className="font-body text-body-sm text-light-on-surface-variant">The first 100 of {rows.length} are listed. Filter to see the rest.</li>}
-              </ul>}</Loaded>
+              <Loaded query={queue} what="the queue">{() => <>
+                {grouped(rows.slice(0, 100), group, (id) => names.get(id) ?? 'Crew').map((g) => <section key={g.key} aria-label={g.name || undefined} className="mb-gutter-sm">
+                {g.name && <h3 className="sticky top-0 z-10 py-gutter-xs bg-light-surface-container-lowest flex items-center justify-between font-label text-label-sm uppercase text-light-on-surface-variant">{g.name}<Mono>{g.rows.length}</Mono></h3>}
+                <ul className="flex flex-col gap-gutter-sm">{g.rows.map((f) => <QueueCard key={f.id} f={f} on={f.id === selected?.id} crew={f.work_order?.crew_id ? names.get(f.work_order.crew_id) ?? 'Crew' : null} onPick={() => pick(f)} onDispatch={() => setOpen({ kind: 'dispatch', fault: f })} />)}</ul></section>)}
+                {!rows.length && <p className="font-body text-body-sm text-light-on-surface-variant">No {band === 'all' ? '' : `${band} `}{network} faults{crew === 'none' ? ' without a crew' : crew === 'silent' ? ' whose crew has gone quiet' : ''}{storm ? ` in ${storm.name}` : ''}.</p>}
+                {rows.length > 100 && <p className="font-body text-body-sm text-light-on-surface-variant">The first 100 of {rows.length} are listed. Filter to see the rest.</p>}
+              </>}</Loaded>
             </div>
           </Card>
           {!!loose.length && <Card label="Unresolved and withdrawn" className="p-gutter-sm flex flex-col gap-gutter-xs shrink-0 lg:max-h-48 lg:overflow-y-auto">
@@ -181,6 +205,25 @@ function Switch({ label, sub, on, onChange, disabled, locked }: { label: string;
       <div className="min-w-0"><p className="font-body text-body-md flex items-center gap-gutter-xs">{label}{locked && <Icon name="lock" className="text-warning" label="Locked" />}</p>{sub && <p className="font-mono text-mono-sm text-light-on-surface-variant truncate" title={sub}>{sub}</p>}</div>
       <Toggle label={label} on={on} onChange={onChange} disabled={disabled} />
     </div>
+  );
+}
+
+function AlertRow({ i, onShow, onDispatch }: { i: Attention; onShow: (id: string) => void; onDispatch: () => void }) {
+  const { hazardName, can } = useApp();
+  const crew = i.rule === 'unassigned' ? null : i.crew;
+  return (
+    <li className="rounded border border-light-outline-variant bg-light-surface-container-low p-gutter-sm flex flex-col gap-gutter-xs">
+      <div className="flex items-start justify-between gap-gutter-sm">
+        <button type="button" onClick={() => onShow(i.faults[0]!.id)} className="text-left font-title text-title-md hover:underline flex items-start gap-gutter-xs"><Icon name={RULE[i.rule][1]} className="text-title-md mt-0.5 text-light-primary" />{titleOf(i, hazardName)}</button>
+        <SeverityBadge severity={i.severity} />
+      </div>
+      <p className="font-body text-body-sm text-light-on-surface-variant">{i.reason}</p>
+      <div className="flex items-center justify-between gap-gutter-sm">
+        <span className="flex flex-wrap gap-x-gutter-sm">{i.faults.slice(0, 6).map((f) => <button key={f.id} type="button" title={hazardName(f.hazard_type)} onClick={() => onShow(f.id)} className="font-mono text-mono-sm text-light-secondary hover:underline">{faultName(f.id)}</button>)}{i.faults.length > 6 && <Mono>and {i.faults.length - 6} more</Mono>}</span>
+        {i.rule === 'unassigned' && can('work_order.manage') && <Button small kind="primary" onClick={onDispatch}>Dispatch</Button>}
+        {crew && <Link to="/crews" className="font-label text-label-sm text-light-secondary hover:underline whitespace-nowrap">{crew.name}</Link>}
+      </div>
+    </li>
   );
 }
 
