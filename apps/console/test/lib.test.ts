@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { bandOf, coords, distance, duration, faultName, metersBetween, orderPriority, words } from '../src/lib/format.ts';
+import { grouped, onNetwork, titleOf, type Attention } from '../src/lib/attention.ts';
 import { crewViews, initials, isReady } from '../src/lib/crews.ts';
 
 describe('format', () => {
@@ -35,4 +36,26 @@ describe('crews', () => {
     expect(v[0]!.order!.id).toBe('first');
   });
   it('labels map chips', () => { expect([initials('Crew 4'), initials('North Line')]).toEqual(['C4', 'NL']); });
+});
+
+describe('attention', () => {
+  const item = (o: object) => ({ rule: 'unassigned', crew: null, circuit: null, faults: [{ hazard_type: 'wire_down' }], ...o }) as unknown as Attention;
+  it('names what each item is about', () => {
+    const name = (o: object) => titleOf(item(o), words);
+    expect([name({}), name({ rule: 'crew_silent', crew: { id: 'c', name: 'Crew 6' } }), name({ rule: 'fault_cluster', circuit: { id: 'a', name: 'CKT-14A' } }), name({ rule: 'fault_cluster', faults: Array(5).fill({ hazard_type: 'x' }) })])
+      .toEqual(['No crew · Wire down', 'No crew update · Crew 6', 'Fault cluster · CKT-14A', 'Fault cluster · 5 faults']);
+  });
+  it('keeps an item when any of its faults is on the network', () => {
+    const mixed = item({ faults: [{ hazard_type: 'gas_leak' }, { hazard_type: 'wire_down' }] });
+    expect(onNetwork([mixed, item({})], (h) => h === 'gas_leak')).toEqual([mixed]);
+  });
+  it('groups the queue in its own order, faults with no feeder or crew last', () => {
+    const f = (id: string, feeder: string | null, crew: string | null) => ({ id, status: 'reported', circuit: feeder && { id: feeder, name: `CKT-${feeder}` }, work_order: crew && { crew_id: crew } });
+    const rows = [f('1', null, 'x'), f('2', 'B', null), f('3', 'A', 'x'), f('4', 'B', null)] as unknown as Parameters<typeof grouped>[0];
+    const g = (by: Parameters<typeof grouped>[1]) => grouped(rows, by, (id) => `Crew ${id}`).map((x) => [x.name, x.rows.map((r) => r.id).join('')]);
+    expect(g('feeder')).toEqual([['CKT-B', '24'], ['CKT-A', '3'], ['No known feeder', '1']]);
+    expect(g('crew')).toEqual([['Crew x', '13'], ['No crew yet', '24']]);
+    expect([g('status'), g('')]).toEqual([[['Reported', '1234']], [['', '1234']]]);
+    expect(grouped([], '', String)).toEqual([]);
+  });
 });
