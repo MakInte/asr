@@ -1,0 +1,62 @@
+[
+ {
+  "rate_per_min": 12,
+  "drafting": "alone",
+  "p50": 1.33,
+  "p95": 1.53,
+  "max": 1.56,
+  "mean": 1.34,
+  "drafts": 0,
+  "draft_p50": null
+ },
+ {
+  "rate_per_min": 12,
+  "drafting": "queued",
+  "p50": 2.25,
+  "p95": 2.96,
+  "max": 3.04,
+  "mean": 2.2,
+  "drafts": 66,
+  "draft_p50": 1.73
+ },
+ {
+  "rate_per_min": 12,
+  "drafting": "beside",
+  "p50": 1.7,
+  "p95": 2.04,
+  "max": 2.07,
+  "mean": 1.73,
+  "drafts": 81,
+  "draft_p50": 1.84
+ },
+ {
+  "rate_per_min": 20,
+  "drafting": "alone",
+  "p50": 1.26,
+  "p95": 1.48,
+  "max": 1.49,
+  "mean": 1.26,
+  "drafts": 0,
+  "draft_p50": null
+ },
+ {
+  "rate_per_min": 20,
+  "drafting": "queued",
+  "p50": 1.72,
+  "p95": 2.8,
+  "max": 2.82,
+  "mean": 1.89,
+  "drafts": 33,
+  "draft_p50": 1.7
+ },
+ {
+  "rate_per_min": 20,
+  "drafting": "beside",
+  "p50": 1.7,
+  "p95": 2.03,
+  "max": 2.06,
+  "mean": 1.73,
+  "drafts": 45,
+  "draft_p50": 2.02
+ }
+]

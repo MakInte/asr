@@ -1,0 +1,3343 @@
+{
+ "digests": 60,
+ "seed": 8,
+ "sentences_kept": 342,
+ "sentences_dropped": 0,
+ "empty_drafts": 0,
+ "attention_lines": 84,
+ "attention_missed": 0,
+ "seconds": {
+  "p50": 1.65,
+  "p95": 2.16,
+  "max": 2.25
+ },
+ "rows": [
+  {
+   "seconds": 1.53,
+   "facts": [
+    "1 fault is open: 1 high.",
+    "1 fixed fault waits for a sign-off.",
+    "1 restore time has passed with faults still open (Harbor East); the oldest 2 h 49 min ago.",
+    "1 fault was filed (1 high) in the last 12 h.",
+    "2 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "21 reports were received, 3 of them urgent, in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "10 reports are not confirmed by the scouter yet, 3 of them urgent; the oldest came in 15 h 30 min ago.",
+    "2 roadblocks are in force.",
+    "2 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "One restore time has passed with faults still open at Harbor East; the oldest is 2 h 49 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "One fault is open: 1 high.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One fixed fault waits for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "Two roadblocks are in force.",
+     "lines": [
+      "alerts.roadblock"
+     ]
+    },
+    {
+     "text": "Two flooding alerts are in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    },
+    {
+     "text": "Ten reports are not confirmed by the scouter yet; three of them are urgent; the oldest came in 15 h 30 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.55,
+   "facts": [
+    "3 faults are open: 1 critical, 1 medium, 1 info.",
+    "2 open faults have no crew: 1 critical, 1 info.",
+    "5 fixed faults wait for a sign-off.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 10 h 19 min.",
+    "1 work order has had no crew update for over 2 h (Crew 3); the longest for 6 h.",
+    "5 faults were filed (1 critical, 1 medium, 2 low, 1 info) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "23 reports were received, 3 of them urgent, in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "10 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 16 h 32 min ago.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "One critical or high fault has waited over 30 min for a crew; the longest for 10 h 19 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "One work order has had no crew update for over 2 h (Crew 3); the longest for 6 h.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "Three faults are open: 1 critical, 1 medium, 1 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Two open faults have no crew: 1 critical, 1 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "One flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    },
+    {
+     "text": "Five fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.03,
+   "facts": [
+    "No fault is open.",
+    "21 reports were received, 4 of them urgent, in the last 12 h.",
+    "12 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 15 h 54 min ago.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "1 flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    },
+    {
+     "text": "21 reports were received, 4 of them urgent, in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "12 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 15 h 54 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    },
+    {
+     "text": "No fault is open.",
+     "lines": [
+      "open.total"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.33,
+   "facts": [
+    "3 faults are open: 1 medium, 1 low, 1 info.",
+    "3 open faults have no crew: 1 medium, 1 low, 1 info.",
+    "2 fixed faults wait for a sign-off.",
+    "3 faults were filed (1 medium, 1 low, 1 info) in the last 12 h.",
+    "2 faults were fixed in the last 12 h.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "3 faults are open: 1 medium, 1 low, 1 info, and 3 open faults have no crew: 1 medium, 1 low, 1 info.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "2 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "3 faults were filed (1 medium, 1 low, 1 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "2 faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "1 flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.53,
+   "facts": [
+    "3 faults are open: 2 critical, 1 info.",
+    "2 open faults have no crew: 1 critical, 1 info.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 6 h 7 min.",
+    "1 restore time has passed with faults still open (Crew 6); the oldest 1 h 10 min ago.",
+    "2 faults were filed (1 critical, 1 info) in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "One critical or high fault has waited over 30 min for a crew; the longest for 6 h 7 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "One restore time has passed with faults still open (Crew 6); the oldest 1 h 10 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "Three faults are open: two critical, one info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Two open faults have no crew: one critical, one info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Two faults were filed in the last 12 h: one critical, one info.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "One report was received in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.62,
+   "facts": [
+    "3 faults are open: 1 high, 2 medium.",
+    "2 open faults have no crew: 2 medium.",
+    "4 fixed faults wait for a sign-off.",
+    "3 faults were filed (1 high, 1 medium, 1 low) in the last 12 h.",
+    "7 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "Feeder 7 has 2 open faults: 1 high, 1 medium.",
+    "1 report is not confirmed by the scouter yet; the oldest came in 4 h 20 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "3 faults are open: 1 high, 2 medium; 2 medium faults have no crew.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Feeder 7 has 2 open faults: 1 high, 1 medium.",
+     "lines": [
+      "feeders.Feeder 7"
+     ]
+    },
+    {
+     "text": "3 faults were filed in the last 12 h: 1 high, 1 medium, 1 low.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "7 faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "3 repairs were verified in the last 12 h.",
+     "lines": [
+      "changes.verified"
+     ]
+    },
+    {
+     "text": "1 report is not confirmed by the scouter yet; the oldest came in 4 h 20 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 0.74,
+   "facts": [
+    "No fault is open.",
+    "24 reports were received, 2 of them urgent, in the last 12 h.",
+    "16 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 15 h 29 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "In the last 12 h, 24 reports were received, 2 of them urgent.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "16 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 15 h 29 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.25,
+   "facts": [
+    "45 faults are open: 10 critical, 9 high, 10 medium, 5 low, 11 info.",
+    "23 open faults have no crew: 5 critical, 3 high, 6 medium, 3 low, 6 info.",
+    "1 fixed fault waits for a sign-off.",
+    "8 critical or high faults have waited over 30 min for a crew; the longest for 11 h 14 min.",
+    "7 work orders have had no crew update for over 2 h (Crew 6, Harbor East, Line Crew 12); the longest for 14 h 56 min.",
+    "4 restore times have passed with faults still open (Crew 6, Harbor East, Line Crew 12); the oldest 2 h 18 min ago.",
+    "40 faults were filed (11 critical, 10 high, 8 medium, 3 low, 8 info) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "5 repairs were verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "23 reports were received, 3 of them urgent, in the last 12 h.",
+    "5 crews are on 11 open work orders.",
+    "1 restore time falls due in the next 4 h; the first in 3 h 1 min (Crew 3).",
+    "Feeder 7 has 13 open faults: 6 critical, 2 high, 2 medium, 2 low, 1 info.",
+    "CKT-22 has 8 open faults: 1 critical, 2 high, 3 medium, 2 info.",
+    "Harbor Tie 2 has 7 open faults: 3 critical, 1 high, 2 medium, 1 info.",
+    "CKT-14A has 5 open faults: 1 high, 1 medium, 2 low, 1 info.",
+    "14 reports are not confirmed by the scouter yet, 3 of them urgent; the oldest came in 16 h 23 min ago.",
+    "2 roadblocks are in force.",
+    "2 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "8 critical or high faults have waited over 30 min for a crew; the longest for 11 h 14 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "7 work orders have had no crew update for over 2 h (Crew 6, Harbor East, Line Crew 12); the longest for 14 h 56 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "4 restore times have passed with faults still open (Crew 6, Harbor East, Line Crew 12); the oldest 2 h 18 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "45 faults are open: 10 critical, 9 high, 10 medium, 5 low, 11 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "23 open faults have no crew: 5 critical, 3 high, 6 medium, 3 low, 6 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "1 restore time falls due in the next 4 h; the first in 3 h 1 min (Crew 3).",
+     "lines": [
+      "crews.etr_due"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.99,
+   "facts": [
+    "8 faults are open: 1 critical, 3 high, 2 medium, 2 low.",
+    "5 open faults have no crew: 1 critical, 2 high, 1 medium, 1 low.",
+    "3 critical or high faults have waited over 30 min for a crew; the longest for 10 h 52 min.",
+    "2 work orders have had no crew update for over 2 h (Line Crew 12, Tree Crew B); the longest for 3 h 9 min.",
+    "2 restore times have passed with faults still open (Line Crew 12, Tree Crew B); the oldest 3 h 13 min ago.",
+    "8 faults were filed (1 critical, 3 high, 2 medium, 2 low) in the last 12 h.",
+    "4 reports were received, 1 of them urgent, in the last 12 h.",
+    "3 crews are on 3 open work orders.",
+    "1 restore time falls due in the next 4 h; the first in 17 min (Crew 3).",
+    "CKT-22 has 3 open faults: 3 high.",
+    "Feeder 7 has 2 open faults: 1 medium, 1 low.",
+    "3 reports are not confirmed by the scouter yet; the oldest came in 13 h 21 min ago.",
+    "1 roadblock is in force.",
+    "3 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "3 critical or high faults have waited over 30 min for a crew; the longest for 10 h 52 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "2 work orders have had no crew update for over 2 h (Line Crew 12, Tree Crew B); the longest for 3 h 9 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "2 restore times have passed with faults still open (Line Crew 12, Tree Crew B); the oldest 3 h 13 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "8 faults are open: 1 critical, 3 high, 2 medium, 2 low.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "5 open faults have no crew: 1 critical, 2 high, 1 medium, 1 low.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "8 faults were filed (1 critical, 3 high, 2 medium, 2 low) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.45,
+   "facts": [
+    "No fault is open.",
+    "1 fixed fault waits for a sign-off.",
+    "1 fault was filed (1 critical) in the last 12 h.",
+    "1 fault was fixed in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "3 reports were received, 1 of them urgent, in the last 12 h.",
+    "4 reports are not confirmed by the scouter yet; the oldest came in 15 h 33 min ago.",
+    "3 roadblocks are in force.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "1 fixed fault waits for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "1 fault was filed (1 critical) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "1 fault was fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.closed"
+     ]
+    },
+    {
+     "text": "3 reports were received, 1 of them urgent, in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "3 roadblocks are in force. 1 flooding alert is in force.",
+     "lines": [
+      "alerts.roadblock",
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.13,
+   "facts": [
+    "45 faults are open: 7 critical, 8 high, 7 medium, 11 low, 12 info.",
+    "15 open faults have no crew: 3 critical, 3 high, 2 medium, 1 low, 6 info.",
+    "6 critical or high faults have waited over 30 min for a crew; the longest for 13 h 28 min.",
+    "7 work orders have had no crew update for over 2 h (Crew 3, Crew 6, Harbor East); the longest for 14 h 44 min.",
+    "5 restore times have passed with faults still open (Crew 6, Harbor East, Line Crew 12); the oldest 2 h 42 min ago.",
+    "37 faults were filed (4 critical, 7 high, 7 medium, 8 low, 11 info) in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "21 reports were received, 5 of them urgent, in the last 12 h.",
+    "5 crews are on 13 open work orders.",
+    "4 restore times fall due in the next 4 h; the first in 8 min (Tree Crew B).",
+    "Harbor Tie 2 has 12 open faults: 2 critical, 5 high, 1 medium, 2 low, 2 info.",
+    "CKT-14A has 10 open faults: 1 critical, 1 high, 1 medium, 5 low, 2 info.",
+    "CKT-22 has 6 open faults: 2 critical, 2 medium, 1 low, 1 info.",
+    "Feeder 7 has 5 open faults: 1 critical, 2 high, 1 medium, 1 info.",
+    "20 reports are not confirmed by the scouter yet, 4 of them urgent; the oldest came in 16 h 2 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "6 critical or high faults have waited over 30 min for a crew; the longest for 13 h 28 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "7 work orders have had no crew update for over 2 h (Crew 3, Crew 6, Harbor East); the longest for 14 h 44 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "5 restore times have passed with faults still open (Crew 6, Harbor East, Line Crew 12); the oldest 2 h 42 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "45 faults are open: 7 critical, 8 high, 7 medium, 11 low, 12 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "15 open faults have no crew: 3 critical, 3 high, 2 medium, 1 low, 6 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "4 restore times fall due in the next 4 h; the first in 8 min (Tree Crew B).",
+     "lines": [
+      "crews.etr_due"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.26,
+   "facts": [
+    "3 faults are open: 1 critical, 1 high, 1 medium.",
+    "2 open faults have no crew: 1 critical, 1 medium.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 4 h 8 min.",
+    "3 faults were filed (1 critical, 2 high) in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 crew is on 1 open work order."
+   ],
+   "sentences": [
+    {
+     "text": "3 faults are open: 1 critical, 1 high, 1 medium; 2 of these have no crew assigned, including 1 critical fault that has waited 4 h 8 min.",
+     "lines": [
+      "open.total",
+      "open.no_crew",
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "3 faults were filed in the last 12 h: 1 critical, 2 high.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.closed"
+     ]
+    },
+    {
+     "text": "1 crew is on 1 open work order.",
+     "lines": [
+      "crews.working"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.78,
+   "facts": [
+    "8 faults are open: 2 medium, 2 low, 4 info.",
+    "2 open faults have no crew: 2 info.",
+    "1 fixed fault waits for a sign-off.",
+    "2 work orders have had no crew update for over 2 h (Crew 3, Crew 6); the longest for 10 h 10 min.",
+    "4 restore times have passed with faults still open (Crew 3, Crew 6, Tree Crew B); the oldest 3 h 16 min ago.",
+    "9 faults were filed (1 critical, 3 medium, 2 low, 3 info) in the last 12 h.",
+    "2 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "4 crews are on 4 open work orders.",
+    "Harbor Tie 2 has 2 open faults: 1 low, 1 info.",
+    "Feeder 7 has 2 open faults: 2 info.",
+    "4 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "Crew 3 and Crew 6 have no crew update for over 2 h, with the longest at 10 h 10 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "Crew 3, Crew 6, and Tree Crew B have 4 restore times passed with faults still open, the oldest 3 h 16 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "8 faults are open: 2 medium, 2 low, 4 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "2 open faults have no crew: 2 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Harbor Tie 2 has 2 open faults: 1 low, 1 info; Feeder 7 has 2 open faults: 2 info.",
+     "lines": [
+      "feeders.Harbor Tie 2",
+      "feeders.Feeder 7"
+     ]
+    },
+    {
+     "text": "4 flooding alerts are in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.29,
+   "facts": [
+    "1 fault is open: 1 low.",
+    "1 open fault has no crew: 1 low.",
+    "1 fault was filed (1 low) in the last 12 h.",
+    "6 reports were received, 1 of them urgent, in the last 12 h.",
+    "3 reports are not confirmed by the scouter yet; the oldest came in 10 h 18 min ago.",
+    "3 roadblocks are in force.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "One fault is open: 1 low.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One open fault has no crew: 1 low.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "One fault was filed (1 low) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Six reports were received, one of them urgent, in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "Three roadblocks are in force.",
+     "lines": [
+      "alerts.roadblock"
+     ]
+    },
+    {
+     "text": "One flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.43,
+   "facts": [
+    "3 faults are open: 1 critical, 2 medium.",
+    "2 open faults have no crew: 1 critical, 1 medium.",
+    "2 faults were filed (1 critical, 1 medium) in the last 12 h.",
+    "3 reports were received in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "3 reports are not confirmed by the scouter yet; the oldest came in 16 h 4 min ago.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "3 faults are open: 1 critical, 2 medium.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "2 open faults have no crew: 1 critical, 1 medium.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "2 faults were filed (1 critical, 1 medium) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "3 reports were received in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "3 reports are not confirmed by the scouter yet; the oldest came in 16 h 4 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    },
+    {
+     "text": "1 flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.76,
+   "facts": [
+    "8 faults are open: 2 critical, 2 medium, 1 low, 3 info.",
+    "2 open faults have no crew: 1 critical, 1 info.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 8 h 22 min.",
+    "1 work order has had no crew update for over 2 h (Crew 6); the longest for 4 h 41 min.",
+    "1 restore time has passed with faults still open (Crew 6); the oldest 24 min ago.",
+    "7 faults were filed (2 critical, 2 medium, 1 low, 2 info) in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "4 crews are on 5 open work orders.",
+    "1 restore time falls due in the next 4 h; the first in 1 h 5 min (Line Crew 12).",
+    "Feeder 7 has 4 open faults: 1 medium, 1 low, 2 info.",
+    "Harbor Tie 2 has 3 open faults: 1 critical, 1 medium, 1 info.",
+    "1 report is not confirmed by the scouter yet; the oldest came in 7 h 52 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "One critical or high fault has waited over 30 min for a crew; the longest for 8 h 22 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "One work order has had no crew update for over 2 h (Crew 6); the longest for 4 h 41 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "One restore time has passed with faults still open (Crew 6); the oldest 24 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "Two open faults have no crew: one critical, one info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Eight faults are open: two critical, two medium, one low, three info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Seven faults were filed in the last 12 h: two critical, two medium, one low, two info.",
+     "lines": [
+      "changes.filed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.87,
+   "facts": [
+    "8 faults are open: 1 high, 3 medium, 2 low, 2 info.",
+    "2 open faults have no crew: 1 medium, 1 info.",
+    "1 work order has had no crew update for over 2 h (Crew 6); the longest for 2 h 54 min.",
+    "6 faults were filed (1 high, 3 medium, 2 low) in the last 12 h.",
+    "2 faults were fixed in the last 12 h.",
+    "2 repairs were verified in the last 12 h.",
+    "22 reports were received, 3 of them urgent, in the last 12 h.",
+    "4 crews are on 6 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 33 min (Crew 6).",
+    "Feeder 7 has 2 open faults: 1 medium, 1 low.",
+    "18 reports are not confirmed by the scouter yet, 3 of them urgent; the oldest came in 15 h 50 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "One work order has had no crew update for over 2 h (Crew 6); the longest for 2 h 54 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "Two restore times fall due in the next 4 h; the first in 33 min (Crew 6).",
+     "lines": [
+      "crews.etr_due"
+     ]
+    },
+    {
+     "text": "Two open faults have no crew: 1 medium, 1 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Eight faults are open: 1 high, 3 medium, 2 low, 2 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Six faults were filed in the last 12 h: 1 high, 3 medium, 2 low.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Two faults were fixed, 2 repairs were verified, and 22 reports were received in the last 12 h, 3 of them urgent.",
+     "lines": [
+      "changes.fixed",
+      "changes.verified",
+      "changes.reports"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.16,
+   "facts": [
+    "45 faults are open: 4 critical, 10 high, 11 medium, 5 low, 15 info.",
+    "15 open faults have no crew: 1 critical, 4 high, 3 medium, 1 low, 6 info.",
+    "5 critical or high faults have waited over 30 min for a crew; the longest for 14 h 23 min.",
+    "7 work orders have had no crew update for over 2 h (Crew 3, Crew 6, Harbor East); the longest for 13 h 33 min.",
+    "7 restore times have passed with faults still open (Crew 6, Harbor East, Line Crew 12); the oldest 3 h 13 min ago.",
+    "38 faults were filed (3 critical, 9 high, 8 medium, 5 low, 13 info) in the last 12 h.",
+    "5 crews are on 14 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 1 h 19 min (Line Crew 12).",
+    "CKT-22 has 9 open faults: 1 high, 6 medium, 2 info.",
+    "Feeder 7 has 7 open faults: 2 high, 1 medium, 4 info.",
+    "CKT-14A has 6 open faults: 2 critical, 2 high, 2 info.",
+    "Harbor Tie 2 has 2 open faults: 1 medium, 1 info."
+   ],
+   "sentences": [
+    {
+     "text": "5 critical or high faults have waited over 30 min for a crew; the longest for 14 h 23 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "7 work orders have had no crew update for over 2 h (Crew 3, Crew 6, Harbor East); the longest for 13 h 33 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "7 restore times have passed with faults still open (Crew 6, Harbor East, Line Crew 12); the oldest 3 h 13 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "45 faults are open: 4 critical, 10 high, 11 medium, 5 low, 15 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "15 open faults have no crew: 1 critical, 4 high, 3 medium, 1 low, 6 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "38 faults were filed (3 critical, 9 high, 8 medium, 5 low, 13 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.36,
+   "facts": [
+    "1 fault is open: 1 info.",
+    "1 open fault has no crew: 1 info.",
+    "3 fixed faults wait for a sign-off.",
+    "3 faults were filed (1 high, 2 low) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h."
+   ],
+   "sentences": [
+    {
+     "text": "One fault is open.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One open fault has no crew.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Three fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "Three faults were filed in the last 12 h (one high, two low).",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Six faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "Three repairs were verified and three faults were closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.verified",
+      "changes.closed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.13,
+   "facts": [
+    "1 fault is open: 1 low.",
+    "1 open fault has no crew: 1 low.",
+    "4 reports were received in the last 12 h.",
+    "3 reports are not confirmed by the scouter yet; the oldest came in 15 h 57 min ago.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "One fault is open: 1 low.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One open fault has no crew: 1 low.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Four reports were received in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "Three reports are not confirmed by the scouter yet; the oldest came in 15 h 57 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    },
+    {
+     "text": "One flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.97,
+   "facts": [
+    "20 faults are open: 5 critical, 4 high, 1 medium, 3 low, 7 info.",
+    "5 open faults have no crew: 1 critical, 2 high, 2 info.",
+    "1 fixed fault waits for a sign-off.",
+    "3 critical or high faults have waited over 30 min for a crew; the longest for 14 h 48 min.",
+    "2 work orders have had no crew update for over 2 h (Harbor East); the longest for 13 h 58 min.",
+    "2 restore times have passed with faults still open (Crew 3, Tree Crew B); the oldest 1 h 48 min ago.",
+    "17 faults were filed (4 critical, 3 high, 1 medium, 3 low, 6 info) in the last 12 h.",
+    "1 fault was fixed in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "22 reports were received, 3 of them urgent, in the last 12 h.",
+    "5 crews are on 10 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 6 min (Crew 6).",
+    "CKT-14A has 8 open faults: 1 critical, 1 high, 2 low, 4 info.",
+    "CKT-22 has 4 open faults: 2 critical, 1 high, 1 info.",
+    "Feeder 7 has 4 open faults: 2 critical, 1 medium, 1 info.",
+    "18 reports are not confirmed by the scouter yet, 3 of them urgent; the oldest came in 16 h 34 min ago.",
+    "1 roadblock is in force."
+   ],
+   "sentences": [
+    {
+     "text": "3 critical or high faults have waited over 30 min for a crew; the longest for 14 h 48 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "2 work orders have had no crew update for over 2 h (Harbor East); the longest for 13 h 58 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "2 restore times have passed with faults still open (Crew 3, Tree Crew B); the oldest 1 h 48 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "5 open faults have no crew: 1 critical, 2 high, 2 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "20 faults are open: 5 critical, 4 high, 1 medium, 3 low, 7 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "2 restore times fall due in the next 4 h; the first in 6 min (Crew 6).",
+     "lines": [
+      "crews.etr_due"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.13,
+   "facts": [
+    "8 faults are open: 1 critical, 4 high, 2 medium, 1 info.",
+    "5 open faults have no crew: 1 critical, 2 high, 1 medium, 1 info.",
+    "6 fixed faults wait for a sign-off.",
+    "3 critical or high faults have waited over 30 min for a crew; the longest for 14 h 1 min.",
+    "10 faults were filed (1 critical, 3 high, 2 medium, 2 low, 2 info) in the last 12 h.",
+    "9 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "3 crews are on 3 open work orders.",
+    "CKT-22 has 2 open faults: 1 critical, 1 high.",
+    "Feeder 7 has 2 open faults: 1 medium, 1 info.",
+    "1 report is not confirmed by the scouter yet; the oldest came in 7 h 9 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "3 critical or high faults have waited over 30 min for a crew; the longest for 14 h 1 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "8 faults are open: 1 critical, 4 high, 2 medium, 1 info; 5 open faults have no crew: 1 critical, 2 high, 1 medium, 1 info.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "6 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "10 faults were filed (1 critical, 3 high, 2 medium, 2 low, 2 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "9 faults were fixed, 3 repairs were verified, and 1 report was received in the last 12 h.",
+     "lines": [
+      "changes.fixed",
+      "changes.verified",
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "CKT-22 has 2 open faults: 1 critical, 1 high; Feeder 7 has 2 open faults: 1 medium, 1 info.",
+     "lines": [
+      "feeders.CKT-22",
+      "feeders.Feeder 7"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.54,
+   "facts": [
+    "1 fault is open: 1 high.",
+    "1 open fault has no crew: 1 high.",
+    "3 fixed faults wait for a sign-off.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 5 h 31 min.",
+    "3 faults were filed (1 critical, 1 high, 1 medium) in the last 12 h.",
+    "7 faults were fixed in the last 12 h.",
+    "4 repairs were verified in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "21 reports were received, 2 of them urgent, in the last 12 h.",
+    "15 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 15 h 1 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "1 critical or high fault has waited over 30 min for a crew; the longest for 5 h 31 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "1 high fault is open and has no crew.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "3 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "3 faults were filed in the last 12 h: 1 critical, 1 high, 1 medium.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "7 faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "21 reports were received in the last 12 h, 2 of them urgent.",
+     "lines": [
+      "changes.reports"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.03,
+   "facts": [
+    "20 faults are open: 2 critical, 3 high, 4 medium, 7 low, 4 info.",
+    "8 open faults have no crew: 2 critical, 1 high, 3 low, 2 info.",
+    "2 critical or high faults have waited over 30 min for a crew; the longest for 6 h 19 min.",
+    "3 work orders have had no crew update for over 2 h (Crew 3, Harbor East, Line Crew 12); the longest for 11 h 40 min.",
+    "1 restore time has passed with faults still open (Crew 6); the oldest 1 h 26 min ago.",
+    "18 faults were filed (2 critical, 3 high, 3 medium, 7 low, 3 info) in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "5 crews are on 9 open work orders.",
+    "CKT-14A has 9 open faults: 1 critical, 1 high, 2 medium, 4 low, 1 info.",
+    "Feeder 7 has 2 open faults: 1 medium, 1 low."
+   ],
+   "sentences": [
+    {
+     "text": "2 critical or high faults have waited over 30 min for a crew; the longest for 6 h 19 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "3 work orders have had no crew update for over 2 h (Crew 3, Harbor East, Line Crew 12); the longest for 11 h 40 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "1 restore time has passed with faults still open (Crew 6); the oldest 1 h 26 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "8 open faults have no crew: 2 critical, 1 high, 3 low, 2 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "20 faults are open: 2 critical, 3 high, 4 medium, 7 low, 4 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "18 faults were filed (2 critical, 3 high, 3 medium, 7 low, 3 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 0.99,
+   "facts": [
+    "No fault is open.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "22 reports were received, 4 of them urgent, in the last 12 h.",
+    "10 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 14 h 15 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "In the last 12 h, 2 faults were closed as a duplicate or without a repair.",
+     "lines": [
+      "changes.closed"
+     ]
+    },
+    {
+     "text": "In the last 12 h, 22 reports were received, 4 of them urgent.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "10 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 14 h 15 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.87,
+   "facts": [
+    "8 faults are open: 3 high, 1 medium, 3 low, 1 info.",
+    "3 open faults have no crew: 2 high, 1 info.",
+    "2 fixed faults wait for a sign-off.",
+    "2 critical or high faults have waited over 30 min for a crew; the longest for 6 h 56 min.",
+    "1 work order has had no crew update for over 2 h (Crew 3); the longest for 10 h 11 min.",
+    "8 faults were filed (4 high, 1 medium, 3 low) in the last 12 h.",
+    "5 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "4 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "2 reports were received in the last 12 h.",
+    "4 crews are on 4 open work orders.",
+    "CKT-22 has 2 open faults: 2 high.",
+    "CKT-14A has 2 open faults: 1 medium, 1 low.",
+    "3 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 16 h 15 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "2 critical or high faults have waited over 30 min for a crew; the longest for 6 h 56 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "1 work order has had no crew update for over 2 h (Crew 3); the longest for 10 h 11 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "3 open faults have no crew: 2 high, 1 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "8 faults are open: 3 high, 1 medium, 3 low, 1 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "8 faults were filed (4 high, 1 medium, 3 low) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "3 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 16 h 15 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.09,
+   "facts": [
+    "45 faults are open: 7 critical, 8 high, 11 medium, 6 low, 13 info.",
+    "19 open faults have no crew: 2 critical, 3 high, 8 medium, 2 low, 4 info.",
+    "4 fixed faults wait for a sign-off.",
+    "4 critical or high faults have waited over 30 min for a crew; the longest for 7 h 34 min.",
+    "8 work orders have had no crew update for over 2 h (Crew 3, Crew 6, Line Crew 12); the longest for 14 h 45 min.",
+    "2 restore times have passed with faults still open (Crew 3, Line Crew 12); the oldest 3 h 11 min ago.",
+    "42 faults were filed (7 critical, 7 high, 11 medium, 6 low, 11 info) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "2 repairs were verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "26 reports were received, 3 of them urgent, in the last 12 h.",
+    "5 crews are on 13 open work orders.",
+    "3 restore times fall due in the next 4 h; the first in 36 min (Crew 6).",
+    "CKT-14A has 10 open faults: 2 critical, 4 high, 2 medium, 2 info.",
+    "CKT-22 has 8 open faults: 2 critical, 1 high, 1 medium, 1 low, 3 info.",
+    "Harbor Tie 2 has 7 open faults: 1 critical, 3 medium, 3 info.",
+    "Feeder 7 has 7 open faults: 2 high, 3 medium, 1 low, 1 info.",
+    "11 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 16 h 10 min ago.",
+    "3 roadblocks are in force.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "4 critical or high faults have waited over 30 min for a crew; the longest for 7 h 34 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "8 work orders have had no crew update for over 2 h (Crew 3, Crew 6, Line Crew 12); the longest for 14 h 45 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "2 restore times have passed with faults still open (Crew 3, Line Crew 12); the oldest 3 h 11 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "45 faults are open: 7 critical, 8 high, 11 medium, 6 low, 13 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "19 open faults have no crew: 2 critical, 3 high, 8 medium, 2 low, 4 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "4 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.84,
+   "facts": [
+    "8 faults are open: 3 critical, 1 high, 2 medium, 1 low, 1 info.",
+    "1 open fault has no crew: 1 medium.",
+    "1 work order has had no crew update for over 2 h (Harbor East); the longest for 8 h 45 min.",
+    "8 faults were filed (3 critical, 1 high, 2 medium, 1 low, 1 info) in the last 12 h.",
+    "17 reports were received, 2 of them urgent, in the last 12 h.",
+    "4 crews are on 6 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 2 h 20 min (Crew 6).",
+    "15 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 16 h 33 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "One work order at Harbor East has had no crew update for over 2 h, the longest at 8 h 45 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "There are 8 open faults: 3 critical, 1 high, 2 medium, 1 low, 1 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One medium fault has no crew assigned.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "In the last 12 h, 8 faults were filed: 3 critical, 1 high, 2 medium, 1 low, 1 info.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "In the last 12 h, 17 reports were received, 2 of them urgent.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "15 reports are not confirmed by the scouter, 2 of them urgent; the oldest came in 16 h 33 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.47,
+   "facts": [
+    "No fault is open.",
+    "1 fault was fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "19 reports were received, 1 of them urgent, in the last 12 h.",
+    "15 reports are not confirmed by the scouter yet; the oldest came in 15 h 27 min ago.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "One flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    },
+    {
+     "text": "Nineteen reports were received in the last 12 h, one of them urgent.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "One fault was fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "One repair was verified in the last 12 h.",
+     "lines": [
+      "changes.verified"
+     ]
+    },
+    {
+     "text": "One fault was closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.closed"
+     ]
+    },
+    {
+     "text": "Fifteen reports are not confirmed by the scouter yet; the oldest came in 15 h 27 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.65,
+   "facts": [
+    "3 faults are open: 1 high, 1 medium, 1 info.",
+    "2 open faults have no crew: 1 medium, 1 info.",
+    "2 fixed faults wait for a sign-off.",
+    "6 faults were filed (2 high, 2 medium, 2 info) in the last 12 h.",
+    "7 faults were fixed in the last 12 h.",
+    "5 repairs were verified in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "1 restore time falls due in the next 4 h; the first in 2 h 8 min (Line Crew 12)."
+   ],
+   "sentences": [
+    {
+     "text": "There are 3 open faults: 1 high, 1 medium, 1 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "2 open faults have no crew: 1 medium, 1 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "2 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "6 faults were filed in the last 12 h: 2 high, 2 medium, 2 info.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "7 faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "1 crew is on 1 open work order; 1 restore time falls due in the next 4 h, the first in 2 h 8 min (Line Crew 12).",
+     "lines": [
+      "crews.working",
+      "crews.etr_due"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.46,
+   "facts": [
+    "1 fault is open: 1 high.",
+    "1 open fault has no crew: 1 high.",
+    "3 fixed faults wait for a sign-off.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 13 h 27 min.",
+    "1 fault was filed (1 info) in the last 12 h.",
+    "5 faults were fixed in the last 12 h.",
+    "2 repairs were verified in the last 12 h.",
+    "4 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "22 reports were received, 1 of them urgent, in the last 12 h.",
+    "18 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 15 h 5 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "1 critical or high fault has waited over 30 min for a crew; the longest for 13 h 27 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "1 high fault is open and has no crew.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "3 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "1 fault was filed in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "5 faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "22 reports were received in the last 12 h, 1 of them urgent.",
+     "lines": [
+      "changes.reports"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.36,
+   "facts": [
+    "No fault is open.",
+    "3 fixed faults wait for a sign-off.",
+    "2 faults were filed (1 low, 1 info) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "1 report is not confirmed by the scouter yet; the oldest came in 2 h 2 min ago.",
+    "3 roadblocks are in force.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "3 roadblocks are in force.",
+     "lines": [
+      "alerts.roadblock"
+     ]
+    },
+    {
+     "text": "1 flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    },
+    {
+     "text": "3 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "2 faults were filed (1 low, 1 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "6 faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "1 report is not confirmed by the scouter yet; the oldest came in 2 h 2 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.98,
+   "facts": [
+    "8 faults are open: 2 critical, 2 high, 1 medium, 1 low, 2 info.",
+    "1 fixed fault waits for a sign-off.",
+    "2 work orders have had no crew update for over 2 h (Line Crew 12, Tree Crew B); the longest for 11 h 20 min.",
+    "2 restore times have passed with faults still open (Crew 6, Harbor East); the oldest 2 h 7 min ago.",
+    "8 faults were filed (1 critical, 2 high, 1 medium, 2 low, 2 info) in the last 12 h.",
+    "2 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "4 crews are on 7 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 1 h 44 min (Tree Crew B).",
+    "CKT-22 has 2 open faults: 1 high, 1 info.",
+    "1 roadblock is in force.",
+    "3 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "Two work orders have had no crew update for over 2 h: Line Crew 12 and Tree Crew B, with the longest at 11 h 20 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "Two restore times have passed with faults still open: Crew 6 and Harbor East, with the oldest 2 h 7 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "Eight faults are open: 2 critical, 2 high, 1 medium, 1 low, and 2 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Two restore times fall due in the next 4 h; the first in 1 h 44 min for Tree Crew B.",
+     "lines": [
+      "crews.etr_due"
+     ]
+    },
+    {
+     "text": "Eight faults were filed in the last 12 h: 1 critical, 2 high, 1 medium, 2 low, and 2 info.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "One roadblock and three flooding alerts are in force.",
+     "lines": [
+      "alerts.roadblock",
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.36,
+   "facts": [
+    "1 fault is open: 1 low.",
+    "4 fixed faults wait for a sign-off.",
+    "1 fault was filed (1 low) in the last 12 h.",
+    "7 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "1 restore time falls due in the next 4 h; the first in 2 h 36 min (Harbor East)."
+   ],
+   "sentences": [
+    {
+     "text": "One fault is open: 1 low.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Four fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "One fault was filed (1 low) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Seven faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "Three repairs were verified in the last 12 h.",
+     "lines": [
+      "changes.verified"
+     ]
+    },
+    {
+     "text": "Two faults were closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.closed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.1,
+   "facts": [
+    "20 faults are open: 5 critical, 4 high, 3 medium, 3 low, 5 info.",
+    "6 open faults have no crew: 1 critical, 1 high, 1 medium, 2 low, 1 info.",
+    "2 critical or high faults have waited over 30 min for a crew; the longest for 13 h 14 min.",
+    "1 work order has had no crew update for over 2 h (Line Crew 12); the longest for 9 h 31 min.",
+    "5 restore times have passed with faults still open (Crew 3, Line Crew 12, Tree Crew B); the oldest 3 h 10 min ago.",
+    "14 faults were filed (4 critical, 3 high, 2 medium, 2 low, 3 info) in the last 12 h.",
+    "23 reports were received, 2 of them urgent, in the last 12 h.",
+    "5 crews are on 8 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 3 h 4 min (Crew 6).",
+    "CKT-14A has 4 open faults: 3 critical, 1 high.",
+    "CKT-22 has 4 open faults: 2 critical, 2 low.",
+    "Harbor Tie 2 has 3 open faults: 1 medium, 2 info.",
+    "Feeder 7 has 2 open faults: 1 high, 1 medium.",
+    "17 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 16 h 29 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "2 critical or high faults have waited over 30 min for a crew; the longest for 13 h 14 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "1 work order has had no crew update for over 2 h (Line Crew 12); the longest for 9 h 31 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "5 restore times have passed with faults still open (Crew 3, Line Crew 12, Tree Crew B); the oldest 3 h 10 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "20 faults are open: 5 critical, 4 high, 3 medium, 3 low, 5 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "6 open faults have no crew: 1 critical, 1 high, 1 medium, 2 low, 1 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "14 faults were filed (4 critical, 3 high, 2 medium, 2 low, 3 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.9,
+   "facts": [
+    "20 faults are open: 2 critical, 6 high, 4 medium, 5 low, 3 info.",
+    "10 open faults have no crew: 2 critical, 3 high, 2 medium, 2 low, 1 info.",
+    "5 critical or high faults have waited over 30 min for a crew; the longest for 6 h 41 min.",
+    "3 restore times have passed with faults still open (Crew 3, Line Crew 12, Tree Crew B); the oldest 3 h 13 min ago.",
+    "16 faults were filed (2 critical, 6 high, 2 medium, 3 low, 3 info) in the last 12 h.",
+    "5 reports were received in the last 12 h.",
+    "5 crews are on 8 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 46 min (Harbor East).",
+    "CKT-22 has 6 open faults: 1 high, 2 medium, 1 low, 2 info.",
+    "Harbor Tie 2 has 4 open faults: 2 high, 2 low.",
+    "Feeder 7 has 3 open faults: 1 critical, 1 high, 1 low.",
+    "CKT-14A has 2 open faults: 1 medium, 1 low.",
+    "4 reports are not confirmed by the scouter yet; the oldest came in 14 h 45 min ago.",
+    "1 roadblock is in force."
+   ],
+   "sentences": [
+    {
+     "text": "5 critical or high faults have waited over 30 min for a crew; the longest for 6 h 41 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "3 restore times have passed with faults still open (Crew 3, Line Crew 12, Tree Crew B); the oldest 3 h 13 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "10 open faults have no crew: 2 critical, 3 high, 2 medium, 2 low, 1 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "20 faults are open: 2 critical, 6 high, 4 medium, 5 low, 3 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "2 restore times fall due in the next 4 h; the first in 46 min (Harbor East).",
+     "lines": [
+      "crews.etr_due"
+     ]
+    },
+    {
+     "text": "1 roadblock is in force.",
+     "lines": [
+      "alerts.roadblock"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.48,
+   "facts": [
+    "3 faults are open: 1 critical, 1 medium, 1 low.",
+    "2 open faults have no crew: 1 critical, 1 medium.",
+    "2 fixed faults wait for a sign-off.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 11 h 7 min.",
+    "6 faults were filed (2 critical, 1 high, 1 medium, 1 low, 1 info) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "4 repairs were verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "3 roadblocks are in force.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "One critical or high fault has waited over 30 min for a crew; the longest for 11 h 7 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "Three faults are open: one critical, one medium, one low; two of these have no crew assigned: one critical, one medium.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Two fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "One crew is on one open work order.",
+     "lines": [
+      "crews.working"
+     ]
+    },
+    {
+     "text": "Three roadblocks are in force.",
+     "lines": [
+      "alerts.roadblock"
+     ]
+    },
+    {
+     "text": "One flooding alert is in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.06,
+   "facts": [
+    "20 faults are open: 5 critical, 1 high, 3 medium, 4 low, 7 info.",
+    "9 open faults have no crew: 1 critical, 1 high, 2 medium, 2 low, 3 info.",
+    "2 critical or high faults have waited over 30 min for a crew; the longest for 11 h 12 min.",
+    "1 work order has had no crew update for over 2 h (Harbor East); the longest for 3 h 53 min.",
+    "3 restore times have passed with faults still open (Crew 3, Crew 6); the oldest 1 h 41 min ago.",
+    "16 faults were filed (5 critical, 1 high, 2 medium, 4 low, 4 info) in the last 12 h.",
+    "22 reports were received, 3 of them urgent, in the last 12 h.",
+    "5 crews are on 9 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 26 min (Harbor East).",
+    "CKT-22 has 4 open faults: 1 critical, 1 low, 2 info.",
+    "Feeder 7 has 4 open faults: 1 medium, 1 low, 2 info.",
+    "CKT-14A has 3 open faults: 1 critical, 1 high, 1 low.",
+    "Harbor Tie 2 has 3 open faults: 1 medium, 1 low, 1 info.",
+    "20 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 16 h 26 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "2 critical or high faults have waited over 30 min for a crew; the longest for 11 h 12 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "1 work order has had no crew update for over 2 h (Harbor East); the longest for 3 h 53 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "3 restore times have passed with faults still open (Crew 3, Crew 6); the oldest 1 h 41 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "20 faults are open: 5 critical, 1 high, 3 medium, 4 low, 7 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "9 open faults have no crew: 1 critical, 1 high, 2 medium, 2 low, 3 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "16 faults were filed (5 critical, 1 high, 2 medium, 4 low, 4 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.2,
+   "facts": [
+    "45 faults are open: 7 critical, 12 high, 7 medium, 9 low, 10 info.",
+    "19 open faults have no crew: 3 critical, 5 high, 3 medium, 3 low, 5 info.",
+    "8 critical or high faults have waited over 30 min for a crew; the longest for 11 h 32 min.",
+    "7 work orders have had no crew update for over 2 h (Crew 3, Harbor East, Line Crew 12); the longest for 13 h 19 min.",
+    "3 restore times have passed with faults still open (Crew 3, Crew 6, Line Crew 12); the oldest 3 h 9 min ago.",
+    "38 faults were filed (6 critical, 12 high, 4 medium, 8 low, 8 info) in the last 12 h.",
+    "18 reports were received, 4 of them urgent, in the last 12 h.",
+    "5 crews are on 15 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 2 min (Crew 3).",
+    "Feeder 7 has 12 open faults: 3 critical, 2 high, 1 medium, 3 low, 3 info.",
+    "CKT-22 has 9 open faults: 1 critical, 2 high, 2 medium, 3 low, 1 info.",
+    "Harbor Tie 2 has 8 open faults: 1 critical, 4 high, 1 low, 2 info.",
+    "CKT-14A has 6 open faults: 1 critical, 1 high, 1 medium, 2 low, 1 info.",
+    "17 reports are not confirmed by the scouter yet, 3 of them urgent; the oldest came in 15 h 37 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "8 critical or high faults have waited over 30 min for a crew; the longest for 11 h 32 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "7 work orders have had no crew update for over 2 h (Crew 3, Harbor East, Line Crew 12); the longest for 13 h 19 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "3 restore times have passed with faults still open (Crew 3, Crew 6, Line Crew 12); the oldest 3 h 9 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "45 faults are open: 7 critical, 12 high, 7 medium, 9 low, 10 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "19 open faults have no crew: 3 critical, 5 high, 3 medium, 3 low, 5 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "38 faults were filed (6 critical, 12 high, 4 medium, 8 low, 8 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.63,
+   "facts": [
+    "3 faults are open: 2 high, 1 low.",
+    "1 open fault has no crew: 1 high.",
+    "2 fixed faults wait for a sign-off.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 13 h 20 min.",
+    "1 work order has had no crew update for over 2 h (Harbor East); the longest for 7 h 8 min.",
+    "1 restore time has passed with faults still open (Harbor East); the oldest 36 min ago.",
+    "3 faults were filed (1 high, 2 low) in the last 12 h.",
+    "3 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "6 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 report was received, marked urgent, in the last 12 h.",
+    "2 crews are on 2 open work orders.",
+    "1 roadblock is in force.",
+    "3 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "One critical or high fault has waited over 30 min for a crew; the longest for 13 h 20 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "One work order has had no crew update for over 2 h (Harbor East); the longest for 7 h 8 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "One restore time has passed with faults still open (Harbor East); the oldest 36 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "Three faults are open: two high, one low.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One open fault has no crew: one high.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "One roadblock and three flooding alerts are in force.",
+     "lines": [
+      "alerts.roadblock",
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.58,
+   "facts": [
+    "3 faults are open: 1 high, 1 low, 1 info.",
+    "1 open fault has no crew: 1 high.",
+    "1 restore time has passed with faults still open (Tree Crew B); the oldest 1 h 36 min ago.",
+    "1 fault was filed (1 high) in the last 12 h.",
+    "1 report was received, marked urgent, in the last 12 h.",
+    "1 crew is on 2 open work orders.",
+    "Feeder 7 has 2 open faults: 1 high, 1 low."
+   ],
+   "sentences": [
+    {
+     "text": "3 faults are open: 1 high, 1 low, 1 info; 1 high fault has no crew.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "1 restore time has passed with faults still open (Tree Crew B); the oldest 1 h 36 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "1 fault was filed (1 high) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "1 report was received, marked urgent, in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "Feeder 7 has 2 open faults: 1 high, 1 low.",
+     "lines": [
+      "feeders.Feeder 7"
+     ]
+    },
+    {
+     "text": "1 crew is on 2 open work orders.",
+     "lines": [
+      "crews.working"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.37,
+   "facts": [
+    "1 fault is open: 1 info.",
+    "2 faults were filed (2 info) in the last 12 h.",
+    "1 fault was fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "1 report is not confirmed by the scouter yet; the oldest came in 2 h ago."
+   ],
+   "sentences": [
+    {
+     "text": "One fault is open: 1 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Two faults were filed in the last 12 h: 2 info.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "One fault was fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "One repair was verified in the last 12 h.",
+     "lines": [
+      "changes.verified"
+     ]
+    },
+    {
+     "text": "One fault was closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.closed"
+     ]
+    },
+    {
+     "text": "One report was received in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.28,
+   "facts": [
+    "1 fault is open: 1 high.",
+    "5 fixed faults wait for a sign-off.",
+    "2 faults were filed (1 high, 1 info) in the last 12 h.",
+    "7 faults were fixed in the last 12 h.",
+    "2 repairs were verified in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 crew is on 1 open work order."
+   ],
+   "sentences": [
+    {
+     "text": "One high-priority fault is open.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Five fixed faults are waiting for sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "Two faults were filed in the last 12 h (one high, one info).",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Seven faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "Two repairs were verified in the last 12 h.",
+     "lines": [
+      "changes.verified"
+     ]
+    },
+    {
+     "text": "One crew is on one open work order.",
+     "lines": [
+      "crews.working"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.37,
+   "facts": [
+    "1 fault is open: 1 medium.",
+    "1 open fault has no crew: 1 medium.",
+    "3 fixed faults wait for a sign-off.",
+    "2 faults were filed (1 medium, 1 info) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h."
+   ],
+   "sentences": [
+    {
+     "text": "One medium fault is open.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One medium fault is open and has no crew.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Three fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "Two faults were filed in the last 12 h: one medium and one info.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Six faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "Three repairs were verified and three faults were closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.verified",
+      "changes.closed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.8,
+   "facts": [
+    "3 faults are open: 1 medium, 1 low, 1 info.",
+    "1 open fault has no crew: 1 medium.",
+    "1 fixed fault waits for a sign-off.",
+    "3 faults were filed (1 medium, 1 low, 1 info) in the last 12 h.",
+    "2 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "5 reports were received, 3 of them urgent, in the last 12 h.",
+    "2 crews are on 2 open work orders.",
+    "1 restore time falls due in the next 4 h; the first in 3 h 45 min (Line Crew 12).",
+    "4 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 15 h 41 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "One medium fault has no crew assigned.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "One restore time falls due in the next 4 h; the first in 3 h 45 min (Line Crew 12).",
+     "lines": [
+      "crews.etr_due"
+     ]
+    },
+    {
+     "text": "Four reports are not confirmed by the scouter yet, two of them urgent; the oldest came in 15 h 41 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    },
+    {
+     "text": "Three faults are open: one medium, one low, one info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One fixed fault waits for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "In the last 12 h, three faults were filed (one medium, one low, one info), two faults were fixed, one repair was verified, and five reports were received, three of them urgent.",
+     "lines": [
+      "changes.filed",
+      "changes.fixed",
+      "changes.verified",
+      "changes.reports"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.4,
+   "facts": [
+    "1 fault is open: 1 info.",
+    "1 fixed fault waits for a sign-off.",
+    "4 faults were filed (3 critical, 1 high) in the last 12 h.",
+    "4 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "5 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "5 reports were received in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "3 reports are not confirmed by the scouter yet; the oldest came in 8 h 14 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "One fault is open: 1 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "One fixed fault waits for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "Four faults were filed in the last 12 h: three critical, one high.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Four faults were fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "Three repairs were verified in the last 12 h.",
+     "lines": [
+      "changes.verified"
+     ]
+    },
+    {
+     "text": "Three reports are not confirmed by the scouter yet; the oldest came in 8 h 14 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.58,
+   "facts": [
+    "3 faults are open: 1 critical, 1 medium, 1 info.",
+    "2 open faults have no crew: 1 critical, 1 medium.",
+    "1 fixed fault waits for a sign-off.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 8 h 14 min.",
+    "1 restore time has passed with faults still open (Harbor East); the oldest 45 min ago.",
+    "3 faults were filed (1 critical, 1 medium, 1 info) in the last 12 h.",
+    "2 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "Harbor Tie 2 has 2 open faults: 1 critical, 1 info."
+   ],
+   "sentences": [
+    {
+     "text": "1 critical or high fault has waited over 30 min for a crew; the longest for 8 h 14 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "1 restore time has passed with faults still open (Harbor East); the oldest 45 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "3 faults are open: 1 critical, 1 medium, 1 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "2 open faults have no crew: 1 critical, 1 medium.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "1 fixed fault waits for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "Harbor Tie 2 has 2 open faults: 1 critical, 1 info.",
+     "lines": [
+      "feeders.Harbor Tie 2"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.72,
+   "facts": [
+    "8 faults are open: 2 high, 1 medium, 3 low, 2 info.",
+    "3 open faults have no crew: 1 high, 1 low, 1 info.",
+    "1 fixed fault waits for a sign-off.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 7 h 26 min.",
+    "1 restore time has passed with faults still open (Line Crew 12); the oldest 2 h 49 min ago.",
+    "6 faults were filed (2 high, 2 low, 2 info) in the last 12 h.",
+    "2 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "4 crews are on 4 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 4 min (Harbor East).",
+    "CKT-22 has 2 open faults: 2 low.",
+    "Feeder 7 has 2 open faults: 1 low, 1 info."
+   ],
+   "sentences": [
+    {
+     "text": "One critical or high fault has waited over 30 min for a crew; the longest has waited 7 h 26 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "One restore time has passed with faults still open on Line Crew 12; the oldest is 2 h 49 min old.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "Three open faults have no crew: one high, one low, one info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Eight faults are open: two high, one medium, three low, two info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Six faults were filed in the last 12 h: two high, two low, two info.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Two faults were fixed and one repair was verified in the last 12 h.",
+     "lines": [
+      "changes.fixed",
+      "changes.verified"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.06,
+   "facts": [
+    "20 faults are open: 2 critical, 3 high, 8 medium, 3 low, 4 info.",
+    "9 open faults have no crew: 1 critical, 1 high, 6 medium, 1 low.",
+    "3 fixed faults wait for a sign-off.",
+    "2 critical or high faults have waited over 30 min for a crew; the longest for 12 h 29 min.",
+    "2 work orders have had no crew update for over 2 h (Crew 6, Line Crew 12); the longest for 14 h 57 min.",
+    "3 restore times have passed with faults still open (Crew 6, Tree Crew B); the oldest 2 h 31 min ago.",
+    "14 faults were filed (1 critical, 1 high, 5 medium, 3 low, 4 info) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "5 crews are on 5 open work orders.",
+    "CKT-22 has 5 open faults: 1 critical, 1 high, 2 medium, 1 info.",
+    "Feeder 7 has 5 open faults: 3 medium, 2 low.",
+    "Harbor Tie 2 has 4 open faults: 1 critical, 1 medium, 1 low, 1 info.",
+    "CKT-14A has 4 open faults: 2 high, 1 medium, 1 info.",
+    "2 roadblocks are in force.",
+    "2 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "Two critical or high faults have waited over 30 min for a crew; the longest for 12 h 29 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "Two work orders have had no crew update for over 2 h (Crew 6, Line Crew 12); the longest for 14 h 57 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "Three restore times have passed with faults still open (Crew 6, Tree Crew B); the oldest 2 h 31 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "Twenty faults are open: 2 critical, 3 high, 8 medium, 3 low, 4 info; 9 of these have no crew assigned: 1 critical, 1 high, 6 medium, 1 low.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Three fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    },
+    {
+     "text": "Two roadblocks and two flooding alerts are in force.",
+     "lines": [
+      "alerts.roadblock",
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.99,
+   "facts": [
+    "20 faults are open: 2 critical, 6 high, 5 medium, 2 low, 5 info.",
+    "7 open faults have no crew: 1 critical, 1 high, 1 medium, 2 low, 2 info.",
+    "7 fixed faults wait for a sign-off.",
+    "2 critical or high faults have waited over 30 min for a crew; the longest for 9 h 48 min.",
+    "4 work orders have had no crew update for over 2 h (Crew 3, Harbor East, Tree Crew B); the longest for 10 h 23 min.",
+    "5 restore times have passed with faults still open (Crew 3, Harbor East, Tree Crew B); the oldest 2 h 56 min ago.",
+    "19 faults were filed (2 critical, 5 high, 7 medium, 2 low, 3 info) in the last 12 h.",
+    "8 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "18 reports were received, 3 of them urgent, in the last 12 h.",
+    "4 crews are on 6 open work orders.",
+    "1 restore time falls due in the next 4 h; the first in 58 min (Tree Crew B).",
+    "CKT-22 has 6 open faults: 2 high, 2 medium, 2 info.",
+    "Harbor Tie 2 has 4 open faults: 1 critical, 1 medium, 1 low, 1 info.",
+    "CKT-14A has 3 open faults: 2 high, 1 medium.",
+    "18 reports are not confirmed by the scouter yet, 3 of them urgent; the oldest came in 16 h 30 min ago.",
+    "4 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "2 critical or high faults have waited over 30 min for a crew; the longest for 9 h 48 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "4 work orders have had no crew update for over 2 h (Crew 3, Harbor East, Tree Crew B); the longest for 10 h 23 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "5 restore times have passed with faults still open (Crew 3, Harbor East, Tree Crew B); the oldest 2 h 56 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "20 faults are open: 2 critical, 6 high, 5 medium, 2 low, 5 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "7 open faults have no crew: 1 critical, 1 high, 1 medium, 2 low, 2 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "4 flooding alerts are in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.95,
+   "facts": [
+    "20 faults are open: 3 critical, 3 high, 4 medium, 6 low, 4 info.",
+    "7 open faults have no crew: 2 medium, 3 low, 2 info.",
+    "4 work orders have had no crew update for over 2 h (Crew 3, Tree Crew B); the longest for 7 h 13 min.",
+    "5 restore times have passed with faults still open (Crew 3, Crew 6, Line Crew 12); the oldest 1 h 46 min ago.",
+    "19 faults were filed (3 critical, 3 high, 4 medium, 5 low, 4 info) in the last 12 h.",
+    "5 reports were received in the last 12 h.",
+    "5 crews are on 12 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 2 h 30 min (Harbor East).",
+    "CKT-14A has 4 open faults: 1 critical, 3 low.",
+    "CKT-22 has 4 open faults: 1 high, 3 medium.",
+    "Harbor Tie 2 has 3 open faults: 1 high, 2 info.",
+    "Feeder 7 has 3 open faults: 1 low, 2 info.",
+    "2 reports are not confirmed by the scouter yet; the oldest came in 4 h 2 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "4 work orders have had no crew update for over 2 h (Crew 3, Tree Crew B); the longest for 7 h 13 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "5 restore times have passed with faults still open (Crew 3, Crew 6, Line Crew 12); the oldest 1 h 46 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "20 faults are open: 3 critical, 3 high, 4 medium, 6 low, 4 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "7 open faults have no crew: 2 medium, 3 low, 2 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "19 faults were filed (3 critical, 3 high, 4 medium, 5 low, 4 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "5 reports were received in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 0.59,
+   "facts": [
+    "No fault is open.",
+    "Nothing was filed, fixed, verified or reported in the last 12 h."
+   ],
+   "sentences": [
+    {
+     "text": "No fault is open.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Nothing was filed, fixed, verified or reported in the last 12 h.",
+     "lines": [
+      "changes.none"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.84,
+   "facts": [
+    "20 faults are open: 3 critical, 7 high, 4 medium, 4 low, 2 info.",
+    "11 open faults have no crew: 2 critical, 5 high, 3 medium, 1 low.",
+    "7 critical or high faults have waited over 30 min for a crew; the longest for 14 h 44 min.",
+    "1 restore time has passed with faults still open (Line Crew 12); the oldest 14 min ago.",
+    "15 faults were filed (2 critical, 4 high, 3 medium, 4 low, 2 info) in the last 12 h.",
+    "1 fault was fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "4 crews are on 7 open work orders.",
+    "1 restore time falls due in the next 4 h; the first in 2 h 52 min (Line Crew 12).",
+    "Feeder 7 has 6 open faults: 1 critical, 3 high, 2 medium.",
+    "Harbor Tie 2 has 4 open faults: 1 critical, 1 high, 2 medium.",
+    "CKT-22 has 4 open faults: 1 high, 2 low, 1 info.",
+    "CKT-14A has 2 open faults: 1 critical, 1 high.",
+    "1 roadblock is in force."
+   ],
+   "sentences": [
+    {
+     "text": "7 critical or high faults have waited over 30 min for a crew; the longest for 14 h 44 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "1 restore time has passed with faults still open (Line Crew 12); the oldest 14 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "20 faults are open: 3 critical, 7 high, 4 medium, 4 low, 2 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "11 open faults have no crew: 2 critical, 5 high, 3 medium, 1 low.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "15 faults were filed (2 critical, 4 high, 3 medium, 4 low, 2 info) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "1 roadblock is in force.",
+     "lines": [
+      "alerts.roadblock"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 2,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.09,
+   "facts": [
+    "45 faults are open: 8 critical, 8 high, 8 medium, 12 low, 9 info.",
+    "13 open faults have no crew: 2 critical, 4 high, 1 medium, 2 low, 4 info.",
+    "3 fixed faults wait for a sign-off.",
+    "6 critical or high faults have waited over 30 min for a crew; the longest for 14 h 19 min.",
+    "3 work orders have had no crew update for over 2 h (Crew 6, Tree Crew B); the longest for 8 h 44 min.",
+    "9 restore times have passed with faults still open (Crew 3, Crew 6, Harbor East); the oldest 3 h 16 min ago.",
+    "40 faults were filed (8 critical, 6 high, 6 medium, 12 low, 8 info) in the last 12 h.",
+    "8 faults were fixed in the last 12 h.",
+    "5 repairs were verified in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "5 crews are on 15 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 5 min (Line Crew 12).",
+    "CKT-14A has 9 open faults: 1 critical, 2 high, 3 medium, 3 low.",
+    "CKT-22 has 8 open faults: 2 critical, 2 medium, 2 low, 2 info.",
+    "Feeder 7 has 8 open faults: 2 critical, 1 high, 1 medium, 2 low, 2 info.",
+    "Harbor Tie 2 has 7 open faults: 2 critical, 2 high, 1 low, 2 info."
+   ],
+   "sentences": [
+    {
+     "text": "6 critical or high faults have waited over 30 min for a crew; the longest for 14 h 19 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "3 work orders have had no crew update for over 2 h (Crew 6, Tree Crew B); the longest for 8 h 44 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "9 restore times have passed with faults still open (Crew 3, Crew 6, Harbor East); the oldest 3 h 16 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "13 open faults have no crew: 2 critical, 4 high, 1 medium, 2 low, 4 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "45 faults are open: 8 critical, 8 high, 8 medium, 12 low, 9 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "2 restore times fall due in the next 4 h; the first in 5 min (Line Crew 12).",
+     "lines": [
+      "crews.etr_due"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 2.06,
+   "facts": [
+    "45 faults are open: 10 critical, 10 high, 7 medium, 8 low, 10 info.",
+    "12 open faults have no crew: 2 critical, 2 high, 1 medium, 3 low, 4 info.",
+    "5 fixed faults wait for a sign-off.",
+    "3 critical or high faults have waited over 30 min for a crew; the longest for 14 h 58 min.",
+    "11 work orders have had no crew update for over 2 h (Crew 6, Harbor East, Line Crew 12); the longest for 12 h 17 min.",
+    "8 restore times have passed with faults still open (Crew 3, Crew 6, Harbor East); the oldest 2 h 29 min ago.",
+    "39 faults were filed (9 critical, 5 high, 7 medium, 8 low, 10 info) in the last 12 h.",
+    "8 faults were fixed in the last 12 h.",
+    "3 repairs were verified in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "1 report was received in the last 12 h.",
+    "5 crews are on 13 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 38 min (Tree Crew B).",
+    "CKT-22 has 12 open faults: 2 critical, 3 high, 1 medium, 2 low, 4 info.",
+    "Harbor Tie 2 has 9 open faults: 1 critical, 2 high, 1 medium, 2 low, 3 info.",
+    "CKT-14A has 7 open faults: 2 critical, 2 high, 1 low, 2 info.",
+    "Feeder 7 has 5 open faults: 1 high, 4 medium.",
+    "1 flooding alert is in force."
+   ],
+   "sentences": [
+    {
+     "text": "3 critical or high faults have waited over 30 min for a crew; the longest for 14 h 58 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "11 work orders have had no crew update for over 2 h (Crew 6, Harbor East, Line Crew 12); the longest for 12 h 17 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "8 restore times have passed with faults still open (Crew 3, Crew 6, Harbor East); the oldest 2 h 29 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "45 faults are open: 10 critical, 10 high, 7 medium, 8 low, 10 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "12 open faults have no crew: 2 critical, 2 high, 1 medium, 3 low, 4 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "5 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.34,
+   "facts": [
+    "No fault is open.",
+    "1 fault was fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "1 fault was closed as a duplicate or without a repair in the last 12 h.",
+    "22 reports were received, 4 of them urgent, in the last 12 h.",
+    "14 reports are not confirmed by the scouter yet, 5 of them urgent; the oldest came in 14 h 56 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "One fault was fixed in the last 12 h.",
+     "lines": [
+      "changes.fixed"
+     ]
+    },
+    {
+     "text": "One repair was verified in the last 12 h.",
+     "lines": [
+      "changes.verified"
+     ]
+    },
+    {
+     "text": "One fault was closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.closed"
+     ]
+    },
+    {
+     "text": "Twenty-two reports were received, four of them urgent, in the last 12 h.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "Fourteen reports are not confirmed by the scouter yet, five of them urgent; the oldest came in 14 h 56 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.97,
+   "facts": [
+    "8 faults are open: 2 critical, 1 high, 1 medium, 1 low, 3 info.",
+    "4 open faults have no crew: 1 critical, 1 medium, 1 low, 1 info.",
+    "5 fixed faults wait for a sign-off.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 7 h 9 min.",
+    "3 work orders have had no crew update for over 2 h (Crew 6, Harbor East, Tree Crew B); the longest for 14 h 41 min.",
+    "1 restore time has passed with faults still open (Harbor East); the oldest 27 min ago.",
+    "9 faults were filed (2 critical, 1 high, 3 medium, 1 low, 2 info) in the last 12 h.",
+    "6 faults were fixed in the last 12 h.",
+    "1 repair was verified in the last 12 h.",
+    "3 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "23 reports were received, 4 of them urgent, in the last 12 h.",
+    "4 crews are on 4 open work orders.",
+    "2 restore times fall due in the next 4 h; the first in 4 min (Crew 3).",
+    "Feeder 7 has 2 open faults: 1 critical, 1 high.",
+    "Harbor Tie 2 has 2 open faults: 1 medium, 1 info.",
+    "15 reports are not confirmed by the scouter yet, 2 of them urgent; the oldest came in 16 h 1 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "One critical or high fault has waited over 30 min for a crew; the longest for 7 h 9 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "Three work orders have had no crew update for over 2 h (Crew 6, Harbor East, Tree Crew B); the longest for 14 h 41 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "One restore time has passed with faults still open (Harbor East); the oldest 27 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "Eight faults are open: 2 critical, 1 high, 1 medium, 1 low, 3 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "Four open faults have no crew: 1 critical, 1 medium, 1 low, 1 info.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Two restore times fall due in the next 4 h; the first in 4 min (Crew 3).",
+     "lines": [
+      "crews.etr_due"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.94,
+   "facts": [
+    "20 faults are open: 6 critical, 5 high, 3 medium, 2 low, 4 info.",
+    "6 open faults have no crew: 3 critical, 1 high, 1 medium, 1 low.",
+    "3 fixed faults wait for a sign-off.",
+    "4 critical or high faults have waited over 30 min for a crew; the longest for 14 h 1 min.",
+    "4 work orders have had no crew update for over 2 h (Crew 3, Crew 6, Harbor East); the longest for 14 h 25 min.",
+    "7 restore times have passed with faults still open (Crew 6, Harbor East, Line Crew 12); the oldest 3 h 4 min ago.",
+    "21 faults were filed (6 critical, 7 high, 3 medium, 2 low, 3 info) in the last 12 h.",
+    "7 faults were fixed in the last 12 h.",
+    "4 repairs were verified in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "5 crews are on 9 open work orders.",
+    "Harbor Tie 2 has 6 open faults: 3 critical, 1 high, 1 medium, 1 info.",
+    "CKT-14A has 5 open faults: 2 critical, 2 high, 1 info.",
+    "CKT-22 has 5 open faults: 1 high, 1 medium, 2 low, 1 info."
+   ],
+   "sentences": [
+    {
+     "text": "4 critical or high faults have waited over 30 min for a crew; the longest for 14 h 1 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "4 work orders have had no crew update for over 2 h (Crew 3, Crew 6, Harbor East); the longest for 14 h 25 min.",
+     "lines": [
+      "attention.crew_silent"
+     ]
+    },
+    {
+     "text": "7 restore times have passed with faults still open (Crew 6, Harbor East, Line Crew 12); the oldest 3 h 4 min ago.",
+     "lines": [
+      "attention.etr_overdue"
+     ]
+    },
+    {
+     "text": "6 open faults have no crew: 3 critical, 1 high, 1 medium, 1 low.",
+     "lines": [
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "20 faults are open: 6 critical, 5 high, 3 medium, 2 low, 4 info.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "3 fixed faults wait for a sign-off.",
+     "lines": [
+      "open.to_verify"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 3,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.76,
+   "facts": [
+    "3 faults are open: 2 critical, 1 low.",
+    "2 open faults have no crew: 1 critical, 1 low.",
+    "1 critical or high fault has waited over 30 min for a crew; the longest for 8 h 47 min.",
+    "2 faults were filed (1 critical, 1 low) in the last 12 h.",
+    "6 reports were received, 3 of them urgent, in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "CKT-14A has 2 open faults: 1 critical, 1 low.",
+    "4 reports are not confirmed by the scouter yet, 1 of them urgent; the oldest came in 11 h 58 min ago."
+   ],
+   "sentences": [
+    {
+     "text": "One critical or high fault has waited over 30 min for a crew; the longest for 8 h 47 min.",
+     "lines": [
+      "attention.unassigned"
+     ]
+    },
+    {
+     "text": "Three faults are open: two critical, one low; two of these have no crew assigned: one critical, one low.",
+     "lines": [
+      "open.total",
+      "open.no_crew"
+     ]
+    },
+    {
+     "text": "Circuit CKT-14A has two open faults: one critical, one low.",
+     "lines": [
+      "feeders.CKT-14A"
+     ]
+    },
+    {
+     "text": "Two faults were filed in the last 12 h: one critical, one low.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "Six reports were received in the last 12 h, three of them urgent.",
+     "lines": [
+      "changes.reports"
+     ]
+    },
+    {
+     "text": "Four reports are not confirmed by the scouter yet, one of them urgent; the oldest came in 11 h 58 min ago.",
+     "lines": [
+      "reports.unconfirmed"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 1,
+   "attention_missed": []
+  },
+  {
+   "seconds": 1.28,
+   "facts": [
+    "1 fault is open: 1 high.",
+    "2 faults were filed (2 high) in the last 12 h.",
+    "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+    "1 crew is on 1 open work order.",
+    "1 roadblock is in force.",
+    "3 flooding alerts are in force."
+   ],
+   "sentences": [
+    {
+     "text": "1 fault is open: 1 high.",
+     "lines": [
+      "open.total"
+     ]
+    },
+    {
+     "text": "2 faults were filed (2 high) in the last 12 h.",
+     "lines": [
+      "changes.filed"
+     ]
+    },
+    {
+     "text": "2 faults were closed as a duplicate or without a repair in the last 12 h.",
+     "lines": [
+      "changes.closed"
+     ]
+    },
+    {
+     "text": "1 crew is on 1 open work order.",
+     "lines": [
+      "crews.working"
+     ]
+    },
+    {
+     "text": "1 roadblock is in force.",
+     "lines": [
+      "alerts.roadblock"
+     ]
+    },
+    {
+     "text": "3 flooding alerts are in force.",
+     "lines": [
+      "alerts.flooding"
+     ]
+    }
+   ],
+   "dropped": [],
+   "attention": 0,
+   "attention_missed": []
+  }
+ ]
+}
