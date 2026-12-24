@@ -44,6 +44,8 @@ PHOTO_TYP = "fv-photo+jws"   # a photo's manifest (plan 3.4): a separate typ, so
 RECEIPT_TYP = "fv-receipt+jws"
 ENDORSEMENT_TYP = "fv-receipt-key+jws"
 UPLOAD_KEY_TYP = "fv-upload-key+jws"
+WIPE_TYP = "fv-wipe+jws"           # the org's order to a revoked phone to erase itself (T8.19, 10 §6.6)
+WIPE_ACK_TYP = "fv-wipe-ack+jws"   # the phone's word, signed by its device key, that it did
 HPKE_ALG = "HPKE-Base-P256-SHA256-AES256GCM"
 _N = int("FFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551", 16)  # P-256 group order
 
@@ -127,6 +129,11 @@ def public_key_of(jwk: dict[str, str]) -> ec.EllipticCurvePublicKey:
 def verify_manifest(spki: bytes | None, manifest_jws: str, manifest: dict[str, Any], typ: str = MANIFEST_TYP) -> None:
     """Raises SignatureError unless [manifest_jws] is the enrolled device key's detached ES256 JWS over
     the manifest's JCS bytes."""
+    verify_jws(device_public_key(spki), manifest_jws, typ, detached_payload=jcs(manifest))
+
+
+def device_public_key(spki: bytes | None) -> ec.EllipticCurvePublicKey:
+    """The P-256 key a device enrolled with (its SPKI); SignatureError if it has none or another kind."""
     if not spki:
         raise SignatureError("the device enrolled without a public key")
     try:
@@ -135,7 +142,7 @@ def verify_manifest(spki: bytes | None, manifest_jws: str, manifest: dict[str, A
         raise SignatureError("the device's enrolled key is not a public key") from e
     if not isinstance(pub, ec.EllipticCurvePublicKey) or pub.curve.name != "secp256r1":
         raise SignatureError("the device's enrolled key is not P-256")
-    verify_jws(pub, manifest_jws, typ, detached_payload=jcs(manifest))
+    return pub
 
 
 # ---- org receipt keys --------------------------------------------------------------------------
@@ -177,6 +184,10 @@ class OrgKey:
         the receipt key it pinned, so a rotation of either is a signed update."""
         return sign_jws(self.private, {"typ": UPLOAD_KEY_TYP, "kid": self.kid},
                         jcs({"org_id": self.org_id, "kid": kid, "jwk": jwk, "alg": HPKE_ALG}))
+
+    def sign_wipe(self, command: dict[str, Any]) -> str:
+        """A wipe command (T8.19): its own typ, so no receipt or config can pass for one."""
+        return sign_jws(self.private, {"typ": WIPE_TYP, "kid": self.kid}, jcs(command))
 
 
 class ReceiptKeys:
