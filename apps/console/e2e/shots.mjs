@@ -1,0 +1,17 @@
+// Pictures of every screen, for looking at: `node e2e/shots.mjs [name…]` writes e2e/shots/.
+import { mkdirSync } from 'node:fs';
+import { flt, rpt } from '../demo/world.mjs';
+import { open } from './browser.mjs';
+
+const SCREENS = { ops: `/?fault=${flt(409)}`, crews: '/crews', kpis: '/kpis', report: `/reports/${rpt(409)}`, closeout: `/faults/${flt(405)}/closeout`, patrol: '/patrol', areas: '/areas', browsers: '/browsers' };
+const dir = new URL('shots/', import.meta.url).pathname, want = process.argv.slice(2);
+mkdirSync(dir, { recursive: true });
+const t = await open();
+for (const [name, path] of Object.entries(SCREENS)) {
+  if (want.length && !want.includes(name)) continue;
+  await t.go(path);
+  await t.page.waitForTimeout(2500);
+  await t.page.screenshot({ path: `${dir}${name}.png`, fullPage: true });
+}
+console.log(JSON.stringify({ trouble: [...new Set(t.trouble)], foreign: t.foreign, problems: [...new Set(t.demo.log.problems)] }, null, 1).slice(0, 5000));
+await t.close();
