@@ -6,7 +6,7 @@ import { usePeople } from '../api/people.ts';
 import { useApp } from '../app.tsx';
 import { alertName, clock, duration, zoneName } from '../lib/format.ts';
 import { boundsOf, MapView, type LonLat, type MapHandle, type MarkerSpec } from '../map/map-view.tsx';
-import { centerOf, ringOf } from '../map/shapes.ts';
+import { centerOf, outline, ringOf } from '../map/shapes.ts';
 import { Badge, Button, Card, CardHeader, cx, ErrorNote, Input, Loaded, Mono, NoData, Segments, Select } from '../ui/kit.tsx';
 import { CrewPin, Diamond, Tag, Triangle } from '../ui/map-pins.tsx';
 import { Banners, Header } from '../ui/shell.tsx';
@@ -36,10 +36,7 @@ export default function PatrolScreen() {
 
   const data = useMemo(() => ({
     zones: live.map((z) => ({ type: 'Feature' as const, properties: { tone: z.crew_id ? (z.status === 'patrolled' ? 'blue' : 'teal') : 'amber' }, geometry: z.geometry as unknown as GeoJSON.Geometry })),
-    draw: draw?.length ? [
-      ...draw.map((c) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: c } })),
-      ...(draw.length > 1 ? [{ type: 'Feature' as const, properties: {}, geometry: draw.length > 2 ? { type: 'Polygon' as const, coordinates: [[...draw, draw[0]!]] } : { type: 'LineString' as const, coordinates: draw } }] : []),
-    ] : [],
+    draw: outline(draw ?? []),
   }), [zones.data, draw]);
   const markers: MarkerSpec[] = [
     ...live.flatMap((z) => { const at = centerOf(z.geometry); return at ? [{ id: z.id, at, node: <Tag tone={z.crew_id ? 'text-light-secondary' : 'text-warning'}>{z.name.toUpperCase()} · {crewName(z.crew_id)?.toUpperCase() ?? 'UNASSIGNED'}{swept[z.id] != null && ` (${Math.round(swept[z.id]! * 100)}%)`}</Tag> }] : []; }),

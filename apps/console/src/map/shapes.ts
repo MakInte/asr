@@ -48,3 +48,9 @@ export function centerOf(g: { coordinates?: unknown }): LonLat | null {
   return [pts.reduce((s, q) => s + q[0], 0) / pts.length, pts.reduce((s, q) => s + q[1], 0) / pts.length];
 }
 export const ringOf = (g: { coordinates?: unknown }): LonLat[] => { let c = g.coordinates as unknown; while (Array.isArray(c) && Array.isArray(c[0]) && Array.isArray(c[0][0])) c = c[0]; return (c as LonLat[]) ?? []; };
+
+/** The map's `draw` shapes for these corners. */
+export const outline = (at: readonly LonLat[]): GeoJSON.Feature[] => [
+  ...at.map((c) => ({ type: 'Feature' as const, properties: {}, geometry: { type: 'Point' as const, coordinates: c } })),
+  ...(at.length > 1 ? [{ type: 'Feature' as const, properties: {}, geometry: at.length > 2 ? { type: 'Polygon' as const, coordinates: [[...at, at[0]!]] } : { type: 'LineString' as const, coordinates: [...at] } }] : []),
+];
