@@ -9,7 +9,7 @@ const C = {
 export const FONT = ['Source Code Pro'];
 
 /** What the layer switches turn on and off. */
-export type Group = 'feeders' | 'clouds' | 'critical' | 'prisons' | 'customers' | 'weather' | 'zones';
+export type Group = 'feeders' | 'clouds' | 'critical' | 'prisons' | 'customers' | 'weather' | 'zones' | 'density';
 export const GEOJSON = ['grid', 'cells', 'regions', 'traces', 'zones', 'trail', 'draw'] as const;
 export type DataName = Exclude<(typeof GEOJSON)[number], 'grid'>;
 
@@ -35,7 +35,12 @@ const BASEMAP: L[] = [
 ];
 
 const customers: ExpressionSpecification = ['concat', ['to-string', ['get', 'customers']], ' cust'];
+/** How many faults are near a square: a count reads the same at every zoom, where faults per square mile would not. */
+export const NEAR: readonly (readonly [number, string])[] = [[1, '#7fb8f4'], [2, '#4a9aef'], [4, '#2370cd'], [8, '#164f9c'], [16, '#0b2f5e']];
 const TILES: Record<string, L[]> = {
+  fault_density: [
+    { id: 'density-fill', type: 'fill', source: 'fault_density', 'source-layer': 'fault_density', metadata: { group: 'density' }, paint: { 'fill-color': ['step', ['get', 'n'], NEAR[0]![1], ...NEAR.slice(1).flat()] as unknown as ExpressionSpecification, 'fill-opacity': 0.55, 'fill-antialias': false } },
+  ],
   weather: [
     { id: 'weather-fill', type: 'fill', source: 'weather', 'source-layer': 'weather', filter: type('Polygon'), metadata: { group: 'weather' }, paint: { 'fill-color': C.blue, 'fill-opacity': 0.08 } },
     { id: 'weather-line', type: 'line', source: 'weather', 'source-layer': 'weather', filter: ['!=', ['geometry-type'], 'Point'], metadata: { group: 'weather' }, paint: { 'line-color': C.blue, 'line-width': 1.75, 'line-dasharray': [4, 3] } },

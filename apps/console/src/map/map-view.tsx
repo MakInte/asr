@@ -23,6 +23,8 @@ interface Props {
   bounds?: Bounds | null; fitKey?: string;
   padding?: { top: number; right: number; bottom: number; left: number };
   onClick?: (at: LonLat) => void;
+  /** A line, pole or station of the network that was clicked. */
+  onAsset?: (id: string) => void;
   /** The `cells` square under the pointer, and where on the map's box that is; null when it leaves. */
   onHover?: (cell: Record<string, unknown> | null, x: number, y: number) => void; crosshair?: boolean; still?: boolean;
 }
@@ -43,6 +45,8 @@ export function MapView(p: Props) {
   const tiles = useGet('/tiles');
   const click = useRef(p.onClick);
   click.current = p.onClick;
+  const asset = useRef(p.onAsset);
+  asset.current = p.onAsset;
   const hover = useRef(p.onHover);
   hover.current = p.onHover;
   const catalogue = tiles.data;
@@ -66,7 +70,13 @@ export function MapView(p: Props) {
       if (gone) return;
       m.addImage('hatch-red', red); m.addImage('hatch-blue', blue);
       grid(); m.on('moveend', grid);
-      m.on('click', (e) => click.current?.([e.lngLat.lng, e.lngLat.lat]));
+      const assetAt = ({ x, y }: { x: number; y: number }) => {
+        const near = m.queryRenderedFeatures([[x - 5, y - 5], [x + 5, y + 5]], { layers: ['assets-point', 'assets-sub', 'assets-line'].filter((id) => m.getLayer(id)) });
+        return (near.find((f) => f.layer.id !== 'assets-line') ?? near[0])?.properties.id as string | undefined; // a pole wins over the line it holds up
+      };
+      m.on('click', (e) => { click.current?.([e.lngLat.lng, e.lngLat.lat]); const id = asset.current && e.originalEvent.target === m.getCanvas() && assetAt(e.point); // not through a pin
+        if (id) asset.current!(id); });
+      m.on('mousemove', (e) => { m.getCanvas().style.cursor = asset.current && assetAt(e.point) ? 'pointer' : ''; });
       m.on('mousemove', 'cells-fill', (e) => hover.current?.(e.features?.[0]?.properties ?? null, e.point.x, e.point.y));
       m.on('mouseleave', 'cells-fill', () => hover.current?.(null, 0, 0));
       setMap(m);
