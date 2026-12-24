@@ -159,3 +159,32 @@ def test_an_stt_flood_never_delays_a_safety_job(pg, superuser):
     assert latency < 1.0, f"safety job waited {latency:.2f} s"
     assert 0 < len(stt_done) < 200, "stt was still busy with its backlog"
     print(f"safety latency under an stt flood: {latency * 1000:.0f} ms, stt done {len(stt_done)}/200")
+
+
+def test_a_job_whose_worker_died_goes_back_to_its_queue(pg, superuser):
+    """A worker killed mid-job (out of memory in the T8.16 load run) left its jobs `doing` for ever."""
+    org, tag = org_id(pg), uuid.uuid4().hex[:8]
+    app = procrastinate.App(connector=procrastinate.PsycopgConnector(conninfo=pg["app"], min_size=1, max_size=2))
+
+    async def go():
+        c = await app_conn(pg, org)
+        async with c, c.transaction():
+            dead = await enqueue(c, f"dead.{tag}", queue="stt", args={})
+            alive = await enqueue(c, f"alive.{tag}", queue="stt", args={})
+        old = superuser.execute("INSERT INTO jobs.procrastinate_workers (last_heartbeat) "
+                                "VALUES (now() - interval '10 minutes') RETURNING id").fetchone()[0]
+        new = superuser.execute("INSERT INTO jobs.procrastinate_workers (last_heartbeat) VALUES (now()) "
+                                "RETURNING id").fetchone()[0]
+        superuser.execute("UPDATE jobs.procrastinate_jobs SET status = 'doing', worker_id = %s WHERE id = %s", (old, dead))
+        superuser.execute("UPDATE jobs.procrastinate_jobs SET status = 'doing', worker_id = %s WHERE id = %s", (new, alive))
+        async with app.open_async():
+            context = type("Ctx", (), {"app": app})()
+            n = await jobqueue.requeue_stalled.func(context, timestamp=0)
+        superuser.execute("DELETE FROM jobs.procrastinate_workers WHERE id = %s", (new,))
+        return n, dead, alive
+
+    n, dead, alive = asyncio.run(go())
+    states = dict(superuser.execute("SELECT id, status FROM jobs.procrastinate_jobs WHERE id IN (%s, %s)",
+                                    (dead, alive)).fetchall())
+    assert n >= 1 and states == {dead: "todo", alive: "doing"}
+    superuser.execute("DELETE FROM jobs.procrastinate_jobs WHERE id IN (%s, %s)", (dead, alive))

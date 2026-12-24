@@ -114,6 +114,26 @@ def resources() -> Resources:
     return _resources
 
 
+#: A worker beats every 10 s (Procrastinate's default); after this long without one it is taken for dead.
+STALLED_AFTER_S = 120
+
+
+@tasks.periodic(cron="* * * * *", periodic_id="requeue_stalled")
+@tasks.task(name="requeue_stalled", queue="maint", pass_context=True)
+async def requeue_stalled(context, timestamp: int) -> int:
+    """Jobs a dead worker held (killed for memory, a power cut, a restart mid-job) go back to their queue.
+    Without this they stay `doing` for ever and their reports never reach the map. Safe to run again: each
+    job's effects commit with its `step` mark, so a job cut off half way left nothing behind."""
+    manager = context.app.job_manager
+    jobs = list(await manager.get_stalled_jobs(seconds_since_heartbeat=STALLED_AFTER_S))
+    for job in jobs:
+        log.warning("requeueing job %s (%s on %s): its worker stopped", job.id, job.task_name, job.queue)
+        await manager.retry_job(job)
+    if jobs:
+        await manager.prune_stalled_workers(seconds_since_heartbeat=STALLED_AFTER_S)
+    return len(jobs)
+
+
 def make_app(database_url: str, **pool) -> procrastinate.App:
     from . import dataimport  # noqa: F401  # registers its tasks on `tasks`
     from .pipeline import jobs  # noqa: F401
