@@ -10,7 +10,7 @@ from fieldvoice_api import (accuracy_api, assets, audit_api, breakglass, config,
                             materialuse, mutualaid, ogc, operations, patrol, photos, reports, reportview, retention,
                             sessions, setup, signoffs, stormpdf, summaries, support, telemetry, tiles, triage,
                             verification, webkeys, me, scouterstate, roster, feed, messages, recommend, links, analysis,
-                            protocols, imagery, weatherpull, publicdata, revocation)
+                            protocols, imagery, weatherpull, publicdata, revocation, apprelease)
 from fieldvoice_api.auth import StaticKeySource
 from fieldvoice_api.main import API_PREFIX, PUBLIC_ROUTES, create_app
 from fieldvoice_api.settings import Settings
@@ -44,7 +44,7 @@ def all_routes():
                    triage, patrol, reportview, kpis, materialuse, fleet, layers, tiles, summaries,
                    exports, stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention, drill, licence,
                    webkeys, me, verification, scouterstate, roster, feed, messages, recommend, links, analysis,
-                   protocols, imagery, weatherpull, publicdata, revocation):
+                   protocols, imagery, weatherpull, publicdata, revocation, apprelease):
         yield from ((API_PREFIX + r.path, r) for r in module.router.routes)
 
 
