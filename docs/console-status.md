@@ -8,7 +8,7 @@ shows, what it leaves out and why.
 
 | Screen | Built, on real data | Not shown, and why |
 |---|---|---|
-| **Ops map** `/` | Electrical/gas/building switch, layer and overlay toggles, live fault queue with storm, territory and severity filters, fault card with history, report clouds (68% and 95% rings), reports with no location, crew pins | Equipment telemetry (voltage, load, temperature): no source. Medical baseline: no source. Streets need an offline basemap on the server (`FV_BASEMAP_PATH`) |
+| **Ops map** `/` | Electrical/gas/building switch, layer and overlay toggles, a "Needs attention" list (see below), live fault queue with storm, territory, severity and crew filters (no crew, no recent crew update) and grouping by feeder, crew or status, fault card with history, report clouds (68% and 95% rings), reports with no location, crew pins | Equipment telemetry (voltage, load, temperature): no source. Medical baseline: no source. Streets need an offline basemap on the server (`FV_BASEMAP_PATH`) |
 | **Dispatch** (dialog) | Priority score and its reasons, crews with status, travel time and distance, restore time, note; reassigns an existing order | |
 | **File fault / duplicate** (dialog) | Click the map to place, the server's duplicate check, link to the existing fault or confirm a new one | |
 | **Crews** `/crews` | Derived status, members, current order, zone, last position, phones reporting, message and dispatch | Vehicle, equipment, fuel and certifications: no source. Fleet readiness %: replaced by phones reporting. Setting a crew's status by hand: the server derives it. Creating crews: not on this screen yet; the API has it |
@@ -18,6 +18,19 @@ shows, what it leaves out and why.
 | **Patrol and hazards** `/patrol` | Zones, coverage, assign, draw a zone, clear alerts | |
 | **Area reports** `/areas` | Faults per territory and per scouter, shift state | Customers out and median restore time per territory: no source. Shift schedules: no source |
 | **Signed-in browsers** `/browsers` | List and remove (not in the mockups; sign-in needs it) | |
+
+## Needs attention
+
+`GET /attention` applies four fixed rules to the open faults. No model is involved. Every item says why it is listed and links to its faults.
+
+| Rule | Listed when | Setting (default) |
+|---|---|---|
+| No crew | A critical or high fault has no crew | `attention_unassigned_min` (30) |
+| No crew update | The crew has not reported, or changed the fault, since the limit. The reason says whether its phones are connected | `attention_crew_update_min` (120) |
+| Restore time passed | The work order's restore time is past and a fault on it is still open | |
+| Fault cluster | Several faults were filed on one feeder, or close together when no feeder is known. Not listed when they are already linked or on one work order | `attention_cluster_faults` (4), `attention_cluster_window_min` (60), `attention_cluster_radius_mi` (0.5) |
+
+"No recent crew update" in the queue uses the same limit. A fault's feeder is its asset's circuit in the imported GIS data; without one it is under "No known feeder".
 
 Requirement codes printed on the mockups are left out. Sizes are in feet and miles.
 

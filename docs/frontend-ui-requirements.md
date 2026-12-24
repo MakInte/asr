@@ -107,7 +107,7 @@ orders, play audio, or read KPIs. Break-glass can grant it.
 | Area | field_worker | dispatcher | supervisor | admin | auditor |
 |---|---|---|---|---|---|
 | Map, faults, assets, critical loads, crew alerts, weather, patrol zones, imagery, public data | read | read | read + manage | read + manage | read |
-| Fault queue with priority (`getQueue`) | – | yes | yes | yes | yes |
+| Fault queue with priority (`getQueue`), needs-attention list (`getAttention`) | – | yes | yes | yes | yes |
 | Fault links and groups (`fault.link`) | yes (phone) | yes | yes | yes | read |
 | Reports list and detail | own only (RLS) | all in territory | all in territory | all in territory | all in territory |
 | Audio playback (audited) | – | – | yes | yes | yes |
@@ -498,11 +498,15 @@ are UTC (a "day" is a UTC day; there is no org time zone yet): label them in the
 ### 7.2 Fault queue and fault detail
 
 **Queue** (`getQueue`): the dispatcher's main list.
-- Filters: storm event, territory, status, severity (info, low, medium, high, critical), hazard type.
+- Filters: storm event, territory, status, severity (info, low, medium, high, critical), hazard type,
+  crew (`none`, or `silent` for no recent update). Rows carry their `circuit`, for grouping by feeder.
 - Sort: priority (default), newest or oldest.
 - Columns: priority score, severity, hazard type, status, age, asset, work order (id, crew, ETR),
   identified by.
 - Bulk select → "Make work order" (`createWorkOrder` with `flag_ids`).
+
+**Needs attention** (`getAttention`): faults with no crew, silent crews, passed restore times and fault
+clusters. Fixed rules; show each item's `reason` and link its `faults`.
 
 **Priority:**
 - Each row's `priority.score`, `reasons` (`factor`, `points`, `detail`) and `missing` inputs, shown as a
