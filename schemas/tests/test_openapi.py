@@ -128,6 +128,7 @@ EXPECTED = {
     ("post", "/mutual-aid/guests/{user_id}/end"): "endGuest",
     ("get", "/briefing"): "getBriefing",
     ("get", "/queue"): "getQueue",
+    ("get", "/attention"): "getAttention",
     ("get", "/hazard-flags/{fid}/priority"): "getHazardFlagPriority",
     ("post", "/patrol-zones"): "createPatrolZone",
     ("get", "/patrol-zones"): "listPatrolZones",

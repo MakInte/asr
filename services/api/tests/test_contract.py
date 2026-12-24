@@ -5,7 +5,7 @@ from __future__ import annotations
 import yaml
 from fastapi.routing import APIRoute
 
-from fieldvoice_api import (accuracy_api, assets, audit_api, breakglass, config, crewalerts, dataimport, devices,
+from fieldvoice_api import (accuracy_api, assets, attention, audit_api, breakglass, config, crewalerts, dataimport, devices,
                             drill, events, evidence, exports, faults, fleet, giskeys, guides, kpis, layers, licence,
                             materialuse, mutualaid, ogc, operations, patrol, photos, reports, reportview, retention,
                             sessions, setup, signoffs, stormpdf, summaries, support, telemetry, tiles, triage,
@@ -41,7 +41,7 @@ def all_routes():
     yield from ((r.path, r) for r in app().routes if isinstance(r, APIRoute))
     for module in (sessions, devices, reports, telemetry, support, faults, events, config, dataimport, assets,
                    setup, accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid,
-                   triage, patrol, reportview, kpis, materialuse, fleet, layers, tiles, summaries,
+                   triage, attention, patrol, reportview, kpis, materialuse, fleet, layers, tiles, summaries,
                    exports, stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention, drill, licence,
                    webkeys, me, verification, scouterstate, roster, feed, messages, recommend, links, analysis,
                    protocols, imagery, weatherpull, publicdata, revocation, apprelease):

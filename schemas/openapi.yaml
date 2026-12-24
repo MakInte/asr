@@ -3399,7 +3399,9 @@ paths:
       description: |
         Plan 4.1, 4.4, 4.5. Open faults by default; `status` repeats to choose others. `territory_id` keeps
         the faults inside that territory. `sort=priority` (default) is the highest score first, then the
-        oldest. Each fault carries the work order it is on (the newest one not cancelled). The dashboard
+        oldest. Each fault carries the circuit it is on and its work order (the newest one not cancelled).
+        `crew=none` keeps the open faults no crew is on, `crew=silent` those whose crew has given no update
+        for the org's `attention_crew_update_min` (`/attention` says what an update is). The dashboard
         refetches when a `hazard_flag` or `work_order` event arrives on its stream.
       parameters:
         - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
@@ -3415,6 +3417,7 @@ paths:
           explode: true
           schema: { type: array, items: { type: string, enum: [info, low, medium, high, critical] } }
         - { name: hazard_type, in: query, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' } }
+        - { name: crew, in: query, schema: { type: string, enum: [none, silent] } }
         - { name: sort, in: query, schema: { type: string, enum: [priority, newest, oldest], default: priority } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
       responses:
@@ -3428,6 +3431,53 @@ paths:
                 properties:
                   flags: { type: array, items: { $ref: '#/components/schemas/QueueItem' } }
                   count: { type: integer, minimum: 0 }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
+  /attention:
+    get:
+      operationId: getAttention
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: What needs a dispatcher now, and why (supervisor, admin, auditor)
+      description: |
+        Fixed rules over the open faults (reported, assigned, in progress), worked out on every request and
+        never stored: an item goes away when its cause does. Worst fault first, then longest waiting.
+
+        * `unassigned`: a critical or high fault with no crew for `attention_unassigned_min`, or still open
+          that long after its work order was completed.
+        * `crew_silent`: no update from the crew of a work order with open faults for
+          `attention_crew_update_min`. An update is a change its members made to the fault or the work order,
+          a photo of the fault, their phone reporting its state on this job, or any report they sent. Before
+          the first, the time counts from when the crew got the work order.
+        * `etr_overdue`: the estimated restore time has passed and faults of the work order are still open.
+        * `fault_cluster`: `attention_cluster_faults` or more filed within `attention_cluster_window_min` on
+          one circuit or, for faults on no known circuit, each within `attention_cluster_radius_mi` of the
+          next. Left out once they are all linked together or all on one work order.
+
+        The names in backticks are org settings. `truncated`: only the newest 2000 open faults were looked at,
+        or only the first 500 items are listed; `count` is all of them. Time passing raises items without an
+        event, so refetch every minute as well as on `hazard_flag`, `work_order`, `report` and
+        `scouter_state` events.
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: territory_id, in: query, schema: { type: string, pattern: '^ter_[0-9a-f]{32}$' } }
+      responses:
+        '200':
+          description: The items
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [as_of, count, truncated, items]
+                properties:
+                  as_of: { type: string, format: date-time }
+                  count: { type: integer, minimum: 0 }
+                  truncated: { type: boolean }
+                  items: { type: array, items: { $ref: '#/components/schemas/AttentionItem' } }
         '401': { $ref: '#/components/responses/Problem' }
         '403': { $ref: '#/components/responses/Problem' }
         '422': { $ref: '#/components/responses/Problem' }
@@ -8169,18 +8219,62 @@ components:
       allOf:
         - $ref: '#/components/schemas/HazardFlag'
         - type: object
-          required: [asset_id, storm_event_id, work_order, priority]
+          required: [asset_id, storm_event_id, circuit, work_order, priority]
           properties:
             asset_id: { type: [string, 'null'] }
             storm_event_id: { type: [string, 'null'] }
             work_order:
               type: [object, 'null']
-              required: [id, crew_id, etr]
+              required: [id, crew_id, etr, assigned_at, crew_update_at]
               properties:
                 id: { type: string, pattern: '^wo_[0-9a-f]{32}$' }
                 crew_id: { type: [string, 'null'] }
                 etr: { type: [string, 'null'], format: date-time }
+                assigned_at: { type: [string, 'null'], format: date-time, description: When its crew got it }
+                crew_update_at: { type: [string, 'null'], format: date-time, description: 'The last word from that crew; null: none yet' }
+            circuit:
+              oneOf: [{ $ref: '#/components/schemas/CircuitRef' }, { type: 'null' }]
             priority: { $ref: '#/components/schemas/Priority' }
+
+    CircuitRef:
+      type: object
+      description: The circuit or feeder an asset is on, its nearest ancestor of that type or itself
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+
+    AttentionItem:
+      type: object
+      required: [id, rule, severity, reason, since, faults, work_order_id, crew, circuit]
+      properties:
+        id: { type: string, description: The same for as long as the same thing is wrong }
+        rule: { enum: [unassigned, crew_silent, etr_overdue, fault_cluster] }
+        severity: { type: string, enum: [info, low, medium, high, critical], description: Of its worst fault }
+        reason: { type: string, description: 'Why it is listed, in words' }
+        since: { type: string, format: date-time }
+        faults:
+          type: array
+          minItems: 1
+          description: Worst first
+          items:
+            type: object
+            required: [id, hazard_type, severity, status, point]
+            properties:
+              id: { type: string, pattern: '^flt_[0-9a-f]{32}$' }
+              hazard_type: { type: string }
+              severity: { type: string, enum: [info, low, medium, high, critical] }
+              status: { $ref: '#/components/schemas/HazardFlagStatus' }
+              point: { $ref: './review-bundle.schema.json#/$defs/point' }
+        work_order_id: { type: [string, 'null'] }
+        crew:
+          type: [object, 'null']
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+        circuit:
+          oneOf: [{ $ref: '#/components/schemas/CircuitRef' }, { type: 'null' }]
 
     PatrolZone:
       type: object

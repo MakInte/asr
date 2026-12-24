@@ -11,7 +11,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import (accuracy_api, analysis, assets, audit_api, breakglass, config, crewalerts, dataimport, devices, drill, events, feed, imagery,
+from . import (accuracy_api, analysis, assets, attention, audit_api, breakglass, config, crewalerts, dataimport, devices, drill, events, feed, imagery,
                evidence, exports, faults, fleet, giskeys, guides, kpis, layers, licence, materialuse, messages,
                links, mutualaid, ogc, operations, patrol, photos, protocols, recommend, reports, reportview, retention, roster, scouterstate, sessions, setup, signoffs,
                stormpdf, summaries, support, telemetry, tiles, triage, verification, weatherpull, webkeys, me, publicdata, revocation, apprelease)
@@ -128,7 +128,7 @@ def create_app(settings: Settings | None = None, *, store: ObjectStore | None = 
         return JSONResponse({"ok": True})
 
     for module in (sessions, devices, reports, telemetry, support, faults, events, config, dataimport, assets, setup,
-                   accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid, triage, patrol,
+                   accuracy_api, crewalerts, operations, photos, signoffs, guides, mutualaid, triage, attention, patrol,
                    reportview, kpis, materialuse, fleet, layers, tiles, summaries, exports,
                    stormpdf, giskeys, ogc, audit_api, evidence, breakglass, retention, drill, licence, webkeys, me,
                    verification, scouterstate, roster, feed, messages, recommend, links, analysis, protocols, imagery, weatherpull, publicdata,
