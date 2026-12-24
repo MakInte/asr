@@ -253,6 +253,9 @@ def seed_core_entities(pg, org, kc_sub):
         photo = su.execute("SELECT id FROM app.photo WHERE org_id = %s LIMIT 1", (org,)).fetchone()[0]
         q("INSERT INTO app.photo_caption (org_id, photo_id, text, damage, model, search) VALUES "
           "(%s, %s, 'A pole.', '{none_visible}', 'seed', to_tsvector('english', 'A pole.')) RETURNING 1", photo)
+        # The digest's AI wording (0054)
+        q("INSERT INTO app.digest_draft (org_id, user_id, hours, signature, state, as_of, lines) VALUES "
+          "(%s, %s, 12, repeat('0', 64), 'waiting', now(), '[]') RETURNING 1", user)
 
 
 @pytest.fixture

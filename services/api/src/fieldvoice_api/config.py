@@ -96,6 +96,8 @@ SETTINGS: dict[str, Setting] = {
     "mfa_required": Setting("bool", True, tighten="on", doc="local accounts need a second factor"),
     # Rscribe T7.28: the vision model captions each photo (machine-made, searchable, never changes severity).
     "photo_captions": Setting("bool", False, doc="the AI model writes a short caption and tags for each photo"),
+    # The digest in sentences (digestdraft.py): a labeled draft, written only when someone asks.
+    "digest_ai_draft": Setting("bool", False, doc="supervisors can ask the AI model to word the storm digest, as a draft"),
     # Rscribe T7.32: every 5 minutes, NWS alerts and observations and IEM storm reports for the areas set
     # with PUT /weather-pull. The appliance's one routine outside request: off by default.
     "weather_pull": Setting("bool", False, doc="pull NWS alerts, observations and local storm reports "

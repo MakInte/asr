@@ -467,6 +467,7 @@ READ_BODIES = {
 READ_BODIES["putDataImportFile"] = lambda: None   # the file is the raw body; an empty one is a 400
 READ_BODIES["createFaultLink"] = lambda: {"a": "flt_" + "0" * 32, "b": "flt_" + "1" * 32, "kind": "related"}
 READ_BODIES["confirmFaultLink"] = READ_BODIES["rejectFaultLink"] = READ_BODIES["splitFaultGroup"] = lambda: {}
+READ_BODIES["askDigestDraft"] = lambda: None
 READ_BODIES["suggestNotifications"] = lambda: {"draft": "template"}
 READ_BODIES["askProtocols"] = lambda: {"question": "how far back from a downed wire"}
 READ_BODIES["putSetupListItem"] = lambda: {"name": "Broken crossarm"}
@@ -531,7 +532,7 @@ ADMIN_ONLY = {"createDataImport", "listDataImports", "getDataImport", "putDataIm
               "putBoostTerm", "deleteBoostTerm", "listUsers", "createStormEvent", "closeStormEvent", "createCrew",
               "putCrewMember", "deleteCrewMember", "createWorkOrder", "createGuide", "listGuides",
               "updateGuide", "putGuideFile", "createEnrolmentCode", "listEnrolmentCodes", "revokeEnrolmentCode",
-              "listGuests", "endGuest", "getQueue", "getAttention", "getDigest", "getHazardFlagPriority", "createPatrolZone",
+              "listGuests", "endGuest", "getQueue", "getAttention", "getDigest", "getDigestDraft", "askDigestDraft", "getHazardFlagPriority", "createPatrolZone",
               "updatePatrolZone", "getSessionAudio", "getStormKpis", "getMaterialRollup", "getFleetHealth",
               "importWeatherLayer", "retireWeatherLayer", "listCustomerCounts", "getFaultSummaryByArea",
               "getFaultSummaryForPolygon", "getFaultSummaryByUser", "getStormSummaryPdf", "createGisKey",
@@ -596,7 +597,8 @@ def test_read_operations_are_the_ones_the_upload_slot_must_never_reach():
                                          "createGuide", "listGuides", "getGuideManifest", "updateGuide",
                                          "putGuideFile", "getGuideContent", "createEnrolmentCode",
                                          "listEnrolmentCodes", "revokeEnrolmentCode", "listGuests", "endGuest",
-                                         "getBriefing", "getQueue", "getAttention", "getDigest", "getHazardFlagPriority", "searchReportsAndFaults",
+                                         "getBriefing", "getQueue", "getAttention", "getDigest", "getDigestDraft", "askDigestDraft",
+                                         "getHazardFlagPriority", "searchReportsAndFaults",
                                          "createPatrolZone", "listPatrolZones", "getPatrolZone",
                                          "updatePatrolZone", "getPatrolCoverage", "listReports", "getReport",
                                          "getSessionAudio", "getStormKpis", "getMaterialRollup",

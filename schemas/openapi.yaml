@@ -3528,6 +3528,62 @@ paths:
         '422': { $ref: '#/components/responses/Problem' }
         '503': { $ref: '#/components/responses/Unavailable' }
 
+  /digest/draft:
+    get:
+      operationId: getDigestDraft
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: The caller's latest AI wording of the digest
+      description: |
+        For the same filters as `/digest`; one asked for with other filters is not given (`state: none`). Never the
+        digest itself: show it as a draft, with its `as_of`, beside the lines each sentence names.
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: territory_id, in: query, schema: { type: string, pattern: '^ter_[0-9a-f]{32}$' } }
+        - { name: hours, in: query, schema: { type: integer, minimum: 1, maximum: 72, default: 12 } }
+      responses:
+        '200':
+          description: The draft, or where it stands
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DigestDraft' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+    post:
+      operationId: askDigestDraft
+      security:
+        - oidc: [read]
+      tags: [triage]
+      summary: Ask the AI model to word the digest
+      description: |
+        Only in organizations with the setting `digest_ai_draft` (off by default); 409 `digest_draft_off` otherwise.
+        The local model gets the digest's lines, as the caller sees them, and nothing else. Sentences with a number
+        or name that is not in the lines they cite are left out.
+
+        Answers at once: `ready` with the draft there is when the digest still says the same and it is under an hour
+        old, else `waiting`. Ask `getDigestDraft` every few seconds until it is `ready` or `failed`. It is written
+        only while no report is being processed, and given up (`busy`) after 15 minutes of waiting.
+      parameters:
+        - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
+        - { name: territory_id, in: query, schema: { type: string, pattern: '^ter_[0-9a-f]{32}$' } }
+        - { name: hours, in: query, schema: { type: integer, minimum: 1, maximum: 72, default: 12 } }
+      responses:
+        '200':
+          description: The draft, or where it stands
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DigestDraft' }
+        '401': { $ref: '#/components/responses/Problem' }
+        '403': { $ref: '#/components/responses/Problem' }
+        '404': { $ref: '#/components/responses/Problem' }
+        '409': { $ref: '#/components/responses/Problem' }
+        '422': { $ref: '#/components/responses/Problem' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+
   /search:
     get:
       operationId: searchReportsAndFaults
@@ -8383,6 +8439,32 @@ components:
         hours: { type: integer }
         truncated: { type: boolean }
         lines: { type: array, minItems: 1, items: { $ref: '#/components/schemas/DigestLine' } }
+
+    DigestDraft:
+      type: object
+      required: [state, reason, as_of, model, sentences, current]
+      properties:
+        state:
+          type: string
+          enum: ['off', none, waiting, ready, failed]
+          description: '`off`: the organization has not turned drafts on. `none`: not asked for with these filters'
+        reason:
+          type: [string, 'null']
+          enum: [busy, model, checks, null]
+          description: |
+            Why it failed: reports kept the model busy; the model did not answer; no sentence passed the checks
+        as_of: { type: [string, 'null'], format: date-time, description: The time of the digest it words }
+        model: { type: [string, 'null'] }
+        sentences:
+          type: array
+          maxItems: 6
+          items:
+            type: object
+            required: [text, lines]
+            properties:
+              text: { type: string }
+              lines: { type: array, minItems: 1, items: { type: string }, description: 'The `key`s of the digest lines it is from' }
+        current: { type: boolean, description: 'Nothing the digest counts has changed since, and it is under an hour old' }
 
     DigestLine:
       type: object

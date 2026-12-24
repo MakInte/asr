@@ -294,7 +294,11 @@ async def retention_daily(timestamp: int) -> None:
 
 @jobqueue.tasks.task(name="retention", queue="maint")
 async def retention(org_id: str) -> None:
+    from . import digestdraft
+
     res = jobqueue.resources()
+    async with res.db.tx(UUID(org_id)) as conn:
+        await digestdraft.forget_old(conn, org_id)
     await run_org(res.db, res.store, org_id)
 
 
