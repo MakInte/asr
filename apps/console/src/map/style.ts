@@ -9,7 +9,7 @@ const C = {
 export const FONT = ['Source Code Pro'];
 
 /** What the layer switches turn on and off. */
-export type Group = 'feeders' | 'clouds' | 'critical' | 'prisons' | 'customers' | 'weather' | 'zones' | 'density';
+export type Group = 'feeders' | 'clouds' | 'critical' | 'prisons' | 'customers' | 'weather' | 'zones' | 'density' | 'estimate' | 'history';
 export const GEOJSON = ['grid', 'cells', 'regions', 'traces', 'zones', 'trail', 'draw'] as const;
 export type DataName = Exclude<(typeof GEOJSON)[number], 'grid'>;
 
@@ -37,9 +37,25 @@ const BASEMAP: L[] = [
 const customers: ExpressionSpecification = ['concat', ['to-string', ['get', 'customers']], ' cust'];
 /** How many faults are near a square: a count reads the same at every zoom, where faults per square mile would not. */
 export const NEAR: readonly (readonly [number, string])[] = [[1, '#7fb8f4'], [2, '#4a9aef'], [4, '#2370cd'], [8, '#164f9c'], [16, '#0b2f5e']];
+/** Hours without power for each customer in a year, from the public outage history. */
+export const HOURS: readonly (readonly [number, string])[] = [[0, '#f0a26a'], [2, '#e07a33'], [5, '#b9560f'], [10, '#8a3d08'], [24, '#582503']];
+const steps = (field: string, s: readonly (readonly [number, string])[]) => ['step', ['get', field], s[0]![1], ...s.slice(1).flat()] as unknown as ExpressionSpecification;
+/** Marked as an estimate on the map itself, so no one takes it for the utility's own count. */
+const homes = (more: string): ExpressionSpecification => ['concat', more ? ['concat', ['get', 'name'], ' '] : '', ['number-format', ['get', 'estimate'], { locale: 'en-US' }], ' est.'];
 const TILES: Record<string, L[]> = {
+  outage_history: [
+    { id: 'history-fill', type: 'fill', source: 'outage_history', 'source-layer': 'outage_history', metadata: { group: 'history' }, paint: { 'fill-color': ['case', ['has', 'hours_per_customer'], steps('hours_per_customer', HOURS), '#7c8794'], 'fill-opacity': ['case', ['has', 'hours_per_customer'], 0.4, 0.15] } },
+    { id: 'history-line', type: 'line', source: 'outage_history', 'source-layer': 'outage_history', metadata: { group: 'history' }, paint: { 'line-color': C.white, 'line-width': 1.5 } },
+    { id: 'history-name', type: 'symbol', source: 'outage_history', 'source-layer': 'outage_history', maxzoom: 11, metadata: { group: 'history' }, layout: label(['case', ['has', 'hours_per_customer'], ['concat', ['get', 'name'], ' ', ['to-string', ['get', 'hours_per_customer']], ' h'], ['concat', ['get', 'name'], ' no rate']]), paint: halo(C.soft) },
+  ],
+  public_customer_estimate: [
+    { id: 'estimate-area', type: 'line', source: 'public_customer_estimate', 'source-layer': 'public_customer_estimate', filter: type('Polygon'), metadata: { group: 'estimate' }, paint: { 'line-color': C.blue, 'line-width': 1.25, 'line-dasharray': [2, 2] } },
+    { id: 'estimate-block', type: 'circle', source: 'public_customer_estimate', 'source-layer': 'public_customer_estimate', filter: type('Point'), metadata: { group: 'estimate' }, paint: { 'circle-radius': ['interpolate', ['linear'], ['sqrt', ['get', 'estimate']], 0, 2, 15, 10, 40, 20], 'circle-color': C.blue, 'circle-opacity': 0.12, 'circle-stroke-color': C.blue, 'circle-stroke-width': 1 } },
+    { id: 'estimate-area-name', type: 'symbol', source: 'public_customer_estimate', 'source-layer': 'public_customer_estimate', filter: type('Polygon'), metadata: { group: 'estimate' }, layout: label(homes('name'), { 'text-offset': [0, 1.2] }), paint: halo(C.blue) },
+    { id: 'estimate-block-name', type: 'symbol', source: 'public_customer_estimate', 'source-layer': 'public_customer_estimate', filter: type('Point'), minzoom: 14, metadata: { group: 'estimate' }, layout: label(homes(''), { 'text-size': 11 }), paint: halo(C.blue) },
+  ],
   fault_density: [
-    { id: 'density-fill', type: 'fill', source: 'fault_density', 'source-layer': 'fault_density', metadata: { group: 'density' }, paint: { 'fill-color': ['step', ['get', 'n'], NEAR[0]![1], ...NEAR.slice(1).flat()] as unknown as ExpressionSpecification, 'fill-opacity': 0.55, 'fill-antialias': false } },
+    { id: 'density-fill', type: 'fill', source: 'fault_density', 'source-layer': 'fault_density', metadata: { group: 'density' }, paint: { 'fill-color': steps('n', NEAR), 'fill-opacity': 0.55, 'fill-antialias': false } },
   ],
   weather: [
     { id: 'weather-fill', type: 'fill', source: 'weather', 'source-layer': 'weather', filter: type('Polygon'), metadata: { group: 'weather' }, paint: { 'fill-color': C.blue, 'fill-opacity': 0.08 } },

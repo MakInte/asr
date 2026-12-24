@@ -7,7 +7,7 @@ import { apiFetch } from '../api/client.ts';
 
 maplibregl.setWorkerUrl(workerUrl);
 
-/** The basemap file, a byte range at a time. */
+/** A map file on the server, a byte range at a time. */
 class SignedFile implements Source {
   constructor(private key: string, private path: string) {}
   getKey() { return this.key; }
@@ -19,6 +19,12 @@ class SignedFile implements Source {
 export const basemap = new PMTiles(new SignedFile('basemap', '/basemap.pmtiles'));
 const protocol = new Protocol();
 protocol.add(basemap);
+const known = new Set<string>();
+/** Makes an aerial imagery layer readable as `pmtiles://<id>`. A published layer never changes, so one reader does for good. */
+export function imageryUrl(id: string): string {
+  if (!known.has(id)) { known.add(id); protocol.add(new PMTiles(new SignedFile(id, `/imagery/${id}.pmtiles`))); }
+  return `pmtiles://${id}`;
+}
 maplibregl.addProtocol('pmtiles', protocol.tile);
 maplibregl.addProtocol('rscribe', async ({ url }, abort) => {
   const r = await apiFetch(`/tiles/${url.slice('rscribe://'.length)}.mvt`, { signal: abort.signal, quiet: true });
