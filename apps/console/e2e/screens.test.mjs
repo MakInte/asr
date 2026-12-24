@@ -8,6 +8,7 @@ import { open } from './browser.mjs';
 const SCREENS = {
   'Ops Map': `/?fault=${flt(409)}`, 'Crew Roster': '/crews', 'Storm KPIs': '/kpis', 'Area & Credit Reports': '/areas', 'Patrol & Hazards': '/patrol', 'Signed-in browsers': '/browsers', 'Digest': '/digest', 'Search': '/search?q=phase',
   'Pier 4 transformer sag': `/reports/${rpt(409)}`, 'Insulator flashover · Closeout': `/faults/${flt(405)}/closeout`,
+  'Live feed': '/feed', 'Work orders': '/orders', 'WO-0412': `/orders/wo_${'412'.padStart(32, '0')}`, 'Storm events': '/storms', 'Drills': '/drills', 'Rscribe demo: wind storm on the east side': `/drills/drl_${'1'.padStart(20, '0')}`, 'Guides': '/guides',
 };
 
 for (const role of ['supervisor', 'dispatcher']) {

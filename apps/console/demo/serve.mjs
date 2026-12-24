@@ -11,6 +11,7 @@ import { fromGeojsonVt } from '@maplibre/vt-pbf';
 import Ajv from 'ajv/dist/2020.js';
 import formats from 'ajv-formats';
 import { parse } from 'yaml';
+import { more } from './more.mjs';
 import { CIRCUIT, FEEDER, flt, GALE, makeWorld, meters, TILES } from './world.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url)), ROOT = join(here, '../../..'), DIST = join(here, '../dist');
@@ -80,7 +81,7 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
   const say = (type) => { for (const s of streams) s.write(`data: ${JSON.stringify({ t: 'sync', type })}\n\n`); };
   const stamp = () => new Date().toISOString();
   const find = (list, id, what) => list.find((x) => x.id === id) ?? (() => { throw new Problem(404, 'not_found', `no such ${what}`); })();
-  const match = (req, x) => { const m = /"?(\d+)"?/.exec(req.headers['if-match'] ?? ''); if (m && Number(m[1]) !== x.version) throw new Problem(412, 'version_conflict', `It is at version ${x.version} now.`, { current_version: x.version }); };
+  const match = (req, x, code = 'version_conflict') => { const m = /"?(\d+)"?/.exec(req.headers['if-match'] ?? ''); if (m && Number(m[1]) !== x.version) throw new Problem(412, code, `It is at version ${x.version} now.`, { current_version: x.version }); };
   const flag = (f) => { const { asset_id, storm_event_id, work_order, priority, history, ...rest } = f; return rest; };
   const circuit = (f) => { const id = CIRCUIT[f.asset_id]; return id ? { id, name: TILES.assets.find((a) => a.properties.id === id).properties.name } : null; };
   const crewOf = (o) => w.crews.find((c) => c.id === o?.crew_id) ?? null;
@@ -243,14 +244,12 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
       const list = w.scouters.filter((s) => s.position && ['available', 'reporting', 'verifying', 'on_job'].includes(s.state)).map((s) => { const d = Math.round(meters([s.position.lon, s.position.lat], f.point.coordinates) * 1.35), busy = s.state === 'on_job'; return { user_id: s.user_id, display_name: s.display_name, state: s.state, crews: s.crews, work_functions: s.work_functions, position: s.position, position_source: 'live', eta_s: Math.round(d / 7 + 240), distance_m: d, approximate: true, qualified: true, open_orders: busy ? 1 : 0, shift_left_s: 18_000, stale: false, score: Math.round((100 - d / 60 - (busy ? 40 : 0)) * 10) / 10, score_parts: { near: -d / 60 }, reasons: [`about ${Math.round(d / 7 / 60) + 4} minutes away`, busy ? 'already on a job' : 'free now'] }; }).sort((a, b) => b.score - a.score);
       return { recommendation_id: `rec_${flt(1).slice(-32)}`, created_at: stamp(), kind: 'candidates', flag_id: f.id, hazard_type: f.hazard_type, severity: f.severity, as_of: stamp(), routing: 'estimate', considered: list.length, candidates: list.slice(0, Number(q.get('limit') ?? 5)) };
     },
-    'GET /work-orders': ({ q }) => ({ work_orders: w.orders.filter((o) => (!q.get('flag_id') || o.flags.some((f) => f.id === q.get('flag_id'))) && (!q.get('storm_event_id') || o.storm_event_id === q.get('storm_event_id'))) }),
     'POST /work-orders': ({ body }) => {
       const o = { id: `wo_${String(800 + w.orders.length).padStart(32, '0')}`, version: 0, storm_event_id: w.storm, crew_id: body.crew_id ?? null, status: body.crew_id ? 'assigned' : 'open', priority: body.priority ?? 0, etr: body.etr ?? null, note: body.note ?? null, created_by: w.me, created_at: stamp(), updated_at: stamp(), flags: [], revisions: [] };
       w.orders.push(o);
       for (const id of body.flag_ids) { const f = find(w.faults, id, 'fault'); f.work_order = { id: o.id, crew_id: o.crew_id, etr: o.etr }; if (o.crew_id && f.status === 'reported') move(f, 'assigned', { note: body.note ?? null }); }
       return [201, order(o)];
     },
-    'PATCH /work-orders/{wo_id}': ({ p, body, req }) => { const o = find(w.orders, p.wo_id, 'work order'); match(req, o); for (const k of ['crew_id', 'etr', 'status', 'note', 'priority']) if (body[k] != null) o[k] = body[k]; if (body.clear_etr) o.etr = null; if (o.status === 'open' && o.crew_id) o.status = 'assigned'; return order(o); },
     'GET /reports': ({ q }) => ({ reports: w.reports.map((r) => r.summary).filter((r) => (!q.get('user_id') || r.user_id === q.get('user_id')) && (!q.get('storm_event_id') || q.get('storm_event_id') === w.storm)), next_cursor: null }),
     'GET /reports/{rid}': ({ p }) => (w.reports.find((r) => r.summary.id === p.rid) ?? (() => { throw new Problem(404, 'not_found', 'no such report'); })()).detail,
     'GET /photos': ({ q }) => ({ photos: w.photos.filter((x) => !q.get('flag_id') || x.flag_id === q.get('flag_id')) }),
@@ -277,7 +276,10 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
     'GET /web-keys': () => ({ keys: w.keys }),
     'DELETE /web-keys/{web_key_id}': ({ p }) => { find(w.keys, p.web_key_id, 'browser').revoked_at = stamp(); return [204]; },
   };
-  const table = Object.entries(routes).map(([k, run]) => { const [method, template] = k.split(' '); return { method, template, run, rx: new RegExp(`^${template.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}$`) }; });
+  const extra = more({ w, role, say, stamp, find, match, order, Problem, picture: () => (pictures ??= [insulator(false), insulator(true)])[0] });
+  Object.assign(routes, extra.routes);
+  // A path that is spelled out wins over one with a parameter.
+  const table = Object.entries(routes).sort(([a], [b]) => a.includes('{') - b.includes('{')).map(([k, run]) => { const [method, template] = k.split(' '); return { method, template, run, rx: new RegExp(`^${template.replace(/\{(\w+)\}/g, '(?<$1>[^/]+)')}$`) }; });
 
   async function api(req, res, url) {
     const path = url.pathname.slice('/api/v1'.length), method = req.method;
@@ -298,15 +300,18 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
     if ((m = /^\/photos\/(\w{26})\/content$/.exec(path))) { pictures ??= [insulator(false), insulator(true)]; return send('image/png', pictures[m[1].endsWith('1') ? 0 : 1]); }
     if ((m = /^\/sessions\/\w+\/audio\/(\d+)$/.exec(path))) return send('audio/wav', tone(Number(m[1])));
     if ((m = /^\/(exports\/faults|storm-events\/\w+\/summary\.pdf|reports\/\w+\/gpx)$/.exec(path))) return send('text/plain', 'demo export\n', { 'Content-Disposition': 'attachment; filename="demo.txt"' });
+    const asFile = method === 'GET' && extra.files.map(([rx, run]) => [rx.exec(path), run]).find(([x]) => x);
+    if (asFile) { const f = asFile[1](asFile[0], url.searchParams); return send(f.type, f.data, f.name ? { 'Content-Disposition': `attachment; filename="${f.name}"` } : {}); }
     const hit = table.map((r) => ({ r, m: r.method === method && r.rx.exec(path) })).find((x) => x.m);
     if (!hit) { log.problems.push(`no demo answer for ${method} ${path}`); throw new Problem(404, 'not_found', 'The demo server has no answer for this.'); }
     const { template } = hit.r;
     let body;
     if (method !== 'GET') {
-      const raw = await new Promise((done) => { const parts = []; req.on('data', (d) => parts.push(d)); req.on('end', () => done(Buffer.concat(parts).toString())); });
-      body = raw ? JSON.parse(raw) : undefined;
-      log.writes.push({ method, path, body });
-      const bad = body && check(template, method, null, body, 'request');
+      const raw = await new Promise((done) => { const parts = []; req.on('data', (d) => parts.push(d)); req.on('end', () => done(Buffer.concat(parts))); });
+      const type = req.headers['content-type'] ?? '', json = /json/.test(type) || !raw.length;
+      body = !raw.length ? undefined : json ? JSON.parse(raw.toString()) : { type, bytes: raw };
+      log.writes.push({ method, path, body: json ? body : { type, size: raw.length } });
+      const bad = json && body && check(template, method, null, body, 'request');
       if (bad) { log.problems.push(bad); throw new Problem(422, 'invalid_request', bad); }
     }
     const answer = await hit.r.run({ p: { ...hit.m.groups }, q: url.searchParams, body, req });

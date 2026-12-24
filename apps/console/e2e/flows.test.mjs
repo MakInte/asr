@@ -258,3 +258,141 @@ it('searches, says why each result is there, and opens a fault the queue does no
   await results.getByRole('listitem').first().getByRole('heading').getByRole('link').click();
   await page.getByRole('region', { name: `Fault FLT-${shut.id.slice(-4).toUpperCase()}` }).waitFor();
 });
+
+it('shows the feed as it happens, filters it and keeps the filter', async () => {
+  await start();
+  await t.go('/feed');
+  const list = page.getByRole('region', { name: 'Feed items' }), rows = list.getByRole('listitem');
+  await list.getByText('Two voltage sags 78 ft apart may be the same fault').waitFor();
+  t.demo.world.addFeed('scouter_state', 'S. Kim is on a job', { severity: 'info', user: t.demo.world.scouters[3].user_id });
+  await rows.first().getByText('S. Kim is on a job').waitFor();
+  await button('Show older').click();
+  await until(async () => (await rows.count()) > 51, 'older items');
+  await page.getByLabel('Least severity').selectOption('critical');
+  await until(async () => (await rows.getByText('critical', { exact: true }).count()) === (await rows.count()) && (await rows.count()) > 0, 'only critical items');
+  await button('Save this filter').click();
+  const box = page.getByRole('dialog');
+  await box.getByLabel('Name').fill('Critical near the pier');
+  await button('Save', box).click();
+  await box.getByText('You already have a filter with that name.').waitFor();
+  await box.getByLabel('Name').fill('Critical only');
+  await button('Save', box).click();
+  await box.waitFor({ state: 'detached' });
+  assert.deepEqual(wrote('POST', /^\/feed-filters$/).at(-1).body, { name: 'Critical only', rule: { min_severity: 'critical' } });
+  await button('Edit “Critical only”').click();
+  await button('Delete filter', page.getByRole('dialog')).click();
+  await until(() => t.demo.world.filters.length === 1, 'deleted');
+});
+
+it('makes a work order, changes only what was edited, and moves it on', async () => {
+  await start();
+  await t.go('/orders');
+  await button('New work order').click();
+  let box = page.getByRole('dialog');
+  await box.getByLabel(/FLT-0413/).check();
+  await button('Create', box).click();
+  await page.getByText('No crew yet').first().waitFor();
+  await button('Change').click();
+  box = page.getByRole('dialog');
+  await box.getByLabel('Crew').selectOption({ label: 'Crew 5' });
+  await button('Save', box).click();
+  await box.waitFor({ state: 'detached' });
+  assert.deepEqual(wrote('PATCH', /^\/work-orders\//).at(-1).body, { crew_id: t.demo.world.crewId(5) });
+  await button('Work started').click();
+  await page.getByRole('dialog').getByLabel('Reason (optional)').fill('Crew called in');
+  await button('Work started', page.getByRole('dialog')).click();
+  await page.getByText('Status: Assigned → In progress').waitFor();
+  await page.getByText('Reason: Crew called in').waitFor();
+  await page.screenshot({ path: `${dir}order-history.png` });
+  // Someone else changed it in the meantime: nothing is overwritten, and the newer one is shown.
+  t.demo.world.orders.at(-1).version += 1;
+  await button('Complete').click();
+  await button('Complete', page.getByRole('dialog')).click();
+  await page.getByRole('dialog').getByRole('alert').waitFor();
+  assert.equal(t.demo.world.orders.at(-1).status, 'in_progress');
+  await page.waitForTimeout(500);
+  await button('Complete', page.getByRole('dialog')).click();
+  await until(() => t.demo.world.orders.at(-1).status === 'complete', 'complete');
+});
+
+it('opens and closes a storm event', async () => {
+  await start();
+  await t.go('/storms');
+  await button('Open a storm event').click();
+  await page.getByRole('dialog').getByLabel('Name').fill('Dec-24 Ice');
+  await page.getByRole('dialog').locator('footer, div').getByRole('button', { name: /^Open/ }).last().click();
+  const row = page.getByRole('row', { name: /Dec-24 Ice/ });
+  await row.waitFor();
+  await button('Close event', row).click();
+  await page.screenshot({ path: `${dir}storm-close.png` });
+  await page.getByRole('dialog').getByRole('button', { name: /^Close (the )?event/ }).last().click();
+  await until(() => t.demo.world.storms.at(-1).status === 'closed', 'closed');
+});
+
+it('runs a drill: script, cast, and the end through its storm', async () => {
+  await start();
+  await t.go('/drills');
+  await button('New drill').click();
+  const box = page.getByRole('dialog');
+  await box.getByLabel('Or paste the script').fill('{"version": 1}');
+  await box.getByText('The script needs a "name".').waitFor();
+  await box.getByLabel('Script file (JSON)').setInputFiles(new URL('../../../schemas/examples/drill-demo.json', import.meta.url).pathname);
+  await box.getByText(/10 calls, 4 parts/).waitFor();
+  const go = button('Start the drill', box);
+  for (const [part, who] of [['east-1', /K\. Alvarez/], ['east-2', /H\. Lind/], ['west-1', /V\. Marsh/], ['west-2', /Y\. Tan/]]) {
+    assert.equal(await go.isDisabled(), true);
+    const pick = box.getByRole('combobox', { name: part });
+    await pick.selectOption(await pick.locator('option').filter({ hasText: who }).getAttribute('value'));
+  }
+  await page.screenshot({ path: `${dir}drill-new.png` });
+  await go.click();
+  await box.getByText(/K\. Alvarez is on a crew\. Take them off/).waitFor();
+  await box.getByRole('combobox', { name: 'east-1' }).selectOption(await box.getByRole('combobox', { name: 'east-1' }).locator('option').filter({ hasText: /N\. Okafor/ }).getAttribute('value'));
+  await go.click();
+  await page.getByText('0 of 10 calls played').waitFor();
+  await button('End the drill').click();
+  await page.getByRole('dialog').getByRole('button', { name: /^(Close|End)/ }).last().click();
+  await until(() => t.demo.world.storms.at(-1).status === 'closed', 'the drill’s storm is closed');
+});
+
+it('answers from the guides, with the quote marked in its guide', async () => {
+  await start();
+  await t.go('/guides');
+  await page.getByLabel('Question').fill('How far do we keep people from a downed line?');
+  await button('Ask', page.getByRole('region', { name: 'Ask the guides' })).click();
+  await page.getByText('Written by AI from your guides').waitFor();
+  await button(/Keep everyone at least 35 feet away/).click();
+  const box = page.getByRole('dialog');
+  await box.locator('[data-quoted]').getByText('35 feet').waitFor();
+  await page.screenshot({ path: `${dir}guide.png` });
+  await button(/^Version 1,/, box).click();
+  await box.getByText('30 feet').waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByLabel('Question').fill('What is for lunch?');
+  await button('Ask', page.getByRole('region', { name: 'Ask the guides' })).click();
+  await page.getByText('The guides don’t answer this.').waitFor();
+  t.demo.world.modelsDown = true;
+  await button('Ask', page.getByRole('region', { name: 'Ask the guides' })).click();
+  await page.getByText(/the local models are not running/).waitFor();
+});
+
+it('adds a guide: who it is for, then its file', async () => {
+  await start();
+  await t.go('/guides');
+  await button('New guide').click();
+  let box = page.getByRole('dialog');
+  await box.getByLabel('Title').fill('Pole setting');
+  await box.getByLabel('Line crews').check();
+  await button('Next: choose the file', box).click();
+  box = page.getByRole('dialog', { name: /New version of Pole setting/ });
+  await box.getByLabel('File').setInputFiles({ name: 'pole.exe', mimeType: 'application/octet-stream', buffer: Buffer.from('x') });
+  await box.getByText(/^A guide is a PDF/).waitFor();
+  await box.getByLabel('File').setInputFiles({ name: 'pole.md', mimeType: '', buffer: Buffer.from('# Pole\n') });
+  await button('Upload', box).click();
+  await box.waitFor({ state: 'detached' });
+  await page.getByRole('row', { name: /Pole setting.*Version 1, Text/ }).waitFor();
+  assert.deepEqual([wrote('POST', /^\/guides$/)[0].body, wrote('PUT', /^\/guides\//)[0].body], [{ title: 'Pole setting', work_functions: ['line'] }, { type: 'text/markdown', size: 7 }]);
+  await button('Edit', page.getByRole('row', { name: /Pole setting/ })).click();
+  await button('Retire', page.getByRole('dialog')).click();
+  await until(() => t.demo.world.guides.at(-1).retired, 'retired');
+});
