@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.SystemClock
-import android.util.Log
 import android.widget.Toast
 import kotlinx.coroutines.flow.flowOf
 import androidx.activity.ComponentActivity
@@ -491,7 +490,7 @@ class MainActivity : ComponentActivity() {
                     is StartResult.Blocked -> refresh.intValue++
                     is StartResult.Failed -> {
                         // The exception's text is for the log, not the worker.
-                        Log.w(TAG, "start shift failed", r.error)
+                        CaptureSdk.telemetry.error("start_shift_failed", r.error)
                         Toast.makeText(this, R.string.start_failed, Toast.LENGTH_LONG).show()
                     }
                 }

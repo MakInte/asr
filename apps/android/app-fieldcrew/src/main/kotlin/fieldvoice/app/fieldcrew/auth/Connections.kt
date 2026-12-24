@@ -2,7 +2,7 @@ package fieldvoice.app.fieldcrew.auth
 
 import android.content.Context
 import android.content.RestrictionsManager
-import android.util.Log
+import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.app.fieldcrew.BuildConfig
 import fieldvoice.app.fieldcrew.R
 import fieldvoice.security.AndroidSecurity
@@ -23,7 +23,6 @@ import java.util.concurrent.TimeUnit
  * without one, the user types it on the connect screen. Debug builds default to the dev stack.
  */
 object Connections {
-    private const val TAG = "FvConnect"
     const val KEY_URL = "server_url"
     const val KEY_CERT = "server_certificate_sha256"
 
@@ -39,7 +38,7 @@ object Connections {
         return try {
             ServerConnection.parse(url, b.getString(KEY_CERT)?.takeIf { it.isNotBlank() }, allowLoopbackHttp = BuildConfig.DEBUG)
         } catch (e: InvalidServerAddress) {
-            Log.w(TAG, "managed configuration ignored: ${e.message}")
+            CaptureSdk.telemetry.error("managed_config_ignored", e)
             null
         }
     }
@@ -52,7 +51,7 @@ object Connections {
         val store = store(context)
         val managed = managed(context)
         val registered = registered(context)
-        if (store.managedIgnored(managed, registered)) Log.w(TAG, "managed server ignored: this phone is registered with another")
+        if (store.managedIgnored(managed, registered)) CaptureSdk.telemetry.event("managed_server_ignored", mapOf("reason" to "registered_elsewhere"))
         return store.current(managed, registered, buildDefault(context))
     }
 

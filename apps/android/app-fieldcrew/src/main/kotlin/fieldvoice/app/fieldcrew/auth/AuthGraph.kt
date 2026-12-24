@@ -2,7 +2,6 @@ package fieldvoice.app.fieldcrew.auth
 
 import android.content.Context
 import android.os.Build
-import android.util.Log
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.capture.sdk.EnrolledIdentity
 import fieldvoice.security.AndroidSecurity
@@ -55,7 +54,7 @@ class AuthGraph private constructor(context: Context, val connection: ServerConn
 
     /** Binds both slots' tokens to [deviceKey] (T5.1); the key's thumbprint is what Keycloak puts in `cnf.jkt`. */
     private val dpop = SenderConstraint.Dpop(
-        DpopSigner(deviceKey, onSigned = { ns -> Log.d(TAG, "DPoP proof signed in ${ns / 1_000} µs") }),
+        DpopSigner(deviceKey, onSigned = { ns -> CaptureSdk.telemetry.debug("dpop_signed", mapOf("us" to ns / 1_000)) }),
     )
 
     val auth = AuthManager(
@@ -90,7 +89,7 @@ class AuthGraph private constructor(context: Context, val connection: ServerConn
         WipeVerifier(receiptPins, deviceKey, enrolment::deviceId, enrolment::installId),
         deviceKey,
         steps,
-        log = { Log.i(TAG, it) },
+        log = { CaptureSdk.telemetry.event("remote_wipe", mapOf("step" to it)) },
     )
 
     /** For `CaptureSdkConfig.uploadTrust`: null until the device key exists and a receipt key is pinned. */
@@ -115,8 +114,6 @@ class AuthGraph private constructor(context: Context, val connection: ServerConn
     }
 
     companion object {
-        private const val TAG = "FvAuth"
-
         @Volatile private var instance: AuthGraph? = null
 
         /** The wiring for the server in force, or null before one is chosen (the connect screen comes first). */

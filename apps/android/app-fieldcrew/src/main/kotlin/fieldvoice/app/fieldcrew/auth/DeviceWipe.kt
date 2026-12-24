@@ -4,7 +4,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
-import android.util.Log
 import fieldvoice.app.fieldcrew.R
 import fieldvoice.capture.sdk.CaptureSdk
 import fieldvoice.sync.connect.ServerConnection
@@ -32,7 +31,6 @@ import java.util.concurrent.TimeUnit
  * certificate and the signed ack). The ack is sent again at each start until the server takes it.
  */
 object DeviceWipe {
-    private const val TAG = "FvWipe"
     private const val CHANNEL = "account"
     private const val NOTICE_ID = 0x5750 // "WP"
     private const val PENDING = "wipe-ack.json"
@@ -45,11 +43,11 @@ object DeviceWipe {
         worker.execute {
             val graph = AuthGraph.get(app)
             if (graph == null) {
-                Log.w(TAG, "wipe order with no server: ignored")
+                CaptureSdk.telemetry.event("wipe_ignored", mapOf("reason" to "no_server"))
                 return@execute
             }
             val outcome = graph.remoteWipe(AndroidWipeSteps(app, graph.connection, graph.http)).execute(order)
-            Log.i(TAG, "wipe: ${outcome::class.simpleName}")
+            CaptureSdk.telemetry.event("wipe", mapOf("outcome" to outcome::class.simpleName))
         }
     }
 
