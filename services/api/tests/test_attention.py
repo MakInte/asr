@@ -208,6 +208,9 @@ def test_the_list_follows_a_fault_from_no_crew_to_a_silent_one_to_an_update(clie
                     json={"to": "in_progress"})
     assert r.status_code == 200, r.text
     assert listed()["items"] == [] and queue(crew="silent") == []
+    superuser.execute("UPDATE app.hazard_flag SET status = 'verified' WHERE id = %s", (fid,))
+    assert (queue(), queue(flag_id=fid), queue(flag_id="flt_" + "0" * 32)) == ([], [fid], [])   # a link to a closed fault
+    superuser.execute("UPDATE app.hazard_flag SET status = 'in_progress' WHERE id = %s", (fid,))
     [f] = get(client, world, "queue", storm_event_id=storm)["flags"]
     assert f["work_order"]["crew_update_at"] > f["work_order"]["assigned_at"]
 

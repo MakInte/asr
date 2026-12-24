@@ -3401,7 +3401,8 @@ paths:
         the faults inside that territory. `sort=priority` (default) is the highest score first, then the
         oldest. Each fault carries the circuit it is on and its work order (the newest one not cancelled).
         `crew=none` keeps the open faults no crew is on, `crew=silent` those whose crew has given no update
-        for the org's `attention_crew_update_min` (`/attention` says what an update is). The dashboard
+        for the org's `attention_crew_update_min` (`/attention` says what an update is). `flag_id` gives one
+        fault whatever its status, for a link to a fault the queue on screen may not hold. The dashboard
         refetches when a `hazard_flag` or `work_order` event arrives on its stream.
       parameters:
         - { name: storm_event_id, in: query, schema: { type: string, pattern: '^stm_[0-9a-f]{32}$' } }
@@ -3418,6 +3419,7 @@ paths:
           schema: { type: array, items: { type: string, enum: [info, low, medium, high, critical] } }
         - { name: hazard_type, in: query, schema: { type: string, pattern: '^[a-z][a-z0-9_]{0,47}$' } }
         - { name: crew, in: query, schema: { type: string, enum: [none, silent] } }
+        - { name: flag_id, in: query, schema: { type: string, pattern: '^flt_[0-9a-f]{32}$' } }
         - { name: sort, in: query, schema: { type: string, enum: [priority, newest, oldest], default: priority } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
       responses:

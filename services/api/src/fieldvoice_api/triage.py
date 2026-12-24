@@ -3,7 +3,8 @@
 `GET /queue`: faults filtered by storm event, territory, status, severity and hazard type, each with its
 priority score (priority.py), the circuit it is on and its work order, most urgent first. `crew=none` keeps
 the open faults no crew is on, `crew=silent` those whose crew has given no update for the org's
-`attention_crew_update_min` (attention.py says what an update is). The dashboard refreshes it when a
+`attention_crew_update_min` (attention.py says what an update is). `flag_id` gives one fault, whatever its
+status: search and the digest link to faults the queue on screen may not hold. The dashboard refreshes it when a
 `hazard_flag` or `work_order` event arrives on its stream. Only supervisors, admins and auditors.
 
 `GET /hazard-flags/{fid}/priority`: one fault's score, reasons and missing inputs.
@@ -12,7 +13,7 @@ the open faults no crew is on, `crew=silent` those whose crew has given no updat
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
@@ -57,10 +58,11 @@ async def queue(request: Request, p: Principal = Depends(permit("triage.read")),
                 severity: Annotated[list[Severity] | None, Query()] = None,
                 hazard_type: Annotated[str | None, Query(pattern=r"^[a-z][a-z0-9_]{0,47}$")] = None,
                 crew: Literal["none", "silent"] | None = None,
+                flag_id: Annotated[str | None, Query(pattern=FLT)] = None,
                 sort: Literal["priority", "newest", "oldest"] = "priority",
                 limit: Annotated[int, Query(ge=1, le=QUEUE_LIMIT)] = 200):
-    """Open faults by default (`status` repeats to choose others)."""
-    statuses = list(status or OPEN)
+    """Open faults by default (`status` repeats to choose others); with `flag_id`, that fault in any status."""
+    statuses = list(status or (get_args(Status) if flag_id else OPEN))
     async with request.app.state.db.as_principal(p, request.state.request_id) as conn:
         silent = crew == "silent" and await attention.silent_orders(
             conn, await tenant_setting(conn, p.org_id, "attention_crew_update_min"))
@@ -68,13 +70,14 @@ async def queue(request: Request, p: Principal = Depends(permit("triage.read")),
             f"""SELECT {COLS}, w.id AS work_order_id, w.crew_id, w.etr
                 FROM app.hazard_flag f {attention.WORK_ORDER_SQL}
                 WHERE ({attention.CREW_FILTER[crew] if crew else 'true'}) AND f.status = ANY(%(statuses)s)
+                  AND (%(flag)s::text IS NULL OR f.id = %(flag)s)
                   AND (%(storm)s::text IS NULL OR f.storm_event_id = %(storm)s)
                   AND (%(sev)s::text[] IS NULL OR f.severity = ANY(%(sev)s))
                   AND (%(ht)s::text IS NULL OR f.hazard_type = %(ht)s)
                   AND (%(ter)s::text IS NULL OR EXISTS (SELECT 1 FROM app.territory t
                                                          WHERE t.id = %(ter)s AND ST_Covers(t.geom, f.geom)))
                 ORDER BY f.created_at {'ASC' if sort == 'oldest' else 'DESC'} LIMIT %(limit)s""",
-            {"statuses": statuses, "storm": storm_event_id, "sev": severity, "ht": hazard_type, "ter": territory_id, "silent": silent or [],
+            {"statuses": statuses, "flag": flag_id, "storm": storm_event_id, "sev": severity, "ht": hazard_type, "ter": territory_id, "silent": silent or [],
              "limit": QUEUE_LIMIT if sort == "priority" else limit})).fetchall()
         on = await attention.circuits(conn, (r["asset_id"] for r in rows))
         crews = await attention.crew_updates(conn, (r["work_order_id"] for r in rows))
