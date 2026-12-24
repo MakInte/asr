@@ -61,13 +61,21 @@ under amd64 emulation on an M5 Pro laptop, so slower than a native server: 5,000
 0.6-0.7 s for a field worker; 20,000 reports 1.8-2.1 s and 2.9-3.4 s. Not yet measured natively. If a real store gets
 that large and it is too slow, the next step is an index lookup of candidates ahead of the access check.
 
-## In the requirements document, not in the mockups, not built
+## Beyond the mockups
 
-`frontend-ui-requirements.md` also describes these; the API is there, the screens are not: live feed (§7.22) and
-protocol questions (§7.26), storm management (opening and closing; §7.4), the work order list (§7.6), fleet health
-(§7.9), exports beyond the storm PDF and a report's GPX (§7.11), mutual aid (§7.12), guides (§7.13), drills (§7.14),
-setup (§7.15), imports (§7.16), weather management (§7.17), break-glass (§7.18), retention (§7.19), audit (§7.20) and
-license and support (§7.21).
+From `frontend-ui-requirements.md`, in the Views menu:
+
+| Screen | What it does | Left out |
+| --- | --- | --- |
+| Live feed (§7.22) | Everything as it happens, filters in the address, saved filters, recordings in place, links to the records | The header's unread counter |
+| Work orders (§7.6) | List, new order, changes with a reason, status moves, history, evidence pack | Checking a pack's signatures (use the verifier tool) |
+| Storm events (§7.4) | Open and close | |
+| Drills (§7.14) | Script upload, cast, call sheet with map, result by call, end | |
+| Guides and questions (§7.13, §7.26) | Guides by work function, versions, reading in place, answers with the quote marked in its guide | PDFs are downloaded: the CSP lets no page show one |
+
+Not built yet; the API is there: fleet health (§7.9), exports beyond the storm PDF and a report's GPX (§7.11), mutual
+aid (§7.12), setup (§7.15), imports (§7.16), weather management (§7.17), break-glass (§7.18), retention (§7.19), audit
+(§7.20) and license and support (§7.21).
 
 ## How it was checked
 
