@@ -151,7 +151,7 @@ export function MapView(p: Props) {
       {map && (p.markers ?? []).map((m) => <Pin key={m.id} map={map} spec={m} />)}
       {map && p.imagery?.length === 2 && <Swipe names={p.imagery.map((i) => i.title)} pad={p.padding ?? NONE} onMove={(x) => { split.current = x; map.triggerRepaint(); }} />}
       {failed && <NoData className="absolute inset-x-gutter-lg bottom-gutter-lg">This browser can’t draw the map (it needs WebGL 2). The lists beside it show the same faults, crews and reports.</NoData>}
-      {!p.still && !failed && <div style={{ top: (p.padding?.top ?? 0) + 4 }} className="absolute left-1/2 -translate-x-1/2 flex flex-col items-center gap-gutter-xs font-body text-body-sm text-light-on-surface-variant pointer-events-none [&>p]:bg-light-surface/90 [&>p]:px-gutter-sm [&>p]:rounded">
+      {!p.still && !failed && <div style={{ top: (p.padding?.top ?? 0) + 4 }} className="absolute z-[6] left-1/2 -translate-x-1/2 flex flex-col items-center gap-gutter-xs font-body text-body-sm text-light-on-surface-variant pointer-events-none [&>p]:bg-light-surface [&>p]:px-gutter-sm [&>p]:rounded">
         {catalogue && !catalogue.basemap && <p>No offline basemap is installed on this server, so streets aren’t drawn.</p>}
         {(p.notes ?? []).map((n) => <p key={n}>{n}</p>)}
       </div>}
