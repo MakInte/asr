@@ -1,18 +1,28 @@
-// A real Chromium against the demo server. CHROMIUM names the binary; Playwright downloads nothing.
+// A real browser against the demo server: Chromium, where CHROMIUM names the binary and Playwright downloads nothing.
+// BROWSER=firefox or webkit runs the others, after `npx playwright-core install firefox webkit`.
 import { existsSync } from 'node:fs';
-import { chromium } from 'playwright-core';
+import { chromium, firefox, webkit } from 'playwright-core';
 import { start } from '../demo/serve.mjs';
 
 const BINARY = process.env.CHROMIUM ?? ['/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium'].find(existsSync);
 
+const launchers = {
+  chromium: () => chromium.launch({ executablePath: BINARY, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] }),
+  firefox: () => firefox.launch({ firefoxUserPrefs: { 'webgl.force-enabled': true } }),
+  webkit: () => webkit.launch(),
+};
+
 /** A clean browser that notes page errors, CSP violations and any request that leaves `origin`. */
 export async function launch(origin, viewport = { width: 1440, height: 900 }) {
-  const browser = await chromium.launch({ executablePath: BINARY, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await launchers[process.env.BROWSER ?? 'chromium']();
   const context = await browser.newContext({ viewport, timezoneId: 'America/Los_Angeles', locale: 'en-US' });
   const page = await context.newPage();
   const trouble = [], foreign = [];
   context.on('request', (r) => { const u = new URL(r.url()); if (!['blob:', 'data:'].includes(u.protocol) && u.origin !== origin) foreign.push(r.url()); });
-  page.on('console', (m) => { if (m.type() === 'error') trouble.push(m.text()); });
+  // Taking a picture, Playwright adds a style element, and WebKit reports that the CSP refused it.
+  let shooting = false;
+  if (process.env.BROWSER === 'webkit') { const shoot = page.screenshot.bind(page); page.screenshot = async (o) => { shooting = true; try { return await shoot(o); } finally { shooting = false; } }; }
+  page.on('console', (m) => { if (m.type() === 'error' && !(shooting && m.text().startsWith('Refused to apply a stylesheet'))) trouble.push(m.text()); });
   page.on('pageerror', (e) => trouble.push(String(e)));
   /** Moves inside the app, so the in-memory sign-in stays. */
   const go = async (path) => { await page.evaluate((p) => { history.pushState(null, '', `/console${p}`); dispatchEvent(new PopStateEvent('popstate')); }, path); };

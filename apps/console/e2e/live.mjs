@@ -26,7 +26,7 @@ const signIn = async (who) => {
   if (isNew) { await first.fill('Live check'); await page.getByRole('button', { name: 'Continue' }).click(); await ops.waitFor(); }
   return isNew;
 };
-const signOut = async (button) => { await page.getByRole('button', { name: button }).click(); await page.getByRole('button', { name: 'Sign in' }).waitFor(); };
+const signOut = async (button) => { await page.getByRole('button', { name: button, exact: true }).click(); await page.getByRole('button', { name: 'Sign in' }).waitFor(); };
 /** Withdraws this browser's key, so that checks don't use up the person's five browsers. */
 const leave = async () => { await go('/browsers'); await signOut('Remove and sign out'); };
 let screens = 0;
