@@ -5,6 +5,7 @@ import { DEFAULT_HAZARDS } from './lib/hazards.ts';
 import { listen, type Schemas } from './api/client.ts';
 import { useGet } from './api/hooks.ts';
 import { startLive, type LiveState } from './api/live.ts';
+import { Loading } from './ui/kit.tsx';
 
 export type Me = Schemas['Me'];
 export type Storm = Schemas['StormEvent'];
@@ -54,5 +55,8 @@ export function AppProvider({ me, onSignedOut, children }: { me: Me; onSignedOut
     inNetwork: (code) => { const t = byCode.get(code); return (t ? networkOf(t) : 'electrical') === network; },
     hazardName: (code) => byCode.get(code)?.name ?? code.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase()),
   };
+  // Nearly every screen asks for one storm's data. Rendering before the storm is known would ask for everything
+  // twice: once for no storm, then again. If the storms can't be loaded, the screens still open.
+  if (storms.isPending && !storms.failureCount) return <Loading what="the page" />;
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

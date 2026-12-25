@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useApp } from '../app.tsx';
-import { crewViews } from '../lib/crews.ts';
+import { crewViews, isReady } from '../lib/crews.ts';
 import { useGet } from './hooks.ts';
 
 /** Every crew with its derived status, for the chosen storm. */
@@ -15,5 +15,7 @@ export function useCrews() {
     (crews.data?.crews ?? []).filter((c) => !c.storm_event_id || !storm || c.storm_event_id === storm.id),
     roster.data?.scouters ?? [], orders.data?.work_orders ?? [], zones.data?.zones ?? []),
   [crews.data, roster.data, orders.data, zones.data, storm]);
-  return { views, crews, roster, orders, zones, names: useMemo(() => new Map((crews.data?.crews ?? []).map((c) => [c.id, c.name])), [crews.data]) };
+  // Without the roster every crew looks off shift, so say nothing until it is here.
+  const ready = crews.data && (roster.data || !can('roster.read')) ? `${views.filter(isReady).length} / ${views.length}` : '—';
+  return { views, ready, crews, roster, orders, zones, names: useMemo(() => new Map((crews.data?.crews ?? []).map((c) => [c.id, c.name])), [crews.data]) };
 }

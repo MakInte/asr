@@ -19,13 +19,15 @@ export async function launch(origin, viewport = { width: 1440, height: 900 }) {
   return { browser, page, trouble, foreign, go };
 }
 
-/** The demo server and a browser signed in to it. */
-export async function open({ role, viewport, refused, prepare } = {}) {
+/** The demo server and a browser signed in to it. Requests that match `hold` wait until release(). */
+export async function open({ role, viewport, refused, prepare, hold } = {}) {
   const demo = await start({ role });
   prepare?.(demo.world);
   const t = await launch(demo.url, viewport);
+  let release = () => {};
+  if (hold) { const held = new Promise((r) => { release = r; }); await t.page.route(hold, async (r) => { await held; await r.continue().catch(() => {}); }); }
   await t.page.goto(`${demo.url}/console/`);
   await t.page.getByRole('button', { name: 'Sign in' }).click();
   if (!refused) await t.page.getByRole('heading', { name: 'Ops Map' }).waitFor();
-  return { ...t, demo, close: async () => { await t.browser.close(); await demo.close(); } };
+  return { ...t, demo, release, close: async () => { await t.browser.close(); await demo.close(); } };
 }

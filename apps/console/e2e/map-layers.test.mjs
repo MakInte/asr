@@ -104,3 +104,18 @@ it('narrows the map and the queue to a stretch of the timeline', async () => {
   await button('Close timeline').click();
   await until(() => !new URL(page.url()).searchParams.get('time'), 'the time gone');
 });
+
+it('asks for the storm\'s data once, and shows no zero before it has it', async () => {
+  // The queue is held back; everything else answers at once.
+  await start({ hold: /\/api\/v1\/queue(\?|$)/ });
+  const chip = page.getByText(/^ACTIVE REPORTS/), queue = page.getByRole('region', { name: 'Fault queue' });
+  await until(async () => /\d/.test(await chip.innerText()), 'the reports');
+  await queue.getByText('Loading the queue…').waitFor();
+  assert.equal(await queue.getByText('—', { exact: true }).count(), 1, 'the count is not zero while loading');
+  t.release();
+  await queue.getByText('Loading the queue…').waitFor({ state: 'detached' });
+  for (const path of ['/queue', '/attention', '/work-orders', '/patrol-zones', '/fault-summaries/areas']) {
+    assert.equal(t.demo.log.requests.filter((r) => r === `GET ${path}`).length, 1, `${path} was asked for more than once`);
+    assert.ok(t.demo.log.queries.find(([p]) => p === path)?.[1].has('storm_event_id'), path);
+  }
+});

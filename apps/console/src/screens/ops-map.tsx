@@ -5,7 +5,6 @@ import { useGet, useSend } from '../api/hooks.ts';
 import { FAULT_QUERIES, moveFault, usePeople } from '../api/people.ts';
 import { useApp } from '../app.tsx';
 import { GROUPS, grouped, onNetwork, RULE, titleOf, type Attention, type GroupBy } from '../lib/attention.ts';
-import { isReady } from '../lib/crews.ts';
 import { ago, bandOf, clock, CLOSED, coords, count, distance, duration, faultName, OPEN, reportName, STATUS_LABEL, words, type Band } from '../lib/format.ts';
 import { onMap, sideBySide } from '../lib/scouters.ts';
 import { during, readSpan } from '../lib/span.ts';
@@ -39,7 +38,7 @@ const waiting = (r: Summary) => r.review_state === 'machine_draft' || r.review_s
 export default function OpsMap() {
   const { can, me, storm, inNetwork, hazardName, network, now } = useApp();
   const { query } = useLocation();
-  const { views, names, roster } = useCrews();
+  const { views, ready, names, roster } = useCrews();
   const map = useRef<MapHandle>(null);
   const [territory, setTerritory] = useState('');
   const [band, setBand] = useState<'all' | Band>('all');
@@ -122,7 +121,6 @@ export default function OpsMap() {
 
   if (on.scouters) for (const [p, side] of sideBySide(scouters.slice(0, PIN_LIMIT))) markers.push({ id: `scouter ${p.user_id}`, at: [p.position!.lon, p.position!.lat], anchor: 'bottom', offset: [side * 30, -12], front: p.user_id === scouter, node: <ScouterPin s={p} now={now} on={p.user_id === scouter} onPick={() => navigate(`/roster?person=${p.user_id}`)} /> });
 
-  const ready = views.filter(isReady).length;
   const chip = 'px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant whitespace-nowrap';
   const located = layers.data?.layers.filter((l) => l.group === 'reference' && l.id !== 'assets') ?? [];
 
@@ -130,8 +128,8 @@ export default function OpsMap() {
     <div className="relative min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-light-surface">
       <div className="relative z-20">
         <Header title="Ops Map" right={<>
-          <span className={chip} title="Reports a scouter hasn’t confirmed yet">ACTIVE REPORTS <span className="font-mono text-mono-md text-light-primary ml-gutter-xs tabular-nums">{everyReport.filter(waiting).length}</span></span>
-          <span className={chip}>CREWS READY <span className="font-mono text-mono-md text-light-secondary ml-gutter-xs tabular-nums">{ready} / {views.length}</span></span>
+          <span className={chip} title="Reports a scouter hasn’t confirmed yet">ACTIVE REPORTS <span className="font-mono text-mono-md text-light-primary ml-gutter-xs tabular-nums">{reports.data ? everyReport.filter(waiting).length : '—'}</span></span>
+          <span className={chip}>CREWS READY <span className="font-mono text-mono-md text-light-secondary ml-gutter-xs tabular-nums">{ready}</span></span>
           <Button small aria-label="Show everything on the map" title="Show everything" onClick={() => bounds && map.current?.fit(bounds)}><Icon name="my_location" className="text-title-md" /></Button>
         </>} />
         <Banners />
@@ -183,7 +181,7 @@ export default function OpsMap() {
               <Link key={r.id} to={`/reports/${r.id}`} className="block rounded bg-light-surface-container-low border border-light-outline-variant px-gutter-sm py-1.5 hover:bg-light-surface-container tr">
                 <span className="flex items-center justify-between gap-gutter-sm"><span className="font-title text-title-md">{cloudName.get(r.id)} · {reportName(r.id)}</span><Mono className={r.severity === 'critical' ? 'text-light-primary' : 'text-light-tertiary'}>{distance(l.radius68_m ?? 0)}</Mono></span>
                 <span className="block font-body text-body-sm text-light-on-surface-variant line-clamp-2">95% within {distance(l.radius95_m ?? 0)}{r.spoken_summary && ` · ${r.spoken_summary}`}</span></Link>); })}
-            {!clouds.length && <p className="font-body text-body-sm text-light-on-surface-variant">{span ? 'No report from the time shown has an uncertain location.' : 'Every placed report has a firm location.'}</p>}
+            {!clouds.length && <p className="font-body text-body-sm text-light-on-surface-variant">{!reports.data ? (reports.error ? 'The reports didn’t load.' : can('report.read') ? 'Loading the reports…' : 'Not open to your role.') : span ? 'No report from the time shown has an uncertain location.' : 'Every placed report has a firm location.'}</p>}
           </Card>
           <Card label="Equipment telemetry">
             <CardHeader title="Equipment Telemetry" icon="show_chart" />
@@ -197,7 +195,7 @@ export default function OpsMap() {
 
         <div className="order-1 lg:order-none lg:w-[330px] shrink-0 flex flex-col gap-gutter-md lg:max-h-full lg:min-h-0 lg:self-start lg:ml-auto">
           <Card label="Fault queue" className="p-gutter-md flex flex-col gap-gutter-sm lg:min-h-0">
-            <CardHeader title="Live Fault Queue" icon="warning" right={<><span className="px-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface">{rows.length}</span><LiveChip bare /></>} />
+            <CardHeader title="Live Fault Queue" icon="warning" right={<><span className="px-gutter-xs rounded-sm bg-light-surface-container-low border border-light-outline-variant text-light-on-surface">{queue.data ? rows.length : '—'}</span><LiveChip bare /></>} />
             <div className="grid grid-cols-2 gap-gutter-xs">
               <StormSelect className="font-body text-body-sm" />
               <Select aria-label="Territory" value={territory} onChange={(e) => setTerritory(e.target.value)}><option value="">All Territories</option>{(areas.data?.areas ?? []).map((a) => <option key={a.id} value={a.id}>{a.name ?? a.id}</option>)}</Select>

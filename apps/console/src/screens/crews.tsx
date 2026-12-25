@@ -3,7 +3,7 @@ import { useCrews } from '../api/crews.ts';
 import { useGet } from '../api/hooks.ts';
 import { useApp } from '../app.tsx';
 import { ago, clockZone, faultName, words, zoneName } from '../lib/format.ts';
-import { CREW_STATUS, isReady, type CrewStatus, type CrewView } from '../lib/crews.ts';
+import { CREW_STATUS, type CrewStatus, type CrewView } from '../lib/crews.ts';
 import { Badge, Button, Card, cx, ErrorNote, Icon, Loading, NoData, Segments, Stat } from '../ui/kit.tsx';
 import { LiveChip, Page } from '../ui/shell.tsx';
 import { EditMembers, NewCrew } from './crew-edit.tsx';
@@ -26,7 +26,7 @@ const currentShift = (now: number): Shift => { const h = new Date(now).getHours(
 
 export default function CrewsScreen() {
   const { can, now, storm } = useApp();
-  const { views, crews, roster, names } = useCrews();
+  const { views, ready, crews, roster, names } = useCrews();
   const [making, setMaking] = useState(false);
   const [shift, setShift] = useState<Shift>(() => currentShift(Date.now()));
   const [filter, setFilter] = useState<'all' | CrewStatus>('all');
@@ -46,7 +46,7 @@ export default function CrewsScreen() {
   const f = fleet.data?.summary;
   const right = <>
     <span className="px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant font-mono text-mono-sm"><span className="font-label text-label-sm text-light-on-surface-variant mr-gutter-sm">SHIFT {shift}</span>{hh(SHIFTS[shift][0])}:00–{hh(SHIFTS[shift][1])}:00</span>
-    <span className="px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant">CREWS READY <span className="font-mono text-mono-md text-light-secondary ml-gutter-xs tabular-nums">{views.filter(isReady).length} / {views.length}</span></span>
+    <span className="px-gutter-sm py-gutter-xs rounded bg-light-surface-container-low border border-light-outline-variant font-label text-label-sm text-light-on-surface-variant">CREWS READY <span className="font-mono text-mono-md text-light-secondary ml-gutter-xs tabular-nums">{ready}</span></span>
     <LiveChip />
   </>;
   if (crews.isPending || roster.isPending) return <Page title="Crew Roster" right={right}><Loading what="crews" /></Page>;
