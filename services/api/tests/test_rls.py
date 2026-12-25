@@ -256,6 +256,14 @@ def seed_core_entities(pg, org, kc_sub):
         # The digest's AI wording (0054)
         q("INSERT INTO app.digest_draft (org_id, user_id, hours, signature, state, as_of, lines) VALUES "
           "(%s, %s, 12, repeat('0', 64), 'waiting', now(), '[]') RETURNING 1", user)
+        q("INSERT INTO app.attestation_override (org_id, install_id, reason, granted_by) VALUES "
+          "(%s, 'rls-seed', 'seed', 'seed') RETURNING 1")
+        q("INSERT INTO app.dpop_jti (org_id, jkt, jti, expires_at) VALUES (%s, 'rls-seed', 'seed', "
+          "now() + interval '1 hour') RETURNING 1")
+        q("INSERT INTO app.job_step (org_id, subject, step) VALUES (%s, 'rls-seed', 'seed') RETURNING 1")
+        q("INSERT INTO app.session_draft (org_id, session_id, object_key, sha256, bytes, engine, model_id, n_words, "
+          "audio_ms) VALUES (%s, %s, 'drafts/seed', sha256('seed'), 4, 'test', 'test', 2, 1000) "
+          "ON CONFLICT DO NOTHING RETURNING 1", sid)
 
 
 @pytest.fixture
