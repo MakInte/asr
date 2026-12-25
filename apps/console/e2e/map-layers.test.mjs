@@ -119,3 +119,10 @@ it('asks for the storm\'s data once, and shows no zero before it has it', async 
     assert.ok(t.demo.log.queries.find(([p]) => p === path)?.[1].has('storm_event_id'), path);
   }
 });
+
+it('says when there are more faults than pins', async () => {
+  await start({ prepare: (w) => { const f = w.faults.find((x) => x.status === 'reported'); for (let i = 0; i < 320; i++) w.faults.push({ ...f, id: `flt_${(9000 + i).toString(16).padStart(32, '0')}` }); } });
+  await page.getByText(/^Only the 300 most urgent of 3\d\d faults are pinned\./).waitFor();
+  await page.getByRole('group', { name: 'Severity' }).getByRole('button', { name: 'Adv' }).click();
+  await page.getByText(/faults are pinned/).waitFor({ state: 'detached' });
+});

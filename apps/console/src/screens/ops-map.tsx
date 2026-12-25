@@ -138,7 +138,7 @@ export default function OpsMap() {
         {area && <DrawArea points={area} set={setArea} onCounted={(r, name) => setOpen({ kind: 'area', r, storm: name })} />}
       </div>
       <MapView handle={map} label="Operations map" className="h-[55vh] lg:h-auto lg:!absolute lg:inset-0 mt-gutter-md lg:mt-0" markers={markers} padding={wide ? PAD : undefined} bounds={bounds} fitKey={storm?.id ?? 'none'}
-        data={drawn} on={on} imagery={shownPictures} notes={shownPictures.map(credit)} weather={weatherOn} faulted={faulted} crosshair={placing || !!area} onAsset={placing || area || !can('asset.read') ? undefined : (id) => setQuery({ asset: id, fault: null })}
+        data={drawn} on={on} imagery={shownPictures} notes={[...rows.length > PIN_LIMIT ? [`Only the ${PIN_LIMIT} most urgent of ${count(rows.length)} faults are pinned. Filter the queue to see the rest.`] : [], ...shownPictures.map(credit)]} weather={weatherOn} faulted={faulted} crosshair={placing || !!area} onAsset={placing || area || !can('asset.read') ? undefined : (id) => setQuery({ asset: id, fault: null })}
         onClick={(at) => { if (area) setArea([...area, at]); else if (placing) { place(false); setOpen({ kind: 'file', at }); } }} />
 
       <main className="relative z-10 flex-1 min-h-0 p-gutter-lg flex flex-col lg:flex-row lg:justify-between gap-gutter-md lg:pointer-events-none [&>*]:pointer-events-auto">
