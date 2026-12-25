@@ -5,7 +5,7 @@ import { mkdirSync } from 'node:fs';
 import { launch } from './browser.mjs';
 
 const { RSCRIBE_SERVER: server = 'http://localhost:8088', RSCRIBE_USER: user = 'supervisor', RSCRIBE_PASSWORD: password = '' } = process.env;
-const dir = new URL('shots/', import.meta.url).pathname;
+const dir = process.env.SHOTS ?? new URL('shots/', import.meta.url).pathname;
 mkdirSync(dir, { recursive: true });
 const { browser, page, trouble, foreign, go } = await launch(server);
 const failed = [];
