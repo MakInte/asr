@@ -104,5 +104,9 @@ Support tickets are a phone feature; the console has no page for them.
   fault arriving live, dispatch, duplicate link, checklist sign-off and verify by a second person, drawing a zone,
   clearing an alert. For that run the checklist was written straight into the test database and `after_photo_required`
   was off, because an after photo needs an enrolled phone.
-- The screens under "Beyond the mockups" were checked against the demo server only, not a real one.
-- Not checked: Firefox and Safari, a screen reader, a real basemap, real aerial imagery, a server with a real storm's volume of data.
+- On 2026-12-24 with `e2e/live.mjs` against a real local stack holding 400 faults, 40 work orders and 8 crews in one storm:
+  29 screens as supervisor, dispatcher, administrator and auditor, and one browser handed from a supervisor to a
+  dispatcher and back. No page error, CSP violation, failed request or request to another host.
+- On 2026-12-24 in Firefox 162 and in WebKit, the engine Safari uses: the whole `npm run e2e` suite, and the 29 live
+  screens and handover as supervisor. `BROWSER=firefox` or `BROWSER=webkit` runs them again; CI runs Chromium only.
+- Not checked: Safari itself, a screen reader, a real basemap, real aerial imagery, more than 400 faults in one storm.
