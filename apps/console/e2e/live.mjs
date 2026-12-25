@@ -13,6 +13,7 @@ const failed = [];
 const EXPECTED = /"code":"(use_dpop_nonce|device_key_unknown)"/;
 page.on('response', async (r) => { if (r.status() < 400) return; const body = await r.text().catch(() => ''); if (!EXPECTED.test(body)) failed.push(`${r.status()} ${r.request().method()} ${r.url().replace(server, '')} ${body.slice(0, 300)}`); });
 let screens = 0;
+const took = {};
 try {
   await page.goto(`${server}/console/`);
   await page.getByRole('button', { name: 'Sign in' }).click();
@@ -25,12 +26,18 @@ try {
   if (await first.isVisible()) { await first.fill('Live check'); await page.getByRole('button', { name: 'Continue' }).click(); await ops.waitFor(); }
   for (const path of (process.argv[2] ?? '/,/crews,/kpis,/areas,/patrol,/browsers').split(',')) {
     await go(path);
-    await page.waitForTimeout(1800);
+    await page.waitForTimeout(600);
+    // A screen that never finishes loading is trouble; how long each took is printed.
+    const since = Date.now(), loading = page.getByText(/^Loading\b/).filter({ visible: true });
+    while (await loading.count() && Date.now() - since < 15_000) await page.waitForTimeout(100);
+    if (await loading.count()) trouble.push(`${path}: still "${await loading.first().innerText()}" after 15 s`);
+    took[path] = 600 + Date.now() - since;
+    await page.waitForTimeout(700); // the map's tiles
     await page.screenshot({ path: `${dir}live-${path.replace(/\W+/g, '-').replace(/^-/, '') || 'ops'}.png` });
     screens++;
   }
 } catch (e) { trouble.push(`${page.url()}: ${e.message.split('\n')[0]}`); await page.screenshot({ path: `${dir}live-stopped.png` }); }
 await browser.close();
 const errors = trouble.filter((x) => !x.startsWith('Failed to load resource')); // those are in "failed", with their answer
-console.log(JSON.stringify({ screens, trouble: errors, foreign, failed }, null, 1));
+console.log(JSON.stringify({ screens, slow: Object.fromEntries(Object.entries(took).filter(([, ms]) => ms > 1500)), trouble: errors, foreign, failed }, null, 1));
 process.exit(errors.length || foreign.length || failed.length ? 1 : 0);
