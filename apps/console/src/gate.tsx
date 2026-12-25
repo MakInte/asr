@@ -67,7 +67,7 @@ function Register({ onDone, onRefused }: { onDone: () => void; onRefused: () => 
     setBusy(true); setError(null);
     try { await apiSend('POST', '/web-keys', { label: label.trim() }); onDone(); }
     catch (err) {
-      if (isProblem(err, 'key_is_a_device') || isProblem(err, 'web_key_revoked')) { await replaceKey(); void signIn(); return; }
+      if (isProblem(err, 'key_is_a_device') || isProblem(err, 'key_in_use') || isProblem(err, 'web_key_revoked')) { await replaceKey(); void signIn(); return; }
       if (isProblem(err, 'forbidden')) { onRefused(); return; }
       setError(err); setBusy(false);
     }
@@ -115,6 +115,7 @@ export function Gate() {
       if (location.pathname === '/console/auth/callback') {
         try {
           const back = await finishSignIn(new URLSearchParams(location.search));
+          if (back === null) return;
           navigate(back.replace(/^\/console/, '') || '/', true);
         } catch (e) { navigate('/', true); setPhase({ at: 'signed-out', reason: (e as Error).message }); return; }
       }

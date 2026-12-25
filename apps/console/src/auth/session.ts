@@ -1,5 +1,5 @@
 // Sign-in with Keycloak: Authorization Code + PKCE, DPoP-bound tokens held in memory only.
-import { loadKey, newKey, proof, randomUrl, sha256url, type KeyPair } from './dpop.ts';
+import { keyFor, loadKey, newKey, proof, randomUrl, sha256url, type KeyPair } from './dpop.ts';
 
 const REALM = '/auth/realms/fieldvoice/protocol/openid-connect';
 const CLIENT = 'fieldvoice-web';
@@ -57,15 +57,26 @@ async function tokenRequest(form: Record<string, string>): Promise<void> {
   }
 }
 
-/** On /console/auth/callback: swaps the code for tokens. Returns the page to go back to. */
-export async function finishSignIn(query: URLSearchParams): Promise<string> {
+/** Who the ID token is about. It came straight from the identity server, so its signature needs no check. */
+function personOf(id: string | null): string | null {
+  try { return JSON.parse(atob(id!.split('.')[1]!.replaceAll('-', '+').replaceAll('_', '/'))).sub ?? null; } catch { return null; }
+}
+
+/** On /console/auth/callback: swaps the code for tokens. Returns the page to go back to, or null when it is
+ *  leaving again: another person signed in here, and their tokens must be bound to their own key. */
+export async function finishSignIn(query: URLSearchParams): Promise<string | null> {
   const p = JSON.parse(sessionStorage.getItem(PENDING) ?? 'null') as Pending | null;
   sessionStorage.removeItem(PENDING);
   if (!p || query.get('state') !== p.state) throw new SignInError('This sign-in link is not from this browser tab.');
   const code = query.get('code');
   if (!code) throw new SignInError(query.get('error_description') ?? query.get('error') ?? 'Sign-in was cancelled.');
   await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: REDIRECT(), code_verifier: p.verifier });
-  return p.back.startsWith('/console/') && !p.back.startsWith('/console/auth/') ? p.back : '/console/';
+  const back = p.back.startsWith('/console/') && !p.back.startsWith('/console/auth/') ? p.back : '/console/';
+  const person = personOf(tokens!.id), theirs = person && await keyFor(person, await dpopKey());
+  if (!theirs) return back;
+  key = theirs; tokens = null;
+  await signIn(back); // the identity server remembers them, so nothing is asked again
+  return null;
 }
 
 export async function accessToken(): Promise<string> {
@@ -113,8 +124,17 @@ export function finishStepUp(query: URLSearchParams): void {
   window.close();
 }
 
-export function signOut(): void {
+export function signOut(): void { leave(tokens?.id); }
+
+/** Withdraws this browser's key with `revoke`, then signs out. */
+export async function signOutForGood(revoke: () => Promise<unknown>): Promise<void> {
   const id = tokens?.id;
+  await revoke();
+  await replaceKey();
+  leave(id);
+}
+
+function leave(id?: string | null): void {
   tokens = null;
   const q = new URLSearchParams({ client_id: CLIENT, post_logout_redirect_uri: `${location.origin}/console/` });
   if (id) q.set('id_token_hint', id);

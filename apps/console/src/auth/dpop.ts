@@ -37,15 +37,32 @@ function idb<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest
 
 export type KeyPair = CryptoKeyPair;
 
-export async function loadKey(): Promise<KeyPair> {
-  const saved = await idb<KeyPair | undefined>('readonly', (s) => s.get('dpop')).catch(() => undefined);
-  return saved ?? newKey();
-}
+// People share desks, and the server ties a key to one person. So each person has a key here ('dpop:<their id>');
+// 'dpop' is the one in use and 'owner' says whose it is. Private windows may refuse to store: then memory only.
+const read = <T,>(name: string) => idb<T | undefined>('readonly', (s) => s.get(name)).catch(() => undefined);
+const write = (name: string, value: unknown) => idb('readwrite', (s) => s.put(value, name)).catch(() => undefined);
 
+export async function loadKey(): Promise<KeyPair> { return (await read<KeyPair>('dpop')) ?? newKey(); }
+
+/** A new key in place of the one in use, for the same person. */
 export async function newKey(): Promise<KeyPair> {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
-  await idb('readwrite', (s) => s.put(pair, 'dpop')).catch(() => undefined); // private windows: memory only
+  const owner = await read<string>('owner');
+  await write('dpop', pair);
+  if (owner) await write(`dpop:${owner}`, pair);
   return pair;
+}
+
+/** Puts `person`'s key in use. Null if it already was; otherwise the tokens belong to someone else's key. */
+export async function keyFor(person: string, inUse: KeyPair): Promise<KeyPair | null> {
+  const owner = await read<string>('owner');
+  if (owner === person) return null;
+  await write('owner', person);
+  if (!owner) { await write(`dpop:${person}`, inUse); return null; } // a key nobody has used yet
+  const theirs = await read<KeyPair>(`dpop:${person}`);
+  if (!theirs) return newKey();
+  await write('dpop', theirs);
+  return theirs;
 }
 
 export interface ProofInput { method: string; url: string; nonce?: string | null; accessToken?: string }

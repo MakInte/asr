@@ -200,8 +200,36 @@ it('assigns a patrol zone, clears an alert, and draws a zone', async () => {
 it('removes another browser', async () => {
   await start();
   await t.go('/browsers');
-  await button('Remove').click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await until(() => wrote('DELETE', /^\/web-keys\//).length === 1 || t.demo.world.keys.some((k) => k.revoked_at), 'removed');
+});
+
+it('keeps a key for each person who shares this browser', async () => {
+  const key = () => page.evaluate(() => new Promise((done) => { const o = indexedDB.open('rscribe-console'); o.onsuccess = () => { const r = o.result.transaction('keys').objectStore('keys').get('dpop'); r.onsuccess = async () => { const { x } = await crypto.subtle.exportKey('jwk', r.result.publicKey); o.result.close(); done(x); }; }; }));
+  const handOver = async (person) => {
+    await button(/^Your account|Supervisor/).first().click();
+    await button('Sign out').click();
+    await button('Sign in').waitFor();
+    t.demo.world.signsIn = person;
+    await button('Sign in').click();
+    await page.getByRole('heading', { name: 'Ops Map' }).waitFor();
+    return key();
+  };
+  await start();
+  const me = t.demo.world.signsIn, mine = await key();
+  const theirs = await handOver('the-next-shift');
+  assert.notEqual(theirs, mine);
+  assert.equal(await handOver(me), mine, 'the first person has their own key back');
+  assert.equal(await handOver('the-next-shift'), theirs);
+
+  // Leaving a browser for good withdraws the key here too.
+  await t.go('/browsers');
+  await button('Remove and sign out').click();
+  await button('Sign in').waitFor();
+  assert.equal(wrote('DELETE', /^\/web-keys\//).length, 1);
+  await button('Sign in').click();
+  await page.getByRole('heading', { name: 'Ops Map' }).waitFor();
+  assert.ok(![mine, theirs].includes(await key()), 'a new key after that');
 });
 
 it('shows a dispatcher only what the role allows', async () => {

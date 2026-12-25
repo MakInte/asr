@@ -180,9 +180,13 @@ off`). The console must therefore:
   - fewer than 5 live keys (409 `too_many_keys`: offer the list to revoke one).
   The same key again returns it (200). 409 `key_is_a_device`: the key belongs to an enrolled phone; make a
   new one. Registration is audited.
+- **People share desks, and a key belongs to one person** (409 `key_in_use` for anyone else). Keep a key per
+  person in this browser, named by the ID token's `sub`. If someone else's key was in use when they signed in,
+  switch to theirs (or a new one) and go through Keycloak again, which asks for nothing. So a shift change
+  neither blocks the next person nor uses up their 5 keys.
 - **"This browser" settings:** `listWebKeys` (yours; an admin sees everyone's, newest first, revoked ones
   too, `current` marking the key in use, `last_used_at` to within 5 minutes) and `revokeWebKey`. Revoking
-  the current key signs this browser out.
+  the current key signs this browser out; plain sign-out keeps the key, for the next sign-in.
 - Ask Keycloak for DPoP-bound tokens: a `DPoP` header on the token request (RFC 9449).
 - Send every API call as `Authorization: DPoP <access token>` plus a `DPoP` header: a JWT with typ
   `dpop+jwt`, alg ES256, `jwk` (public key), and claims `htm`, `htu` (the URL without query or fragment),

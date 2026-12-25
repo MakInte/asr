@@ -78,7 +78,10 @@ const quantile = (v, q) => (v.length ? v.sort((a, b) => a - b)[Math.min(v.length
 export async function start({ port = 0, role = 'supervisor', basemap = null } = {}) {
   if (!existsSync(join(DIST, 'index.html'))) throw new Error('Build the console first: npm run build');
   const w = makeWorld({ role });
+  w.signsIn = w.me; // who the identity server signs in next
   const log = { problems: [], requests: [], queries: [], writes: [] };
+  const keys = new Map(); // whose each browser key is
+  const signer = (req) => JSON.parse(Buffer.from(req.headers.dpop.split('.')[0], 'base64url')).jwk.x;
   const streams = new Set();
   const say = (type) => { for (const s of streams) s.write(`data: ${JSON.stringify({ t: 'sync', type })}\n\n`); };
   const stamp = () => new Date().toISOString();
@@ -273,6 +276,9 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
   async function api(req, res, url) {
     const path = url.pathname.slice('/api/v1'.length), method = req.method;
     if (!/^DPoP demo-/.test(req.headers.authorization ?? '') || !req.headers.dpop) throw new Problem(401, 'dpop_required', 'Every request is signed.');
+    const who = /^DPoP demo-(.+)-\d+$/.exec(req.headers.authorization)[1], x = signer(req);
+    if (!keys.has(x)) keys.set(x, who);
+    if (keys.get(x) !== who) throw new Problem(409, 'key_in_use', 'this key is registered to someone else');
     log.requests.push(`${method} ${path}`);
     if (url.search) log.queries.push([path, url.searchParams]);
     // The server registers no browser for a field worker.
@@ -330,7 +336,7 @@ export async function start({ port = 0, role = 'supervisor', basemap = null } = 
     if (url.pathname.endsWith('/auth')) return back(q.get('redirect_uri'), { code: 'demo-code', state: q.get('state') });
     if (url.pathname.endsWith('/logout')) return back(q.get('post_logout_redirect_uri'), {});
     res.writeHead(req.headers.dpop ? 200 : 400, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-    res.end(JSON.stringify({ access_token: `demo-${Date.now()}`, refresh_token: 'demo-refresh', id_token: 'demo', expires_in: 300, token_type: 'DPoP' }));
+    res.end(JSON.stringify({ access_token: `demo-${w.signsIn}-${Date.now()}`, refresh_token: 'demo-refresh', id_token: `demo.${Buffer.from(JSON.stringify({ sub: w.signsIn })).toString('base64url')}.demo`, expires_in: 300, token_type: 'DPoP' }));
   }
 
   function file(res, path) {
