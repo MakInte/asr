@@ -135,8 +135,9 @@ TILE_LAYERS: dict[str, Layer] = {
                                              "storm_event_id": "string", "crew_id": "string"},
                           """SELECT z.id, z.name, z.status, z.storm_event_id, z.crew_id, z.geom FROM app.patrol_zone z
                              WHERE z.status <> 'closed' AND {box:z.geom}"""),
-    "weather": Layer("weather.read", 0, {"layer_id": "string", "kind": "string", "n": "number"},
-                     """SELECT w.layer_id, l.kind, w.n, w.properties, w.geom FROM app.weather_feature w
+    "weather": Layer("weather.read", 0, {"layer_id": "string", "layer_name": "string", "kind": "string",
+                                          "n": "number"},
+                     """SELECT w.layer_id, l.name AS layer_name, l.kind, w.n, w.properties, w.geom FROM app.weather_feature w
                         JOIN app.weather_layer l ON l.id = w.layer_id
                         WHERE l.retired_at IS NULL AND {box:w.geom}"""),
     # Rscribe T7.15: scouters on shift, at a live fix only while `live_positions` is on (D1), else at their

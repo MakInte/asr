@@ -175,6 +175,7 @@ def test_faults_alerts_and_weather_tiles(client, org_w, superuser, tag):
         rows = decode(get(client, sup, "weather", z).content)["weather"]
         mine = [f for f in rows if f["layer_id"] == wx["id"]]
         assert mine and mine[0]["kind"] == "rain" and mine[0]["inches"] == 2.5, z
+        assert mine[0]["layer_name"] == "Rain"   # what the map writes when the feed gives no event name
     client.delete(f"/api/v1/weather-layers/{wx['id']}", headers=sup.read)
     assert wx["id"] not in [f["layer_id"] for f in decode(get(client, sup, "weather", 4).content).get("weather", [])]
 

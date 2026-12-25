@@ -61,7 +61,7 @@ const TILES: Record<string, L[]> = {
     { id: 'weather-fill', type: 'fill', source: 'weather', 'source-layer': 'weather', filter: type('Polygon'), metadata: { group: 'weather' }, paint: { 'fill-color': C.blue, 'fill-opacity': 0.08 } },
     { id: 'weather-line', type: 'line', source: 'weather', 'source-layer': 'weather', filter: ['!=', ['geometry-type'], 'Point'], metadata: { group: 'weather' }, paint: { 'line-color': C.blue, 'line-width': 1.75, 'line-dasharray': [4, 3] } },
     { id: 'weather-point', type: 'circle', source: 'weather', 'source-layer': 'weather', filter: type('Point'), metadata: { group: 'weather' }, paint: { 'circle-radius': 4, 'circle-color': C.blue, 'circle-stroke-color': C.white, 'circle-stroke-width': 1 } },
-    { id: 'weather-name', type: 'symbol', source: 'weather', 'source-layer': 'weather', metadata: { group: 'weather' }, layout: label(['upcase', ['coalesce', ['get', 'event'], ['get', 'name'], ['get', 'kind']]]), paint: halo(C.blue) },
+    { id: 'weather-name', type: 'symbol', source: 'weather', 'source-layer': 'weather', metadata: { group: 'weather' }, layout: label(['upcase', ['coalesce', ['get', 'event'], ['get', 'name'], ['get', 'layer_name'], ['get', 'kind']]]), paint: halo(C.blue) },
   ],
   assets: [
     { id: 'assets-line', type: 'line', source: 'assets', 'source-layer': 'assets', filter: type('LineString'), metadata: { group: 'feeders' }, paint: { 'line-color': C.teal, 'line-width': 3 } },
