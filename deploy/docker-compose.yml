@@ -115,7 +115,9 @@ services:
       FV_KC_GUESTS_SECRET: ${FV_KC_GUESTS_SECRET:?}   # the realm import's fieldvoice-guests client (plan 3.7)
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
-    depends_on: { db: { condition: service_healthy } }
+    # restart: when an upgrade replaces the database, Keycloak would keep its dead connections and answer
+    # the next sign-ins with a 500.
+    depends_on: { db: { condition: service_healthy, restart: true } }
     restart: unless-stopped
 
   # PgBouncer (plan 0.3), transaction mode, for fv_app only. The tenant context is SET LOCAL (db.py), so it

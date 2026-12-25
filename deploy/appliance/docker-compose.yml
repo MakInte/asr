@@ -188,7 +188,9 @@ services:
       FV_KC_GUESTS_SECRET: ${FV_KC_GUESTS_SECRET:?}
     volumes:
       - ./keycloak:/opt/keycloak/data/import:ro
-    depends_on: { db: { condition: service_healthy } }
+    # restart: when an upgrade replaces the database, Keycloak would keep its dead connections and answer
+    # the next sign-ins with a 500.
+    depends_on: { db: { condition: service_healthy, restart: true } }
     restart: unless-stopped
 
   pgbouncer:
