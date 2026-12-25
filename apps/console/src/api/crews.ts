@@ -15,7 +15,7 @@ export function useCrews() {
     (crews.data?.crews ?? []).filter((c) => !c.storm_event_id || !storm || c.storm_event_id === storm.id),
     roster.data?.scouters ?? [], orders.data?.work_orders ?? [], zones.data?.zones ?? []),
   [crews.data, roster.data, orders.data, zones.data, storm]);
-  // Without the roster every crew looks off shift, so say nothing until it is here.
-  const ready = crews.data && (roster.data || !can('roster.read')) ? `${views.filter(isReady).length} / ${views.length}` : '—';
+  // Without the roster every crew looks off shift, so say nothing until it is here (null: this role never sees it).
+  const ready = !can('roster.read') ? null : crews.data && roster.data ? `${views.filter(isReady).length} / ${views.length}` : '—';
   return { views, ready, crews, roster, orders, zones, names: useMemo(() => new Map((crews.data?.crews ?? []).map((c) => [c.id, c.name])), [crews.data]) };
 }

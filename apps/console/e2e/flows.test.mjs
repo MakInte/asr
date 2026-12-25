@@ -644,3 +644,12 @@ it('imports a CSV: guesses its columns, sends it signed, and saves the refused r
   assert.match(readFileSync(await file.path(), 'utf8'), /\r\n2,'=P-1,no location,no\r\n/);
   assert.deepEqual(t.trouble, []);
 });
+
+it('says so when an address leads to a page the role can’t open', async () => {
+  await start({ role: 'auditor' });
+  assert.equal(await page.getByText('CREWS READY').count(), 0, 'an auditor never sees who is on shift, so no count of ready crews');
+  await t.go('/crews');
+  await page.getByText('Your role can’t open Crew Roster.').waitFor();
+  await t.go('/orders');
+  await page.getByText(/^Your role can’t open/).waitFor({ state: 'detached' });
+});

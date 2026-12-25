@@ -17,7 +17,8 @@ const SCREENS = {
 const SETUP = { 'Setup': '/setup', 'Materials': '/setup?tab=materials', 'Checklists and briefings': '/setup?tab=templates', 'Words speech recognition favors': '/setup?tab=words', 'Speech recognition accuracy': '/setup?tab=accuracy' };
 const OVERSIGHT = { 'Fault Analysis': '/analysis', 'Temporary access': '/access', 'Retention': '/retention', 'Audit': '/audit', 'License and support': '/license' };
 const { 'Speech recognition accuracy': _, ...DISPATCH } = SETUP; // needs accuracy.read
-const ROLES = { supervisor: { ...SCREENS, ...SETUP, 'Temporary access': '/access' }, dispatcher: { ...SCREENS, ...DISPATCH, 'License and support': '/license' }, admin: { ...SETUP, ...OVERSIGHT, 'Imports': '/imports' }, auditor: { ...SETUP, ...OVERSIGHT } };
+const { 'Storm KPIs': _k, 'Area & Credit Reports': _a, 'Mutual aid': _m, ...DISPATCHER } = SCREENS; // supervisors and up
+const ROLES = { supervisor: { ...SCREENS, ...SETUP, 'Temporary access': '/access' }, dispatcher: { ...DISPATCHER, ...DISPATCH, 'License and support': '/license' }, admin: { ...SETUP, ...OVERSIGHT, 'Imports': '/imports' }, auditor: { ...SETUP, ...OVERSIGHT } };
 
 // PART=1/2 runs every other screen, so two runs side by side cover them all.
 const [part, parts] = (process.env.PART ?? '1/1').split('/').map(Number);

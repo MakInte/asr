@@ -129,7 +129,7 @@ export default function OpsMap() {
       <div className="relative z-20">
         <Header title="Ops Map" right={<>
           <span className={chip} title="Reports a scouter hasn’t confirmed yet">ACTIVE REPORTS <span className="font-mono text-mono-md text-light-primary ml-gutter-xs tabular-nums">{reports.data ? everyReport.filter(waiting).length : '—'}</span></span>
-          <span className={chip}>CREWS READY <span className="font-mono text-mono-md text-light-secondary ml-gutter-xs tabular-nums">{ready}</span></span>
+          {ready !== null && <span className={chip}>CREWS READY <span className="font-mono text-mono-md text-light-secondary ml-gutter-xs tabular-nums">{ready}</span></span>}
           <Button small aria-label="Show everything on the map" title="Show everything" onClick={() => bounds && map.current?.fit(bounds)}><Icon name="my_location" className="text-title-md" /></Button>
         </>} />
         <Banners />

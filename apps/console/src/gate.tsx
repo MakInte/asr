@@ -1,13 +1,13 @@
 // Between the browser and the console: sign-in, this browser's key, step-up, and which page to show.
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { AppProvider } from './app.tsx';
+import { AppProvider, useApp } from './app.tsx';
 import { ApiProblem, apiGet, apiSend, listen, type Schemas } from './api/client.ts';
 import { useGet, isProblem } from './api/hooks.ts';
 import { finishSignIn, replaceKey, signedIn, signIn, signOut, stepUp } from './auth/session.ts';
 import { match, navigate, useLocation } from './lib/router.tsx';
-import { Button, Dialog, ErrorNote, Icon, Input, Loading } from './ui/kit.tsx';
-import { Page } from './ui/shell.tsx';
+import { Button, Dialog, ErrorNote, Icon, Input, Loading, NoData } from './ui/kit.tsx';
+import { Page, VIEWS } from './ui/shell.tsx';
 
 const OpsMap = lazy(() => import('./screens/ops-map.tsx'));
 const Crews = lazy(() => import('./screens/crews.tsx'));
@@ -168,6 +168,10 @@ function SignedIn({ me: first, onSignedOut }: { me: Schemas['Me']; onSignedOut: 
 
 function Routes() {
   const { path } = useLocation();
+  const { can } = useApp();
+  // The menu hides these; an address or a saved link still leads here.
+  const view = VIEWS.flatMap((g) => g.views).find((v) => v.to === path);
+  if (view && !can(view.needs)) return <Page title={view.label}><NoData>Your role can’t open {view.label}. An administrator can change your role.</NoData></Page>;
   if (path === '/') return <OpsMap />;
   if (path === '/crews') return <Crews />;
   if (path === '/kpis') return <Kpis />;
