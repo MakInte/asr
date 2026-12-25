@@ -1,0 +1,14 @@
+{
+  "id": "b26",
+  "vocab": "default",
+  "text": "Okay, wire down, scratch that, it's a phone line, not ours. Cable company's line on pole P-9001.",
+  "expected": {
+    "severity": "low",
+    "asset_type": "pole",
+    "asset_id": "P9001"
+  },
+  "tags": [
+    "self_correction",
+    "near_miss"
+  ]
+}

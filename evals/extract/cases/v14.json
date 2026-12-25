@@ -1,0 +1,19 @@
+{
+  "id": "v14",
+  "vocab": "default",
+  "text": "pole p dash one two three four trans former blew we've got about forty costumers out circuit seven",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P1234",
+    "circuit": "F7",
+    "customers_out": 40
+  },
+  "tags": [
+    "stt_errors",
+    "customers>costumers",
+    "transformer>trans former"
+  ],
+  "variant_of": "b14"
+}

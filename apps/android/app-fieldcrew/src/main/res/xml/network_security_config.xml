@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release network policy (10 §7.2, SEC-21): no cleartext anywhere, system CAs only (no user CAs),
+     Certificate Transparency on. Pins for the SaaS endpoint come with the production domain (10 §7.3).
+     checkReleaseMergedManifest fails if this file allows cleartext or user certificates. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+        <certificateTransparency enabled="true" />
+    </base-config>
+</network-security-config>

@@ -1,0 +1,20 @@
+{
+  "id": "b21",
+  "vocab": "default",
+  "text": "Conductor down between P-1500 and P-1501, it's across the creek, nobody around. Still hot.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P1500",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ]
+  },
+  "tags": [
+    "two_ids",
+    "paraphrase"
+  ]
+}

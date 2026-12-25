@@ -1,0 +1,17 @@
+{
+ "_note": "Synthetic: a storm with nothing filed yet.",
+ "storm": {
+  "id": "stm_22222222222222222222222222222222",
+  "name": "Quiet drill",
+  "status": "active",
+  "exercise": true,
+  "started_at": "2026-01-10T00:00:00Z",
+  "ended_at": null
+ },
+ "as_of": "2026-01-10T06:00:00Z",
+ "flags": [],
+ "revisions": [],
+ "work_orders": [],
+ "reports": [],
+ "assets": {}
+}

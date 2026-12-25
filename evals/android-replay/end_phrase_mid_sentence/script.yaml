@@ -1,0 +1,27 @@
+# 08 §9.2: the end phrase mid-sentence ("…end report from yesterday…") must not stop the report.
+description: >-
+  "stop recording" said straight into more speech with no pause (both clips trimmed to their voiced
+  part), so the utterance runs on well past the phrase: the end candidate must be rejected. After a
+  pause, more report, then the end phrase said on its own closes it.
+voices: [samantha, eddy, fred]
+noise: {floor: 30}
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 3
+    as: report
+  - quiet: 0.6
+  - say: end.stop_recording
+    trim: true
+    as: mid
+  - talk: 5
+    trim: true
+    as: runon
+  - quiet: 1.5
+  - talk: 7
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end
+  - quiet: 8.0

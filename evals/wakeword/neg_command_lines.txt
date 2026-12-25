@@ -1,0 +1,15 @@
+# Rscribe T8.5: report speech near the voice commands, none of which says one. A command heard here is a false accept.
+# One line per clip (tools/make-kws-fixtures.sh --commands-only); CommandPhraseEvalTest runs the recording set over them.
+# "four four one six" is a near id: pole 4417, 4418 and 4471 are listening and none may fire.
+We marked the fixed poles on the map yesterday, these two are still open.
+I will take a look at the photos later, the transformer looks fine from here.
+The road was blocked earlier this morning but the county cleared it.
+There is some flooding near the creek, the pad mount is above the water line.
+It took about two hours to get here because of the detour on route nine.
+The crew estimated it would be three hours before they could restore the feeder.
+Mark from the other crew said the fuse is in progress at the substation.
+Progress is slow, the bucket truck is stuck behind a fallen tree on Elm.
+Pole four four one six is leaning about ten degrees toward the street.
+Take care near the downed line, it may still be energized.
+The pictures from the drone show the crossarm cracked on both sides.
+Road blocks are up on Main between Third and Fifth.

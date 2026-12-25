@@ -1,0 +1,23 @@
+# TLS is terminated by the tunnel (Cloudflare Tunnel / Tailscale Funnel; plan 13 P9), so Caddy serves
+# plain HTTP inside the Compose network. On a VM with its own hostname, set FV_SITE_ADDRESS to that
+# hostname and publish 443: Caddy then gets a certificate itself.
+{
+	servers {
+		# The tunnel (cloudflared) is the hop in front of Caddy, on a private Compose network: keep the
+		# client address it reports in X-Forwarded-For, so Keycloak sees real client IPs (its
+		# `sslRequired: external` and brute-force detection key on them) instead of the tunnel's.
+		trusted_proxies static private_ranges
+	}
+}
+
+{$FV_SITE_ADDRESS::80} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+	import /etc/caddy/routes.caddy
+}

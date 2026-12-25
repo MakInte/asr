@@ -1416,7 +1416,7 @@ wheels = [
 [[package]]
 name = "voice-recorder"
 version = "0.1.0"
-source = { editable = "voice-recorder/server" }
+source = { editable = "legacy/voice-recorder/server" }
 dependencies = [
     { name = "mlx-whisper" },
     { name = "numpy" },

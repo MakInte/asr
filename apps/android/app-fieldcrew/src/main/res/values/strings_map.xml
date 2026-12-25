@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Rscribe T8.3: the offline territory map. The screen's own strings are in ui-components. -->
+    <string name="home_map_sub">Your territory, poles and lines, and your crew\'s zone, with no signal</string>
+</resources>

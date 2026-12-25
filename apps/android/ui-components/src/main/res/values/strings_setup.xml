@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Onboarding in the Field Crew design: the header and the list of every step. -->
+    <string name="fv_onb_header">Rscribe setup</string>
+    <string name="fv_onb_progress_required">Step %1$d of %2$d · Required</string>
+    <string name="fv_onb_progress_optional">Step %1$d of %2$d · Optional</string>
+    <string name="fv_onb_reopens">Reopens if removed</string>
+    <string name="fv_onb_required_first">Required first</string>
+    <string name="fv_onb_optional_steps">Optional steps</string>
+    <string name="fv_onb_consent_title">Consent notice</string>
+    <string name="fv_onb_state_done">Done</string>
+    <string name="fv_onb_state_skipped">Skipped</string>
+    <string name="fv_onb_state_now">Now</string>
+    <string name="fv_onb_state_step">Step %1$d</string>
+</resources>

@@ -1,0 +1,25 @@
+{
+  "id": "w06",
+  "vocab": "default",
+  "text": "Lines down behind the feed store on Fifth, somewhere near the back lot, I can't see exactly from here. Can't tell if they're live. Road is open.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "protocol_refs": [
+      "SOP-WD-1"
+    ],
+    "wide": {
+      "road_access": "clear",
+      "crew_type_needed": "line",
+      "location_phrases": [
+        "behind the feed store on Fifth",
+        "near the back lot"
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "vague_location"
+  ]
+}

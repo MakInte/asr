@@ -1,0 +1,22 @@
+{
+  "id": "w02",
+  "vocab": "default",
+  "text": "Water over the road at the Mill Creek crossing, can't get a truck through. Pole P-5120 on the far side is leaning toward the creek, maybe ten degrees.",
+  "expected": {
+    "hazard": "leaning_pole",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P5120",
+    "wide": {
+      "road_access": "flooded",
+      "crew_type_needed": "pole",
+      "location_phrases": [
+        "Mill Creek crossing"
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "relative_location"
+  ]
+}

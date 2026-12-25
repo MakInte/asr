@@ -1,0 +1,17 @@
+{
+  "id": "b33",
+  "vocab": "default",
+  "text": "Small limb on the line near P-3434, no damage, low priority, trimming crew can get it whenever.",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "P3434",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ]
+  },
+  "tags": [
+    "floor_over_opinion"
+  ]
+}

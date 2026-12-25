@@ -1,0 +1,19 @@
+{
+  "id": "b36",
+  "vocab": "default",
+  "text": "Pole P-2500 is down, laying in the yard, and the wires are down with it, still energized.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P2500",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ]
+  },
+  "tags": [
+    "two_hazards"
+  ]
+}

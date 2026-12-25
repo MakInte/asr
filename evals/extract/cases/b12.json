@@ -1,0 +1,16 @@
+{
+  "id": "b12",
+  "vocab": "default",
+  "text": "Customers out on feeder twelve, I'd say three hundred, maybe more, no cause found yet, patrolling the rest of the line.",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "circuit",
+    "circuit": "F12",
+    "customers_out": 300
+  },
+  "tags": [
+    "numbers_as_words",
+    "count_after"
+  ]
+}

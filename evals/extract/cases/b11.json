@@ -1,0 +1,24 @@
+{
+  "id": "b11",
+  "vocab": "default",
+  "text": "Need two crossarms and six insulators at pole P-2002, the crossarm is split and hanging.",
+  "expected": {
+    "severity": "low",
+    "asset_type": "pole",
+    "asset_id": "P2002",
+    "materials": [
+      {
+        "code": "XARM8",
+        "quantity": 2
+      },
+      {
+        "code": "INS15",
+        "quantity": 6
+      }
+    ]
+  },
+  "tags": [
+    "materials",
+    "numbers_as_words"
+  ]
+}

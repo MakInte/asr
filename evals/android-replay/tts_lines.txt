@@ -1,0 +1,6 @@
+# Every line the voice review may say in the replay cases (T4.4), exactly as the phone says it
+# (fieldvoice.core.model.review.Prompt, the server's spoken_summary). tools/make-kws-fixtures.sh
+# renders each in the read-back voice; a case that says a line missing here fails and names it.
+Tree on lines, about 10 feet from you by the pond, high severity. Confirm? Say yes confirm to alert dispatch, change location, or cancel recording.
+Say yes confirm to alert dispatch, or change location.
+Sent.

@@ -1,0 +1,360 @@
+{
+  "model": "qwen3-vl-30b-a3b-q4_k_m",
+  "photos": 14,
+  "synthetic": false,
+  "source": "Wikimedia Commons, freely licensed; see cases.jsonl for each photo's author and licence",
+  "damage": {
+    "hit": 10,
+    "of_damaged": 10,
+    "clean_kept_clean": 3,
+    "of_clean": 4,
+    "false_tags": 5
+  },
+  "equipment": {
+    "recall": 0.833,
+    "precision": 0.887
+  },
+  "latency_ms": {
+    "p50": 2840,
+    "p95": 3270,
+    "max": 3276
+  },
+  "server_rss_mb": 20505.0,
+  "rows": [
+    {
+      "id": "c01",
+      "ms": 3139,
+      "text": "A leaning utility pole with wires attached, near a street with houses and cars.",
+      "equipment": [
+        "pole",
+        "streetlight",
+        "transformer",
+        "insulator",
+        "vehicle",
+        "tree",
+        "crossarm"
+      ],
+      "damage": [
+        "leaning_pole",
+        "vegetation_contact",
+        "other_damage"
+      ],
+      "damage_hit": true,
+      "damage_false": [
+        "other_damage",
+        "vegetation_contact"
+      ],
+      "equipment_found": 2,
+      "equipment_expected": 3,
+      "equipment_named": 7,
+      "equipment_wrong": []
+    },
+    {
+      "id": "c02",
+      "ms": 2860,
+      "text": "Utility crew working on a street with a bucket truck, traffic cones, and workers near power lines.",
+      "equipment": [
+        "pole",
+        "transformer",
+        "crossarm",
+        "conductor",
+        "tree",
+        "vehicle"
+      ],
+      "damage": [
+        "none_visible"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 3,
+      "equipment_expected": 3,
+      "equipment_named": 6,
+      "equipment_wrong": []
+    },
+    {
+      "id": "c03",
+      "ms": 2896,
+      "text": "A leaning utility pole with wires intact, surrounded by downed trees and debris on a road.",
+      "equipment": [
+        "pole",
+        "transformer",
+        "crossarm",
+        "insulator",
+        "tree",
+        "vehicle"
+      ],
+      "damage": [
+        "leaning_pole",
+        "tree_on_line",
+        "vegetation_contact",
+        "other_damage"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 1,
+      "equipment_expected": 2,
+      "equipment_named": 6,
+      "equipment_wrong": []
+    },
+    {
+      "id": "c04",
+      "ms": 2820,
+      "text": "A flooded road with water covering the pavement and utility poles visible in the background.",
+      "equipment": [
+        "pole",
+        "streetlight",
+        "tree",
+        "vehicle"
+      ],
+      "damage": [
+        "flooding",
+        "road_blocked"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 1,
+      "equipment_expected": 2,
+      "equipment_named": 4,
+      "equipment_wrong": [
+        "vehicle"
+      ]
+    },
+    {
+      "id": "c05",
+      "ms": 2612,
+      "text": "Fire and smoke on overhead power lines with trees in the background.",
+      "equipment": [
+        "pole",
+        "crossarm",
+        "transformer",
+        "conductor",
+        "insulator",
+        "tree"
+      ],
+      "damage": [
+        "burn_or_fire"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 1,
+      "equipment_expected": 1,
+      "equipment_named": 6,
+      "equipment_wrong": [
+        "transformer"
+      ]
+    },
+    {
+      "id": "c06",
+      "ms": 2472,
+      "text": "Sparks and arcing at a tree branch touching overhead power lines.",
+      "equipment": [
+        "tree",
+        "conductor"
+      ],
+      "damage": [
+        "burn_or_fire",
+        "vegetation_contact"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 2,
+      "equipment_expected": 2,
+      "equipment_named": 2,
+      "equipment_wrong": []
+    },
+    {
+      "id": "c07",
+      "ms": 2729,
+      "text": "A leaning utility pole with a transformer and wires, surrounded by debris and trees.",
+      "equipment": [
+        "pole",
+        "transformer",
+        "crossarm",
+        "vehicle",
+        "tree"
+      ],
+      "damage": [
+        "leaning_pole",
+        "tree_on_line",
+        "other_damage"
+      ],
+      "damage_hit": true,
+      "damage_false": [
+        "tree_on_line"
+      ],
+      "equipment_found": 2,
+      "equipment_expected": 4,
+      "equipment_named": 5,
+      "equipment_wrong": []
+    },
+    {
+      "id": "c08",
+      "ms": 2452,
+      "text": "A wooden utility pole with a transformer and insulators, surrounded by dense green vegetation.",
+      "equipment": [
+        "pole",
+        "transformer",
+        "insulator"
+      ],
+      "damage": [
+        "vegetation_contact"
+      ],
+      "damage_hit": false,
+      "damage_false": [
+        "vegetation_contact"
+      ],
+      "equipment_found": 3,
+      "equipment_expected": 4,
+      "equipment_named": 3,
+      "equipment_wrong": []
+    },
+    {
+      "id": "c09",
+      "ms": 3270,
+      "text": "A leaning utility pole with wires under tension, trees swaying in wind, and a road blocked by tape and an orange cone.",
+      "equipment": [
+        "pole",
+        "transformer",
+        "streetlight",
+        "crossarm",
+        "conductor",
+        "tree",
+        "vehicle"
+      ],
+      "damage": [
+        "leaning_pole",
+        "tree_on_line",
+        "road_blocked"
+      ],
+      "damage_hit": true,
+      "damage_false": [
+        "tree_on_line"
+      ],
+      "equipment_found": 2,
+      "equipment_expected": 2,
+      "equipment_named": 7,
+      "equipment_wrong": [
+        "transformer"
+      ]
+    },
+    {
+      "id": "c10",
+      "ms": 3176,
+      "text": "A leaning utility pole with multiple wires, surrounded by orange traffic cones and fallen tree debris on a road.",
+      "equipment": [
+        "pole",
+        "transformer",
+        "crossarm",
+        "conductor",
+        "streetlight",
+        "tree",
+        "vehicle"
+      ],
+      "damage": [
+        "leaning_pole",
+        "tree_on_line",
+        "vegetation_contact",
+        "other_damage"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 3,
+      "equipment_expected": 3,
+      "equipment_named": 7,
+      "equipment_wrong": []
+    },
+    {
+      "id": "c11",
+      "ms": 2562,
+      "text": "A dirt road with utility poles and overhead wires in a residential area with scattered debris.",
+      "equipment": [
+        "pole",
+        "transformer",
+        "insulator",
+        "conductor"
+      ],
+      "damage": [
+        "none_visible"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 3,
+      "equipment_expected": 3,
+      "equipment_named": 4,
+      "equipment_wrong": []
+    },
+    {
+      "id": "c12",
+      "ms": 2897,
+      "text": "A flooded road with vehicles driving through water, surrounded by submerged fields and utility poles.",
+      "equipment": [
+        "vehicle",
+        "pole",
+        "streetlight"
+      ],
+      "damage": [
+        "flooding",
+        "road_blocked"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 1,
+      "equipment_expected": 1,
+      "equipment_named": 3,
+      "equipment_wrong": [
+        "streetlight"
+      ]
+    },
+    {
+      "id": "c13",
+      "ms": 3276,
+      "text": "A flooded road with water covering the pavement and surrounding fields, with utility poles and wires visible.",
+      "equipment": [
+        "pole",
+        "crossarm",
+        "transformer",
+        "insulator",
+        "tree",
+        "vehicle"
+      ],
+      "damage": [
+        "flooding",
+        "road_blocked"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 1,
+      "equipment_expected": 1,
+      "equipment_named": 6,
+      "equipment_wrong": [
+        "crossarm",
+        "insulator",
+        "transformer",
+        "vehicle"
+      ]
+    },
+    {
+      "id": "c14",
+      "ms": 2555,
+      "text": "A utility pole with a transformer and multiple wires under a clear blue sky.",
+      "equipment": [
+        "pole",
+        "transformer",
+        "crossarm",
+        "insulator",
+        "conductor"
+      ],
+      "damage": [
+        "none_visible"
+      ],
+      "damage_hit": true,
+      "damage_false": [],
+      "equipment_found": 5,
+      "equipment_expected": 5,
+      "equipment_named": 5,
+      "equipment_wrong": []
+    }
+  ],
+  "host": "Darwin arm64",
+  "measured_at": "2026-12-23T17:07:10+00:00"
+}

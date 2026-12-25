@@ -1,0 +1,17 @@
+# 08 §9.2: wake in truck-cab noise.
+description: >-
+  As clean_wake_report, under synthetic truck-cab noise (diesel hum and road rumble, most energy below
+  300 Hz) at 10 dB SNR against the speech. No field cab recording exists yet.
+voices: [samantha, fred]
+noise: {floor: 30, cab: {snr_db: 10}}
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 4
+    as: report
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end
+  - quiet: 8.0

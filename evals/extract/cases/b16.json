@@ -1,0 +1,18 @@
+{
+  "id": "b16",
+  "vocab": "default",
+  "text": "Transformer T-1550, sorry, fifteen fifty-five, leaking oil, small drip on the pad.",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "T1555",
+    "protocol_refs": [
+      "SOP-OIL-4"
+    ]
+  },
+  "tags": [
+    "self_correction",
+    "numbers_as_words"
+  ]
+}

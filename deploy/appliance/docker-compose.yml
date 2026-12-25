@@ -1,0 +1,508 @@
+# The appliance (plan phase 6): what a release bundle runs on the utility's own server. Not the development
+# stack (deploy/docker-compose.yml): no build, no tunnel, no stub reports, no software attestation, no dev
+# users or dev org, Keycloak in production mode, HTTPS on the LAN with the utility's certificate.
+#
+# `birdseye-release build` copies this file into the bundle's compose/ directory with the files it names, and
+# `birdseye install|upgrade` runs it as
+#
+#   docker compose -p birdseye -f compose/docker-compose.yml --env-file /etc/birdseye/birdseye.env up -d
+#
+# Every image comes from the bundle (`docker load`, checked against the signed manifest), never a registry.
+# Nothing here reaches outside the utility's network: tools/check-egress.py and plan 6.7's egress lab check it.
+name: birdseye
+
+# Plan 6.4: every container logs to Docker's json-file, rotated, with its compose project and service on each
+# line; Alloy reads those files into Loki. Nothing is sent to a logging service outside the box.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 50m
+    max-file: "5"
+    labels: com.docker.compose.project,com.docker.compose.service
+
+x-api: &api
+  image: fieldvoice/api:${BIRDSEYE_VERSION:?}
+  pull_policy: never
+  logging: *logging
+  environment: &api-env
+    FV_DATABASE_URL: postgresql://fv_app:${FV_DB_APP_PASSWORD:?}@pgbouncer:5432/fieldvoice
+    FV_MIGRATE_DATABASE_URL: postgresql://fv_migrate:${FV_DB_MIGRATE_PASSWORD:?}@db:5432/fieldvoice
+    FV_OIDC_ISSUER: https://${FV_SITE_ADDRESS:?}/auth/realms/fieldvoice
+    FV_OIDC_JWKS_URL: http://idp:8080/auth/realms/fieldvoice/protocol/openid-connect/certs
+    FV_OIDC_AUDIENCE: fieldvoice-api
+    FV_PUBLIC_URL: https://${FV_SITE_ADDRESS:?}
+    FV_DPOP_NONCE_SECRET: ${FV_DPOP_NONCE_SECRET:?}
+    FV_ATTESTATION_APPS: ${FV_ATTESTATION_APPS:?}
+    FV_ATTESTATION_ALLOW_SOFTWARE: "false"
+    # Google's attestation revocation list as `birdseye attestation import` installs it (Rscribe T8.12); until
+    # the first import, revocation checking is off and each enrolment's verdict says so.
+    FV_ATTESTATION_STATUS_FILE: ${FV_ATTESTATION_STATUS_FILE:-/etc/birdseye/attestation-status.json}
+    FV_RECEIPT_KEY_SECRET: ${FV_RECEIPT_KEY_SECRET:?}
+    FV_CONTENT_KEY_SECRET: ${FV_CONTENT_KEY_SECRET:?}
+    FV_KC_ADMIN_URL: http://idp:8080/auth
+    FV_KC_GUEST_CLIENT_SECRET: ${FV_KC_GUESTS_SECRET:?}
+    FV_STORE: s3
+    FV_S3_ENDPOINT: http://s3:8333
+    FV_S3_BUCKET: fv-audio
+    FV_S3_EVIDENCE_BUCKET: fv-evidence
+    FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
+    FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
+    FV_STUB_REPORTS: "false"
+    FV_UNWRAP_URL: http://unwrap:8100
+    FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
+    FV_OTEL_ENDPOINT: http://otel:4318
+    # On by default (Rscribe T7.5): a finished session is queued for speech to text even before the models
+    # are in; the jobs run once a worker with the ai or ai-mac profile starts. Stub results are development only.
+    # Road routing (Rscribe T7.18): OSRM on the internal `routing` network; down or empty, drive times are estimated.
+    FV_ROUTING_URL: http://routing:5000
+    FV_PIPELINE: ${FV_PIPELINE:-true}
+    FV_TSA_KEY_FILE: ${FV_TSA_KEY_FILE:-}
+    FV_TSA_CERT_FILE: ${FV_TSA_CERT_FILE:-}
+    FV_SMTP_HOST: ${FV_SMTP_HOST:-}
+    FV_SMTP_PORT: ${FV_SMTP_PORT:-25}
+    FV_SMTP_FROM: ${FV_SMTP_FROM:-birdseye@localhost}
+    FV_ANCHOR_MAIL_TO: ${FV_ANCHOR_MAIL_TO:-}
+    FV_SIEM_SYSLOG: ${FV_SIEM_SYSLOG:-}
+    FV_BASEMAP_PATH: ${FV_BASEMAP_PATH:-}
+    # Aerial imagery (Rscribe T7.31): the dated PMTiles layers `birdseye imagery import|fetch` builds.
+    FV_IMAGERY_DIR: /srv/birdseye/imagery
+    # The phone app build for the in-app update check (Rscribe T8.11): `birdseye app import APK`.
+    FV_APP_RELEASE_DIR: /srv/birdseye/app
+    # Plan 6.6: the licence banner. Keys come with the release (keys/ in the bundle); the licence file and
+    # the install id from `birdseye install` / `birdseye licence`.
+    FV_LICENCE_FILE: /etc/birdseye/licence.json
+    FV_LICENCE_KEYS_FILE: /etc/birdseye/keys/licence.jwks
+    FV_DATAPACK_KEYS_FILE: /etc/birdseye/keys/datapack.jwks
+    FV_INSTALL_ID: ${BIRDSEYE_INSTALL_ID:?}
+  volumes:
+    - /etc/birdseye:/etc/birdseye:ro
+    - /srv/birdseye/basemap:/srv/birdseye/basemap:ro
+    - /srv/birdseye/imagery:/srv/birdseye/imagery:ro
+    - /srv/birdseye/app:/srv/birdseye/app:ro
+  restart: unless-stopped
+
+services:
+  db:
+    image: fieldvoice/db:${BIRDSEYE_VERSION:?}    # PostGIS plus pgvector (deploy/db.Dockerfile, Rscribe T7.25)
+    pull_policy: never
+    logging: *logging
+    environment:
+      POSTGRES_PASSWORD: ${FV_DB_SUPERUSER_PASSWORD:?}
+      POSTGRES_DB: fieldvoice
+      FV_DB_MIGRATE_PASSWORD: ${FV_DB_MIGRATE_PASSWORD:?}
+      FV_DB_APP_PASSWORD: ${FV_DB_APP_PASSWORD:?}
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+      FV_DB_BACKUP_PASSWORD: ${FV_DB_BACKUP_PASSWORD:?}
+    # Plan 6.3: every WAL segment goes to the backup disk, at least once a minute while anything is written.
+    command: ["postgres", "-c", "wal_level=replica", "-c", "archive_mode=on", "-c", "archive_timeout=60",
+              "-c", "archive_command=/fieldvoice/backup/archive-wal.sh %p %f"]
+    volumes:
+      - /srv/birdseye/pg:/var/lib/postgresql
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+      - ./bootstrap.sql:/fieldvoice/bootstrap.sql:ro
+      - ./backup:/fieldvoice/backup:ro
+      - ${BIRDSEYE_BACKUP_DIR:?}:/backup
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d fieldvoice"], interval: 5s, retries: 60 }
+    restart: unless-stopped
+
+  # Plan 6.3 (SRV-OPS-2): backups go to BIRDSEYE_BACKUP_DIR, a second disk or an NFS mount from the utility's
+  # NAS, never the disk /srv/birdseye is on. `backup` takes a full database backup daily (the WAL archive
+  # fills the gaps); `objects-backup` mirrors the object store hourly. `birdseye restore` puts both back.
+  backup:
+    image: fieldvoice/db:${BIRDSEYE_VERSION:?}
+    pull_policy: never
+    logging: *logging
+    entrypoint: ["/fieldvoice/backup/backup-loop.sh"]
+    environment:
+      PGHOST: db
+      PGPASSWORD: ${FV_DB_BACKUP_PASSWORD:?}
+      FV_BASE_BACKUP_EVERY: ${FV_BASE_BACKUP_EVERY:-86400}
+      FV_BASE_BACKUP_KEEP: ${FV_BASE_BACKUP_KEEP:-7}
+    volumes:
+      - ./backup:/fieldvoice/backup:ro
+      - ${BIRDSEYE_BACKUP_DIR:?}:/backup
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  objects-backup:
+    <<: *api
+    command: ["fieldvoice-admin", "backup-objects", "/backup/objects", "--every", "${FV_OBJECT_BACKUP_EVERY:-3600}"]
+    volumes:
+      - ${BIRDSEYE_BACKUP_DIR:?}/objects:/backup/objects
+    depends_on:
+      s3: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+      backup: { condition: service_started }
+
+  migrate:
+    <<: *api
+    restart: "no"
+    command: ["sh", "-c", "fieldvoice-admin migrate && fieldvoice-admin init-store"]
+    depends_on:
+      db: { condition: service_healthy }
+      s3: { condition: service_healthy }
+
+  s3:
+    image: chrislusf/seaweedfs:4.56
+    pull_policy: never
+    logging: *logging
+    environment:
+      FV_S3_ACCESS_KEY_ID: ${FV_S3_ACCESS_KEY_ID:?}
+      FV_S3_SECRET_ACCESS_KEY: ${FV_S3_SECRET_ACCESS_KEY:?}
+      GOMEMLIMIT: ${FV_S3_MEMORY_LIMIT:-2GiB}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        printf '{"identities":[{"name":"fv-api","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$FV_S3_ACCESS_KEY_ID" "$$FV_S3_SECRET_ACCESS_KEY" > /tmp/s3.json
+        chown seaweed:seaweed /tmp/s3.json && chmod 600 /tmp/s3.json
+        exec /entrypoint.sh server -dir=/data -s3 -s3.config=/tmp/s3.json -master.telemetry=false
+    volumes: [/srv/birdseye/objects:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/healthz || exit 1"]
+      interval: 5s
+      retries: 60
+    restart: unless-stopped
+
+  idp:
+    image: quay.io/keycloak/keycloak:26.8.2
+    pull_policy: never
+    logging: *logging
+    # Production mode behind Caddy, which terminates TLS; the realm (without dev users or clients) is
+    # imported on first start. Organizations are made by `birdseye install` / `fieldvoice-admin seed-org`.
+    command: ["start", "--http-enabled=true", "--import-realm", "--http-relative-path=/auth"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KC_DB_PASSWORD:?}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:?}
+      KC_HOSTNAME: https://${FV_SITE_ADDRESS:?}/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      # Liquibase (Keycloak's schema migrations) otherwise asks config.liquibase.com whether to send usage
+      # analytics: found by the egress lab (Rscribe T8.14). Both the property and the environment form.
+      JAVA_OPTS_APPEND: -Dliquibase.analytics.enabled=false
+      LIQUIBASE_ANALYTICS_ENABLED: "false"
+      FV_KC_GUESTS_SECRET: ${FV_KC_GUESTS_SECRET:?}
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+    # restart: when an upgrade replaces the database, Keycloak would keep its dead connections and answer
+    # the next sign-ins with a 500.
+    depends_on: { db: { condition: service_healthy, restart: true } }
+    restart: unless-stopped
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    pull_policy: never
+    logging: *logging
+    environment:
+      DATABASE_URL: postgres://fv_app:${FV_DB_APP_PASSWORD:?}@db:5432/fieldvoice
+      POOL_MODE: transaction
+      AUTH_TYPE: scram-sha-256
+      DEFAULT_POOL_SIZE: ${FV_PGBOUNCER_POOL_SIZE:-20}
+      MAX_CLIENT_CONN: "1000"
+      MAX_PREPARED_STATEMENTS: "200"
+    depends_on: { db: { condition: service_healthy } }
+    restart: unless-stopped
+
+  api:
+    <<: *api
+    environment:
+      <<: *api-env
+      # Protocol answers (POST /protocols/ask, T7.26) and note drafts call the models at once, so the api
+      # joins `ai` too (internal: no way out). Without the ai profile the names don't resolve: ask answers 503.
+      FV_LLM_URL: ${FV_LLM_URL:-http://ai:8080/v1}
+      FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}
+      FV_EMBED_URL: ${FV_EMBED_URL:-http://embed:8080/v1}
+      FV_EMBED_MODEL: ${FV_EMBED_MODEL:-qwen3-embedding-0.6b}
+    networks: [default, routing, ai]
+    depends_on:
+      db: { condition: service_healthy }
+      pgbouncer: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+      s3: { condition: service_started }
+      unwrap: { condition: service_started }
+      otel: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz')"]
+      interval: 10s
+
+  worker:
+    <<: *api
+    networks: [default, routing]
+    command: ["sh", "-c", "exec fieldvoice-worker ${FV_WORKER_CLASSES:-safety,notify,ingest,geo,export,import,maint}"]
+    depends_on:
+      pgbouncer: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+
+  stt-worker:
+    <<: *api
+    profiles: [ai, ai-mac]   # ai-mac: the model runs natively on the Mac (`birdseye ai install`), not in `ai`
+    command: ["fieldvoice-worker", "stt,extract"]
+    environment:
+      <<: *api-env
+      FV_PIPELINE: "true"
+      FV_STT_MODEL_DIR: /models/stt/${FV_STT_MODEL:-sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8}
+      FV_STT_MODE: offline
+      FV_STT_PROVIDER: ${FV_STT_PROVIDER:-cuda}
+      FV_STT_THREADS: ${FV_STT_THREADS:-8}
+      FV_LLM_URL: ${FV_LLM_URL:-http://ai:8080/v1}
+      FV_LLM_MODEL: ${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}
+      FV_EMBED_URL: ${FV_EMBED_URL:-http://embed:8080/v1}   # report vectors, T7.25
+      FV_EMBED_MODEL: ${FV_EMBED_MODEL:-qwen3-embedding-0.6b}
+    volumes:
+      - /etc/birdseye:/etc/birdseye:ro
+      - /srv/birdseye/models:/models:ro
+    networks: [default, ai]
+    depends_on:
+      pgbouncer: { condition: service_started }
+      migrate: { condition: service_completed_successfully }
+
+  # llama.cpp's llama-server (CUDA). By tag here: the bundle carries the image and the manifest its id; the
+  # development compose file pins the same tag by digest (tests/test_deploy.py checks they agree).
+  ai:
+    profiles: [ai]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b10964
+    pull_policy: never
+    logging: *logging
+    command: ["-m", "/models/llm/${FV_LLM_GGUF:-Qwen3-VL-30B-A3B-Instruct-Q4_K_M/Qwen3VL-30B-A3B-Instruct-Q4_K_M.gguf}",
+              "--alias", "${FV_LLM_MODEL:-qwen3-vl-30b-a3b-q4_k_m}", "--jinja", "-c", "16384", "-np", "2", "-ngl", "99",
+              "--image-max-tokens", "1024", "--host", "0.0.0.0", "--port", "8080", "--no-webui", "--offline"]
+    environment:
+      DO_NOT_TRACK: "1"
+      # Photo captions (Rscribe T7.28): the vision projector shipped next to the model. Set FV_LLM_MMPROJ empty
+      # for a text-only model (llama-server then starts without one, and photos stay uncaptioned).
+      LLAMA_ARG_MMPROJ: ${FV_LLM_MMPROJ-/models/llm/Qwen3-VL-30B-A3B-Instruct-Q4_K_M/mmproj-Qwen3VL-30B-A3B-Instruct-F16.gguf}
+    volumes: [/srv/birdseye/models:/models:ro]
+    networks: [ai]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
+
+  # The embedding model (Rscribe T7.25): Qwen3-Embedding-0.6B (GGUF Q8_0) on the same llama.cpp image as `ai`,
+  # a second llama-server with --embedding. About 0.7 GB of GPU memory; same rules: --offline, a local -m, and
+  # only the internal `ai` network.
+  embed:
+    profiles: [ai]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b10964
+    pull_policy: never
+    logging: *logging
+    command: ["-m", "/models/embed/${FV_EMBED_GGUF:-Qwen3-Embedding-0.6B-Q8_0/Qwen3-Embedding-0.6B-Q8_0.gguf}",
+              "--alias", "${FV_EMBED_MODEL:-qwen3-embedding-0.6b}", "--embedding", "--pooling", "last",
+              "-c", "8192", "-ub", "8192", "-ngl", "99", "--host", "0.0.0.0", "--port", "8080", "--no-webui",
+              "--offline"]
+    environment:
+      DO_NOT_TRACK: "1"
+    volumes: [/srv/birdseye/models:/models:ro]
+    networks: [ai]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
+
+  # Road routing (Rscribe T7.18): OSRM on the road graph `birdseye routing import FILE.osm.pbf` builds from an
+  # OpenStreetMap extract. Only on the internal `routing` network: it never reaches out, and nothing calls the
+  # public OSRM server. By tag in the appliance (the bundle carries the image); by digest in development.
+  routing:
+    image: ghcr.io/project-osrm/osrm-backend:v6.0.0
+    pull_policy: never
+    logging: *logging
+    # No data yet: it waits (the api estimates straight-line × 1.4) until the import restarts it.
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        if [ -e /data/current/territory.osrm.mldgr ]; then
+        exec osrm-routed --algorithm mld --max-table-size 1000 --ip 0.0.0.0 --port 5000 /data/current/territory.osrm;
+        fi; echo "no road graph: run birdseye routing import FILE.osm.pbf"; exec sleep infinity
+    volumes: ["/srv/birdseye/routing:/data:ro"]
+    networks: [routing]
+    restart: unless-stopped
+
+  unwrap:
+    image: fieldvoice/api:${BIRDSEYE_VERSION:?}
+    pull_policy: never
+    logging: *logging
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    command: ["fieldvoice-unwrap", "serve"]
+    environment:
+      FV_UNWRAP_TOKEN: ${FV_UNWRAP_TOKEN:?}
+      FV_UNWRAP_KEYS_DIR: /keys
+    volumes: [/srv/birdseye/unwrap-keys:/keys]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/healthz')"]
+      interval: 10s
+    restart: unless-stopped
+
+  otel:
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    pull_policy: never
+    logging: *logging
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: [./otel-collector.yaml:/etc/otelcol/config.yaml:ro]
+    ports: ["127.0.0.1:${FV_METRICS_PORT:-8889}:8889"]
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2.11.9
+    pull_policy: never
+    logging: *logging
+    environment:
+      FV_SITE_ADDRESS: ${FV_SITE_ADDRESS:?}
+      FV_PUBLIC_SCHEME: https
+      FV_OPS_ALLOW: ${FV_OPS_ALLOW:-private_ranges}
+    ports: ["${FV_BIND_ADDRESS:-0.0.0.0}:443:443", "${FV_BIND_ADDRESS:-0.0.0.0}:80:80"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-routes.caddy:/etc/caddy/routes.caddy:ro
+      - ./console:/srv/console:ro   # the console's static files (Rscribe T7.35 B3), staged by birdseye-release
+      - /srv/birdseye/tls:/tls:ro
+      - /srv/birdseye/caddy:/data
+    depends_on: [api, idp]
+    restart: unless-stopped
+
+  # ---- plan 6.4: monitoring. Prometheus, Loki and Grafana on the appliance, alerts mailed through the
+  # utility's SMTP relay, no vendor telemetry: every component's usage reporting and update checks are off,
+  # and tests/test_monitoring.py checks that they stay off. Grafana is at /grafana/ on the site address (user
+  # `admin`, FV_GRAFANA_ADMIN_PASSWORD in birdseye.env) from FV_OPS_ALLOW addresses only. ----
+  ops-exporter:
+    <<: *api
+    command: ["fieldvoice-admin", "ops-exporter", "--port", "9188"]
+    environment:
+      <<: *api-env
+      FV_OPS_BACKUP_DIR: /backup
+      FV_OPS_TLS_CERT: /tls/cert.pem
+      FV_OPS_DATA_DIR: /srv/birdseye/basemap        # any directory on the /srv/birdseye disk
+      FV_OPS_HEALTH_URL: http://api:8000/healthz
+    volumes:
+      - /etc/birdseye:/etc/birdseye:ro
+      - /srv/birdseye/basemap:/srv/birdseye/basemap:ro
+      - /srv/birdseye/tls:/tls:ro
+      - ${BIRDSEYE_BACKUP_DIR:?}:/backup:ro
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    pull_policy: never
+    logging: *logging
+    entrypoint: ["/fieldvoice/prometheus.sh"]
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus",
+              "--storage.tsdb.retention.time=${FV_METRICS_RETENTION:-30d}"]
+    environment:
+      FV_GPU_METRICS: ${FV_GPU_METRICS:-false}
+    volumes:
+      - ./monitoring/prometheus.sh:/fieldvoice/prometheus.sh:ro
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    # Started after its targets: a first scrape of a name whose container doesn't exist yet is forwarded by
+    # Docker to the site's DNS (egress lab b957cb saw `ops-exporter`). Restarts can still do it.
+    depends_on:
+      ops-exporter: { condition: service_started }
+      otel: { condition: service_started }
+      alertmanager: { condition: service_started }
+      loki: { condition: service_started }
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    pull_policy: never
+    logging: *logging
+    entrypoint: ["/fieldvoice/alertmanager.sh"]
+    environment:
+      FV_SITE_ADDRESS: ${FV_SITE_ADDRESS:?}
+      FV_SMTP_HOST: ${FV_SMTP_HOST:-}
+      FV_SMTP_PORT: ${FV_SMTP_PORT:-25}
+      FV_SMTP_FROM: ${FV_SMTP_FROM:-birdseye@localhost}
+      FV_SMTP_REQUIRE_TLS: ${FV_SMTP_REQUIRE_TLS:-false}
+      FV_ALERT_MAIL_TO: ${FV_ALERT_MAIL_TO:-}
+    volumes:
+      - ./monitoring/alertmanager.sh:/fieldvoice/alertmanager.sh:ro
+      - alertmanager:/alertmanager
+    restart: unless-stopped
+
+  loki:
+    image: grafana/loki:3.5.3
+    pull_policy: never
+    logging: *logging
+    command: ["-config.file=/etc/loki/loki.yaml"]
+    volumes:
+      - ./monitoring/loki.yaml:/etc/loki/loki.yaml:ro
+      - loki:/loki
+    restart: unless-stopped
+
+  alloy:
+    image: grafana/alloy:v1.10.0
+    pull_policy: never
+    logging: *logging
+    command: ["run", "--disable-reporting", "--server.http.listen-addr=127.0.0.1:12345",
+              "--storage.path=/var/lib/alloy/data", "/etc/alloy/config.alloy"]
+    volumes:
+      - ./monitoring/alloy.alloy:/etc/alloy/config.alloy:ro
+      - ${FV_DOCKER_CONTAINERS_DIR:-/var/lib/docker/containers}:/var/lib/docker/containers:ro
+      - alloy:/var/lib/alloy/data
+    depends_on: [loki]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    pull_policy: never
+    logging: *logging
+    environment:
+      GF_SERVER_ROOT_URL: https://${FV_SITE_ADDRESS:?}/grafana/
+      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${FV_GRAFANA_ADMIN_PASSWORD:?}
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      # No vendor telemetry and nothing fetched from grafana.com.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_ANALYTICS_FEEDBACK_LINKS_ENABLED: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PLUGIN_ADMIN_ENABLED: "false"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"       # else it fetches its default apps from grafana.com
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_PUBLIC_DASHBOARDS_ENABLED: "false"
+      GF_UNIFIED_ALERTING_ENABLED: "true"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on: [prometheus, loki, alertmanager]
+    restart: unless-stopped
+
+  # GPU metrics for the dashboard and the GpuHot alert, with the `ai` profile.
+  dcgm:
+    profiles: [ai]
+    image: nvcr.io/nvidia/k8s/dcgm-exporter:4.4.1-4.5.2-ubuntu22.04
+    pull_policy: never
+    logging: *logging
+    cap_add: [SYS_ADMIN]
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    restart: unless-stopped
+
+volumes:
+  prometheus: {}
+  alertmanager: {}
+  loki: {}
+  alloy: {}
+  grafana: {}
+
+networks:
+  default: {}
+  ai: { internal: true }   # the models, and the worker and api that call them; no way out
+  routing: { internal: true }   # OSRM and the api and worker that ask it; no way out

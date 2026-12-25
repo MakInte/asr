@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Notification accent (setColor tints the icon and app name; the notification isn't colorized). -->
+    <color name="fv_notif_accent">#005C55</color>
+    <color name="fv_notif_recording">#BA1A1A</color>
+</resources>

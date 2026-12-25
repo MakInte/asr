@@ -1,0 +1,61 @@
+{
+ "code": "Ok",
+ "distances": [
+  [
+   144009.1
+  ],
+  [
+   65534.1
+  ],
+  [
+   118103.2
+  ]
+ ],
+ "destinations": [
+  {
+   "location": [
+    -75.151295,
+    38.718677
+   ],
+   "name": "Mulberry Knoll Road",
+   "distance": 0
+  }
+ ],
+ "durations": [
+  [
+   6997.3
+  ],
+  [
+   3440.1
+  ],
+  [
+   6806.5
+  ]
+ ],
+ "sources": [
+  {
+   "location": [
+    -75.539199,
+    39.739081
+   ],
+   "name": "North Buttonwood Street",
+   "distance": 0
+  },
+  {
+   "location": [
+    -75.524034,
+    39.158094
+   ],
+   "name": "Loockerman Plaza",
+   "distance": 0
+  },
+  {
+   "location": [
+    -75.850548,
+    39.45783
+   ],
+   "name": "Middleneck Road",
+   "distance": 2504691.554
+  }
+ ]
+}

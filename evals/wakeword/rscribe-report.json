@@ -1,0 +1,890 @@
+{
+    "ticket": "T7.10",
+    "engine": "sherpa-kws",
+    "model_id": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01/int8",
+    "gate": "Silero VAD gate, GatedSpotter defaults (what the app runs)",
+    "audio": {
+        "source": "macOS `say` (12 voices) via apps/android/tools/make-kws-fixtures.sh: synthetic, not scouters",
+        "wake_clips": 12,
+        "speech_clips": 180,
+        "confusable_clips": 144,
+        "confusable_lines": "evals/wakeword/neg_confusable_lines.txt",
+        "cab_noise": "synthetic: engine firing at 30 Hz with 8 harmonics and a slow rpm wobble, brown road noise, white hiss; under every clip and gap of the run, at the SNR against each clip's speech RMS; 180 s alone for false accepts",
+        "radio": "300–3000 Hz band, driven into clipping, hiss while keyed, a 150 ms squelch tail"
+    },
+    "pick_rule": "no false accept anywhere, then the highest worst-case hit rate, then mean hit rate, then the higher threshold",
+    "known_weakness": "radio: every candidate hears the phrase in at most 2 of 12 clips through the synthetic radio chain; the gate is worst_hit_rate_cab > 0.5 (clean and cab), radio is reported only",
+    "pick": "our_scribe@0.2",
+    "candidates": [
+        {
+            "candidate": "are_scribe@0.15",
+            "spellings": [
+                "okay are scribe"
+            ],
+            "threshold": 0.15,
+            "hit_rate": {
+                "clean": 0.917,
+                "cab_10db": 0.917,
+                "cab_5db": 0.667,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.667,
+            "mean_hit_rate": 0.667,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 9,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1466.646,
+                "confusable": 631.133,
+                "cab_noise": 181.0,
+                "radio_chatter": 1396.177
+            }
+        },
+        {
+            "candidate": "are_scribe@0.2",
+            "spellings": [
+                "okay are scribe"
+            ],
+            "threshold": 0.2,
+            "hit_rate": {
+                "clean": 1.0,
+                "cab_10db": 0.75,
+                "cab_5db": 0.667,
+                "radio": 0.083
+            },
+            "worst_hit_rate": 0.083,
+            "worst_hit_rate_cab": 0.667,
+            "mean_hit_rate": 0.625,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 8,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1451.507,
+                "confusable": 618.667,
+                "cab_noise": 181.0,
+                "radio_chatter": 1386.646
+            }
+        },
+        {
+            "candidate": "are_scribe@0.25",
+            "spellings": [
+                "okay are scribe"
+            ],
+            "threshold": 0.25,
+            "hit_rate": {
+                "clean": 0.75,
+                "cab_10db": 0.5,
+                "cab_5db": 0.417,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.417,
+            "mean_hit_rate": 0.458,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 6,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1462.461,
+                "confusable": 632.053,
+                "cab_noise": 181.0,
+                "radio_chatter": 1393.802
+            }
+        },
+        {
+            "candidate": "are_scribe@0.3",
+            "spellings": [
+                "okay are scribe"
+            ],
+            "threshold": 0.3,
+            "hit_rate": {
+                "clean": 0.333,
+                "cab_10db": 0.25,
+                "cab_5db": 0.5,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.25,
+            "mean_hit_rate": 0.313,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 5,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1446.52,
+                "confusable": 618.223,
+                "cab_noise": 181.0,
+                "radio_chatter": 1383.505
+            }
+        },
+        {
+            "candidate": "are_scribe@0.35",
+            "spellings": [
+                "okay are scribe"
+            ],
+            "threshold": 0.35,
+            "hit_rate": {
+                "clean": 0.25,
+                "cab_10db": 0.333,
+                "cab_5db": 0.417,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.25,
+            "mean_hit_rate": 0.292,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 2,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1437.13,
+                "confusable": 605.07,
+                "cab_noise": 181.0,
+                "radio_chatter": 1377.594
+            }
+        },
+        {
+            "candidate": "our_scribe@0.15",
+            "spellings": [
+                "okay our scribe"
+            ],
+            "threshold": 0.15,
+            "hit_rate": {
+                "clean": 1.0,
+                "cab_10db": 0.917,
+                "cab_5db": 0.833,
+                "radio": 0.25
+            },
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.75,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 8,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1464.781,
+                "confusable": 631.138,
+                "cab_noise": 181.0,
+                "radio_chatter": 1395.004
+            }
+        },
+        {
+            "candidate": "our_scribe@0.2",
+            "spellings": [
+                "okay our scribe"
+            ],
+            "threshold": 0.2,
+            "hit_rate": {
+                "clean": 1.0,
+                "cab_10db": 0.833,
+                "cab_5db": 1.0,
+                "radio": 0.5
+            },
+            "worst_hit_rate": 0.5,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.833,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 9,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1445.295,
+                "confusable": 615.972,
+                "cab_noise": 181.0,
+                "radio_chatter": 1382.994
+            }
+        },
+        {
+            "candidate": "our_scribe@0.25",
+            "spellings": [
+                "okay our scribe"
+            ],
+            "threshold": 0.25,
+            "hit_rate": {
+                "clean": 0.5,
+                "cab_10db": 0.583,
+                "cab_5db": 0.583,
+                "radio": 0.417
+            },
+            "worst_hit_rate": 0.417,
+            "worst_hit_rate_cab": 0.5,
+            "mean_hit_rate": 0.521,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 8,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1455.069,
+                "confusable": 625.8,
+                "cab_noise": 181.0,
+                "radio_chatter": 1389.148
+            }
+        },
+        {
+            "candidate": "our_scribe@0.3",
+            "spellings": [
+                "okay our scribe"
+            ],
+            "threshold": 0.3,
+            "hit_rate": {
+                "clean": 0.583,
+                "cab_10db": 0.583,
+                "cab_5db": 0.5,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.5,
+            "mean_hit_rate": 0.458,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 3,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1435.039,
+                "confusable": 602.028,
+                "cab_noise": 181.0,
+                "radio_chatter": 1376.536
+            }
+        },
+        {
+            "candidate": "our_scribe@0.35",
+            "spellings": [
+                "okay our scribe"
+            ],
+            "threshold": 0.35,
+            "hit_rate": {
+                "clean": 0.25,
+                "cab_10db": 0.333,
+                "cab_5db": 0.333,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.25,
+            "mean_hit_rate": 0.271,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 3,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1462.265,
+                "confusable": 633.632,
+                "cab_noise": 181.0,
+                "radio_chatter": 1393.42
+            }
+        },
+        {
+            "candidate": "r_scribe@0.15",
+            "spellings": [
+                "okay r scribe"
+            ],
+            "threshold": 0.15,
+            "hit_rate": {
+                "clean": 0.917,
+                "cab_10db": 0.833,
+                "cab_5db": 0.833,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.688,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 5,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1451.111,
+                "confusable": 621.755,
+                "cab_noise": 181.0,
+                "radio_chatter": 1386.397
+            }
+        },
+        {
+            "candidate": "r_scribe@0.2",
+            "spellings": [
+                "okay r scribe"
+            ],
+            "threshold": 0.2,
+            "hit_rate": {
+                "clean": 0.917,
+                "cab_10db": 0.917,
+                "cab_5db": 0.75,
+                "radio": 0.083
+            },
+            "worst_hit_rate": 0.083,
+            "worst_hit_rate_cab": 0.75,
+            "mean_hit_rate": 0.667,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 6,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1445.599,
+                "confusable": 612.267,
+                "cab_noise": 181.0,
+                "radio_chatter": 1383.185
+            }
+        },
+        {
+            "candidate": "r_scribe@0.25",
+            "spellings": [
+                "okay r scribe"
+            ],
+            "threshold": 0.25,
+            "hit_rate": {
+                "clean": 0.75,
+                "cab_10db": 0.75,
+                "cab_5db": 0.75,
+                "radio": 0.083
+            },
+            "worst_hit_rate": 0.083,
+            "worst_hit_rate_cab": 0.75,
+            "mean_hit_rate": 0.583,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 5,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1451.432,
+                "confusable": 628.664,
+                "cab_noise": 181.0,
+                "radio_chatter": 1386.598
+            }
+        },
+        {
+            "candidate": "r_scribe@0.3",
+            "spellings": [
+                "okay r scribe"
+            ],
+            "threshold": 0.3,
+            "hit_rate": {
+                "clean": 0.583,
+                "cab_10db": 0.583,
+                "cab_5db": 0.333,
+                "radio": 0.0
+            },
+            "worst_hit_rate": 0.0,
+            "worst_hit_rate_cab": 0.333,
+            "mean_hit_rate": 0.375,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 2,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1432.643,
+                "confusable": 609.123,
+                "cab_noise": 181.0,
+                "radio_chatter": 1375.027
+            }
+        },
+        {
+            "candidate": "r_scribe@0.35",
+            "spellings": [
+                "okay r scribe"
+            ],
+            "threshold": 0.35,
+            "hit_rate": {
+                "clean": 0.5,
+                "cab_10db": 0.583,
+                "cab_5db": 0.333,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.333,
+            "mean_hit_rate": 0.396,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 2,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1438.048,
+                "confusable": 605.173,
+                "cab_noise": 181.0,
+                "radio_chatter": 1378.213
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe@0.15",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe"
+            ],
+            "threshold": 0.15,
+            "hit_rate": {
+                "clean": 0.917,
+                "cab_10db": 0.917,
+                "cab_5db": 0.833,
+                "radio": 0.417
+            },
+            "worst_hit_rate": 0.417,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.771,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 8,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1450.008,
+                "confusable": 623.942,
+                "cab_noise": 181.0,
+                "radio_chatter": 1385.702
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe@0.2",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe"
+            ],
+            "threshold": 0.2,
+            "hit_rate": {
+                "clean": 1.0,
+                "cab_10db": 0.917,
+                "cab_5db": 0.583,
+                "radio": 0.25
+            },
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.583,
+            "mean_hit_rate": 0.688,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 8,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1450.337,
+                "confusable": 614.781,
+                "cab_noise": 181.0,
+                "radio_chatter": 1385.909
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe@0.25",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe"
+            ],
+            "threshold": 0.25,
+            "hit_rate": {
+                "clean": 0.75,
+                "cab_10db": 0.417,
+                "cab_5db": 0.75,
+                "radio": 0.333
+            },
+            "worst_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.417,
+            "mean_hit_rate": 0.563,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 10,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1441.768,
+                "confusable": 619.63,
+                "cab_noise": 181.0,
+                "radio_chatter": 1380.738
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe@0.3",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe"
+            ],
+            "threshold": 0.3,
+            "hit_rate": {
+                "clean": 0.5,
+                "cab_10db": 0.583,
+                "cab_5db": 0.583,
+                "radio": 0.25
+            },
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.5,
+            "mean_hit_rate": 0.479,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 4,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1450.749,
+                "confusable": 622.437,
+                "cab_noise": 181.0,
+                "radio_chatter": 1386.168
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe@0.35",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe"
+            ],
+            "threshold": 0.35,
+            "hit_rate": {
+                "clean": 0.167,
+                "cab_10db": 0.25,
+                "cab_5db": 0.417,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.167,
+            "mean_hit_rate": 0.25,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 3,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1449.136,
+                "confusable": 616.663,
+                "cab_noise": 181.0,
+                "radio_chatter": 1385.152
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe@0.15",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe"
+            ],
+            "threshold": 0.15,
+            "hit_rate": {
+                "clean": 1.0,
+                "cab_10db": 0.833,
+                "cab_5db": 0.833,
+                "radio": 0.333
+            },
+            "worst_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.75,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 8,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1463.287,
+                "confusable": 629.491,
+                "cab_noise": 181.0,
+                "radio_chatter": 1394.063
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe@0.2",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe"
+            ],
+            "threshold": 0.2,
+            "hit_rate": {
+                "clean": 1.0,
+                "cab_10db": 0.917,
+                "cab_5db": 0.833,
+                "radio": 0.333
+            },
+            "worst_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.771,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 8,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1456.011,
+                "confusable": 625.466,
+                "cab_noise": 181.0,
+                "radio_chatter": 1389.482
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe@0.25",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe"
+            ],
+            "threshold": 0.25,
+            "hit_rate": {
+                "clean": 0.833,
+                "cab_10db": 0.75,
+                "cab_5db": 0.75,
+                "radio": 0.25
+            },
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.75,
+            "mean_hit_rate": 0.646,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 7,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1444.708,
+                "confusable": 622.901,
+                "cab_noise": 181.0,
+                "radio_chatter": 1382.364
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe@0.3",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe"
+            ],
+            "threshold": 0.3,
+            "hit_rate": {
+                "clean": 0.833,
+                "cab_10db": 0.667,
+                "cab_5db": 0.583,
+                "radio": 0.25
+            },
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.583,
+            "mean_hit_rate": 0.583,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 6,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1464.524,
+                "confusable": 630.422,
+                "cab_noise": 181.0,
+                "radio_chatter": 1394.863
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe@0.35",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe"
+            ],
+            "threshold": 0.35,
+            "hit_rate": {
+                "clean": 0.583,
+                "cab_10db": 0.667,
+                "cab_5db": 0.667,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.583,
+            "mean_hit_rate": 0.521,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 2,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1435.876,
+                "confusable": 609.133,
+                "cab_noise": 181.0,
+                "radio_chatter": 1376.804
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe+ar_scribe@0.15",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe",
+                "okay ar scribe"
+            ],
+            "threshold": 0.15,
+            "hit_rate": {
+                "clean": 1.0,
+                "cab_10db": 0.833,
+                "cab_5db": 0.75,
+                "radio": 0.25
+            },
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.75,
+            "mean_hit_rate": 0.708,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 10,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1453.376,
+                "confusable": 620.706,
+                "cab_noise": 181.0,
+                "radio_chatter": 1388.082
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe+ar_scribe@0.2",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe",
+                "okay ar scribe"
+            ],
+            "threshold": 0.2,
+            "hit_rate": {
+                "clean": 0.917,
+                "cab_10db": 0.917,
+                "cab_5db": 0.833,
+                "radio": 0.333
+            },
+            "worst_hit_rate": 0.333,
+            "worst_hit_rate_cab": 0.833,
+            "mean_hit_rate": 0.75,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 7,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1453.95,
+                "confusable": 626.381,
+                "cab_noise": 181.0,
+                "radio_chatter": 1388.184
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe+ar_scribe@0.25",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe",
+                "okay ar scribe"
+            ],
+            "threshold": 0.25,
+            "hit_rate": {
+                "clean": 1.0,
+                "cab_10db": 0.75,
+                "cab_5db": 0.667,
+                "radio": 0.25
+            },
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.667,
+            "mean_hit_rate": 0.667,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 10,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1439.074,
+                "confusable": 606.599,
+                "cab_noise": 181.0,
+                "radio_chatter": 1379.077
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe+ar_scribe@0.3",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe",
+                "okay ar scribe"
+            ],
+            "threshold": 0.3,
+            "hit_rate": {
+                "clean": 0.5,
+                "cab_10db": 0.75,
+                "cab_5db": 0.333,
+                "radio": 0.25
+            },
+            "worst_hit_rate": 0.25,
+            "worst_hit_rate_cab": 0.333,
+            "mean_hit_rate": 0.458,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 6,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1444.614,
+                "confusable": 611.514,
+                "cab_noise": 181.0,
+                "radio_chatter": 1382.306
+            }
+        },
+        {
+            "candidate": "are_scribe+our_scribe+r_scribe+ar_scribe@0.35",
+            "spellings": [
+                "okay are scribe",
+                "okay our scribe",
+                "okay r scribe",
+                "okay ar scribe"
+            ],
+            "threshold": 0.35,
+            "hit_rate": {
+                "clean": 0.583,
+                "cab_10db": 0.417,
+                "cab_5db": 0.667,
+                "radio": 0.167
+            },
+            "worst_hit_rate": 0.167,
+            "worst_hit_rate_cab": 0.417,
+            "mean_hit_rate": 0.458,
+            "false_accepts": {
+                "speech": 0,
+                "confusable": 1,
+                "cab_noise": 0,
+                "radio_chatter": 0
+            },
+            "false_accept_seconds": {
+                "speech": 1453.007,
+                "confusable": 623.456,
+                "cab_noise": 181.0,
+                "radio_chatter": 1387.655
+            }
+        }
+    ]
+}

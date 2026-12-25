@@ -1,0 +1,14 @@
+# 08 §9.2: missed end word -> knock at 8 s -> stop at 28 s.
+description: >-
+  The worker reports and never says the end phrase. 8 s after the speech the knock plays; with no
+  speech after it, the report stops 20 s later (28 s after the speech) and is saved.
+voices: [samantha, eddy, fred]
+noise: {floor: 30}
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 2
+    as: report
+  - quiet: 36.0

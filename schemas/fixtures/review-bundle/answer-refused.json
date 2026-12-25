@@ -1,0 +1,20 @@
+{
+  "session": { "id": "01JF4AAK1M2N3P4Q5R6S7T8V9W", "state": "processed", "stage": null, "outcome": "answer" },
+  "transcript": {
+    "id": "tr_refused", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 300, "end_ms": 4100, "text": "do I still need to ground it if the line already tested dead" }]
+  },
+  "reports": [{
+    "id": "rpt_refused", "version": 1, "type": "qa.answer@1.0.0", "severity": "info", "urgent": false,
+    "review_state": "machine_draft", "auto_accept_eligible": false, "title": "Grounding a de-energized line",
+    "fields": { "question": "Do I still need to ground it if the line already tested dead?", "covered": false, "refused": true },
+    "slots": [],
+    "confidence": { "asr_mean": 0.95, "overall": 0.88 },
+    "review_policy": { "kind": "answer", "citation": "No company document covers this" },
+    "spoken_summary": "I can't answer that from your company's documents, and it's a safety question. Ask your supervisor before you go on."
+  }],
+  "answer": {
+    "question": "Do I still need to ground it if the line already tested dead?",
+    "answer": null, "covered": false, "refused": true, "citations": []
+  }
+}

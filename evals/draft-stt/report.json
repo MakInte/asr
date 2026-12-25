@@ -1,0 +1,207 @@
+{
+    "ticket": "T5.16",
+    "description": "On-device draft STT candidates on synthetic TTS (macOS say), host CPU (sherpa-onnx JVM natives). Ranks models; phone RTF and field WER are [HW].",
+    "pilot_model": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8",
+    "clips": 180,
+    "voices": 12,
+    "host": "Mac OS X aarch64, 18 cores",
+    "num_threads": 2,
+    "decoding": "greedy_search",
+    "models": [
+        {
+            "name": "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17",
+            "model_id": "sherpa-onnx-streaming-zipformer-en-20M-2023-02-17/int8",
+            "bytes": 43649301,
+            "conditions": {
+                "clean": {
+                    "wer": 0.5072,
+                    "reference_words": 3060,
+                    "substitutions": 898,
+                    "deletions": 575,
+                    "insertions": 79,
+                    "audio_s": 1149.095,
+                    "compute_s": 15.016,
+                    "rtf": 0.0131,
+                    "wer_by_voice": {
+                        "albert": 0.7686,
+                        "eddy": 0.4157,
+                        "flo": 0.4863,
+                        "fred": 0.5098,
+                        "junior": 0.5373,
+                        "kathy": 0.6196,
+                        "ralph": 0.6039,
+                        "reed": 0.3961,
+                        "rocko": 0.4863,
+                        "samantha": 0.2588,
+                        "sandy": 0.5059,
+                        "shelley": 0.498
+                    },
+                    "worst": [
+                        "albert: \"t a score or carriages he unconout it still miss eat a tay\"",
+                        "albert: \"s some station not made for road if dranz former to hastoy on a patent a crack for she\"",
+                        "junior: \"ud still missing to day\""
+                    ]
+                },
+                "white_noise_10db": {
+                    "wer": 0.8278,
+                    "reference_words": 3060,
+                    "substitutions": 835,
+                    "deletions": 1660,
+                    "insertions": 38,
+                    "audio_s": 1149.095,
+                    "compute_s": 14.493,
+                    "rtf": 0.0126,
+                    "wer_by_voice": {
+                        "albert": 0.9922,
+                        "eddy": 0.6588,
+                        "flo": 0.9333,
+                        "fred": 0.898,
+                        "junior": 0.7922,
+                        "kathy": 0.8471,
+                        "ralph": 0.7882,
+                        "reed": 0.7098,
+                        "rocko": 0.8392,
+                        "samantha": 0.5373,
+                        "sandy": 1.0,
+                        "shelley": 0.9373
+                    },
+                    "worst": [
+                        "kathy: \"ult a new belong with grassful or stops had me and your fact him at the mood\"",
+                        "albert: \"\"",
+                        "flo: \"t pushing\""
+                    ]
+                }
+            }
+        },
+        {
+            "name": "sherpa-onnx-streaming-zipformer-en-2023-06-26",
+            "model_id": "sherpa-onnx-streaming-zipformer-en-2023-06-26/int8",
+            "bytes": 70913968,
+            "conditions": {
+                "clean": {
+                    "wer": 0.3843,
+                    "reference_words": 3060,
+                    "substitutions": 943,
+                    "deletions": 93,
+                    "insertions": 140,
+                    "audio_s": 1149.095,
+                    "compute_s": 30.612,
+                    "rtf": 0.0266,
+                    "wer_by_voice": {
+                        "albert": 0.7647,
+                        "eddy": 0.2549,
+                        "flo": 0.3255,
+                        "fred": 0.4627,
+                        "junior": 0.498,
+                        "kathy": 0.4549,
+                        "ralph": 0.4902,
+                        "reed": 0.3059,
+                        "rocko": 0.298,
+                        "samantha": 0.1176,
+                        "sandy": 0.3451,
+                        "shelley": 0.2941
+                    },
+                    "worst": [
+                        "albert: \"how do you get charm here oh do you let dried to your back tenant you're a toller rude lion\"",
+                        "albert: \"rapid cut through all send off a two black or sun north scient coupiliator section\"",
+                        "albert: \"report from yester tam mesh it a square o guard missy a gunnot still we see to take\""
+                    ]
+                },
+                "white_noise_10db": {
+                    "wer": 0.6958,
+                    "reference_words": 3060,
+                    "substitutions": 1700,
+                    "deletions": 301,
+                    "insertions": 128,
+                    "audio_s": 1149.095,
+                    "compute_s": 30.289,
+                    "rtf": 0.0264,
+                    "wer_by_voice": {
+                        "albert": 0.9294,
+                        "eddy": 0.5529,
+                        "flo": 0.8353,
+                        "fred": 0.6902,
+                        "junior": 0.6902,
+                        "kathy": 0.7686,
+                        "ralph": 0.5765,
+                        "reed": 0.5373,
+                        "rocko": 0.7255,
+                        "samantha": 0.2627,
+                        "sandy": 0.9569,
+                        "shelley": 0.8235
+                    },
+                    "worst": [
+                        "sandy: \"but do my delight think i will even let me go to that the next very throaty\"",
+                        "sandy: \"he had been a flighted by saying my left brow and south its life all yoursel i look young\"",
+                        "sandy: \"he being before with me and if i try to do for\""
+                    ]
+                }
+            }
+        },
+        {
+            "name": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8",
+            "model_id": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8",
+            "bytes": 136883545,
+            "conditions": {
+                "clean": {
+                    "wer": 0.2719,
+                    "reference_words": 3060,
+                    "substitutions": 645,
+                    "deletions": 120,
+                    "insertions": 67,
+                    "audio_s": 1149.095,
+                    "compute_s": 35.531,
+                    "rtf": 0.0309,
+                    "wer_by_voice": {
+                        "albert": 0.5647,
+                        "eddy": 0.2353,
+                        "flo": 0.2431,
+                        "fred": 0.2588,
+                        "junior": 0.2902,
+                        "kathy": 0.3255,
+                        "ralph": 0.2863,
+                        "reed": 0.2549,
+                        "rocko": 0.2471,
+                        "samantha": 0.0627,
+                        "sandy": 0.2392,
+                        "shelley": 0.2549
+                    },
+                    "worst": [
+                        "albert: \"traffic controllers send off two flag or sun or sight goes off to the intersection\"",
+                        "junior: \"through six on sight had the substation on maple road transformers to hazel along a pat on the grag bushy\"",
+                        "albert: \"from yesterday mentioned a squirrel card missy and i got out still we see today\""
+                    ]
+                },
+                "white_noise_10db": {
+                    "wer": 0.6353,
+                    "reference_words": 3060,
+                    "substitutions": 1256,
+                    "deletions": 599,
+                    "insertions": 89,
+                    "audio_s": 1149.095,
+                    "compute_s": 35.956,
+                    "rtf": 0.0313,
+                    "wer_by_voice": {
+                        "albert": 0.9882,
+                        "eddy": 0.4549,
+                        "flo": 0.749,
+                        "fred": 0.6157,
+                        "junior": 0.6,
+                        "kathy": 0.7412,
+                        "ralph": 0.4784,
+                        "reed": 0.4392,
+                        "rocko": 0.7098,
+                        "samantha": 0.2118,
+                        "sandy": 0.902,
+                        "shelley": 0.7333
+                    },
+                    "worst": [
+                        "shelley: \"cutting her as a light slip or in evening gets her with slop for met for his corrodes\"",
+                        "kathy: \"the third and leader on the ground for the star chat moon when you search at the same league\"",
+                        "rocko: \"from you and form in that red to locate in the pitch of the lamb so that it would make full round\""
+                    ]
+                }
+            }
+        }
+    ]
+}

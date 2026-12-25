@@ -1,0 +1,13 @@
+sessions:
+  - trigger: wake_word
+    start: {at: wake.onset, tol: 0.15}
+    end_reason: phone_call
+    end: report.offset-1.0 .. report.offset-0.7
+  - trigger: wake_word
+    start: {at: wake2.onset, tol: 0.15}
+    end_reason: end_phrase
+    end: end.offset .. end.offset+1.5
+shift:
+  final: idle
+  pauses: [phone_call]
+  said: [call_report_saved]

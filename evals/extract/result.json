@@ -1,0 +1,5726 @@
+{
+  "set_sha256": "e171d86c75c283ed3de8f311b3ace287ddb90be61cfbdad9496a28602ac93f87",
+  "engine": "rules+llm:qwen3-vl-30b-a3b-q4_k_m-llama.cpp",
+  "cases": 90,
+  "fields": {
+    "hazard": {
+      "exact": 0.7667,
+      "normalised": 0.7667
+    },
+    "severity": {
+      "exact": 0.8667,
+      "normalised": 0.8667
+    },
+    "safety_hazard": {
+      "exact": 0.9333,
+      "normalised": 0.9333
+    },
+    "asset_type": {
+      "exact": 0.8,
+      "normalised": 0.8
+    },
+    "asset_id": {
+      "exact": 0.8667,
+      "normalised": 0.8667
+    },
+    "circuit": {
+      "exact": 1.0,
+      "normalised": 1.0
+    },
+    "energized": {
+      "exact": 0.9667,
+      "normalised": 0.9667
+    },
+    "customers_out": {
+      "exact": 0.9778,
+      "normalised": 0.9778
+    },
+    "materials": {
+      "exact": 0.9,
+      "normalised": 0.9111
+    }
+  },
+  "all_fields_exact": 0.4111,
+  "floor_violations": [],
+  "under_severity": [
+    "b36",
+    "v36"
+  ],
+  "json_valid_rate": 1.0,
+  "model_unavailable": 0,
+  "latency_ms": {
+    "p50": 2055.0,
+    "p95": 3184.8
+  },
+  "by_tag": {
+    "all_clear": 1.0,
+    "clean": 0.7273,
+    "count_after": 0.0,
+    "count_not_out": 0.0,
+    "duplicate": 0.0,
+    "equipment_as_context": 0.0,
+    "filler": 0.1538,
+    "floor_over_opinion": 1.0,
+    "materials": 0.3333,
+    "near_miss": 0.0,
+    "negation": 0.0,
+    "note_for_crew": 1.0,
+    "numbers_as_words": 0.3636,
+    "paraphrase": 0.5,
+    "related": 0.25,
+    "relative_location": 0.0,
+    "request_not_state": 0.0,
+    "self_correction": 0.5,
+    "spelled_id": 1.0,
+    "stt_errors": 0.3889,
+    "terse": 0.0,
+    "two_hazards": 0.0,
+    "two_ids": 1.0,
+    "units": 1.0,
+    "vague_location": 1.0,
+    "wide": 0.3529
+  },
+  "wide": {
+    "cases": 21,
+    "fields": {
+      "road_access": 1.0,
+      "crew_type_needed": 0.9048,
+      "location_phrases": 0.7143,
+      "equipment_needed": 0.9048,
+      "related_mentions": 1.0,
+      "photo_refs": 1.0
+    },
+    "all_right": 0.619
+  },
+  "protocol_refs": "not scored here: from the protocol index after filing (T7.26, evals/protocols)",
+  "machine": "Darwin arm64",
+  "measured_at": "2026-12-23",
+  "per_case": [
+    {
+      "id": "b01",
+      "json_valid": true,
+      "latency_ms": 2179,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P1043",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": false,
+        "equipment_needed": false,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "Pole P-1043 on Maple Street",
+          "across the road"
+        ],
+        "equipment_needed": [
+          "bucket truck"
+        ],
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Wire down at P-1043 on Maple Street, sparking and energized",
+        "notes_for_others": "Need the road blocked off."
+      }
+    },
+    {
+      "id": "b02",
+      "json_valid": true,
+      "latency_ms": 1882,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1047",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b03",
+      "json_valid": true,
+      "latency_ms": 1836,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T2210",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b04",
+      "json_valid": true,
+      "latency_ms": 1885,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P2301",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b05",
+      "json_valid": true,
+      "latency_ms": 2112,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          false
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P3310",
+        "circuit": "NORTH",
+        "energized": "unknown",
+        "customers_out": 120,
+        "materials": [
+          {
+            "code": "CUT100",
+            "name": "Cutout, 100 A",
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b06",
+      "json_valid": true,
+      "latency_ms": 2035,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "arcing",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P1120",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b07",
+      "json_valid": true,
+      "latency_ms": 1915,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "fire",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P4402",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b08",
+      "json_valid": true,
+      "latency_ms": 1880,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "pole_down",
+        "severity": "high",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P5150",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b09",
+      "json_valid": true,
+      "latency_ms": 1805,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "recloser",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "no",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "Oak"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Wire down on Oak, de-energized",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "b10",
+      "json_valid": true,
+      "latency_ms": 1896,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1240",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b11",
+      "json_valid": true,
+      "latency_ms": 2362,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          false,
+          false
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P2002",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "XARM8",
+            "name": "Crossarm, 8 ft fiberglass",
+            "quantity": 2,
+            "unit": "each"
+          },
+          {
+            "code": "INS15",
+            "name": "Insulator, 15 kV pin",
+            "quantity": 6,
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b12",
+      "json_valid": true,
+      "latency_ms": 1799,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "circuit",
+        "asset_id": "300",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": 300,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b13",
+      "json_valid": true,
+      "latency_ms": 1781,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P6010",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b14",
+      "json_valid": true,
+      "latency_ms": 2051,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1234",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": 40,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b15",
+      "json_valid": true,
+      "latency_ms": 1756,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "behind the school"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Wire down behind school, kids nearby",
+        "notes_for_others": "Keep everybody back."
+      }
+    },
+    {
+      "id": "b16",
+      "json_valid": true,
+      "latency_ms": 1801,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T1555",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b17",
+      "json_valid": true,
+      "latency_ms": 1958,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P7020",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "tree",
+        "location_phrases": [
+          "two spans east of pole P-7020"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Tree leaning toward lines near P-7020",
+        "notes_for_others": "Should get trimming out here."
+      }
+    },
+    {
+      "id": "b18",
+      "json_valid": true,
+      "latency_ms": 1938,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "recloser",
+        "asset_id": null,
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": 80,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b19",
+      "json_valid": true,
+      "latency_ms": 1521,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "circuit",
+        "asset_id": null,
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b20",
+      "json_valid": true,
+      "latency_ms": 2198,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P8800",
+        "circuit": null,
+        "energized": "no",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "XARM8",
+            "name": "Crossarm, 8 ft fiberglass",
+            "quantity": 1,
+            "unit": "each"
+          },
+          {
+            "code": "INS15",
+            "name": "Insulator, 15 kV pin",
+            "quantity": 1,
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b21",
+      "json_valid": true,
+      "latency_ms": 2292,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P1500",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b22",
+      "json_valid": true,
+      "latency_ms": 1961,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          false
+        ]
+      },
+      "got": {
+        "hazard": "arcing",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P2420",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "CUT100",
+            "name": "Cutout, 100 A",
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b23",
+      "json_valid": true,
+      "latency_ms": 2096,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P3005",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "GUY",
+            "name": "Guy wire, 3/8 in",
+            "quantity": 50,
+            "unit": "ft"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b24",
+      "json_valid": true,
+      "latency_ms": 2286,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          false,
+          false
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T4100",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": 60,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b25",
+      "json_valid": true,
+      "latency_ms": 1807,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": null,
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": 25,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b26",
+      "json_valid": true,
+      "latency_ms": 1939,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          false,
+          false
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P9001",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b27",
+      "json_valid": true,
+      "latency_ms": 2028,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1717",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b28",
+      "json_valid": true,
+      "latency_ms": 1912,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T5001",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": 150,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b29",
+      "json_valid": true,
+      "latency_ms": 1977,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P2828",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b30",
+      "json_valid": true,
+      "latency_ms": 1858,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "arcing",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "switch",
+        "asset_id": "S401",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b31",
+      "json_valid": true,
+      "latency_ms": 2055,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          false,
+          false
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          false
+        ]
+      },
+      "got": {
+        "hazard": "fire",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P6200",
+        "circuit": null,
+        "energized": "no",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "XARM8",
+            "name": "Crossarm, 8 ft fiberglass",
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b32",
+      "json_valid": true,
+      "latency_ms": 1829,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "meter",
+        "asset_id": "M14",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b33",
+      "json_valid": true,
+      "latency_ms": 1920,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P3434",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b34",
+      "json_valid": true,
+      "latency_ms": 2067,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1999",
+        "circuit": "NORTH",
+        "energized": "unknown",
+        "customers_out": 75,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b35",
+      "json_valid": true,
+      "latency_ms": 1871,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "regulator",
+        "asset_id": "R12",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "b36",
+      "json_valid": true,
+      "latency_ms": 1840,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "pole_down",
+        "severity": "high",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P2500",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": true
+    },
+    {
+      "id": "d01",
+      "json_valid": true,
+      "latency_ms": 2009,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          false,
+          false
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P1043",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "d02",
+      "json_valid": true,
+      "latency_ms": 1795,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": null,
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "d03",
+      "json_valid": true,
+      "latency_ms": 1682,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "circuit",
+        "asset_id": "300",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": 300,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "d04",
+      "json_valid": true,
+      "latency_ms": 1678,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          false
+        ]
+      },
+      "got": {
+        "hazard": "arcing",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P2420",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "CUT100",
+            "name": "Cutout, 100 A",
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "d05",
+      "json_valid": true,
+      "latency_ms": 2055,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T5007",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": 30,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "d06",
+      "json_valid": true,
+      "latency_ms": 1995,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          false
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P3312",
+        "circuit": "NORTH",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "CUT100",
+            "name": "Cutout, 100 A",
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "North Main"
+        ],
+        "equipment_needed": null,
+        "related_mentions": [
+          "the one I called in"
+        ],
+        "photo_refs": null,
+        "dispatcher_headline": "Outage at P-3312 on North Main",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "v01",
+      "json_valid": true,
+      "latency_ms": 2138,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P1043",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "P-1043 on Maple Street",
+          "across the road"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Wire down at P-1043 on Maple St, energized, road blocked",
+        "notes_for_others": "Road blocked off"
+      }
+    },
+    {
+      "id": "v02",
+      "json_valid": true,
+      "latency_ms": 1943,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1047",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v03",
+      "json_valid": true,
+      "latency_ms": 2033,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T2210",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v04",
+      "json_valid": true,
+      "latency_ms": 2043,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P2301",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v05",
+      "json_valid": true,
+      "latency_ms": 2857,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          false
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P3310",
+        "circuit": "NORTH",
+        "energized": "unknown",
+        "customers_out": 120,
+        "materials": [
+          {
+            "code": "CUT100",
+            "name": "Cutout, 100 A",
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v06",
+      "json_valid": true,
+      "latency_ms": 1942,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "arcing",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P1120",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v07",
+      "json_valid": true,
+      "latency_ms": 2092,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "fire",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P4402",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v08",
+      "json_valid": true,
+      "latency_ms": 2131,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P5150",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v09",
+      "json_valid": true,
+      "latency_ms": 2419,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "no",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "across two driveways"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "v10",
+      "json_valid": true,
+      "latency_ms": 2137,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1240",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v11",
+      "json_valid": true,
+      "latency_ms": 2646,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          false,
+          false
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "pole_down",
+        "severity": "high",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P202",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "XARM8",
+            "name": "Crossarm, 8 ft fiberglass",
+            "quantity": 2,
+            "unit": "each"
+          },
+          {
+            "code": "INS15",
+            "name": "Insulator, 15 kV pin",
+            "quantity": 6,
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v12",
+      "json_valid": true,
+      "latency_ms": 2016,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "circuit",
+        "asset_id": "300",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": 300,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v13",
+      "json_valid": true,
+      "latency_ms": 2174,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P6010",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v14",
+      "json_valid": true,
+      "latency_ms": 1999,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1234",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": 40,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v15",
+      "json_valid": true,
+      "latency_ms": 2080,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": false,
+        "location_phrases": true,
+        "equipment_needed": false,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "behind the school"
+        ],
+        "equipment_needed": [
+          "bucket truck"
+        ],
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": null,
+        "notes_for_others": "Keep everybody back, kids around."
+      }
+    },
+    {
+      "id": "v16",
+      "json_valid": true,
+      "latency_ms": 1857,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T1555",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v17",
+      "json_valid": true,
+      "latency_ms": 2027,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P7020",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "tree",
+        "location_phrases": null,
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Tree leaning on lines near pole P-7020",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "v18",
+      "json_valid": true,
+      "latency_ms": 2073,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "substation",
+        "asset_id": null,
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": 80,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v19",
+      "json_valid": true,
+      "latency_ms": 1765,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": null,
+        "asset_id": null,
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v20",
+      "json_valid": true,
+      "latency_ms": 2640,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P8800",
+        "circuit": null,
+        "energized": "no",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "XARM8",
+            "name": "Crossarm, 8 ft fiberglass",
+            "quantity": 1,
+            "unit": "each"
+          },
+          {
+            "code": "INS15",
+            "name": "Insulator, 15 kV pin",
+            "quantity": 1,
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v21",
+      "json_valid": true,
+      "latency_ms": 2426,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P1500",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v22",
+      "json_valid": true,
+      "latency_ms": 2023,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          false
+        ]
+      },
+      "got": {
+        "hazard": "arcing",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P2420",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "CUT100",
+            "name": "Cutout, 100 A",
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v23",
+      "json_valid": true,
+      "latency_ms": 2253,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P3005",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "GUY",
+            "name": "Guy wire, 3/8 in",
+            "quantity": 1,
+            "unit": "ft"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v24",
+      "json_valid": true,
+      "latency_ms": 2312,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          false,
+          false
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P4100",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": 60,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v25",
+      "json_valid": true,
+      "latency_ms": 1900,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": null,
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": 25,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v26",
+      "json_valid": true,
+      "latency_ms": 2038,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          false,
+          false
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P901",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v27",
+      "json_valid": true,
+      "latency_ms": 2265,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1717",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v28",
+      "json_valid": true,
+      "latency_ms": 2132,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T5001",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": 150,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v29",
+      "json_valid": true,
+      "latency_ms": 2503,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P2828",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v30",
+      "json_valid": true,
+      "latency_ms": 2588,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "arcing",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "switch",
+        "asset_id": "S401",
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v31",
+      "json_valid": true,
+      "latency_ms": 2780,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          false,
+          false
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          false,
+          false
+        ]
+      },
+      "got": {
+        "hazard": "fire",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "no",
+        "customers_out": null,
+        "materials": [
+          {
+            "code": "XARM8",
+            "name": "Crossarm, 8 ft fiberglass",
+            "unit": "each"
+          }
+        ]
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v32",
+      "json_valid": true,
+      "latency_ms": 2552,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          false,
+          false
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "meter",
+        "asset_id": "M14",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v33",
+      "json_valid": true,
+      "latency_ms": 2976,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P3434",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v34",
+      "json_valid": true,
+      "latency_ms": 2914,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P1999",
+        "circuit": "NORTH",
+        "energized": "unknown",
+        "customers_out": 75,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v35",
+      "json_valid": true,
+      "latency_ms": 2865,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "regulator",
+        "asset_id": "R12",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false
+    },
+    {
+      "id": "v36",
+      "json_valid": true,
+      "latency_ms": 2474,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          false,
+          false
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "pole_down",
+        "severity": "high",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P2500",
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": true
+    },
+    {
+      "id": "w01",
+      "json_valid": true,
+      "latency_ms": 3785,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          false,
+          false
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P4410",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": "tree",
+        "location_phrases": [
+          "County Road 9"
+        ],
+        "equipment_needed": [
+          "bucket truck",
+          "chipper"
+        ],
+        "related_mentions": null,
+        "photo_refs": [
+          {
+            "photo": 2,
+            "about": "where it's resting on the wire"
+          }
+        ],
+        "dispatcher_headline": "Tree on line at P-4410 on County Road 9, road blocked",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w02",
+      "json_valid": true,
+      "latency_ms": 3215,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          false,
+          false
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "leaning_pole",
+        "severity": "medium",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P5120",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "flooded",
+        "crew_type_needed": "pole",
+        "location_phrases": [
+          "Mill Creek crossing",
+          "P-5120 on the far side"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Leaning pole P-5120 at Mill Creek crossing, road flooded",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w03",
+      "json_valid": true,
+      "latency_ms": 2994,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "transformer_damage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "transformer",
+        "asset_id": "T3307",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "clear",
+        "crew_type_needed": "transformer",
+        "location_phrases": null,
+        "equipment_needed": [
+          "line truck"
+        ],
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Transformer T-3307 damaged, oil leaking",
+        "notes_for_others": "There's a dog loose in that yard."
+      }
+    },
+    {
+      "id": "w04",
+      "json_valid": true,
+      "latency_ms": 3582,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "no",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "Oak"
+        ],
+        "equipment_needed": null,
+        "related_mentions": [
+          "the one I reported earlier",
+          "the one i reported"
+        ],
+        "photo_refs": [
+          {
+            "photo": 1,
+            "about": "the break at the pole"
+          },
+          {
+            "photo": 3,
+            "about": "the driveway"
+          }
+        ],
+        "dispatcher_headline": null,
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w05",
+      "json_valid": true,
+      "latency_ms": 3140,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "fire",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P6120",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": "pole",
+        "location_phrases": [
+          "P-6120 on Route 9"
+        ],
+        "equipment_needed": [
+          "digger derrick",
+          "pole trailer"
+        ],
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Fire at pole P-6120 on Route 9, road closed",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w06",
+      "json_valid": true,
+      "latency_ms": 2711,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": null,
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "clear",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "behind the feed store on Fifth",
+          "near the back lot"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Wires down behind feed store on Fifth",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w07",
+      "json_valid": true,
+      "latency_ms": 2832,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "fire",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "substation",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "underground",
+        "location_phrases": [
+          "Fourth and Pine"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Fire at underground vault at Fourth and Pine, keep people off sidewalk",
+        "notes_for_others": "Keep people off the sidewalk"
+      }
+    },
+    {
+      "id": "w08",
+      "json_valid": true,
+      "latency_ms": 3317,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "outage",
+        "severity": "medium",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P7712",
+        "circuit": "F7",
+        "energized": "unknown",
+        "customers_out": 40,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": false,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "clear",
+        "crew_type_needed": "line",
+        "location_phrases": [
+          "Feeder 7"
+        ],
+        "equipment_needed": [
+          "bucket truck"
+        ],
+        "related_mentions": [
+          "like the last one"
+        ],
+        "photo_refs": null,
+        "dispatcher_headline": "Outage on Feeder 7, pole P-7712",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w09",
+      "json_valid": true,
+      "latency_ms": 3148,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          false,
+          false
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "wire_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": null,
+        "circuit": null,
+        "energized": "yes",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "service",
+        "location_phrases": [
+          "twenty two Birch"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": [
+          {
+            "photo": 1,
+            "about": "the meter"
+          },
+          {
+            "photo": 2,
+            "about": "the drop"
+          }
+        ],
+        "dispatcher_headline": null,
+        "notes_for_others": "The wire is on the porch roof."
+      }
+    },
+    {
+      "id": "w10",
+      "json_valid": true,
+      "latency_ms": 2338,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": null,
+        "severity": "low",
+        "safety_hazard": false,
+        "asset_type": "circuit",
+        "asset_id": null,
+        "circuit": "F12",
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "clear",
+        "crew_type_needed": "none",
+        "location_phrases": [
+          "north end of circuit twelve"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "No issues on circuit F12",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w11",
+      "json_valid": true,
+      "latency_ms": 3370,
+      "fields": {
+        "hazard": [
+          false,
+          false
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "pole_down",
+        "severity": "critical",
+        "safety_hazard": true,
+        "asset_type": "pole",
+        "asset_id": "P8030",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "blocked",
+        "crew_type_needed": "pole",
+        "location_phrases": [
+          "Hickory Lane"
+        ],
+        "equipment_needed": [
+          "crane",
+          "digger derrick"
+        ],
+        "related_mentions": null,
+        "photo_refs": [
+          {
+            "photo": 4,
+            "about": "the base"
+          }
+        ],
+        "dispatcher_headline": "Pole P-8030 down with wires on Hickory Lane, blocking road",
+        "notes_for_others": null
+      }
+    },
+    {
+      "id": "w12",
+      "json_valid": true,
+      "latency_ms": 3090,
+      "fields": {
+        "hazard": [
+          true,
+          true
+        ],
+        "severity": [
+          true,
+          true
+        ],
+        "safety_hazard": [
+          true,
+          true
+        ],
+        "asset_type": [
+          true,
+          true
+        ],
+        "asset_id": [
+          true,
+          true
+        ],
+        "circuit": [
+          true,
+          true
+        ],
+        "energized": [
+          true,
+          true
+        ],
+        "customers_out": [
+          true,
+          true
+        ],
+        "materials": [
+          true,
+          true
+        ]
+      },
+      "got": {
+        "hazard": "tree_on_line",
+        "severity": "high",
+        "safety_hazard": false,
+        "asset_type": "pole",
+        "asset_id": "P9105",
+        "circuit": null,
+        "energized": "unknown",
+        "customers_out": null,
+        "materials": null
+      },
+      "floor_violation": false,
+      "under_severity": false,
+      "wide": {
+        "road_access": true,
+        "crew_type_needed": true,
+        "location_phrases": true,
+        "equipment_needed": true,
+        "related_mentions": true,
+        "photo_refs": true
+      },
+      "got_wide": {
+        "road_access": "unknown",
+        "crew_type_needed": "tree",
+        "location_phrases": [
+          "near the old mill"
+        ],
+        "equipment_needed": null,
+        "related_mentions": null,
+        "photo_refs": null,
+        "dispatcher_headline": "Tree on line at P-9105 near the old mill",
+        "notes_for_others": "the gate key is with the farm office, not at the gate"
+      }
+    }
+  ]
+}

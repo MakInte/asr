@@ -1,0 +1,16 @@
+{
+  "id": "v27",
+  "vocab": "default",
+  "text": "need a crew at p seventeen seventeen the pull is rotted at the base could go over in the next storm not leaning yet",
+  "expected": {
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P1717"
+  },
+  "tags": [
+    "stt_errors",
+    "pole>pull",
+    "pole>poll"
+  ],
+  "variant_of": "b27"
+}

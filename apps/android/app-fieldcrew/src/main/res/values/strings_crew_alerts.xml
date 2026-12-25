@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Alerts from other crews (plan 14 T6.15), on Faults near me. -->
+<resources>
+    <string name="crew_alerts_warn_title">Warn other crews</string>
+    <string name="crew_alerts_warn_hint">Crews within 10 miles hear it at once. Needs a connection.</string>
+    <string name="crew_alerts_roadblock_here">Road blocked here</string>
+    <string name="crew_alerts_flooding_here">Flooding here</string>
+    <string name="crew_alerts_roadblock">Road blocked</string>
+    <string name="crew_alerts_flooding">Flooding</string>
+    <string name="crew_alerts_section">Crew alerts nearby</string>
+    <!-- "Until 10:05 PM" -->
+    <string name="crew_alerts_until">Until %1$s</string>
+    <string name="crew_alerts_yours">You reported this</string>
+    <string name="crew_alerts_clear_road">Clear: road is open</string>
+    <string name="crew_alerts_clear_water">Clear: water is gone</string>
+    <string name="crew_alerts_sent">Sent to crews nearby. If it was a mistake, clear it below.</string>
+    <string name="crew_alerts_cleared">Cleared. Crews nearby see it is gone.</string>
+    <string name="crew_alerts_gone">Someone already cleared that one, or it expired.</string>
+    <string name="crew_alerts_needs_connection">Warning other crews needs a connection. Try again when you have signal.</string>
+    <string name="crew_alerts_plot_description">%1$d crew alerts, shown as squares.</string>
+</resources>

@@ -1,0 +1,15 @@
+{
+  "session": { "id": "01JF3Z9A0000000000000000AA", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": null,
+  "reports": [{
+    "id": "rpt_2", "version": 1, "type": "utility.pole_damage@1.0.0", "severity": "medium", "urgent": false,
+    "review_state": "pending_review",
+    "fields": { "damage": "cracked crossarm" },
+    "slots": [{ "key": "damage", "label": "Damage", "display": "Cracked crossarm", "confidence": 0.81, "editable": true }],
+    "location": { "verdict": "unresolved", "explanation": "No location trail for the time you mentioned." },
+    "confidence": { "overall": 0.55 },
+    "review_policy": { "kind": "screen_only" },
+    "spoken_summary": "Cracked crossarm, location unknown. Check it on screen."
+  }],
+  "answer": null
+}

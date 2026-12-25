@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Rscribe T7.12: the scouter's state as dispatch sees it. -->
+    <string name="scouter_status_title">Dispatch sees you as</string>
+    <string name="scouter_status_not_sent">Not sent yet: it goes when the phone reaches the server.</string>
+    <string name="scouter_status_break">Take a break</string>
+    <string name="scouter_status_back">Back to work</string>
+    <string name="scouter_state_off_shift">Off shift</string>
+    <string name="scouter_state_available">Available</string>
+    <string name="scouter_state_reporting">Reporting</string>
+    <string name="scouter_state_verifying">Checking a report</string>
+    <string name="scouter_state_en_route">On my way</string>
+    <string name="scouter_state_on_job">On a job</string>
+    <string name="scouter_state_unavailable">On a break</string>
+</resources>

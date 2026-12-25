@@ -1,0 +1,207 @@
+{
+ "faults": [
+  {
+   "id": "flt_0001",
+   "hazard_type": "tree_on_line",
+   "severity": "high",
+   "status": "verified",
+   "storm_event_id": "stm_00a1",
+   "asset_id": "ast_0007",
+   "circuit": "Feeder 12",
+   "note": "=HYPERLINK(\"http://x\")",
+   "report_id": "rpt_1",
+   "duplicate_of": null,
+   "external_ref": null,
+   "source": "birdseye",
+   "created_at": "2026-09-14T13:05:00Z",
+   "updated_at": "2026-09-14T18:40:12.5Z",
+   "identified_by": "Dana Ruiz",
+   "resolved_by": "Dana Ruiz",
+   "verified_by": "Sam Ortega",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -97.123456789,
+     35.5
+    ]
+   }
+  },
+  {
+   "id": "flt_0002",
+   "hazard_type": "pole_down",
+   "severity": "critical",
+   "status": "reported",
+   "storm_event_id": "stm_00a1",
+   "asset_id": null,
+   "circuit": null,
+   "note": "Line on road, \"live\"?\nKeep back <30 ft> & call",
+   "report_id": null,
+   "duplicate_of": null,
+   "external_ref": "OMS-88",
+   "source": "birdseye",
+   "created_at": "2026-09-14T13:07:30Z",
+   "updated_at": "2026-09-14T13:07:30Z",
+   "identified_by": "José Peña",
+   "resolved_by": null,
+   "verified_by": null,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -97.0,
+     35.25
+    ]
+   }
+  },
+  {
+   "id": "flt_0003",
+   "hazard_type": "pole_down",
+   "severity": "low",
+   "status": "duplicate",
+   "storm_event_id": null,
+   "asset_id": null,
+   "circuit": null,
+   "note": "-1, same as flt_0002",
+   "report_id": null,
+   "duplicate_of": "flt_0002",
+   "external_ref": null,
+   "source": "birdseye",
+   "created_at": "2026-09-14T13:09:00Z",
+   "updated_at": "2026-09-14T13:10:00Z",
+   "identified_by": "Dana Ruiz",
+   "resolved_by": null,
+   "verified_by": null,
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -97.00001,
+     35.25001
+    ]
+   }
+  }
+ ],
+ "assets": [
+  {
+   "id": "ast_0001",
+   "external_id": "FDR-12",
+   "asset_type": "feeder",
+   "name": "Feeder 12",
+   "parent_id": null,
+   "source": "gis",
+   "customers": 1840,
+   "updated_at": "2026-08-01T00:00:00Z",
+   "geometry": {
+    "type": "LineString",
+    "coordinates": [
+     [
+      -97.0,
+      35.0
+     ],
+     [
+      -97.05,
+      35.02
+     ],
+     [
+      -97.1,
+      35.1
+     ]
+    ]
+   }
+  },
+  {
+   "id": "ast_0007",
+   "external_id": "P-4471",
+   "asset_type": "pole",
+   "name": null,
+   "parent_id": "ast_0001",
+   "source": "gis",
+   "customers": null,
+   "updated_at": "2026-08-01T00:00:00Z",
+   "geometry": {
+    "type": "Point",
+    "coordinates": [
+     -97.05,
+     35.02
+    ]
+   }
+  },
+  {
+   "id": "ast_0009",
+   "external_id": "SUB-3",
+   "asset_type": "substation",
+   "name": "Mesa Sub, north yard",
+   "parent_id": null,
+   "source": "gis",
+   "customers": null,
+   "updated_at": "2026-08-02T10:00:00Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       -97.2,
+       35.2
+      ],
+      [
+       -97.19,
+       35.2
+      ],
+      [
+       -97.19,
+       35.21
+      ],
+      [
+       -97.2,
+       35.2
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "ast_0010",
+   "external_id": "SVC-1",
+   "asset_type": "service_point",
+   "name": "No location yet",
+   "parent_id": null,
+   "source": "gis",
+   "customers": 1,
+   "updated_at": "2026-08-02T10:00:00Z",
+   "geometry": null
+  },
+  {
+   "id": "ast_0011",
+   "external_id": "FDR-14",
+   "asset_type": "feeder",
+   "name": "Feeder 14 (two parts)",
+   "parent_id": null,
+   "source": "gis",
+   "customers": 312,
+   "updated_at": "2026-08-03T10:00:00Z",
+   "geometry": {
+    "type": "MultiLineString",
+    "coordinates": [
+     [
+      [
+       -97.3,
+       35.3
+      ],
+      [
+       -97.31,
+       35.31
+      ]
+     ],
+     [
+      [
+       -97.32,
+       35.3
+      ],
+      [
+       -97.33,
+       35.29
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}

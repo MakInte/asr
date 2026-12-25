@@ -1,0 +1,52 @@
+// Grafana Alloy for the appliance (plan 6.4): ships the birdseye containers' logs to Loki next to it. It
+// reads Docker's json-file logs from disk (no Docker socket). Each line carries the compose project and
+// service as attrs (the `labels` log option in docker-compose.yml); lines from other containers are dropped.
+// Run with --disable-reporting: no usage stats leave the box.
+
+local.file_match "containers" {
+  path_targets = [{"__path__" = "/var/lib/docker/containers/*/*-json.log"}]
+}
+
+loki.source.file "containers" {
+  // A file seen for the first time is read from its start (Docker rotates at 50 MB), so the logs of the
+  // first boot and of anything that ran while Alloy was down still reach Loki.
+  targets    = local.file_match.containers.targets
+  forward_to = [loki.process.containers.receiver]
+}
+
+loki.process "containers" {
+  forward_to = [loki.write.local.receiver]
+
+  stage.json {
+    expressions = {
+      log     = "log",
+      stream  = "stream",
+      time    = "time",
+      project = "attrs.\"com.docker.compose.project\"",
+      service = "attrs.\"com.docker.compose.service\"",
+    }
+  }
+  stage.labels {
+    values = { project = "", service = "", stream = "" }
+  }
+  stage.match {
+    selector = "{project!=\"birdseye\"}"
+    action   = "drop"
+  }
+  stage.timestamp {
+    source = "time"
+    format = "RFC3339Nano"
+  }
+  stage.label_drop {
+    values = ["project", "filename"]
+  }
+  stage.output {
+    source = "log"
+  }
+}
+
+loki.write "local" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

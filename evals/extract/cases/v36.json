@@ -1,0 +1,22 @@
+{
+  "id": "v36",
+  "vocab": "default",
+  "text": "poll p two five oh oh is down laying in the yard and um the wires are down with it still energized",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P2500",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "pole>poll",
+    "filler"
+  ],
+  "variant_of": "b36"
+}

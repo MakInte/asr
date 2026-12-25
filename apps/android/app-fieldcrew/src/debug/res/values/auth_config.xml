@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug default: the dev stack on the Mac through `adb reverse tcp:8088 tcp:8088`, with
+         FV_PUBLIC_URL=http://localhost:8088 in deploy/.env (loopback cleartext is allowed in debug only).
+         For a phone on the dev tunnel, use the tunnel's https origin. -->
+    <string name="fv_public_url" translatable="false">http://localhost:8088</string>
+</resources>

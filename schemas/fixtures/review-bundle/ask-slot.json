@@ -1,0 +1,29 @@
+{
+  "session": { "id": "01JF4A7G8H9J0K1M2N3P4Q5R6S", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_askslot", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 500, "end_ms": 5600, "text": "pole forty four seventy one has a big bird nest on the crossarm",
+      "words": [
+        { "w": "pole", "t_ms": 500, "end_ms": 800, "conf": 0.96 }, { "w": "forty", "t_ms": 800, "end_ms": 1150, "conf": 0.62 },
+        { "w": "four", "t_ms": 1150, "end_ms": 1400, "conf": 0.58 }, { "w": "seventy", "t_ms": 1400, "end_ms": 1850, "conf": 0.66 },
+        { "w": "one", "t_ms": 1850, "end_ms": 2100, "conf": 0.6 }
+      ] }]
+  },
+  "reports": [{
+    "id": "rpt_askslot", "version": 1, "type": "utility.pole_issue@1.0.0", "severity": "low", "urgent": false,
+    "review_state": "pending_review", "auto_accept_eligible": false, "title": "Bird nest on crossarm",
+    "fields": { "issue": "bird_nest", "component": "crossarm", "asset_id": "P-4471" },
+    "slots": [
+      { "key": "asset_id", "label": "Pole", "display": "P-4471", "confidence": 0.61,
+        "evidence": { "text": "pole forty four seventy one", "start_ms": 500, "end_ms": 2100 }, "editable": true },
+      { "key": "issue", "label": "Issue", "display": "Bird nest on crossarm", "confidence": 0.93,
+        "evidence": { "text": "big bird nest on the crossarm", "start_ms": 2500, "end_ms": 5600 }, "editable": true }
+    ],
+    "location": { "verdict": "pin", "point": { "type": "Point", "coordinates": [-83.04087, 40.00213] }, "radius68_m": 3, "radius95_m": 6,
+      "explanation": "Snapped to pole P-4471, 40 ft from where you stood." },
+    "confidence": { "asr_mean": 0.78, "low_conf_word_share": 0.36, "geo": 0.8, "overall": 0.66 },
+    "review_policy": { "kind": "ask_slot", "slot": "asset_id", "heard": "4471" },
+    "spoken_summary": "Bird nest on the crossarm of pole 4471. Was that pole 4471?"
+  }],
+  "answer": null
+}

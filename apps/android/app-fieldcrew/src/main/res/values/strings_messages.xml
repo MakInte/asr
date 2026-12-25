@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dispatch messages to the scouter (Rscribe T7.17). -->
+<resources>
+    <string name="messages_title">Messages</string>
+    <string name="home_messages_sub">From dispatch. Acknowledge each one.</string>
+    <!-- "2 to acknowledge" on the home card -->
+    <plurals name="home_messages_unread">
+        <item quantity="one">%1$d to acknowledge</item>
+        <item quantity="other">%1$d to acknowledge</item>
+    </plurals>
+    <string name="messages_empty">No messages from dispatch this week.</string>
+    <string name="messages_urgent">Urgent</string>
+    <string name="messages_acknowledge">Got it</string>
+    <string name="messages_acknowledged">Acknowledged</string>
+    <string name="messages_expired">Expired</string>
+    <string name="messages_sending">Sending</string>
+    <string name="messages_reply">Reply</string>
+    <string name="messages_reply_hint">A short answer for dispatch</string>
+    <string name="messages_send">Send reply</string>
+    <string name="messages_your_reply">Your reply</string>
+    <string name="messages_sender_unknown">Dispatch</string>
+    <!-- "Dana Ruiz · North crew" -->
+    <string name="messages_from_crew">%1$s · %2$s</string>
+    <!-- "Yesterday 9:05 AM" -->
+    <string name="messages_yesterday">Yesterday %1$s</string>
+    <string name="messages_reply_refused">Couldn\'t save that reply. Acknowledge the message first, and keep it under 500 characters.</string>
+</resources>

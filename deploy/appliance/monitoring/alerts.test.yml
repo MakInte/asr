@@ -1,0 +1,175 @@
+# `promtool test rules alerts.test.yml` (tests/test_monitoring.py runs it in the prometheus image). Synthetic series.
+rule_files: [alerts.yml]
+evaluation_interval: 30s
+
+tests:
+  - name: a stuck safety job pages within four minutes; a busy one doesn't
+    interval: 30s
+    input_series:
+      - series: fv_queue_oldest_todo_seconds{job="ops",queue="safety"}
+        values: 0 30 60 90 120 150 180 210 240 270 300
+      - series: fv_queue_oldest_todo_seconds{job="ops",queue="notify"}
+        values: 0 30 60 90 120 150 180 210 240 270 300
+    alert_rule_test:
+      - { eval_time: 1m, alertname: SafetyQueueStuck, exp_alerts: [] }
+      - { eval_time: 3m, alertname: SafetyQueueStuck, exp_alerts: [] }   # pending: over 120 s since 2m30s
+      - eval_time: 4m
+        alertname: SafetyQueueStuck
+        exp_alerts:
+          - exp_labels: { severity: critical, job: ops, queue: safety }
+            exp_annotations:
+              summary: A safety job has waited 4m 0s
+              description: >-
+                Man-down and SOS notifications go through the safety queue. Check that the worker container is
+                running (`docker compose -p birdseye ps worker`) and its logs in Grafana.
+      - { eval_time: 5m, alertname: QueueBacklog, exp_alerts: [] }
+
+  - name: other queues alert after half an hour of waiting
+    interval: 1m
+    input_series:
+      - series: fv_queue_oldest_todo_seconds{job="ops",queue="stt"}
+        values: 0+60x45
+    alert_rule_test:
+      - { eval_time: 30m, alertname: QueueBacklog, exp_alerts: [] }
+      - eval_time: 40m
+        alertname: QueueBacklog
+        exp_alerts:
+          - exp_labels: { severity: warning, job: ops, queue: stt }
+            exp_annotations: { summary: "The stt queue's oldest job has waited 40m 0s" }
+
+  - name: backups
+    interval: 5m
+    input_series:
+      - series: fv_backup_base_age_seconds{job="ops"}
+        values: 93000+300x12          # 25 h 50 min, growing
+      - series: fv_wal_archive_failing{job="ops"}
+        values: 0 0 1 1 1 1
+      - series: fv_backup_objects_age_seconds{job="ops"}
+        values: 3600 3900 4200 7200 7500 7800 8100
+    alert_rule_test:
+      - { eval_time: 10m, alertname: DatabaseBackupStale, exp_alerts: [] }
+      - eval_time: 30m
+        alertname: DatabaseBackupStale
+        exp_alerts:
+          - exp_labels: { severity: critical, job: ops }
+            exp_annotations:
+              summary: The newest full database backup is 1d 2h 20m 0s old
+              description: Daily backups have stopped. Run `birdseye backup status` and check the backup container's logs.
+      - { eval_time: 10m, alertname: WalArchiveFailing, exp_alerts: [] }
+      - eval_time: 20m
+        alertname: WalArchiveFailing
+        exp_alerts:
+          - exp_labels: { severity: critical, job: ops }
+            exp_annotations:
+              summary: Postgres cannot copy its write-ahead log to the backup disk
+              description: >-
+                Recent changes are not protected and the database disk will fill. Check that BIRDSEYE_BACKUP_DIR is
+                mounted and writable (`birdseye preflight`).
+      - { eval_time: 20m, alertname: ObjectBackupStale, exp_alerts: [] }
+      - eval_time: 30m
+        alertname: ObjectBackupStale
+        exp_alerts:
+          - exp_labels: { severity: warning, job: ops }
+            exp_annotations: { summary: "Audio and evidence were last copied to the backup disk 2h 15m 0s ago" }
+
+  - name: certificate, licence and disk
+    interval: 1m
+    input_series:
+      - series: fv_tls_cert_expiry_seconds{job="ops"}
+        values: 172800x10             # 2 days
+      - series: fv_licence_days_left{job="ops"}
+        values: 29x10
+      - series: fv_licence_state{job="ops",state="expired"}
+        values: 1x20
+      - series: fv_licence_state{job="ops",state="valid"}
+        values: 0x20
+      - series: fv_disk_free_ratio{job="ops",path="/srv/birdseye"}
+        values: 0.08x20
+      - series: fv_disk_free_ratio{job="ops",path="/backup"}
+        values: 0.04x20
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: CertificateExpiring
+        exp_alerts:
+          - exp_labels: { severity: warning, job: ops }
+            exp_annotations:
+              summary: The site certificate expires in 2d 0h 0m 0s
+              description: Put the renewed pair in /srv/birdseye/tls and run `birdseye preflight`.
+      - eval_time: 1m
+        alertname: CertificateExpiringSoon
+        exp_alerts:
+          - exp_labels: { severity: critical, job: ops }
+            exp_annotations: { summary: "The site certificate expires in 2d 0h 0m 0s; phones will stop connecting" }
+      - eval_time: 1m
+        alertname: LicenceExpiring
+        exp_alerts:
+          - exp_labels: { severity: warning, job: ops }
+            exp_annotations: { summary: "The Rscribe licence expires in 29 days (the app keeps working; a banner shows)" }
+      - eval_time: 15m
+        alertname: LicenceNotValid
+        exp_alerts:
+          - exp_labels: { severity: warning, job: ops, state: expired }
+            exp_annotations: { summary: "The Rscribe licence is expired (the app keeps working; a banner shows)" }
+      - eval_time: 15m
+        alertname: DiskLow
+        exp_alerts:
+          - exp_labels: { severity: warning, job: ops, path: /srv/birdseye }
+            exp_annotations: { summary: "/srv/birdseye has 8% free" }
+          - exp_labels: { severity: warning, job: ops, path: /backup }
+            exp_annotations: { summary: "/backup has 4% free" }
+      - { eval_time: 4m, alertname: DiskNearlyFull, exp_alerts: [] }
+      - eval_time: 6m
+        alertname: DiskNearlyFull
+        exp_alerts:
+          - exp_labels: { severity: critical, job: ops, path: /backup }
+            exp_annotations: { summary: "/backup has 4% free" }
+
+  - name: a silent exporter is itself an alert
+    interval: 1m
+    input_series:
+      - series: up{job="api",instance="otel:8889"}
+        values: 1x10
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: OpsExporterDown
+        exp_alerts:
+          - exp_labels: { severity: critical, job: ops }
+            exp_annotations:
+              summary: The operations metrics are not being collected, so the alerts above cannot fire
+
+  - name: the api, the pipeline and the GPU
+    interval: 1m
+    input_series:
+      - series: fv_api_healthy{job="ops"}
+        values: 1 1 0 0 0 0
+      - series: fv_pipeline_real_time_factor{job="ops",stage="stt",engine="parakeet"}
+        values: 1.2x20
+      - series: DCGM_FI_DEV_GPU_TEMP{job="gpu",gpu="0"}
+        values: 90x15
+      - series: fv_ops_scrape_error{job="ops",part="tls"}
+        values: 1x20
+      - series: fv_ops_scrape_error{job="ops",part="database"}
+        values: 0x20
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ApiUnhealthy
+        exp_alerts:
+          - exp_labels: { severity: critical, job: ops }
+            exp_annotations: { summary: "The api does not answer /healthz; phones cannot upload or sign in" }
+      - eval_time: 16m
+        alertname: SpeechSlowerThanRealTime
+        exp_alerts:
+          - exp_labels: { severity: warning, job: ops, stage: stt, engine: parakeet }
+            exp_annotations:
+              summary: Speech recognition (parakeet) takes longer than the audio it transcribes
+              description: The stt queue will grow. Check the GPU panel and the stt-worker's logs.
+      - eval_time: 11m
+        alertname: GpuHot
+        exp_alerts:
+          - exp_labels: { severity: warning, job: gpu, gpu: "0" }
+            exp_annotations: { summary: "GPU 0 is at 90 °C" }
+      - eval_time: 16m
+        alertname: OpsCheckFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, job: ops, part: tls }
+            exp_annotations: { summary: "The ops exporter cannot read its tls check" }

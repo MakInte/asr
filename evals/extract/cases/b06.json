@@ -1,0 +1,15 @@
+{
+  "id": "b06",
+  "vocab": "default",
+  "text": "Arcing at the top of pole P-1120, I can hear it buzzing, there's people walking right under it. Somebody needs to get out here now.",
+  "expected": {
+    "hazard": "arcing",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P1120"
+  },
+  "tags": [
+    "clean"
+  ]
+}

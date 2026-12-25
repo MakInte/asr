@@ -1,0 +1,14 @@
+# T4.4: the read-back says the command phrases ("Say yes confirm … or cancel recording") through the
+# loudspeaker into the mic. The worker says nothing.
+description: >-
+  The phone's own voice naming the commands must never confirm or delete the report: with a silent
+  worker the dialog re-prompts once and then leaves the report for the screen (never confirm
+  silence, 08 §9.1 invariant 5). The read-back plays at full level (0 dB) into the mic.
+voices: [samantha]  # the worker is silent: the voice is only the floor under the read-back
+noise: {floor: 30}
+tts: {voice: ralph, gain_db: 0}
+review:
+  - at: 1.0
+    fixture: hazard-pin
+audio:
+  - quiet: 36.0

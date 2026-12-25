@@ -1,0 +1,17 @@
+{
+  "id": "b10",
+  "vocab": "default",
+  "text": "Pole P-1204, no, sorry, P-1240, has a limb on the line, small one, not touching anything else.",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "P1240",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ]
+  },
+  "tags": [
+    "self_correction"
+  ]
+}

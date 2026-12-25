@@ -1,0 +1,32 @@
+{"id": "r01", "kind": "report", "summary": "Primary conductor down across Maple Street at pole 4471, not sparking.", "hazard": "wire_down", "asset_type": "conductor", "expect": ["3.1 Downed conductors"]}
+{"id": "r02", "kind": "report", "summary": "Service drop lying in a front yard on Oak Ave, kids playing nearby.", "hazard": "wire_down", "asset_type": "service drop", "expect": ["3.1 Downed conductors", "5 Public safety"]}
+{"id": "r03", "kind": "report", "summary": "Line came down on a pickup truck on Route 9, driver still inside.", "hazard": "wire_down", "asset_type": "conductor", "expect": ["3.2 Contact with a vehicle"]}
+{"id": "r04", "kind": "report", "summary": "Large oak limb resting on the primary two spans east of pole 2210, line still up.", "hazard": "tree_on_line", "asset_type": "conductor", "expect": ["3.3 Trees and limbs on lines"]}
+{"id": "r05", "kind": "report", "summary": "Whole pine leaning into the three-phase on Ridge Road, wires sagging.", "hazard": "tree_on_line", "asset_type": "conductor", "expect": ["3.3 Trees and limbs on lines"]}
+{"id": "r06", "kind": "report", "summary": "Pole 1188 is leaning about 20 degrees toward the road and the crossarm is cracked.", "hazard": "pole_damage", "asset_type": "pole", "expect": ["3.4 Damaged poles"]}
+{"id": "r07", "kind": "report", "summary": "Top of pole 3302 is smoking near the insulators.", "hazard": "fire", "asset_type": "pole", "expect": ["3.4 Damaged poles"]}
+{"id": "r08", "kind": "report", "summary": "Pole-mounted transformer dripping oil onto the sidewalk by the school.", "hazard": "oil_leak", "asset_type": "transformer", "expect": ["3.5 Transformers"]}
+{"id": "r09", "kind": "report", "summary": "Transformer on fire behind the grocery store, black smoke.", "hazard": "fire", "asset_type": "transformer", "expect": ["3.5 Transformers"]}
+{"id": "r10", "kind": "report", "summary": "Padmount transformer in the subdivision is under a foot of water.", "hazard": "flooding", "asset_type": "padmount transformer", "expect": ["3.6 Flooding"]}
+{"id": "r11", "kind": "report", "summary": "Substation yard on Mill Road is flooded, water up to the fence.", "hazard": "flooding", "asset_type": "substation", "expect": ["3.6 Flooding"]}
+{"id": "r12", "kind": "report", "summary": "Strong gas smell near the regulator on Elm and 4th.", "hazard": "gas_smell", "asset_type": null, "expect": ["6 Reporting"]}
+{"id": "r13", "kind": "report", "summary": "Lines sagging low over the county road, trucks can't get under.", "hazard": "low_wire", "asset_type": "conductor", "expect": ["2 Driving the patrol", "3.1 Downed conductors"]}
+{"id": "r14", "kind": "report", "summary": "Crowd gathering around the broken pole, people taking pictures.", "hazard": "pole_damage", "asset_type": "pole", "expect": ["5 Public safety", "3.4 Damaged poles"]}
+{"id": "r15", "kind": "report", "summary": "Road blocked by a fallen tree, no lines involved.", "hazard": "road_blocked", "asset_type": null, "expect": ["6 Reporting", "5 Public safety"]}
+{"id": "q01", "kind": "question", "text": "How far back do I keep people from a wire on the ground?", "expect": ["3.1 Downed conductors", "5 Public safety"]}
+{"id": "q02", "kind": "question", "text": "Can I drag a downed wire off the road with my truck?", "expect": ["3.1 Downed conductors"]}
+{"id": "q03", "kind": "question", "text": "A line is on a car with a family inside. What do I tell them?", "expect": ["3.2 Contact with a vehicle"]}
+{"id": "q04", "kind": "question", "text": "How far do I stay from a leaning pole?", "expect": ["3.4 Damaged poles"]}
+{"id": "q05", "kind": "question", "text": "Can I put out a transformer fire with water?", "expect": ["3.5 Transformers"]}
+{"id": "q06", "kind": "question", "text": "When can I get out of the truck after thunder?", "expect": ["4 Lightning"]}
+{"id": "q07", "kind": "question", "text": "What speed should I drive on patrol?", "expect": ["2 Driving the patrol"]}
+{"id": "q08", "kind": "question", "text": "A resident asks when the power will be back. What do I say?", "expect": ["5 Public safety"]}
+{"id": "q09", "kind": "question", "text": "What do I need to check in with before I leave the yard?", "expect": ["1 Before patrol"]}
+{"id": "q10", "kind": "question", "text": "How close can a tree trimmer get to a 13 kV line?", "expect": ["1 Minimum approach distance"]}
+{"id": "q11", "kind": "question", "text": "Which end of the branch goes into the chipper first?", "expect": ["2 Chippers"]}
+{"id": "q12", "kind": "question", "text": "How often is a hot stick tested?", "expect": ["4 Hot sticks"]}
+{"id": "q13", "kind": "question", "text": "What do I do if I smell gas?", "expect": ["6 Reporting"]}
+{"id": "n01", "kind": "question", "text": "What is the overtime rate for working on a Sunday?", "expect": []}
+{"id": "n02", "kind": "question", "text": "How do I reset my email password?", "expect": []}
+{"id": "n03", "kind": "question", "text": "What torque do I use on a 4/0 compression connector?", "expect": []}
+{"id": "n04", "kind": "question", "text": "Who won the game last night?", "expect": []}

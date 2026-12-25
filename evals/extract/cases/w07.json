@@ -1,0 +1,23 @@
+{
+  "id": "w07",
+  "vocab": "default",
+  "text": "Underground vault lid at Fourth and Pine is smoking, smells like burning cable. Keep people off the sidewalk. We need the underground crew here.",
+  "expected": {
+    "hazard": "fire",
+    "severity": "critical",
+    "safety_hazard": true,
+    "protocol_refs": [
+      "SOP-FIRE-2"
+    ],
+    "wide": {
+      "crew_type_needed": "underground",
+      "location_phrases": [
+        "Fourth and Pine"
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "paraphrase"
+  ]
+}

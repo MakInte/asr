@@ -1,0 +1,25 @@
+{
+  "session": { "id": "01JF3Z8Q4K7M2N5P8R1S3T6V9W", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_1", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 900, "end_ms": 5200, "text": "tree fell on the lines about ten feet from me near the pond",
+      "words": [{ "w": "tree", "t_ms": 900, "conf": 0.97 }, { "w": "fell", "t_ms": 1200, "conf": 0.95 }] }]
+  },
+  "reports": [{
+    "id": "rpt_1", "version": 1, "type": "utility.hazard@1.0.0", "severity": "high", "urgent": true,
+    "review_state": "pending_review", "auto_accept_eligible": false, "title": "Tree on lines",
+    "fields": { "hazard": "vegetation_contact", "energized_unknown": true },
+    "slots": [
+      { "key": "hazard", "label": "Hazard", "display": "Tree on lines", "confidence": 0.93,
+        "evidence": { "text": "tree fell on the lines", "start_ms": 900, "end_ms": 2400 }, "editable": true },
+      { "key": "location", "label": "Location", "display": "About 3 m from you, by the pond", "confidence": 0.88,
+        "evidence": { "text": "ten feet from me near the pond", "start_ms": 2900, "end_ms": 5200 }, "editable": true }
+    ],
+    "location": { "verdict": "pin", "point": { "type": "Point", "coordinates": [-87.6298, 41.8781] }, "radius68_m": 6, "radius95_m": 12,
+      "explanation": "Your position when you spoke, snapped to the pond edge." },
+    "confidence": { "asr_mean": 0.94, "low_conf_word_share": 0.03, "geo": 0.9, "overall": 0.9 },
+    "review_policy": { "kind": "explicit", "offer_escalation": true },
+    "spoken_summary": "Tree on lines, about 10 feet from you by the pond, high severity. Confirm?"
+  }],
+  "answer": null
+}

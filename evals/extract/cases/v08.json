@@ -1,0 +1,20 @@
+{
+  "id": "v08",
+  "vocab": "default",
+  "text": "broken pull p fifty one fifty snapped about six feet up it's hanging in the wires lines are still um energize",
+  "expected": {
+    "hazard": "pole_down",
+    "severity": "high",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P5150",
+    "energized": "yes"
+  },
+  "tags": [
+    "stt_errors",
+    "energized>energize",
+    "pole>pull",
+    "filler"
+  ],
+  "variant_of": "b08"
+}

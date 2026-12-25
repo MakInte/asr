@@ -1,0 +1,18 @@
+{
+  "id": "d01",
+  "vocab": "default",
+  "text": "Wire down on Maple by P-1043, it's lit up and sparking, road needs closing.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P1043",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ]
+  },
+  "tags": [
+    "duplicate"
+  ]
+}

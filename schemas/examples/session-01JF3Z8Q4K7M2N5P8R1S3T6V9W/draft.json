@@ -1,0 +1,98 @@
+{
+  "schema_version": "1.0",
+  "session_id": "01JF3Z8Q4K7M2N5P8R1S3T6V9W",
+  "engine": {
+    "id": "sherpa-onnx-asr",
+    "model_id": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8"
+  },
+  "created_utc_ms": 1765390049300,
+  "audio_ms": 46100,
+  "compute_ms": 2410,
+  "text": "transformer down on county road nine about two miles back lines on the road",
+  "words": [
+    {
+      "w": "transformer",
+      "start_ms": 1820,
+      "end_ms": 2410,
+      "conf": 0.91
+    },
+    {
+      "w": "down",
+      "start_ms": 2410,
+      "end_ms": 2800,
+      "conf": 0.88
+    },
+    {
+      "w": "on",
+      "start_ms": 2800,
+      "end_ms": 2950,
+      "conf": 0.83
+    },
+    {
+      "w": "county",
+      "start_ms": 2950,
+      "end_ms": 3380,
+      "conf": 0.79
+    },
+    {
+      "w": "road",
+      "start_ms": 3380,
+      "end_ms": 3720,
+      "conf": 0.86
+    },
+    {
+      "w": "nine",
+      "start_ms": 3720,
+      "end_ms": 4200,
+      "conf": 0.74
+    },
+    {
+      "w": "about",
+      "start_ms": 4900,
+      "end_ms": 5230,
+      "conf": 0.9
+    },
+    {
+      "w": "two",
+      "start_ms": 5230,
+      "end_ms": 5460,
+      "conf": 0.81
+    },
+    {
+      "w": "miles",
+      "start_ms": 5460,
+      "end_ms": 5900,
+      "conf": 0.85
+    },
+    {
+      "w": "back",
+      "start_ms": 5900,
+      "end_ms": 6400,
+      "conf": 0.87
+    },
+    {
+      "w": "lines",
+      "start_ms": 7300,
+      "end_ms": 7720,
+      "conf": 0.69
+    },
+    {
+      "w": "on",
+      "start_ms": 7720,
+      "end_ms": 7860,
+      "conf": 0.8
+    },
+    {
+      "w": "the",
+      "start_ms": 7860,
+      "end_ms": 7990,
+      "conf": 0.84
+    },
+    {
+      "w": "road",
+      "start_ms": 7990,
+      "end_ms": 8500,
+      "conf": 0.9
+    }
+  ]
+}

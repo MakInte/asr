@@ -1,0 +1,23 @@
+# T4.4, 08 §6.1: a report always wins over a read-back.
+description: >-
+  The worker says the wake phrase over the read-back and records a new report. The review set
+  carries the wake phrase: the wake starts the report, the read-back stops at once, and the
+  reviewed report comes back once the new one is done and the shift is quiet again.
+# As tts_barge_in: at -6 dB only samantha's wake is heard over the read-back (T4.4 sweep).
+voices: [samantha]
+noise: {floor: 30}
+tts: {voice: ralph, gain_db: -6}
+review:
+  - at: 1.0
+    fixture: hazard-pin
+audio:
+  - quiet: 4.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.4
+  - talk: 1
+    as: report
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end
+  - quiet: 30.0

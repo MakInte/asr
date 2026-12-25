@@ -1,0 +1,20 @@
+{
+  "id": "v16",
+  "vocab": "default",
+  "text": "trans former t fifteen fifty sorry fifteen fifty-five leakin oil small drip on the pad",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "T1555",
+    "protocol_refs": [
+      "SOP-OIL-4"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "leaking>leakin",
+    "transformer>trans former"
+  ],
+  "variant_of": "b16"
+}

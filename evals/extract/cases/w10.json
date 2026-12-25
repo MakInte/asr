@@ -1,0 +1,21 @@
+{
+  "id": "w10",
+  "vocab": "default",
+  "text": "All clear on the north end of circuit twelve, no damage, nothing to report, roads are fine.",
+  "expected": {
+    "severity": "low",
+    "asset_type": "circuit",
+    "circuit": "F12",
+    "wide": {
+      "road_access": "clear",
+      "crew_type_needed": "none",
+      "location_phrases": [
+        "north end of circuit twelve"
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "all_clear"
+  ]
+}

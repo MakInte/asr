@@ -1,0 +1,14 @@
+{
+  "id": "v25",
+  "vocab": "default",
+  "text": "power is out on the whole block of cedar i count maybe twenty five houses dark no visible damage yet",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "customers_out": 25
+  },
+  "tags": [
+    "stt_errors"
+  ],
+  "variant_of": "b25"
+}

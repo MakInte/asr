@@ -1,0 +1,24 @@
+# 08 §9.2: "continue" within 3 s.
+description: >-
+  The end phrase closes the report; "continue" 1.5 s later reopens the same Session, and the second end
+  phrase closes it for good.
+voices: [samantha, eddy, fred]
+noise: {floor: 30}
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 1
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end1
+  - quiet: 1.5
+  - say: continue.continue
+    as: cont
+  - quiet: 0.5
+  - talk: 6
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end2
+  - quiet: 8.0

@@ -1,0 +1,18 @@
+crossarms
+insulators
+cutout
+recloser
+substation
+transformer
+energized
+de-energized
+guy wires
+span
+service drop
+pole
+wire down
+tree on the line
+leaking oil
+sparking
+circuit eleven
+circuit twelve

@@ -1,0 +1,8 @@
+{"v":1,"seq":0,"t_mono_ns":81234500000000,"boot":412,"type":"clock_anchor","utc_ms":1765390000000,"tz":"America/Chicago","reason":"session_open"}
+{"v":1,"seq":1,"t_mono_ns":81234567890123,"boot":412,"type":"session_start","session_id":"01JF3Z8Q4K7M2N5P8R1S3T6V9W","shift_id":"01JF3Y0A1B2C3D4E5F6G7H8J9K","trigger":"wake_word","epoch":0,"start_frame":1203200,"pre_roll_ms":500}
+{"v":1,"seq":2,"t_mono_ns":81234567890123,"boot":412,"type":"wake","engine":"sherpa-kws","model_id":"kws-zipformer-gigaspeech-3.3M","keyword_id":"start.hey_crew","score":0.71,"epoch":0,"start_frame":1207200,"end_frame":1221600}
+{"v":1,"seq":3,"t_mono_ns":81234570000000,"boot":412,"type":"audio_anchor","epoch":0,"frame_pos":1222400,"read_frames":1222400,"timebase":"boottime"}
+{"v":1,"seq":4,"t_mono_ns":81234569000000,"boot":412,"type":"location","lat":41.8781,"lon":-87.6298,"acc_m":4.1,"speed_mps":13.2,"bearing_deg":182.0,"provider":"fused","cum_dist_m":48210.5,"mode":"recording"}
+{"v":1,"seq":5,"t_mono_ns":81234600000000,"boot":412,"type":"chunk","chunk_seq":1,"epoch":0,"start_frame":1203200,"frames":480000,"sha256":"3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b"}
+{"v":1,"seq":6,"t_mono_ns":81234612000000,"boot":412,"type":"end","reason":"end_phrase","epoch":0,"end_frame":1940800,"phrase":{"keyword_id":"end.end_report","epoch":0,"start_frame":1915200,"end_frame":1929600},"trailing_silence_ms":700}
+{"v":1,"seq":7,"t_mono_ns":81234612000001,"boot":412,"type":"ext.fieldcrew.truck_ignition","on":true}

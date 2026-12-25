@@ -1,0 +1,33 @@
+{
+  "id": "w11",
+  "vocab": "default",
+  "text": "Pole P-8030 snapped at the base, it's lying across Hickory Lane with the wires down under it. Road's blocked. Need a crane and a digger derrick. The fourth photo shows the base.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P8030",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ],
+    "wide": {
+      "road_access": "blocked",
+      "crew_type_needed": "pole",
+      "equipment_needed": [
+        "crane",
+        "digger derrick"
+      ],
+      "location_phrases": [
+        "Hickory Lane"
+      ],
+      "photo_refs": [
+        4
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "two_hazards"
+  ]
+}

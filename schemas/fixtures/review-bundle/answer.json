@@ -1,0 +1,23 @@
+{
+  "session": { "id": "01JF4A9J0K1M2N3P4Q5R6S7T8V", "state": "processed", "stage": null, "outcome": "answer" },
+  "transcript": {
+    "id": "tr_answer", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 300, "end_ms": 3200, "text": "what color is the tag for a hold order" }]
+  },
+  "reports": [{
+    "id": "rpt_answer", "version": 1, "type": "qa.answer@1.0.0", "severity": "info", "urgent": false,
+    "review_state": "machine_draft", "auto_accept_eligible": false, "title": "Hold order tag color",
+    "fields": { "question": "What color is the tag for a hold order?", "covered": true, "refused": false },
+    "slots": [],
+    "confidence": { "asr_mean": 0.97, "overall": 0.9 },
+    "review_policy": { "kind": "answer", "citation": "Switching and Tagging Manual, rev 2026.2, section 4.3" },
+    "spoken_summary": "Hold order tags are red, and the person holding the clearance signs them. That's from the Switching and Tagging Manual, section 4.3."
+  }],
+  "answer": {
+    "question": "What color is the tag for a hold order?",
+    "answer": "Hold order tags are red, and the person holding the clearance signs them.",
+    "covered": true, "refused": false,
+    "citations": [{ "doc_id": "doc_switching_tagging", "version": "2026.2", "section_path": "4 Clearances > 4.3 Hold order tags",
+      "quote": "Hold order tags shall be red and shall be signed by the employee holding the clearance." }]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "v30",
+  "vocab": "default",
+  "text": "arking at the switch on circus twelve switch s four oh one i'm keeping people back",
+  "expected": {
+    "hazard": "arcing",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "switch",
+    "asset_id": "S401",
+    "circuit": "F12"
+  },
+  "tags": [
+    "stt_errors",
+    "circuit>circus",
+    "arcing>arking"
+  ],
+  "variant_of": "b30"
+}

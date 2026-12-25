@@ -1,0 +1,98 @@
+{
+  "drill": "plan 6.3 restore drill (SRV-OPS-2)",
+  "data": "synthetic: pgbench tables and a marker row per second; random 64 KiB objects",
+  "started_at": "01:19:56",
+  "disaster_at": "2026-12-20T01:31:05+00:00",
+  "machine": {
+    "host": "Darwin 25.6.0 arm64",
+    "docker": "Ubuntu 24.04.4 LTS, 2 CPUs, 1.9 GiB",
+    "images": {
+      "postgres": "postgis/postgis:18-3.7",
+      "s3": "chrislusf/seaweedfs:4.56",
+      "api": "fieldvoice/api:dev"
+    },
+    "postgres_arch": "amd64"
+  },
+  "settings": {
+    "pgbench_scale": 20,
+    "write_seconds": 600,
+    "objects": 500,
+    "archive_timeout_s": 60,
+    "base_backup": {
+      "name": "20261220T012011Z",
+      "started_at": "2026-12-20T01:20:11Z",
+      "finished_at": "2026-12-20T01:20:42Z",
+      "start_wal": "000000010000000000000014",
+      "kbytes": 22528
+    }
+  },
+  "database": {
+    "last_committed_marker": 414,
+    "newest_restored_marker": 380,
+    "markers_lost": 34,
+    "gaps": 0,
+    "pgbench_accounts": 2000000,
+    "wal_files_archived": 12,
+    "restore_unpack_s": 4.2,
+    "restore_ready_s": 10.6
+  },
+  "objects": {
+    "before": {
+      "fv-audio": {
+        "objects": 500,
+        "bytes": 32768000
+      },
+      "fv-evidence": {
+        "objects": 5,
+        "bytes": 95
+      }
+    },
+    "mirrored": {
+      "fv-audio": {
+        "objects": 500,
+        "bytes": 32768000,
+        "copied": 500,
+        "deleted": 0
+      },
+      "fv-evidence": {
+        "objects": 5,
+        "bytes": 95,
+        "copied": 5,
+        "deleted": 0
+      }
+    },
+    "restored": {
+      "fv-audio": 500,
+      "fv-evidence": 5
+    },
+    "after": {
+      "fv-audio": {
+        "objects": 500,
+        "bytes": 32768000
+      },
+      "fv-evidence": {
+        "objects": 5,
+        "bytes": 95
+      }
+    }
+  },
+  "rpo_s": 45.6,
+  "rto_s": 27.4,
+  "targets": {
+    "rpo_s": 900,
+    "rto_s": 14400
+  },
+  "pass": true,
+  "log": [
+    "01:19:56 primary up; pgbench -i -s 20 (synthetic data)",
+    "01:20:10 backup service up: it makes /backup/wal and /backup/base and takes the first base backup",
+    "01:20:46 base backup 20261220T012011Z (22528 kB), WAL from 000000010000000000000014",
+    "01:21:03 object store: {'fv-audio': {'objects': 500, 'bytes': 32768000}, 'fv-evidence': {'objects': 5, 'bytes': 95}} (synthetic)",
+    "01:21:03 writing for 600 s: a marker every second plus pgbench at 20 tps",
+    "01:26:05 object mirror pass: {\"fv-audio\": {\"objects\": 500, \"bytes\": 32768000, \"copied\": 500, \"deleted\": 0}, \"fv-evidence\": {\"objects\": 5, \"bytes\": 95, \"copied\": 5, \"deleted\": 0}}",
+    "01:31:07 DISASTER: primary and object store killed, their volumes discarded; last committed marker 414; 12 WAL files on the backup disk",
+    "01:31:09 restore-db.sh unpacked the base backup (4 s); replaying WAL",
+    "01:31:19 database back (11 s): newest marker 380 of 414, 0 gaps, 2000000 pgbench accounts",
+    "01:31:32 object store back (27 s): {'fv-audio': {'objects': 500, 'bytes': 32768000}, 'fv-evidence': {'objects': 5, 'bytes': 95}}"
+  ]
+}

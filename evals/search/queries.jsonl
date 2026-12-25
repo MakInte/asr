@@ -1,0 +1,48 @@
+{"q": "P-1043", "want": ["b01", "d01"], "kind": "id"}
+{"q": "pole 1047", "want": ["b02"], "kind": "id"}
+{"q": "T2210", "want": ["b03"], "kind": "id"}
+{"q": "P 2420", "want": ["b22", "d04"], "kind": "id"}
+{"q": "S-401", "want": ["b30"], "kind": "id"}
+{"q": "feeder 12", "want": ["b03", "b12", "b18", "b24", "b30", "d03", "w10"], "kind": "id"}
+{"q": "leaking oil", "want": ["b03", "b16", "w03"], "kind": "words"}
+{"q": "Birch Lane", "want": ["b23"], "kind": "words"}
+{"q": "North Main", "want": ["b05", "b34", "d06"], "kind": "words"}
+{"q": "gate key", "want": ["w12"], "kind": "words"}
+{"q": "dog in the yard", "want": ["w03"], "kind": "words"}
+{"q": "bucket truck", "want": ["w01", "w08"], "kind": "words"}
+{"q": "digger derrick", "want": ["w05", "w11"], "kind": "words"}
+{"q": "Mill Creek", "want": ["w02"], "kind": "words"}
+{"q": "crossarm", "want": ["b11", "b20", "b31"], "kind": "words"}
+{"q": "blown fuse", "want": ["b05", "b34", "d06", "w08"], "kind": "words"}
+{"q": "recloser", "want": ["b09", "b18"], "kind": "words"}
+{"q": "substation gate", "want": ["b18"], "kind": "words"}
+{"q": "wire down near the school", "want": ["b15"], "kind": "sentence"}
+{"q": "transformer that sounds like it is about to explode", "want": ["b24"], "kind": "sentence"}
+{"q": "children close to a live wire", "want": ["b15"], "kind": "sentence"}
+{"q": "road blocked by a fallen tree", "want": ["w01"], "kind": "sentence"}
+{"q": "burning smell from a manhole", "want": ["w07"], "kind": "sentence"}
+{"q": "flooding", "want": ["w02"], "kind": "sentence"}
+{"q": "power lines on fire", "want": ["b07", "b31", "w05"], "kind": "sentence"}
+{"q": "rotten pole", "want": ["b27"], "kind": "sentence"}
+{"q": "vegetation touching conductors", "want": ["b02", "b10", "b29", "b33", "d02", "w01", "w12"], "kind": "sentence"}
+{"q": "electric shock risk for pedestrians", "want": ["b06", "b15", "b30", "w07"], "kind": "sentence"}
+{"q": "voltage too high for customers", "want": ["b35"], "kind": "sentence"}
+{"q": "street lamp not working", "want": ["b13"], "kind": "sentence"}
+{"q": "phone company cable", "want": ["b26"], "kind": "sentence"}
+{"q": "wire lying on a roof", "want": ["w09"], "kind": "sentence"}
+{"q": "houses without electricity and no cause found", "want": ["b12", "b25", "d03"], "kind": "sentence"}
+{"q": "sparks", "want": ["b01", "d01", "b06", "b30"], "kind": "sentence"}
+{"q": "pole snapped in half", "want": ["b08", "w11"], "kind": "sentence"}
+{"q": "where do we need a crane", "want": ["w11"], "kind": "sentence"}
+{"q": "line down over water", "want": ["b21"], "kind": "sentence"}
+{"q": "areas checked with no problems", "want": ["b19", "w10"], "kind": "sentence"}
+{"q": "fire department on scene", "want": ["b07", "b31", "w05"], "kind": "sentence"}
+{"q": "wire across driveways", "want": ["b09", "w04"], "kind": "sentence"}
+{"q": "gas leak", "want": [], "kind": "none"}
+{"q": "helicopter landing", "want": [], "kind": "none"}
+{"q": "P-7777", "want": [], "kind": "none"}
+{"q": "payroll question", "want": [], "kind": "none"}
+{"q": "elevator stuck", "want": [], "kind": "none"}
+{"q": "solar panels damaged by hail", "want": [], "kind": "none"}
+{"q": "injured worker taken to hospital", "want": [], "kind": "none"}
+{"q": "stolen copper", "want": [], "kind": "none"}

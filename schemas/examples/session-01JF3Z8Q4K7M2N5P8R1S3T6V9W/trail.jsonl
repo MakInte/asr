@@ -1,0 +1,2 @@
+{"t_mono_ns":81230000000000,"boot":412,"tier":"thinned","lat":41.9200,"lon":-87.6300,"acc_m":8.0,"provider":"fused","cum_dist_m":43500.0,"mode":"idle"}
+{"t_mono_ns":81234569000000,"boot":412,"tier":"raw","lat":41.8781,"lon":-87.6298,"acc_m":4.1,"speed_mps":13.2,"bearing_deg":182.0,"provider":"fused","cum_dist_m":48210.5,"mode":"recording"}

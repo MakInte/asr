@@ -1,0 +1,195 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, android-app]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The appliance makes no outbound connections: no hosts outside it in config or server code, no tunnel
+  # images, no Google services in the app. Known exceptions: tools/egress-baseline.txt (only shrinks).
+  egress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check-egress.py
+
+  wer-gate:   # plan 2.4: speech accuracy may not regress by more than 1 point (evals/stt/README.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/wer-gate.py
+
+  extract-gate:   # Rscribe T7.2: transcript-to-fields extraction may not regress (evals/extract/README.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Rules only, run here (no model in CI)
+        working-directory: services/api
+        run: uv run --locked fieldvoice-extract-eval --rules-only --cases ../../evals/extract/cases --out "$RUNNER_TEMP/rules.json"
+      - run: python3 tools/extract-gate.py --result "$RUNNER_TEMP/rules.json" --baseline evals/extract/baseline-rules.json
+      - name: Rules and model, the committed result of the last run with a model
+        run: python3 tools/extract-gate.py
+
+  # The web console: types from the API contract, logic, then every screen and flow in Chrome under the
+  # appliance's own CSP, with requests and answers checked against schemas/openapi.yaml.
+  console:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/console
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/console/package-lock.json
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run build
+      - run: npm test
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        with:
+          name: console
+          path: apps/console/dist
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      # Verifies gradle-wrapper.jar against the published checksums.
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: JVM tests, lint and module-graph rules
+        run: ./gradlew check --console=plain
+      - name: Build debug APK
+        run: ./gradlew :app-fieldcrew:assembleDebug --console=plain
+      - name: 16 KB page alignment of native libraries
+        run: tools/check-16kb-alignment.sh app-fieldcrew/build/outputs/apk/debug/app-fieldcrew-debug.apk
+
+  # Rscribe T8.19 (10 §8.4): the release APK built twice must match entry for entry; its SBOM and the API's
+  # Python packages may hold no CVE in CISA's Known Exploited Vulnerabilities catalog (OSV advisories).
+  # The feeds are public and fetched fresh; nothing about the build is sent.
+  supply-chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Release APK twice, compared; SBOM and provenance
+        working-directory: apps/android
+        run: tools/repro-build.sh build/repro
+      - name: API Python packages SBOM
+        working-directory: packages/birdseye
+        run: >-
+          uv run --locked python -c "import json, pathlib; from birdseye.sbom import python_components, document;
+          print(json.dumps(document('api-python', 'ci', '1970-01-01T00:00:00Z', python_components(pathlib.Path('../../services/api/uv.lock')))))"
+          > "$RUNNER_TEMP/api.cdx.json"
+      - name: Known-exploited CVE gate
+        run: |
+          python3 tools/sbom-gate.py --sbom apps/android/build/repro/release.cdx.json --fetch "$RUNNER_TEMP/feeds" --report apps/android/build/repro/gate.json
+          python3 tools/sbom-gate.py --sbom "$RUNNER_TEMP/api.cdx.json" --fetch "$RUNNER_TEMP/feeds"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-supply-chain
+          path: apps/android/build/repro/*.json
+      # Rscribe T8.11: the build for `birdseye app import`, unsigned: sign it with the release key, which
+      # never leaves the utility, beside output-metadata.json (apps/android/README.md, Release builds).
+      - run: cp apps/android/build/repro/build1.apk "$RUNNER_TEMP/app-fieldcrew-release-unsigned.apk" &&
+          cp apps/android/app-fieldcrew/build/outputs/apk/release/output-metadata.json "$RUNNER_TEMP/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-release-unsigned
+          path: |
+            ${{ runner.temp }}/app-fieldcrew-release-unsigned.apk
+            ${{ runner.temp }}/output-metadata.json
+
+  # 08 §9.2 fixture replay with the real engines (T3.7). macOS: the case audio is composed from `say`
+  # clips (tools/make-kws-fixtures.sh), which only macOS can make; the models are pinned by sha256.
+  # -Pfieldvoice.replay.required=true: a missing model, clip or native library fails instead of skipping.
+  replay:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: apps/android/models
+          key: models-${{ hashFiles('apps/android/tools/fetch-models.sh') }}
+      - name: Models (sherpa-onnx KWS, Silero VAD)
+        run: tools/fetch-models.sh
+      - name: Speech clips (macOS say)
+        run: tools/make-kws-fixtures.sh
+      - name: Fixture replay suite
+        run: ./gradlew :capture-sdk:testDebugUnitTest --tests 'fieldvoice.capture.sdk.replay.*' -Pfieldvoice.replay.required=true --console=plain
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Schema and OpenAPI tests (incl. the 12 R10 no-remote-start contract)
+        run: uv run --no-project --with pytest --with jsonschema --with pyyaml --with openapi-spec-validator pytest schemas -q
+      - name: fieldvoice-core conformance tests
+        working-directory: packages/fieldvoice-core
+        run: uv run --locked pytest -q
+      - name: birdseye host tools (release bundles; plan 6.2)
+        working-directory: packages/birdseye
+        run: uv run --locked pytest -q
+
+  server:
+    runs-on: ubuntu-latest
+    # No service container: the tests build deploy/db.Dockerfile (PostGIS + pgvector, T7.25) and run it.
+    defaults:
+      run:
+        working-directory: services/api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      # Plan 6.4: promtool (alert rule tests), amtool and alloy check the monitoring config in their images.
+      - name: Monitoring tool images
+        run: for i in prom/prometheus:v3.5.0 prom/alertmanager:v0.28.1 grafana/alloy:v1.10.0; do docker pull -q "$i"; done
+      - name: API, upload protocol and RLS tests (Postgres 18 + PostGIS + pgvector, deploy/db.Dockerfile)
+        env:
+          FV_MONITORING_TOOLS_REQUIRED: "1"
+        run: uv run --locked pytest -q
+      - name: Upload and store tests against SeaweedFS (plan phase 0.1; the fixture starts it with Docker)
+        env:
+          FV_TEST_STORE: seaweedfs
+        run: uv run --locked pytest -q tests/test_object_store.py tests/test_api.py tests/test_hardened_upload.py tests/test_discard.py tests/test_audit.py
+      - name: Compose file is valid
+        working-directory: deploy
+        # The example leaves the attestation allowlist for gen-env.sh to fill; the api requires one.
+        env:
+          FV_ATTESTATION_APPS: "ci.example:0000"
+        run: cp .env.example .env && docker compose config --quiet

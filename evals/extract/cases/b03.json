@@ -1,0 +1,18 @@
+{
+  "id": "b03",
+  "vocab": "default",
+  "text": "Transformer T-2210 is leaking oil pretty bad, it's pooling on the ground under it. Customers are fine for now. Circuit twelve.",
+  "expected": {
+    "hazard": "transformer_damage",
+    "severity": "medium",
+    "asset_type": "transformer",
+    "asset_id": "T2210",
+    "circuit": "F12",
+    "protocol_refs": [
+      "SOP-OIL-4"
+    ]
+  },
+  "tags": [
+    "clean"
+  ]
+}

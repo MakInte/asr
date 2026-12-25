@@ -1,0 +1,15 @@
+{
+  "id": "v13",
+  "vocab": "default",
+  "text": "streetlight out at the corner of fifth and pine poll p sixty ten just the light nothing else",
+  "expected": {
+    "severity": "low",
+    "asset_type": "streetlight",
+    "asset_id": "P6010"
+  },
+  "tags": [
+    "stt_errors",
+    "pole>poll"
+  ],
+  "variant_of": "b13"
+}

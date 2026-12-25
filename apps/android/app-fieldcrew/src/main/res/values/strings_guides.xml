@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- How-to guides kept on the phone (plan 14 T6.18). -->
+<resources>
+    <string name="guides_title">How-to guides</string>
+    <string name="home_guides_sub">Your crew\'s guides, readable with no signal</string>
+    <string name="guides_refresh">Refresh</string>
+    <string name="guides_loading">Getting your guides…</string>
+    <string name="guides_never">Guides download the first time you have signal.</string>
+    <!-- "Up to date as of 2:10 PM" -->
+    <string name="guides_as_of">Up to date as of %1$s</string>
+    <string name="guides_offline_sync">Couldn\'t check for new guides. The ones on this phone still open.</string>
+    <string name="guides_some_failed">A guide didn\'t download correctly. It will try again.</string>
+    <!-- "Large guides waiting for Wi-Fi: 2." -->
+    <string name="guides_waiting">Large guides waiting for Wi-Fi: %1$d.</string>
+    <string name="guides_search">Search by title</string>
+    <string name="guides_none">Your organization hasn\'t added guides for your work yet.</string>
+    <!-- "No guide titled like "guying"" -->
+    <string name="guides_no_match">No guide title matches \"%1$s\".</string>
+    <string name="guides_not_yet">Not downloaded yet</string>
+    <string name="guides_previous">Older edition: the new one is on its way</string>
+    <string name="guides_previous_note">This is the previous edition. The new one downloads when you are on Wi-Fi.</string>
+    <string name="guides_kind_pdf">PDF</string>
+    <string name="guides_kind_image">Picture</string>
+    <string name="guides_kind_video">Video</string>
+    <string name="guides_kind_text">Text</string>
+    <string name="guides_kind_other">File</string>
+    <string name="guides_cant_open">This phone can\'t open this guide.</string>
+    <!-- "Page 2 of 9" -->
+    <string name="guides_page">Page %1$d of %2$d</string>
+</resources>

@@ -1,0 +1,30 @@
+{
+  "id": "w05",
+  "vocab": "default",
+  "text": "Pole fire at P-6120 on Route 9, fire department's here and they've closed the road. We'll need a digger derrick and a pole trailer, the pole's done.",
+  "expected": {
+    "hazard": "fire",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P6120",
+    "protocol_refs": [
+      "SOP-FIRE-2"
+    ],
+    "wide": {
+      "road_access": "blocked",
+      "crew_type_needed": "pole",
+      "equipment_needed": [
+        "digger derrick",
+        "pole trailer"
+      ],
+      "location_phrases": [
+        "Route 9"
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "paraphrase"
+  ]
+}

@@ -1,0 +1,17 @@
+# 08 §9.2: clean wake + report.
+description: >-
+  The wake phrase in a quiet room, a short report, the end phrase, then quiet. The Session must start
+  within 150 ms of the phrase onset (13 T3.2) and end on the end phrase.
+voices: [samantha, eddy, fred]
+noise: {floor: 30}
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 1
+    as: report
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end
+  - quiet: 8.0

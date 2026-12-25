@@ -1,0 +1,18 @@
+{
+  "id": "v12",
+  "vocab": "default",
+  "text": "costumers out on feeder uh twelve i'd say three hundred maybe more no cause found yet patrolling the rest of the line",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "circuit",
+    "circuit": "F12",
+    "customers_out": 300
+  },
+  "tags": [
+    "stt_errors",
+    "customers>costumers",
+    "filler"
+  ],
+  "variant_of": "b12"
+}

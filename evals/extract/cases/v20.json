@@ -1,0 +1,26 @@
+{
+  "id": "v20",
+  "vocab": "default",
+  "text": "pull p eight eight oh oh has a cracked crossarm and one insulator's broken need one crossarm and one insulator line's de-energized for the work",
+  "expected": {
+    "severity": "low",
+    "asset_type": "pole",
+    "asset_id": "P8800",
+    "energized": "no",
+    "materials": [
+      {
+        "code": "XARM8",
+        "quantity": 1
+      },
+      {
+        "code": "INS15",
+        "quantity": 1
+      }
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "pole>pull"
+  ],
+  "variant_of": "b20"
+}

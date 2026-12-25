@@ -1,0 +1,16 @@
+{
+  "id": "b05",
+  "vocab": "default",
+  "text": "About a hundred twenty customers out on North Main. Pole P-3310, the cutout up top is open, fuse blew.",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P3310",
+    "circuit": "NORTH",
+    "customers_out": 120
+  },
+  "tags": [
+    "numbers_as_words"
+  ]
+}

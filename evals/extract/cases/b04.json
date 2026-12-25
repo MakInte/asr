@@ -1,0 +1,15 @@
+{
+  "id": "b04",
+  "vocab": "default",
+  "text": "Leaning pole, pole P-2301, leaning maybe fifteen degrees toward the house. Not urgent but should get looked at this week. Feeder seven.",
+  "expected": {
+    "hazard": "leaning_pole",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P2301",
+    "circuit": "F7"
+  },
+  "tags": [
+    "clean"
+  ]
+}

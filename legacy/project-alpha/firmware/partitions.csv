@@ -1,0 +1,9 @@
+# Name,    Type, SubType,  Offset,   Size,     Flags
+# The table itself is at 0x10000 (CONFIG_PARTITION_TABLE_OFFSET): the bootloader with flash
+# encryption doesn't fit below the usual 0x8000.
+nvs,       data, nvs,      0x11000,  0x6000,
+phy_init,  data, phy,      0x17000,  0x1000,
+# NVS encryption keys, generated on the board at first boot; flash-encrypted.
+nvs_keys,  data, nvs_keys, 0x18000,  0x1000,   encrypted
+factory,   app,  factory,  0x20000,  0x800000,
+model,     data, spiffs,   0x820000, 0x7e0000,

@@ -1,0 +1,23 @@
+{
+  "id": "v17",
+  "vocab": "default",
+  "text": "two spans east of poll p seven oh two oh there's a tree leaning in toward the lines not uh touching yet should get trimming out here",
+  "expected": {
+    "severity": "low",
+    "asset_type": "pole",
+    "asset_id": "P7020",
+    "wide": {
+      "crew_type_needed": "tree",
+      "location_phrases": [
+        "two spans east"
+      ]
+    }
+  },
+  "tags": [
+    "stt_errors",
+    "pole>poll",
+    "pole>pull",
+    "filler"
+  ],
+  "variant_of": "b17"
+}

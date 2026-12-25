@@ -1,0 +1,27 @@
+# 08 §9.2: call interruption.
+description: >-
+  A phone call starts mid-report: the report is sealed at the call's start and listening pauses, with
+  nothing audible during the call (its audio is silence, which is not a blocked mic). When the call
+  ends the outcome is told and, after the 1 s re-arm, a new wake starts a second report.
+voices: [samantha, fred]
+noise: {floor: 30}
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 9
+    as: report
+  - quiet: 10.0
+    as: call
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake2
+  - quiet: 0.5
+  - talk: 10
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end
+  - quiet: 8.0
+inject:
+  - call: [report.offset-1.0, call.end]

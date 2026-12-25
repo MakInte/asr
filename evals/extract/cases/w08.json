@@ -1,0 +1,28 @@
+{
+  "id": "w08",
+  "vocab": "default",
+  "text": "Customers out on feeder seven, about forty houses. Like the last one, it's the fuse at P-7712 again. Bucket truck can get in, road's clear.",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "fuse",
+    "asset_id": "P7712",
+    "circuit": "F7",
+    "customers_out": 40,
+    "wide": {
+      "road_access": "clear",
+      "crew_type_needed": "line",
+      "equipment_needed": [
+        "bucket truck"
+      ],
+      "related_mentions": [
+        "like the last one"
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "related",
+    "numbers_as_words"
+  ]
+}

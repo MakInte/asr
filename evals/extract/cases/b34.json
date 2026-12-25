@@ -1,0 +1,17 @@
+{
+  "id": "b34",
+  "vocab": "default",
+  "text": "Customers out, um, seventy, seventy five, on North Main, the fuse at P-1999 is blown.",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "fuse",
+    "asset_id": "P1999",
+    "circuit": "NORTH",
+    "customers_out": 75
+  },
+  "tags": [
+    "self_correction",
+    "filler"
+  ]
+}

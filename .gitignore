@@ -5,9 +5,9 @@
 /clips/
 /test1_kn/
 /test_en/
-/testset/*
-!/testset/README.md
-!/testset/tools/
+/legacy/testset/*
+!/legacy/testset/README.md
+!/legacy/testset/tools/
 *.wav
 *.m4a
 *.mp3
@@ -16,6 +16,11 @@
 *.csv
 *.kml
 *.gpx
+# ...except the export writers' golden files, which the tests read
+!/services/api/tests/fixtures/exports/*
+# ...and the synthetic test speech (macOS `say`, no real voices), which the server tests and evals read
+!/services/api/tests/fixtures/audio/*.flac
+!/evals/stt/clips/*.flac
 
 # --- Secrets and per-machine config ---
 .env
@@ -26,6 +31,8 @@ drive_token.json
 **/server/config.toml
 speakers.json
 *.pem
+# Synthetic test certificates (no keys; see that folder's README)
+!/apps/android/sync/src/test/resources/tls/*.pem
 *.key
 
 # --- Firmware build output, downloads and device images ---
@@ -38,6 +45,9 @@ sdkconfig.old
 
 # --- Models, environments, caches ---
 models/
+# Android on-device models (apps/android/tools/fetch-models.sh) and synthesized KWS replay audio
+apps/android/models/
+evals/wakeword/audio/
 .venv/
 __pycache__/
 *.pyc
@@ -51,3 +61,10 @@ output/
 .idea/
 .vscode/
 .DS_Store
+
+# --- New code (apps, packages, services) ---
+.pytest_cache/
+
+# Small test fixtures and data files in the Android app are source, not recordings
+!apps/android/**/src/**/*.flac
+!apps/android/**/src/**/*.csv

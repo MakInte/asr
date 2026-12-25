@@ -1,0 +1,33 @@
+# The appliance's front door (plan 6.1/6.2): HTTPS on the utility's LAN with the utility's own certificate.
+# Caddy never asks an ACME CA for one (that would be an outbound call): `auto_https off` plus an explicit
+# `tls` file pair. `birdseye install` puts the pair in /srv/birdseye/tls; `birdseye preflight` checks expiry.
+{
+	auto_https off
+	admin localhost:2019
+}
+
+:80 {
+	redir https://{$FV_SITE_ADDRESS}{uri} permanent
+}
+
+{$FV_SITE_ADDRESS}:443 {
+	tls /tls/cert.pem /tls/key.pem
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+	# Plan 6.4: Grafana, from the addresses in FV_OPS_ALLOW only (default: private ranges; narrow it to the
+	# operations subnet). Anything else under /grafana gets the routes' 404.
+	@grafana {
+		path /grafana /grafana/*
+		remote_ip {$FV_OPS_ALLOW:private_ranges}
+	}
+	handle @grafana {
+		reverse_proxy grafana:3000
+	}
+	import /etc/caddy/routes.caddy
+}

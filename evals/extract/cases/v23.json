@@ -1,0 +1,23 @@
+{
+  "id": "v23",
+  "vocab": "default",
+  "text": "leanin pole on birch lane pole number p three oh oh five leaning but holding the down guy looks loose need one guy uh wire fifty feet",
+  "expected": {
+    "hazard": "leaning_pole",
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P3005",
+    "materials": [
+      {
+        "code": "GUY",
+        "quantity": 50
+      }
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "leaning>leanin",
+    "filler"
+  ],
+  "variant_of": "b23"
+}

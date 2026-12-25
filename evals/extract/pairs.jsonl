@@ -1,0 +1,10 @@
+{"a": "b01", "b": "d01", "relation": "duplicate"}
+{"a": "b02", "b": "d02", "relation": "duplicate"}
+{"a": "b12", "b": "d03", "relation": "duplicate"}
+{"a": "b22", "b": "d04", "relation": "duplicate"}
+{"a": "b28", "b": "d05", "relation": "related"}
+{"a": "b05", "b": "d06", "relation": "related"}
+{"a": "b05", "b": "b34", "relation": "related"}
+{"a": "b01", "b": "b36", "relation": "unrelated"}
+{"a": "b03", "b": "b16", "relation": "unrelated"}
+{"a": "b06", "b": "b30", "relation": "unrelated"}

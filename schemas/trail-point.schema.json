@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fieldvoice:schema:trail-point:1",
+  "title": "TrailPoint",
+  "description": "One line of trail.jsonl: a location fix on the session clock (08 \u00a75.5).",
+  "type": "object",
+  "required": [
+    "t_mono_ns",
+    "boot",
+    "tier",
+    "lat",
+    "lon",
+    "provider"
+  ],
+  "properties": {
+    "t_mono_ns": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "boot": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "tier": {
+      "enum": [
+        "raw",
+        "thinned"
+      ]
+    },
+    "lat": {
+      "type": "number",
+      "minimum": -90,
+      "maximum": 90
+    },
+    "lon": {
+      "type": "number",
+      "minimum": -180,
+      "maximum": 180
+    },
+    "acc_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "alt_m": {
+      "type": "number"
+    },
+    "v_acc_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "speed_mps": {
+      "type": "number",
+      "minimum": 0
+    },
+    "speed_acc_mps": {
+      "type": "number",
+      "minimum": 0
+    },
+    "bearing_deg": {
+      "$ref": "#/$defs/deg360"
+    },
+    "bearing_acc_deg": {
+      "type": "number",
+      "minimum": 0
+    },
+    "provider": {
+      "enum": [
+        "fused",
+        "gps",
+        "network",
+        "unknown"
+      ]
+    },
+    "fix_utc_ms": {
+      "type": "integer",
+      "description": "Location.getTime (not monotonic)"
+    },
+    "cum_dist_m": {
+      "type": "number",
+      "minimum": 0
+    },
+    "approximate": {
+      "type": "boolean",
+      "default": false
+    },
+    "mock": {
+      "type": "boolean",
+      "default": false
+    },
+    "mode": {
+      "enum": [
+        "idle",
+        "recording"
+      ]
+    }
+  },
+  "$defs": {
+    "deg360": {
+      "type": "number",
+      "minimum": 0,
+      "exclusiveMaximum": 360
+    }
+  }
+}

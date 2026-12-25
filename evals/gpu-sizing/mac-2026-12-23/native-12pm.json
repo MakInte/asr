@@ -1,0 +1,286 @@
+{
+ "summary": {
+  "sessions": 24,
+  "rate_per_min": 12.0,
+  "uploaded": 24,
+  "errors": 0,
+  "on_map": 24,
+  "no_report": 0,
+  "upload_to_map_s": {
+   "p50": 5.95,
+   "p95": 7.31,
+   "max": 7.74,
+   "mean": 5.52
+  },
+  "urgent_p95_s": 0.72,
+  "routine_p95_s": 7.31,
+  "share_on_map_within_5_min": 1.0,
+  "audio_s_total": 916.6
+ },
+ "sessions": [
+  {
+   "n": 0,
+   "sid": "01MAK21TF2Y488KBTC46D5DJ32",
+   "urgent": false,
+   "audio_s": 39.67,
+   "upload_s": 0.23,
+   "on_map_after_upload_s": 5.95,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 1,
+   "sid": "01MAK21TF3HQZTXJXES4S8ZBPD",
+   "urgent": false,
+   "audio_s": 21.72,
+   "upload_s": 0.32,
+   "on_map_after_upload_s": 4.96,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 2,
+   "sid": "01MAK21TF32XDCMKB46SBZNKN8",
+   "urgent": false,
+   "audio_s": 49.64,
+   "upload_s": 0.34,
+   "on_map_after_upload_s": 7.14,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 3,
+   "sid": "01MAK21TF4WCTEBE9Y5XH0C12H",
+   "urgent": false,
+   "audio_s": 52.44,
+   "upload_s": 0.37,
+   "on_map_after_upload_s": 7.31,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 4,
+   "sid": "01MAK21TF5WE6XXBZWE0J0E4WK",
+   "urgent": false,
+   "audio_s": 40.31,
+   "upload_s": 0.34,
+   "on_map_after_upload_s": 6.43,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 5,
+   "sid": "01MAK21TF6NZ6R5H3JZZT9Z26A",
+   "urgent": false,
+   "audio_s": 27.15,
+   "upload_s": 0.22,
+   "on_map_after_upload_s": 4.6,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 6,
+   "sid": "01MAK21TF6SC2YB2WH8N7GJXDA",
+   "urgent": false,
+   "audio_s": 66.14,
+   "upload_s": 0.3,
+   "on_map_after_upload_s": 7.74,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 7,
+   "sid": "01MAK21TF761MBZYX04ZA9QNAV",
+   "urgent": false,
+   "audio_s": 31.24,
+   "upload_s": 0.28,
+   "on_map_after_upload_s": 6.88,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 8,
+   "sid": "01MAK21TF78DPG180M9PREDFXE",
+   "urgent": true,
+   "audio_s": 41.35,
+   "upload_s": 0.41,
+   "on_map_after_upload_s": 0.72,
+   "state": "processing",
+   "outcome": null,
+   "error": null
+  },
+  {
+   "n": 9,
+   "sid": "01MAK21TF8GGSDYYWXGTGX209D",
+   "urgent": false,
+   "audio_s": 31.88,
+   "upload_s": 0.3,
+   "on_map_after_upload_s": 6.0,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 10,
+   "sid": "01MAK21TF88W6TZHRAVBD886YT",
+   "urgent": false,
+   "audio_s": 18.17,
+   "upload_s": 0.18,
+   "on_map_after_upload_s": 5.21,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 11,
+   "sid": "01MAK21TF8KPC370Z8QZS6H2G4",
+   "urgent": false,
+   "audio_s": 53.77,
+   "upload_s": 0.38,
+   "on_map_after_upload_s": 7.19,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 12,
+   "sid": "01MAK21TF9JX9R0G341QJJDB0B",
+   "urgent": false,
+   "audio_s": 26.51,
+   "upload_s": 0.27,
+   "on_map_after_upload_s": 6.39,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 13,
+   "sid": "01MAK21TF9N3CK13PF8MNPEH8Y",
+   "urgent": false,
+   "audio_s": 8.98,
+   "upload_s": 0.16,
+   "on_map_after_upload_s": 5.58,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 14,
+   "sid": "01MAK21TF9NW1A9PCVC9HATNB9",
+   "urgent": true,
+   "audio_s": 59.67,
+   "upload_s": 0.52,
+   "on_map_after_upload_s": 0.23,
+   "state": "queued",
+   "outcome": null,
+   "error": null
+  },
+  {
+   "n": 15,
+   "sid": "01MAK21TFAEKG4WVHWTMBKRARB",
+   "urgent": false,
+   "audio_s": 63.09,
+   "upload_s": 0.47,
+   "on_map_after_upload_s": 6.52,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 16,
+   "sid": "01MAK21TFACVRRD0MSJG7HMWFE",
+   "urgent": false,
+   "audio_s": 53.1,
+   "upload_s": 0.67,
+   "on_map_after_upload_s": 6.49,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 17,
+   "sid": "01MAK21TFBQXDZ4FYX7SJA8Z7R",
+   "urgent": false,
+   "audio_s": 51.71,
+   "upload_s": 0.62,
+   "on_map_after_upload_s": 5.66,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 18,
+   "sid": "01MAK21TFBQSV0C0ADQ8RHFSJH",
+   "urgent": false,
+   "audio_s": 23.0,
+   "upload_s": 0.28,
+   "on_map_after_upload_s": 4.09,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 19,
+   "sid": "01MAK21TFCZNQ7DWK0NBEHB7ZC",
+   "urgent": false,
+   "audio_s": 17.76,
+   "upload_s": 0.23,
+   "on_map_after_upload_s": 4.24,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 20,
+   "sid": "01MAK21TFCJCEK49GNN6TWRV26",
+   "urgent": false,
+   "audio_s": 21.48,
+   "upload_s": 0.16,
+   "on_map_after_upload_s": 5.44,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 21,
+   "sid": "01MAK21TFCVMD42D6N1VBD1KVP",
+   "urgent": false,
+   "audio_s": 53.52,
+   "upload_s": 0.36,
+   "on_map_after_upload_s": 5.37,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 22,
+   "sid": "01MAK21TFDT7PPNCEN528JCHG9",
+   "urgent": false,
+   "audio_s": 17.14,
+   "upload_s": 0.19,
+   "on_map_after_upload_s": 5.69,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 23,
+   "sid": "01MAK21TFD75BE15TKHQQAFDY6",
+   "urgent": false,
+   "audio_s": 47.11,
+   "upload_s": 0.36,
+   "on_map_after_upload_s": 6.69,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  }
+ ]
+}

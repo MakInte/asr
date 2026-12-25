@@ -1,0 +1,70 @@
+{
+    "description": "Bundled offline voice (T7.9) on every spoken line, host CPU (sherpa-onnx JVM natives). WER: the draft STT model on the synthesized audio, against the text the voice was given. Phone latency is measured on the device.",
+    "model": "kitten-nano-en-v0_8-int8",
+    "speaker": 1,
+    "threads": 2,
+    "stt_model": "sherpa-onnx-nemo-streaming-fast-conformer-transducer-en-480ms-int8",
+    "files_bytes": 33955514,
+    "load_ms": 1916,
+    "lines": 50,
+    "wer": 0.083,
+    "rtf": 0.296,
+    "first_sentence_ms_p50": 872,
+    "first_sentence_ms_max": 1966,
+    "oov": [],
+    "wer_by_source": {
+        "status": 0.079,
+        "watcher": 0.103,
+        "review": 0.08
+    },
+    "worst": [
+        {
+            "source": "status:fv_say_saved",
+            "said": "Saved.",
+            "heard": "it seeved",
+            "wer": 2.0
+        },
+        {
+            "source": "status:fv_say_queued_offline",
+            "said": "Saved. Will send when online.",
+            "heard": "it seemed we'll send when on line",
+            "wer": 1.0
+        },
+        {
+            "source": "status:fv_say_route_failed_phone_mic",
+            "said": "Earbud mic not available. Recording on the phone.",
+            "heard": "ere bud mike not available recording on the phone",
+            "wer": 0.375
+        },
+        {
+            "source": "review:implicit",
+            "said": "Streetlight out, Oak and Third, northeast corner. Saved.",
+            "heard": "street light out oak and third northeast corner it saved",
+            "wer": 0.375
+        },
+        {
+            "source": "status:fv_say_earbud_lost",
+            "said": "Earbud lost. Recording on the phone.",
+            "heard": "ear bud lost recording on the phone",
+            "wer": 0.333
+        },
+        {
+            "source": "watcher:sample",
+            "said": "Downed wire, about five hundred feet ahead",
+            "heard": "downed wire about five hundred feet a hit",
+            "wer": 0.286
+        },
+        {
+            "source": "status:fv_say_battery_low_paused",
+            "said": "Battery low. Listening paused.",
+            "heard": "battery lo listening paused",
+            "wer": 0.25
+        },
+        {
+            "source": "watcher:sample",
+            "said": "E T R in fifteen minutes for Wire down, unguarded",
+            "heard": "e t r in fifteen minutes for wired down guarded",
+            "wer": 0.2
+        }
+    ]
+}

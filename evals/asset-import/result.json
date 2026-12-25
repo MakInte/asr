@@ -1,0 +1,9 @@
+{
+  "date": "2026-12-19",
+  "assets": 100000,
+  "first_import_s": 81.9,
+  "reimport_unchanged_s": 23.6,
+  "target_s": 600,
+  "data": "synthetic CSV: 1 circuit, 99 999 poles, lat/lon",
+  "machine": "Apple M5 Pro laptop; Docker VM 2 CPU / 2 GB; postgis/postgis:18-3.7 amd64 under emulation"
+}

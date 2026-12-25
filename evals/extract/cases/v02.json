@@ -1,0 +1,20 @@
+{
+  "id": "v02",
+  "vocab": "default",
+  "text": "tree on the line at poll one oh four seven about two spans east uh of the elm intersection line's still up doesn't look like anybody's out",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "1047",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "pole>poll",
+    "filler"
+  ],
+  "variant_of": "b02"
+}

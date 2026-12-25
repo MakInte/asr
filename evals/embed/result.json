@@ -1,0 +1,83 @@
+{
+  "model": "qwen3-embedding-0.6b",
+  "native_dim": 1024,
+  "stored_dim": 1024,
+  "cases": 78,
+  "synthetic": true,
+  "pairs": [
+    {
+      "a": "b01",
+      "b": "d01",
+      "relation": "duplicate",
+      "cosine": 0.777
+    },
+    {
+      "a": "b02",
+      "b": "d02",
+      "relation": "duplicate",
+      "cosine": 0.694
+    },
+    {
+      "a": "b12",
+      "b": "d03",
+      "relation": "duplicate",
+      "cosine": 0.759
+    },
+    {
+      "a": "b22",
+      "b": "d04",
+      "relation": "duplicate",
+      "cosine": 0.691
+    },
+    {
+      "a": "b28",
+      "b": "d05",
+      "relation": "related",
+      "cosine": 0.811
+    },
+    {
+      "a": "b05",
+      "b": "d06",
+      "relation": "related",
+      "cosine": 0.884
+    },
+    {
+      "a": "b05",
+      "b": "b34",
+      "relation": "related",
+      "cosine": 0.789
+    },
+    {
+      "a": "b01",
+      "b": "b36",
+      "relation": "unrelated",
+      "cosine": 0.685
+    },
+    {
+      "a": "b03",
+      "b": "b16",
+      "relation": "unrelated",
+      "cosine": 0.765
+    },
+    {
+      "a": "b06",
+      "b": "b30",
+      "relation": "unrelated",
+      "cosine": 0.686
+    }
+  ],
+  "background": {
+    "pairs": 3003,
+    "min": 0.245,
+    "p50": 0.496,
+    "p90": 0.61,
+    "p99": 0.808,
+    "max": 0.971
+  },
+  "latency_ms": {
+    "p50": 12.4,
+    "p95": 13.2
+  },
+  "host": "Darwin arm64",
+  "measured_at": "2026-12-23T15:34:09+00:00"
+}

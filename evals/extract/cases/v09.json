@@ -1,0 +1,27 @@
+{
+  "id": "v09",
+  "vocab": "default",
+  "text": "line down on oak wire across two driveways um it's de-energize the recloser locked out",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "energized": "no",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ],
+    "wide": {
+      "crew_type_needed": "line",
+      "location_phrases": [
+        "Oak"
+      ]
+    }
+  },
+  "tags": [
+    "stt_errors",
+    "energized>energize",
+    "de-energized>de energized",
+    "filler"
+  ],
+  "variant_of": "b09"
+}

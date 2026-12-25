@@ -1,0 +1,23 @@
+{
+  "id": "b15",
+  "vocab": "default",
+  "text": "Wire's on the ground behind the school, it's a service drop, can't tell if it's live, there's kids around. Keep everybody back.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "protocol_refs": [
+      "SOP-WD-1"
+    ],
+    "wide": {
+      "crew_type_needed": "service",
+      "location_phrases": [
+        "behind the school"
+      ]
+    }
+  },
+  "tags": [
+    "paraphrase",
+    "wide"
+  ]
+}

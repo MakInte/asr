@@ -1,0 +1,20 @@
+# 08 §9.2: TTS barge-in (the read-back's audio mixed into the mic).
+description: >-
+  A hazard report comes back while the shift is idle. The phone reads it back through its
+  loudspeaker, and the read-back leaks into the mic track (-6 dB). Halfway through, the worker
+  says "yes confirm" over it: the real spotter, in the boosted review set, must hear it through
+  the phone's own voice, cut the read-back, and confirm with the escalation the report offered.
+# Recall over the read-back is low without echo cancelling (T4.4 sweep, 13-progress): at -6 dB only
+# samantha's "yes confirm" is heard of samantha, eddy, fred, albert and kathy (with no read-back, 3 of 5).
+# The case checks what the pipeline does with a command it hears; recall waits for AEC on a device.
+voices: [samantha]
+noise: {floor: 30}
+tts: {voice: ralph, gain_db: -6}
+review:
+  - at: 1.0
+    fixture: hazard-pin
+audio:
+  - quiet: 5.0
+  - say: confirm.yes_confirm
+    as: answer
+  - quiet: 6.0

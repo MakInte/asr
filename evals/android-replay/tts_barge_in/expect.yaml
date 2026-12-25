@@ -1,0 +1,9 @@
+sessions: []
+shift:
+  final: idle
+review:
+  commands: [confirm]
+  revisions: [confirm+escalate]
+  deferred: []
+  cut: answer.offset .. answer.offset+1.2
+  lines: ["Tree on lines", "Sent."]

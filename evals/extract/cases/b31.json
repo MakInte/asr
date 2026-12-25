@@ -1,0 +1,18 @@
+{
+  "id": "b31",
+  "vocab": "default",
+  "text": "Pole fire, P-6200, the crossarm's burning. Fire department's here, they want it de-energized.",
+  "expected": {
+    "hazard": "fire",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P6200",
+    "protocol_refs": [
+      "SOP-FIRE-2"
+    ]
+  },
+  "tags": [
+    "request_not_state"
+  ]
+}

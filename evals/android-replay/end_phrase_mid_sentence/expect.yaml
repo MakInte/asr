@@ -1,0 +1,9 @@
+sessions:
+  - trigger: wake_word
+    start: {at: wake.onset, tol: 0.15}
+    end_reason: end_phrase
+    end: end.offset .. end.offset+1.5
+    events: {end_candidate: 2, end_rejected: 1, end: 1}
+shift:
+  final: idle
+  states: [starting, idle, recording, closing, finalizing, idle]

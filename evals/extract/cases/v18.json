@@ -1,0 +1,19 @@
+{
+  "id": "v18",
+  "vocab": "default",
+  "text": "re closer on feed her twelve tripped and locked out about eighty um customers out i'm at the substation gate",
+  "expected": {
+    "hazard": "outage",
+    "severity": "medium",
+    "asset_type": "recloser",
+    "circuit": "F12",
+    "customers_out": 80
+  },
+  "tags": [
+    "stt_errors",
+    "recloser>re closer",
+    "feeder>feed her",
+    "filler"
+  ],
+  "variant_of": "b18"
+}

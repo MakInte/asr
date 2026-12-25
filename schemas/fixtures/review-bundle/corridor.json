@@ -1,0 +1,38 @@
+{
+  "session": { "id": "01JF4A3C4D5E6F7G8H9J0K1M2N", "state": "processed", "stage": null, "outcome": "report" },
+  "transcript": {
+    "id": "tr_corridor", "kind": "final", "engine": "stub",
+    "segments": [{ "idx": 0, "start_ms": 600, "end_ms": 7400,
+      "text": "leaning pole with a cracked crossarm about five miles back on route thirty",
+      "words": [
+        { "w": "leaning", "t_ms": 600, "end_ms": 1000, "conf": 0.96 }, { "w": "pole", "t_ms": 1000, "end_ms": 1300, "conf": 0.97 },
+        { "w": "with", "t_ms": 1300, "end_ms": 1450, "conf": 0.95 }, { "w": "a", "t_ms": 1450, "end_ms": 1500, "conf": 0.9 },
+        { "w": "cracked", "t_ms": 1500, "end_ms": 1900, "conf": 0.93 }, { "w": "crossarm", "t_ms": 1900, "end_ms": 2600, "conf": 0.88 },
+        { "w": "about", "t_ms": 3100, "end_ms": 3400, "conf": 0.95 }, { "w": "five", "t_ms": 3400, "end_ms": 3700, "conf": 0.94 },
+        { "w": "miles", "t_ms": 3700, "end_ms": 4100, "conf": 0.96 }, { "w": "back", "t_ms": 4100, "end_ms": 4400, "conf": 0.95 },
+        { "w": "on", "t_ms": 4600, "end_ms": 4700, "conf": 0.92 }, { "w": "route", "t_ms": 4700, "end_ms": 5000, "conf": 0.94 },
+        { "w": "thirty", "t_ms": 5000, "end_ms": 5500, "conf": 0.9 }
+      ] }]
+  },
+  "reports": [{
+    "id": "rpt_corridor", "version": 1, "type": "utility.pole_damage@1.0.0", "severity": "medium", "urgent": false,
+    "review_state": "pending_review", "auto_accept_eligible": false, "title": "Leaning pole, cracked crossarm",
+    "fields": { "damage": ["leaning_pole", "cracked_crossarm"], "road": "US-30", "distance_back_mi": 5 },
+    "slots": [
+      { "key": "damage", "label": "Damage", "display": "Leaning pole, cracked crossarm", "confidence": 0.9,
+        "evidence": { "text": "leaning pole with a cracked crossarm", "start_ms": 600, "end_ms": 2600 }, "editable": true },
+      { "key": "location", "label": "Location", "display": "4 to 6 miles back on US-30", "confidence": 0.78,
+        "evidence": { "text": "about five miles back on route thirty", "start_ms": 3100, "end_ms": 5500 }, "editable": true }
+    ],
+    "location": {
+      "verdict": "corridor",
+      "point": { "type": "Point", "coordinates": [-87.3864, 41.4709] },
+      "corridor": { "type": "LineString", "coordinates": [[-87.3671, 41.4706], [-87.3760, 41.4707], [-87.3864, 41.4709], [-87.3962, 41.4711], [-87.4057, 41.4712]] },
+      "explanation": "Resolved from 'about five miles back' and your drive east on US-30: the stretch 4 to 6 miles behind you, most likely near 5 miles."
+    },
+    "confidence": { "asr_mean": 0.93, "low_conf_word_share": 0.04, "geo": 0.72, "overall": 0.8 },
+    "review_policy": { "kind": "explicit", "offer_escalation": false },
+    "spoken_summary": "Leaning pole with a cracked crossarm, 4 to 6 miles back on US-30, medium severity. Confirm?"
+  }],
+  "answer": null
+}

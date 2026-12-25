@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Foreground service: base + one permission per declared type (Android 14+), 08 §8.1.
+         Never dataSync (F13): the app manifest strips FOREGROUND_SERVICE_DATA_SYNC. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- The FGS types' runtime permissions (also declared by core-audio / context-sensors). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- Runtime on 33+; required before Start shift (F7). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Partial wake lock while Recording (08 §4.1). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Live Update while Recording (F10, 36+); a normal permission, the user can still turn it off. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Haptic twins of the earcons (04 §1.2, T3.4); a normal permission. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Wi-Fi-only uploads (08 §3.5, T3.6): is the network metered? A normal permission; WorkManager merges it too. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Only to post "Start shift" after a restart; a mic FGS can't start from boot (F12, T2.7). -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <uses-feature android:name="android.hardware.microphone" android:required="true" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
+
+    <!-- Onboarding's battery checklist (T2.8) checks which settings screens exist before opening one
+         (package visibility, 11+). Only these screens; no app list. -->
+    <queries>
+        <intent>
+            <action android:name="android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.AUTO_REVOKE_PERMISSIONS" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.APPLICATION_DETAILS_SETTINGS" />
+            <data android:scheme="package" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <!-- Samsung's battery screen ("Never sleeping apps"). -->
+        <package android:name="com.samsung.android.lool" />
+    </queries>
+
+    <application>
+        <!-- THE capture service (T1.7). Not exported and no intent filter: no remote start (10 §0 item 2).
+             Started only from a visible Activity or its own notification's buttons (F11). -->
+        <service
+            android:name="fieldvoice.capture.sdk.CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|location" />
+
+        <!-- Visible, translucent step from the QS tile, widget and "Start shift" notification to the
+             service (F11, 08 §8.3). Not exported: only this app's PendingIntents open it. -->
+        <activity
+            android:name="fieldvoice.capture.sdk.StartShiftTrampolineActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Quick Settings tile: only the system (BIND_QUICK_SETTINGS_TILE) can bind it. It opens the
+             trampoline to start a shift; it never starts the service (F11). -->
+        <service
+            android:name="fieldvoice.capture.sdk.ShiftTileService"
+            android:exported="true"
+            android:icon="@drawable/fv_ic_capture"
+            android:label="@string/fv_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
+        <!-- Reboot / app update mid-shift: only posts "Start shift" (F12, 08 E15). Exported for these
+             protected system broadcasts. -->
+        <receiver
+            android:name="fieldvoice.capture.sdk.SystemEventsReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

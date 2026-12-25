@@ -1,0 +1,89 @@
+{
+  "set": "set.jsonl",
+  "set_sha256": "7a5325002686bbbadf13a122526e6062e1f9288b389d9ee872e654e8f2086f97",
+  "engine": "sherpa-onnx:sherpa-onnx-nemo-parakeet-tdt-0.6b-v2-int8",
+  "mode": "offline",
+  "hotwords": 18,
+  "clips": 10,
+  "ref_words": 133,
+  "errors": 36,
+  "wer": 0.2707,
+  "wer_written": 0.1026,
+  "audio_s": 44.4,
+  "decode_s": 1.38,
+  "real_time_factor": 0.031,
+  "machine": "Darwin arm64 (Apple M5 Pro, 48 GB), CPU, 4 threads",
+  "measured_at": "2026-12-23",
+  "per_clip": [
+    {
+      "id": "01",
+      "errors": 7,
+      "ref_words": 15,
+      "errors_written": 2,
+      "hypothesis": "Pole P1001 is leaning toward the road we need two cross arms."
+    },
+    {
+      "id": "02",
+      "errors": 0,
+      "ref_words": 12,
+      "errors_written": 0,
+      "hypothesis": "wire down on circuit eleven near the substation it is still energized."
+    },
+    {
+      "id": "03",
+      "errors": 4,
+      "ref_words": 15,
+      "errors_written": 1,
+      "hypothesis": "Tree on the line that span 402 crew is cutting it clear now."
+    },
+    {
+      "id": "04",
+      "errors": 6,
+      "ref_words": 14,
+      "errors_written": 0,
+      "hypothesis": "Transformer TX404 is leaking oil. About 30 customers are out."
+    },
+    {
+      "id": "05",
+      "errors": 7,
+      "ref_words": 13,
+      "errors_written": 3,
+      "hypothesis": "Replace three insulators and one cutout on toll T1002."
+    },
+    {
+      "id": "06",
+      "errors": 3,
+      "ref_words": 13,
+      "errors_written": 3,
+      "hypothesis": "Brokupole at the corner of Main and Fifth Street traffic had blocked."
+    },
+    {
+      "id": "07",
+      "errors": 0,
+      "ref_words": 12,
+      "errors_written": 0,
+      "hypothesis": "The recloser on circuit twelve tripped twice we are patrolling the line."
+    },
+    {
+      "id": "08",
+      "errors": 0,
+      "ref_words": 12,
+      "errors_written": 0,
+      "hypothesis": "sparking at the service drop on Elm Street keep the public back."
+    },
+    {
+      "id": "09",
+      "errors": 6,
+      "ref_words": 13,
+      "errors_written": 3,
+      "hypothesis": "Switch SW7 is open and tagged align as de-energized."
+    },
+    {
+      "id": "10",
+      "errors": 3,
+      "ref_words": 14,
+      "errors_written": 0,
+      "hypothesis": "Need a 40 foot class 3 pole and 2 guy wires at this location."
+    }
+  ]
+}

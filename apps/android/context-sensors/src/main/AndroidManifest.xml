@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Location trail (T1.5). Foreground only: no ACCESS_BACKGROUND_LOCATION (10-android-security §0 item 10).
+         The trail runs inside the capture FGS (type location), started and stopped with the shift. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+</manifest>

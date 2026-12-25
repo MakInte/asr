@@ -1,0 +1,25 @@
+# 08 §9.2: BT drop mid-report.
+description: >-
+  Recording through Bluetooth earbuds, which drop mid-report: the recorder reopens on the phone mic in a
+  new audio epoch and the report goes on (not cut). The end phrase, said after the drop and heard in
+  the new epoch, closes it; its chunks come from both epochs.
+voices: [samantha, eddy, fred]
+noise: {floor: 30}
+route: bt_sco
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 3
+    as: report
+  - quiet: 0.6
+  - talk: 4
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end
+  - quiet: 8.0
+inject:
+  - route: report.end
+    to: builtin
+    reason: device_removed

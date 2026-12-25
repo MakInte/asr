@@ -1,0 +1,29 @@
+{
+  "id": "v01",
+  "vocab": "default",
+  "text": "poll p one oh four three on maple street i've got a wire down across the road and um it's still energized it's sparking need the road blocked off",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P1043",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ],
+    "wide": {
+      "road_access": "blocked",
+      "crew_type_needed": "line",
+      "location_phrases": [
+        "Maple Street"
+      ]
+    }
+  },
+  "tags": [
+    "stt_errors",
+    "pole>poll",
+    "filler"
+  ],
+  "variant_of": "b01"
+}

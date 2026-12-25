@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Read gate (lock screen protection) -->
+    <string name="gate_why_title">Why it locked</string>
+    <string name="gate_capture_blocked_title">Screen capture blocked</string>
+    <string name="gate_capture_blocked_body">Screenshots, screen recording and the recent-apps preview don\'t show reports.</string>
+</resources>

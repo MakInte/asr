@@ -1,0 +1,24 @@
+{
+  "id": "d06",
+  "vocab": "default",
+  "text": "North Main again, pole P-3312 next to the one I called in, cutout's open there too, fuse blown.",
+  "expected": {
+    "severity": "low",
+    "asset_type": "pole",
+    "asset_id": "P3312",
+    "circuit": "NORTH",
+    "wide": {
+      "crew_type_needed": "line",
+      "related_mentions": [
+        "the one I called in"
+      ],
+      "location_phrases": [
+        "North Main"
+      ]
+    }
+  },
+  "tags": [
+    "related",
+    "wide"
+  ]
+}

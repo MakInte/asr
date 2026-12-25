@@ -1,0 +1,32 @@
+{
+  "id": "w01",
+  "vocab": "default",
+  "text": "Big oak came down across the road on County Road nine, it's on the line at pole P-4410. Road is blocked both ways. We'll need a bucket truck and a chipper out here. Second photo shows where it's resting on the wire.",
+  "expected": {
+    "hazard": "tree_on_line",
+    "severity": "high",
+    "asset_type": "pole",
+    "asset_id": "P4410",
+    "protocol_refs": [
+      "SOP-VEG-3"
+    ],
+    "wide": {
+      "road_access": "blocked",
+      "crew_type_needed": "tree",
+      "equipment_needed": [
+        "bucket truck",
+        "chipper"
+      ],
+      "location_phrases": [
+        "County Road nine"
+      ],
+      "photo_refs": [
+        2
+      ]
+    }
+  },
+  "tags": [
+    "wide",
+    "clean"
+  ]
+}

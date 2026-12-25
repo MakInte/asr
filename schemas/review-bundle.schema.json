@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fieldvoice:schema:review-bundle:1",
+  "title": "ReviewBundle",
+  "description": "GET /sessions/{sid}/result: everything the phone needs to review one Session. Shape from 09 §2.3 (S9), plus the review fields the phone needs from 08 §1.2 (slots, review_policy, confidence, location verdict). Readers ignore unknown properties.",
+  "type": "object",
+  "required": ["session", "reports"],
+  "properties": {
+    "session": {
+      "type": "object",
+      "required": ["id", "state"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ulid" },
+        "state": { "enum": ["receiving", "queued", "processing", "processed", "failed"] },
+        "stage": { "type": ["string", "null"], "description": "current pipeline stage while processing; `verify` while the transcript waits for the scouter's check (Rscribe T7.5)" },
+        "outcome": { "enum": ["report", "answer", "command", "empty", null] },
+        "poll_after_s": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "transcript": { "oneOf": [{ "$ref": "#/$defs/transcript" }, { "type": "null" }] },
+    "reports": { "type": "array", "items": { "$ref": "#/$defs/report" } },
+    "answer": { "oneOf": [{ "$ref": "#/$defs/answer" }, { "type": "null" }] }
+  },
+  "$defs": {
+    "ulid": { "type": "string", "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$" },
+    "lonlat": {
+      "type": "array", "minItems": 2, "maxItems": 2,
+      "prefixItems": [
+        { "type": "number", "minimum": -180, "maximum": 180 },
+        { "type": "number", "minimum": -90, "maximum": 90 }
+      ]
+    },
+    "point": {
+      "type": "object", "required": ["type", "coordinates"],
+      "properties": { "type": { "const": "Point" }, "coordinates": { "$ref": "#/$defs/lonlat" } }
+    },
+    "polygon": {
+      "type": "object", "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "Polygon" },
+        "coordinates": { "type": "array", "items": { "type": "array", "minItems": 4, "items": { "$ref": "#/$defs/lonlat" } } }
+      }
+    },
+    "line": {
+      "type": "object", "required": ["type", "coordinates"],
+      "properties": {
+        "type": { "const": "LineString" },
+        "coordinates": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/lonlat" } }
+      }
+    },
+    "transcript": {
+      "type": "object",
+      "required": ["id", "kind", "engine", "segments"],
+      "properties": {
+        "id": { "type": "string" },
+        "kind": { "enum": ["draft", "final", "human"] },
+        "engine": { "type": "string" },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["idx", "start_ms", "end_ms", "text"],
+            "properties": {
+              "idx": { "type": "integer", "minimum": 0 },
+              "start_ms": { "type": "integer", "minimum": 0 },
+              "end_ms": { "type": "integer", "minimum": 0 },
+              "text": { "type": "string" },
+              "words": {
+                "type": "array",
+                "items": {
+                  "type": "object", "required": ["w", "t_ms"],
+                  "properties": {
+                    "w": { "type": "string" },
+                    "t_ms": { "type": "integer", "minimum": 0 },
+                    "end_ms": { "type": "integer", "minimum": 0 },
+                    "conf": { "type": "number", "minimum": 0, "maximum": 1 }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object", "required": ["text", "start_ms", "end_ms"],
+      "description": "The words in the transcript a value came from.",
+      "properties": {
+        "text": { "type": "string" },
+        "start_ms": { "type": "integer", "minimum": 0 },
+        "end_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "slot": {
+      "type": "object", "required": ["key", "label", "display", "confidence", "editable"],
+      "description": "One extracted value, in read-back order.",
+      "properties": {
+        "key": { "type": "string" },
+        "label": { "type": "string" },
+        "display": { "type": "string" },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "evidence": { "$ref": "#/$defs/evidence" },
+        "editable": { "type": "boolean" }
+      }
+    },
+    "location": {
+      "type": "object", "required": ["verdict"],
+      "description": "Computed by the geo engine (clouds.py), never by the LLM. Regions are highest-density regions holding 68% and 95% of the probability: a band along the trail when moving, a disc or ring when standing or when the direction is unknown.",
+      "properties": {
+        "verdict": { "enum": ["pin", "cloud", "candidates", "corridor", "unresolved"] },
+        "point": { "$ref": "#/$defs/point" },
+        "radius68_m": { "type": "number", "minimum": 0 },
+        "radius95_m": { "type": "number", "minimum": 0 },
+        "region68": { "$ref": "#/$defs/polygon" },
+        "region95": { "$ref": "#/$defs/polygon" },
+        "corridor": { "$ref": "#/$defs/line" },
+        "candidates": { "type": "array", "items": { "$ref": "#/$defs/point" } },
+        "explanation": { "type": "string" },
+        "basis": {
+          "type": "object",
+          "description": "What the estimate was built from (T7.29): the fix's accuracy, the speed and heading off the trail, the offset heard in location_phrases, and what was missing.",
+          "properties": {
+            "accuracy_m": { "type": ["number", "null"], "minimum": 0 },
+            "speed_mps": { "type": ["number", "null"], "minimum": 0 },
+            "heading_deg": { "type": ["number", "null"] },
+            "offset": {
+              "type": ["object", "null"],
+              "required": ["text", "metres"],
+              "properties": {
+                "text": { "type": "string" },
+                "metres": { "type": "number", "minimum": 0 },
+                "sigma_ln": { "type": "number", "minimum": 0 },
+                "direction": { "enum": ["behind", "ahead", null] }
+              }
+            },
+            "degraded": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      },
+      "allOf": [
+        { "if": { "properties": { "verdict": { "const": "pin" } } }, "then": { "required": ["point", "radius68_m"] } },
+        { "if": { "properties": { "verdict": { "const": "cloud" } } }, "then": { "required": ["point", "region68", "region95"] } },
+        { "if": { "properties": { "verdict": { "const": "candidates" } } }, "then": { "required": ["candidates"] } },
+        { "if": { "properties": { "verdict": { "const": "corridor" } } }, "then": { "required": ["corridor"] } }
+      ]
+    },
+    "confidence": {
+      "type": "object", "required": ["overall"],
+      "properties": {
+        "asr_mean": { "type": "number", "minimum": 0, "maximum": 1 },
+        "low_conf_word_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "geo": { "type": "number", "minimum": 0, "maximum": 1 },
+        "overall": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "review_policy": {
+      "description": "How the phone should ask for review (04 §1.4, 08 §6). A Q&A answer is never 'confirmed'.",
+      "oneOf": [
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "implicit" }, "undo_seconds": { "type": "integer", "minimum": 1, "default": 5 } } },
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "explicit" }, "offer_escalation": { "type": "boolean", "default": false } } },
+        { "type": "object", "required": ["kind", "slot", "heard"], "properties": { "kind": { "const": "ask_slot" }, "slot": { "type": "string" }, "heard": { "type": "string" } } },
+        { "type": "object", "required": ["kind"], "properties": { "kind": { "const": "screen_only" } } },
+        { "type": "object", "required": ["kind", "citation"], "properties": { "kind": { "const": "answer" }, "citation": { "type": "string" } } }
+      ]
+    },
+    "fields": {
+      "type": "object",
+      "description": "validated server-side against the report type's schema. The fields below are the extraction's wider ones (Rscribe T7.27), each present only when said or inferred; the rest stay open.",
+      "properties": {
+        "dispatcher_headline": { "type": "string", "maxLength": 80, "description": "one line for the dispatcher's live feed" },
+        "location_phrases": { "type": "array", "maxItems": 5, "items": { "type": "string", "maxLength": 120 }, "description": "the scouter's own words for where, each found in the transcript" },
+        "location_confidence": { "enum": ["exact", "approximate", "vague", "none"] },
+        "road_access": { "enum": ["clear", "blocked", "flooded", "unknown"] },
+        "crew_type_needed": { "enum": ["line", "tree", "pole", "transformer", "substation", "underground", "service", "none", "unknown"] },
+        "equipment_needed": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 60 } },
+        "related_mentions": { "type": "array", "maxItems": 6, "items": { "type": "string", "maxLength": 60 }, "description": "other assets, circuits or earlier reports the scouter ties this one to, as said" },
+        "notes_for_others": { "type": "string", "maxLength": 200, "description": "a message the scouter wants passed on" },
+        "photo_refs": {
+          "type": "array", "maxItems": 5,
+          "description": "photos the scouter named by number: `photo` counts the session's photos in the order they were taken, from 1",
+          "items": { "type": "object", "required": ["photo", "about"], "properties": { "photo": { "type": "integer", "minimum": 1, "maximum": 20 }, "about": { "type": "string", "maxLength": 80 } } }
+        }
+      }
+    },
+    "report": {
+      "type": "object",
+      "required": ["id", "version", "type", "severity", "urgent", "review_state", "fields", "slots", "confidence", "review_policy", "spoken_summary"],
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "integer", "minimum": 1 },
+        "type": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+@[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "report type id and version, e.g. utility.hazard@1.0.0" },
+        "severity": { "enum": ["info", "low", "medium", "high", "critical"] },
+        "urgent": { "type": "boolean" },
+        "review_state": { "enum": ["machine_draft", "pending_review", "confirmed", "auto_accepted", "withdrawn"] },
+        "auto_accept_eligible": { "type": "boolean", "default": false },
+        "title": { "type": "string" },
+        "fields": { "$ref": "#/$defs/fields" },
+        "slots": { "type": "array", "items": { "$ref": "#/$defs/slot" } },
+        "location": { "$ref": "#/$defs/location" },
+        "confidence": { "$ref": "#/$defs/confidence" },
+        "review_policy": { "$ref": "#/$defs/review_policy" },
+        "spoken_summary": { "type": "string", "description": "plain text, no SSML, en-US" },
+        "transcript_verification": {
+          "enum": ["verified", "unverified", "pending"],
+          "description": "Rscribe T7.5: whether the scouter checked the transcript this report was made from. `verified`: from the checked text; `unverified`: no check came in time, made from what speech recognition heard; `pending`: an urgent report made at once, its check still to come. Absent when the org doesn't ask for checks."
+        }
+      }
+    },
+    "answer": {
+      "type": "object", "required": ["question", "covered", "refused", "citations"],
+      "properties": {
+        "question": { "type": "string" },
+        "answer": { "type": ["string", "null"] },
+        "covered": { "type": "boolean" },
+        "refused": { "type": "boolean" },
+        "citations": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["doc_id", "version", "section_path", "quote"],
+            "properties": {
+              "doc_id": { "type": "string" }, "version": { "type": "string" },
+              "section_path": { "type": "string" }, "quote": { "type": "string" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

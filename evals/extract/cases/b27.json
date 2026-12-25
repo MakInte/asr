@@ -1,0 +1,13 @@
+{
+  "id": "b27",
+  "vocab": "default",
+  "text": "Need a crew at P-1717, the pole is rotted at the base, could go over in the next storm. Not leaning yet.",
+  "expected": {
+    "severity": "medium",
+    "asset_type": "pole",
+    "asset_id": "P1717"
+  },
+  "tags": [
+    "near_miss"
+  ]
+}

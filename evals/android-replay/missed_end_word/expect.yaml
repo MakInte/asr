@@ -1,0 +1,11 @@
+sessions:
+  - trigger: wake_word
+    start: {at: wake.onset, tol: 0.15}
+    end_reason: silence_timeout
+    end: report.offset+28 .. report.offset+29.2
+shift:
+  final: idle
+  earcons:
+    knock: [report.offset+8 .. report.offset+9.2]
+    stop: [report.offset+28 .. report.offset+29.2]
+  said: [stopped_after_pause]

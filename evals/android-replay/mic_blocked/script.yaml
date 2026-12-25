@@ -1,0 +1,27 @@
+# 08 §9.2: mic blocked.
+description: >-
+  The mic starts delivering exact zeros mid-report (the system mic toggle on an older platform, or a
+  hand over a blocked port): after 5 s of them the report is saved and listening pauses as blocked.
+  When audio comes back listening resumes, and a new wake records again.
+voices: [samantha, eddy, fred]
+noise: {floor: 30}
+audio:
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake
+  - quiet: 0.5
+  - talk: 2
+    as: report
+  - quiet: 8.0
+    as: blocked
+  - quiet: 2.0
+  - say: start.okay_field_voice
+    as: wake2
+  - quiet: 0.5
+  - talk: 1
+  - quiet: 0.6
+  - say: end.stop_recording
+    as: end
+  - quiet: 8.0
+inject:
+  - zero_run: [report.onset+2.0, blocked.end]

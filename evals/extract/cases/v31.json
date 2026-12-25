@@ -1,0 +1,21 @@
+{
+  "id": "v31",
+  "vocab": "default",
+  "text": "pull fire p sixty two hundred the crossarm's burning fire department's here they want it de energized",
+  "expected": {
+    "hazard": "fire",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P6200",
+    "protocol_refs": [
+      "SOP-FIRE-2"
+    ]
+  },
+  "tags": [
+    "stt_errors",
+    "de-energized>de energized",
+    "pole>pull"
+  ],
+  "variant_of": "b31"
+}

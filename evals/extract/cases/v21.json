@@ -1,0 +1,20 @@
+{
+  "id": "v21",
+  "vocab": "default",
+  "text": "conductor down between p one five oh oh and p one five oh one it's across the creek nobody around still hot",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "asset_type": "pole",
+    "asset_id": "P1500",
+    "energized": "yes",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ]
+  },
+  "tags": [
+    "stt_errors"
+  ],
+  "variant_of": "b21"
+}

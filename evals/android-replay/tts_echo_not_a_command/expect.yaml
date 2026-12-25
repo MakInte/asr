@@ -1,0 +1,10 @@
+sessions: []
+shift:
+  final: idle
+  states: [starting, idle]
+review:
+  commands: []
+  revisions: []
+  deferred: [screen]
+  cut: false
+  lines: ["Tree on lines", "Say yes confirm to alert dispatch, or change location."]

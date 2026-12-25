@@ -1,0 +1,16 @@
+{
+  "id": "v26",
+  "vocab": "default",
+  "text": "okay wire down scratch that it's a phone line not ours cable um company's line on pull p ninety oh one",
+  "expected": {
+    "severity": "low",
+    "asset_type": "pole",
+    "asset_id": "P9001"
+  },
+  "tags": [
+    "stt_errors",
+    "pole>pull",
+    "filler"
+  ],
+  "variant_of": "b26"
+}

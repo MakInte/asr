@@ -1,0 +1,24 @@
+{
+  "id": "b09",
+  "vocab": "default",
+  "text": "Line down on Oak, wire across two driveways. It's de-energized, the recloser locked out.",
+  "expected": {
+    "hazard": "wire_down",
+    "severity": "critical",
+    "safety_hazard": true,
+    "energized": "no",
+    "protocol_refs": [
+      "SOP-WD-1"
+    ],
+    "wide": {
+      "crew_type_needed": "line",
+      "location_phrases": [
+        "Oak"
+      ]
+    }
+  },
+  "tags": [
+    "equipment_as_context",
+    "wide"
+  ]
+}

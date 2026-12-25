@@ -1,0 +1,14 @@
+{
+  "id": "b35",
+  "vocab": "default",
+  "text": "Report for regulator R-12 on feeder seven, it's stuck on the top tap, voltage is high at the customers. No outage.",
+  "expected": {
+    "severity": "medium",
+    "asset_type": "regulator",
+    "asset_id": "R12",
+    "circuit": "F7"
+  },
+  "tags": [
+    "negation"
+  ]
+}

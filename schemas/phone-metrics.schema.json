@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fieldvoice.example.invalid/schemas/phone-metrics.schema.json",
+  "title": "Phone metrics batch",
+  "description": "T5.18 (07 §7): the phone's OpenTelemetry metrics, as the OTLP/HTTP JSON encoding of an ExportMetricsServiceRequest, cut down to what the phone sends. Closed on purpose: a fixed list of metric names, each with its unit and the only attributes it may carry, and attribute values that are booleans. No free text, IDs, coordinates or transcripts can fit. The API checks a batch against this before it passes it to the collector. Histograms are delta (aggregationTemporality 1): each batch counts only the measurements since the last one. 64-bit integers are decimal strings, as OTLP/JSON writes them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["resourceMetrics"],
+  "properties": {
+    "resourceMetrics": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "$ref": "#/$defs/resourceMetrics" } }
+  },
+  "$defs": {
+    "u64": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$" },
+    "resourceMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resource", "scopeMetrics"],
+      "properties": {
+        "resource": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["attributes"],
+          "properties": {
+            "attributes": { "type": "array", "maxItems": 3, "items": { "$ref": "#/$defs/resourceAttribute" } }
+          }
+        },
+        "scopeMetrics": { "type": "array", "minItems": 1, "maxItems": 1, "items": { "$ref": "#/$defs/scopeMetrics" } }
+      }
+    },
+    "resourceAttribute": {
+      "description": "service.name is always fieldvoice-android; service.version is the app's versionName; os.version the Android SDK level. Nothing that identifies the phone or its user.",
+      "oneOf": [
+        { "$ref": "#/$defs/stringAttribute", "properties": { "key": { "const": "service.name" }, "value": { "properties": { "stringValue": { "const": "fieldvoice-android" } } } } },
+        { "$ref": "#/$defs/stringAttribute", "properties": { "key": { "const": "service.version" }, "value": { "properties": { "stringValue": { "pattern": "^[0-9A-Za-z][0-9A-Za-z.+_-]{0,31}$" } } } } },
+        { "$ref": "#/$defs/stringAttribute", "properties": { "key": { "const": "os.version" }, "value": { "properties": { "stringValue": { "pattern": "^[1-9][0-9]{1,2}$" } } } } }
+      ]
+    },
+    "stringAttribute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value"],
+      "properties": {
+        "key": { "type": "string" },
+        "value": {
+          "type": "object", "additionalProperties": false, "required": ["stringValue"],
+          "properties": { "stringValue": { "type": "string" } }
+        }
+      }
+    },
+    "boolAttribute": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "value"],
+      "properties": {
+        "key": { "type": "string" },
+        "value": {
+          "type": "object", "additionalProperties": false, "required": ["boolValue"],
+          "properties": { "boolValue": { "type": "boolean" } }
+        }
+      }
+    },
+    "scopeMetrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scope", "metrics"],
+      "properties": {
+        "scope": {
+          "type": "object", "additionalProperties": false, "required": ["name"],
+          "properties": {
+            "name": { "const": "fieldvoice.phone" },
+            "version": { "type": "string", "pattern": "^[0-9]{1,3}$" }
+          }
+        },
+        "metrics": { "type": "array", "minItems": 1, "maxItems": 16, "items": { "$ref": "#/$defs/metric" } }
+      }
+    },
+    "metric": {
+      "oneOf": [
+        {
+          "description": "End of speech (the manifest's, the same instant the API's fv.speech_end_to_report starts from) to the Session's result stored on the phone. The phone's clock at both ends.",
+          "$ref": "#/$defs/histogramMetric",
+          "properties": {
+            "name": { "const": "fv.phone.speech_end_to_report" }, "unit": { "const": "ms" },
+            "histogram": { "properties": { "dataPoints": { "items": { "properties": { "attributes": { "items": { "$ref": "#/$defs/urgentAttribute" } } } } } } }
+          }
+        },
+        {
+          "description": "Queue lag: the Session sealed to its upload committed (the signed receipt verified).",
+          "$ref": "#/$defs/histogramMetric",
+          "properties": {
+            "name": { "const": "fv.phone.upload_queue_lag" }, "unit": { "const": "ms" },
+            "histogram": { "properties": { "dataPoints": { "items": { "properties": { "attributes": { "items": { "$ref": "#/$defs/urgentAttribute" } } } } } } }
+          }
+        },
+        {
+          "description": "Battery used over one shift, in percentage points (start level − end level). charged: the phone was on a charger at the end or gained charge, so the drop understates use.",
+          "$ref": "#/$defs/histogramMetric",
+          "properties": {
+            "name": { "const": "fv.phone.shift_battery_used" }, "unit": { "const": "%" },
+            "histogram": { "properties": { "dataPoints": { "items": { "properties": { "attributes": { "items": { "$ref": "#/$defs/chargedAttribute" } } } } } } }
+          }
+        },
+        {
+          "description": "How long the shift ran, so battery per hour can be derived.",
+          "$ref": "#/$defs/histogramMetric",
+          "properties": {
+            "name": { "const": "fv.phone.shift_duration" }, "unit": { "const": "min" },
+            "histogram": { "properties": { "dataPoints": { "items": { "properties": { "attributes": { "maxItems": 0 } } } } } }
+          }
+        }
+      ]
+    },
+    "urgentAttribute": { "$ref": "#/$defs/boolAttribute", "properties": { "key": { "const": "urgent" } } },
+    "chargedAttribute": { "$ref": "#/$defs/boolAttribute", "properties": { "key": { "const": "charged" } } },
+    "histogramMetric": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "unit", "histogram"],
+      "properties": {
+        "name": { "type": "string" },
+        "unit": { "type": "string" },
+        "histogram": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["aggregationTemporality", "dataPoints"],
+          "properties": {
+            "aggregationTemporality": { "const": 1 },
+            "dataPoints": { "type": "array", "minItems": 1, "maxItems": 8, "items": { "$ref": "#/$defs/histogramPoint" } }
+          }
+        }
+      }
+    },
+    "histogramPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["startTimeUnixNano", "timeUnixNano", "count", "sum", "bucketCounts", "explicitBounds"],
+      "properties": {
+        "attributes": { "type": "array", "maxItems": 1 },
+        "startTimeUnixNano": { "$ref": "#/$defs/u64" },
+        "timeUnixNano": { "$ref": "#/$defs/u64" },
+        "count": { "$ref": "#/$defs/u64" },
+        "sum": { "type": "number", "minimum": 0 },
+        "min": { "type": "number", "minimum": 0 },
+        "max": { "type": "number", "minimum": 0 },
+        "bucketCounts": { "type": "array", "minItems": 1, "maxItems": 33, "items": { "$ref": "#/$defs/u64" } },
+        "explicitBounds": { "type": "array", "maxItems": 32, "items": { "type": "number", "minimum": 0 } }
+      }
+    }
+  }
+}

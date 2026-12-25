@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dev tools (T1.10): debug and bench builds only (app-fieldcrew/build.gradle.kts sourceSets).
+     ShellCommands: tools/battery/run.sh starts and stops the shift with `am start -n <pkg>/fieldvoice.app.fieldcrew.devtools.ShellCommands`.
+     It requires DUMP, which the adb shell holds and no installable app can, so other apps can't drive it;
+     DevTools only acts on intents that arrived through this alias.
+     The export zip is handed to the share sheet through this non-exported FileProvider with a one-off
+     read grant. checkReleaseMergedManifest fails if a FileProvider ever reaches the release manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity-alias
+            android:name="fieldvoice.app.fieldcrew.devtools.ShellCommands"
+            android:exported="true"
+            android:permission="android.permission.DUMP"
+            android:targetActivity="fieldvoice.app.fieldcrew.MainActivity" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.export"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/export_paths" />
+        </provider>
+    </application>
+</manifest>

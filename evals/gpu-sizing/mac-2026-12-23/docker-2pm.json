@@ -1,0 +1,198 @@
+{
+ "summary": {
+  "sessions": 16,
+  "rate_per_min": 2.0,
+  "uploaded": 16,
+  "errors": 0,
+  "on_map": 16,
+  "no_report": 0,
+  "upload_to_map_s": {
+   "p50": 271.18,
+   "p95": 421.83,
+   "max": 450.32,
+   "mean": 240.37
+  },
+  "urgent_p95_s": 210.8,
+  "routine_p95_s": 421.83,
+  "share_on_map_within_5_min": 0.562,
+  "audio_s_total": 612.3
+ },
+ "sessions": [
+  {
+   "n": 0,
+   "sid": "01MAJZNTZ1J61Y39936M3DBZ4G",
+   "urgent": false,
+   "audio_s": 66.33,
+   "upload_s": 2.03,
+   "on_map_after_upload_s": 450.32,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 1,
+   "sid": "01MAJZNTZ9FFSM6GC7H0GMVRZ9",
+   "urgent": false,
+   "audio_s": 31.14,
+   "upload_s": 0.53,
+   "on_map_after_upload_s": 421.83,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 2,
+   "sid": "01MAJZNTZAXBE7HM2TSVGYEPDQ",
+   "urgent": false,
+   "audio_s": 44.71,
+   "upload_s": 1.03,
+   "on_map_after_upload_s": 391.36,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 3,
+   "sid": "01MAJZNTZCD9F7Y2DWZT6MXED3",
+   "urgent": false,
+   "audio_s": 42.81,
+   "upload_s": 7.6,
+   "on_map_after_upload_s": 354.81,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 4,
+   "sid": "01MAJZNTZES0698AMYA0N6WG9W",
+   "urgent": false,
+   "audio_s": 53.75,
+   "upload_s": 1.2,
+   "on_map_after_upload_s": 331.23,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 5,
+   "sid": "01MAJZNTZF5JHT07PCSJDA392J",
+   "urgent": false,
+   "audio_s": 55.48,
+   "upload_s": 0.84,
+   "on_map_after_upload_s": 301.59,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 6,
+   "sid": "01MAJZNTZHTQRC18M5GDNGVAHD",
+   "urgent": false,
+   "audio_s": 22.18,
+   "upload_s": 1.28,
+   "on_map_after_upload_s": 271.18,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 7,
+   "sid": "01MAJZNTZJTAGZTC91QDQW6BT5",
+   "urgent": false,
+   "audio_s": 69.81,
+   "upload_s": 1.51,
+   "on_map_after_upload_s": 240.97,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 8,
+   "sid": "01MAJZNTZN86ECX4M0FWMNR0HF",
+   "urgent": true,
+   "audio_s": 31.77,
+   "upload_s": 1.68,
+   "on_map_after_upload_s": 210.8,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 9,
+   "sid": "01MAJZNTZP48SAT21FE99HAJN5",
+   "urgent": false,
+   "audio_s": 25.36,
+   "upload_s": 2.93,
+   "on_map_after_upload_s": 179.57,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 10,
+   "sid": "01MAJZNTZQ2DT8BGYWHKBB2F3P",
+   "urgent": false,
+   "audio_s": 8.6,
+   "upload_s": 0.42,
+   "on_map_after_upload_s": 152.1,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 11,
+   "sid": "01MAJZNTZQT9HXKBHSCZP6HH0P",
+   "urgent": false,
+   "audio_s": 26.56,
+   "upload_s": 2.21,
+   "on_map_after_upload_s": 120.32,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 12,
+   "sid": "01MAJZNTZSQRFRAC0XB0CJ7CGE",
+   "urgent": false,
+   "audio_s": 60.75,
+   "upload_s": 1.4,
+   "on_map_after_upload_s": 319.48,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 13,
+   "sid": "01MAJZNTZT2H29CMNQJNV8S30X",
+   "urgent": false,
+   "audio_s": 31.14,
+   "upload_s": 0.48,
+   "on_map_after_upload_s": 62.08,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 14,
+   "sid": "01MAJZNTZV44M6MHEZHC5NNQAC",
+   "urgent": false,
+   "audio_s": 18.46,
+   "upload_s": 0.62,
+   "on_map_after_upload_s": 31.95,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  },
+  {
+   "n": 15,
+   "sid": "01MAJZNTZV8EBJP7CC54RE3PHK",
+   "urgent": false,
+   "audio_s": 23.47,
+   "upload_s": 0.38,
+   "on_map_after_upload_s": 6.39,
+   "state": "processed",
+   "outcome": "report",
+   "error": null
+  }
+ ]
+}
