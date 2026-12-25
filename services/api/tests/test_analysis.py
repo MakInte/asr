@@ -3,6 +3,7 @@ All synthetic. The Gi* statistic is checked against PySAL's esda when it is inst
 
 from __future__ import annotations
 
+import asyncio
 import math
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -11,6 +12,7 @@ import numpy as np
 import pytest
 
 from fieldvoice_api import admin, analysis
+from fieldvoice_api.db import Database
 
 from .conftest import ORG_CLAIMS, Caller
 from .test_reports import conforms
@@ -191,6 +193,20 @@ def test_the_density_tile_layer(scene, client):
     assert r.status_code == 200 and len(r.content) > 0
     assert client.get(f"/api/v1/tiles/fault_density/12/{x}/{y}.mvt", headers=w.read).status_code == 403
     assert client.get(f"/api/v1/tiles/fault_density/4/{x >> 8}/{y >> 8}.mvt", headers=d.read).content == b""
+
+
+def test_transactions_run_without_jit(pg):
+    """Compiling a PostGIS query takes longer than running it (db.SET_CTX_SQL)."""
+    async def jit():
+        db = Database(pg["app"])
+        await db.open()
+        try:
+            async with db.tx() as conn:
+                return (await (await conn.execute("SHOW jit")).fetchone())["jit"]
+        finally:
+            await db.close()
+
+    assert asyncio.run(jit()) == "off"
 
 
 # ---- the timeline (T7.24) ------------------------------------------------------------------------------

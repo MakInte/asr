@@ -50,20 +50,31 @@ class Layer:
     live: bool = False   # the SQL reads %(live_ok)s, the tenant's `live_positions` (D1)
 
 
+# The faults are read once (each read goes through RLS), then each is added to the cells within 1.5 cells of it:
+# x, y and the kernel's distance are in cells of the tile. Mercator stretches the ground by cosh(y / R), which
+# is the same for a cell and its kernel, so only the bandwidth in metres needs it.
 DENSITY_SQL = f"""
-SELECT d.n, d.density, ST_Transform(g.geom, 4326)::geography AS geom
-FROM (SELECT ST_TileEnvelope(%(z)s, %(x)s, %(y)s) AS env) e
-CROSS JOIN LATERAL ST_SquareGrid((ST_XMax(e.env) - ST_XMin(e.env)) / 32, e.env) g
-CROSS JOIN LATERAL (SELECT ST_Transform(ST_Centroid(g.geom), 4326)::geography AS c,
-                           1.5 * (ST_XMax(e.env) - ST_XMin(e.env)) / 32
-                               * cos(radians(ST_Y(ST_Transform(ST_Centroid(g.geom), 4326)))) AS h) k
-CROSS JOIN LATERAL (SELECT count(*)::int AS n,
-                           round((sum(power(1 - power(ST_Distance(f.geom, k.c) / k.h, 2), 2))
-                                  * 3e6 / (pi() * k.h * k.h))::numeric, 3)::float8 AS density
-                    FROM app.hazard_flag f
-                    WHERE f.status IN ({', '.join(repr(s) for s in OPEN)}, 'remediated')
-                      AND ST_DWithin(f.geom, k.c, k.h)) d
-WHERE d.n > 0"""
+WITH e AS (SELECT ST_XMin(b) AS x0, ST_YMin(b) AS y0, (ST_XMax(b) - ST_XMin(b)) / 32 AS s
+           FROM ST_TileEnvelope(%(z)s, %(x)s, %(y)s) b),
+f AS MATERIALIZED (
+  SELECT ST_Transform(f.geom::geometry, 3857) AS m
+  FROM app.hazard_flag f
+  WHERE f.status IN ({', '.join(repr(s) for s in OPEN)}, 'remediated')
+    AND f.geom && ST_Segmentize(ST_Transform(ST_TileEnvelope(%(z)s, %(x)s, %(y)s, margin => 0.0625), 4326), 0.1)
+                  ::geography),
+c AS (SELECT i, j, count(*)::int AS n, sum(power(1 - d.u2, 2)) AS w
+      FROM e CROSS JOIN f
+      CROSS JOIN LATERAL (SELECT (ST_X(f.m) - e.x0) / e.s AS x, (ST_Y(f.m) - e.y0) / e.s AS y) p
+      CROSS JOIN LATERAL generate_series(greatest(0, floor(p.x)::int - 2), least(31, floor(p.x)::int + 2)) i
+      CROSS JOIN LATERAL generate_series(greatest(0, floor(p.y)::int - 2), least(31, floor(p.y)::int + 2)) j
+      CROSS JOIN LATERAL (SELECT (power(p.x - i - 0.5, 2) + power(p.y - j - 0.5, 2)) / 2.25 AS u2) d
+      WHERE d.u2 <= 1
+      GROUP BY i, j)
+SELECT c.n, round((c.w * 3e6 / (pi() * k.h * k.h))::numeric, 3)::float8 AS density,
+       ST_Transform(ST_MakeEnvelope(e.x0 + c.i * e.s, e.y0 + c.j * e.s, e.x0 + (c.i + 1) * e.s,
+                                    e.y0 + (c.j + 1) * e.s, 3857), 4326)::geography AS geom
+FROM c CROSS JOIN e
+CROSS JOIN LATERAL (SELECT 1.5 * e.s / cosh((e.y0 + (c.j + 0.5) * e.s) / 6378137) AS h) k"""
 
 # Rscribe T7.30. `verification` uses verification.status_of's names: not_required (the org doesn't ask),
 # awaiting (the scouter's check is due), pending_after (urgent: extracted first, the check still to come),

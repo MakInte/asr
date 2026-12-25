@@ -18,8 +18,11 @@ from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from .problems import unavailable
 
+# JIT off: the api's queries are short, and compiling a PostGIS query takes longer than running it. A density map
+# tile took 2.3 s with JIT and 52 ms without, and the first in a session could reach statement_timeout.
 SET_CTX_SQL = """SELECT set_config('app.org_id', %s, true), set_config('app.user_id', %s, true),
-                        set_config('app.roles', %s, true), set_config('app.request_id', %s, true)"""
+                        set_config('app.roles', %s, true), set_config('app.request_id', %s, true),
+                        set_config('jit', 'off', true)"""
 
 
 @dataclass(frozen=True)
