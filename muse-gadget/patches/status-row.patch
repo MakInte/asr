@@ -1,0 +1,208 @@
+diff --git a/esp32/components/muse/muse_ui.c b/esp32/components/muse/muse_ui.c
+index b8429ca..cb1daf8 100644
+--- a/esp32/components/muse/muse_ui.c
++++ b/esp32/components/muse/muse_ui.c
+@@ -730,6 +730,18 @@ static lv_obj_t *s_state_lbl;
+ static lv_obj_t *s_name_lbl;    /* this gadget's own name, to tell it from the next one */
+ static char s_name[sizeof(((muse_ble_status_t *)0)->name)];   /* that name whole, before fit_name shortens it */
+ static lv_obj_t *s_power_lbl;
++/* muse-gadget: a full-size face's status row says Wi-Fi and the charge large
++ * enough to read at arm's length: a battery that fills, and its percentage.
++ * The gadget's own name isn't on the face (Settings > About has it). */
++#define ROW_FONT (&lv_font_montserrat_20)
++#define ROW_OFF 0x4a4560    /* no Wi-Fi */
++#define ROW_WARN 0xffb84d   /* a weak signal, or 20% and under */
++#define ROW_GOOD 0x5fd38d   /* charging */
++#define ROW_BATT_W 32
++#define ROW_BATT_PAD 4      /* the outline and the gap inside it */
++static bool s_big_row;
++static lv_obj_t *s_batt_box, *s_batt_fill, *s_batt_nub, *s_batt_bolt;
++static void build_row_battery(lv_obj_t *row);
+ static lv_obj_t *s_caption_lbl;
+ static lv_obj_t *s_reply_lbl;   /* full layout: the reply's page while answering */
+ #if CONFIG_MUSE_BOARD_SENSECAP_WATCHER
+@@ -2942,6 +2954,8 @@ static void build_screen(void)
+     }
+ 
+     /* Status line: connectivity icons + power. */
++    s_big_row = !s_small && !s_home && !muse_board->rim_controls && !muse_board->epaper;
++    const lv_font_t *row_font = s_big_row ? ROW_FONT : &lv_font_montserrat_14;
+     lv_obj_t *status = lv_obj_create(face);
+     lv_obj_remove_style_all(status);
+     lv_obj_remove_flag(status, LV_OBJ_FLAG_SCROLLABLE);
+@@ -2950,14 +2964,22 @@ static void build_screen(void)
+     lv_obj_set_flex_align(status, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+     lv_obj_set_style_pad_column(status, s_small ? 4 : 8, 0);
+     lv_obj_align(status, LV_ALIGN_TOP_MID, 0, muse_board->rim_controls ? 40 : s_small ? 1 : 20 + s_dy);
+-    s_mute_icon = muse_board->audio_init && !s_home ? make_label(status, &lv_font_montserrat_14, COLOR_DIM) : NULL;
+-    s_wifi_icon = make_label(status, &lv_font_montserrat_14, COLOR_DIM);
+-    s_ble_icon = make_label(status, &lv_font_montserrat_14, COLOR_DIM);
++    if (s_big_row) {
++        lv_obj_set_height(status, 24);
++    }
++    s_mute_icon = muse_board->audio_init && !s_home ? make_label(status, row_font, COLOR_DIM) : NULL;
++    s_wifi_icon = make_label(status, row_font, COLOR_DIM);
++    s_ble_icon = make_label(status, row_font, COLOR_DIM);
+ #if CONFIG_MUSE_WAKEWORD_ENABLE
+     /* Whenever the wake word is on, so it's never listening unseen. */
+     s_listen_icon = make_mic(status, s_small ? 10 : 14);
+     lv_obj_add_flag(s_listen_icon, LV_OBJ_FLAG_HIDDEN);
+ #endif
++    if (s_big_row) {
++        build_row_battery(status);
++        if (s_mute_icon) lv_obj_add_flag(s_mute_icon, LV_OBJ_FLAG_HIDDEN);   /* until they have something to show */
++        lv_obj_add_flag(s_ble_icon, LV_OBJ_FLAG_HIDDEN);
++    }
+     s_power_lbl = make_label(status, &lv_font_unscii_8, COLOR_DIM);
+     lv_obj_set_flag(status, LV_OBJ_FLAG_HIDDEN, s_home);   /* the home's battery stands in */
+ 
+@@ -2966,7 +2988,7 @@ static void build_screen(void)
+     /* Sentence case in the UI font; the compact layout keeps its 8 px cell. */
+     s_state_lbl = make_label(face, s_small ? &lv_font_unscii_8 : &lv_font_montserrat_20, 0xffffff);
+     lv_obj_set_style_text_letter_space(s_state_lbl, s_small ? 1 : 0, 0);
+-    lv_obj_align(s_state_lbl, LV_ALIGN_TOP_MID, 0, muse_board->rim_controls ? 64 : s_small ? 22 : 40 + s_dy);
++    lv_obj_align(s_state_lbl, LV_ALIGN_TOP_MID, 0, muse_board->rim_controls ? 64 : s_small ? 22 : (s_big_row ? 47 : 40) + s_dy);
+     lv_obj_set_flag(s_state_lbl, LV_OBJ_FLAG_HIDDEN, s_small && !s_tall && s_h < 200);
+ 
+     /* This gadget's own name, dim under the state while it's unpaired: with
+@@ -4139,6 +4161,18 @@ static void update_chrome(float now)
+     bool joining = w.state == MUSE_WIFI_CONNECTING || w.state == MUSE_WIFI_FAILED;
+     const char *wifi = w.state == MUSE_WIFI_CONNECTED ||
+                        (joining && (muse_board->epaper || (int)(now * 2) % 2 == 0)) ? LV_SYMBOL_WIFI : "";
++    if (s_big_row) {   /* always there: lit, amber on a weak signal, dark without Wi-Fi */
++        static bool weak;   /* 6 dB apart, so it doesn't flicker between the two */
++        static uint32_t shown_color;
++        weak = w.state == MUSE_WIFI_CONNECTED && w.rssi < 0 && w.rssi < (weak ? -72 : -78);
++        uint32_t color = !wifi[0] || w.state != MUSE_WIFI_CONNECTED ? (wifi[0] ? COLOR_LIT : ROW_OFF)
++                                                                    : weak ? ROW_WARN : COLOR_LIT;
++        wifi = LV_SYMBOL_WIFI;
++        if (color != shown_color) {
++            muse_theme_set_style_text_color(s_wifi_icon, lv_color_hex(color), 0);
++            shown_color = color;
++        }
++    }
+     if (strcmp(wifi, lv_label_get_text(s_wifi_icon)) != 0) {
+         lv_label_set_text(s_wifi_icon, wifi);
+     }
+@@ -4147,6 +4181,7 @@ static void update_chrome(float now)
+         const char *mute = muted ? LV_SYMBOL_MUTE : muse_voice_sound_playing() ? LV_SYMBOL_VOLUME_MAX : "";
+         if (strcmp(mute, lv_label_get_text(s_mute_icon)) != 0) {
+             lv_label_set_text(s_mute_icon, mute);
++            lv_obj_set_flag(s_mute_icon, LV_OBJ_FLAG_HIDDEN, s_big_row && !mute[0]);   /* no gap in its place */
+             ESP_LOGI(TAG, "top row: %s icon %s", muted || !mute[0] ? "muted" : "sound", mute[0] ? "on" : "off");
+         }
+     }
+@@ -4200,6 +4235,7 @@ static void update_chrome(float now)
+     const char *ble = b.state != MUSE_BLE_OFF ? LV_SYMBOL_BLUETOOTH : "";
+     if (strcmp(ble, lv_label_get_text(s_ble_icon)) != 0) {
+         lv_label_set_text(s_ble_icon, ble);
++        lv_obj_set_flag(s_ble_icon, LV_OBJ_FLAG_HIDDEN, s_big_row && !ble[0]);
+         muse_theme_set_style_text_color(s_ble_icon, lv_color_hex(b.state == MUSE_BLE_CONNECTED ? COLOR_ACCENT : COLOR_DIM), 0);
+     }
+ 
+@@ -4224,7 +4260,7 @@ static void update_chrome(float now)
+ 
+     /* The gadget's name, until it's paired. Emptied rather than hidden: the
+      * read layout unhides it on the way out. */
+-    const char *shown = paired ? "" : b.name;
++    const char *shown = paired || s_big_row ? "" : b.name;
+ #if CONFIG_MUSE_GADGET_BLE_LIVE_CALL
+     if (muse_call_active()) shown = "";   /* the call's pill has its place */
+ #endif
+@@ -4502,6 +4538,65 @@ static void set_meter_visible(bool visible)
+     s_shown_lit = -1;
+ }
+ 
++/* A part of the battery: a plain box. */
++static lv_obj_t *row_box(lv_obj_t *parent, int w, int h, int radius)
++{
++    lv_obj_t *o = lv_obj_create(parent);
++    lv_obj_remove_style_all(o);
++    lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICKABLE);
++    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
++    lv_obj_set_size(o, w, h);
++    lv_obj_set_style_radius(o, radius, 0);
++    return o;
++}
++
++static void build_row_battery(lv_obj_t *row)
++{
++    s_batt_box = row_box(row, ROW_BATT_W + 4, 18, 0);
++    lv_obj_t *body = row_box(s_batt_box, ROW_BATT_W, 18, 5);
++    lv_obj_set_style_border_width(body, 2, 0);
++    lv_obj_set_style_border_color(body, lv_color_hex(COLOR_DIM), 0);
++    lv_obj_set_style_border_opa(body, LV_OPA_COVER, 0);
++    s_batt_nub = row_box(s_batt_box, 3, 8, 1);
++    lv_obj_align(s_batt_nub, LV_ALIGN_LEFT_MID, ROW_BATT_W + 1, 0);
++    lv_obj_set_style_bg_color(s_batt_nub, lv_color_hex(COLOR_DIM), 0);
++    lv_obj_set_style_bg_opa(s_batt_nub, LV_OPA_COVER, 0);
++    s_batt_fill = row_box(s_batt_box, 0, 18 - 2 * ROW_BATT_PAD, 2);
++    lv_obj_set_pos(s_batt_fill, ROW_BATT_PAD, ROW_BATT_PAD);
++    lv_obj_set_style_bg_opa(s_batt_fill, LV_OPA_COVER, 0);
++    s_batt_bolt = make_label(s_batt_box, &lv_font_montserrat_14, 0xffffff);
++    lv_label_set_text(s_batt_bolt, LV_SYMBOL_CHARGE);
++    lv_obj_align(s_batt_bolt, LV_ALIGN_LEFT_MID, (ROW_BATT_W - 9) / 2, 0);
++    lv_obj_add_flag(s_batt_box, LV_OBJ_FLAG_HIDDEN);
++}
++
++/* The big row's battery and percentage, redrawn only when they change. */
++static void show_row_power(const muse_power_t *p)
++{
++    static int shown = -1000;
++    int pct = p->battery_pct > 100 ? 100 : p->battery_pct;
++    int key = (pct < 0 ? -1 : pct) * 4 + (p->charging ? 2 : 0) + (p->usb ? 1 : 0);
++    if (key == shown) {
++        return;
++    }
++    shown = key;
++    char buf[32];
++    if (pct < 0) {
++        strlcpy(buf, p->usb ? muse_lang_status("USB power") : "", sizeof(buf));
++    } else {
++        snprintf(buf, sizeof(buf), "%d%%", pct);
++    }
++    uint32_t color = p->charging ? ROW_GOOD : pct <= 10 ? COLOR_NO_CREDITS : pct <= 20 ? ROW_WARN : COLOR_LIT;
++    lv_obj_set_flag(s_batt_box, LV_OBJ_FLAG_HIDDEN, pct < 0);
++    lv_obj_set_flag(s_batt_bolt, LV_OBJ_FLAG_HIDDEN, !p->charging);
++    int full = ROW_BATT_W - 2 * ROW_BATT_PAD, w = pct <= 0 ? 0 : (full * pct + 50) / 100;
++    lv_obj_set_width(s_batt_fill, pct > 0 && w < 2 ? 2 : w);
++    lv_obj_set_style_bg_color(s_batt_fill, lv_color_hex(color), 0);
++    lv_obj_set_style_text_font(s_power_lbl, muse_lang_label_font(buf, pct < 0 ? &lv_font_montserrat_14 : ROW_FONT), 0);
++    muse_theme_set_style_text_color(s_power_lbl, lv_color_hex(pct < 0 ? COLOR_DIM : p->charging ? COLOR_LIT : color), 0);
++    lv_label_set_text(s_power_lbl, buf);
++}
++
+ static void update_power(float now)
+ {
+     if (now < s_next_power_update) {
+@@ -4510,6 +4605,10 @@ static void update_power(float now)
+     s_next_power_update = now + 1.0f;
+ 
+     muse_power_t p = muse_state_power();
++    if (s_big_row) {
++        show_row_power(&p);
++        return;
++    }
+     char buf[32];
+     if (p.battery_pct < 0) {
+         strlcpy(buf, p.usb ? (s_small ? "USB" : muse_lang_status("USB power")) : "", sizeof(buf));
+@@ -4634,6 +4733,9 @@ static void update_status(muse_mode_t mode, float now)
+                 int chord = d > -r && d < r ? 2 * (int)sqrtf((float)(r * r - d * d)) : 0;
+                 w = chord < w ? chord : w;
+             }
++            if (s_big_row && w > 190) {
++                w = 190;   /* clear of the speaker button beside it */
++            }
+             lv_label_set_long_mode(s_state_lbl, server_text ? LV_LABEL_LONG_MODE_DOTS : LV_LABEL_LONG_MODE_WRAP);
+             lv_obj_set_size(s_state_lbl, server_text ? w : LV_SIZE_CONTENT, server_text ? line : LV_SIZE_CONTENT);
+             lv_obj_set_style_text_align(s_state_lbl, LV_TEXT_ALIGN_CENTER, 0);
+@@ -5617,6 +5719,9 @@ esp_err_t muse_ui_start(void)
+ 
+ #if MUSE_HOME_UI
+     s_home = muse_board->touch && !s_small && !muse_board->epaper;
++#ifdef MUSE_SIM_PLAIN_FACE   /* the simulator, drawing the face Wi-Fi builds have */
++    s_home = false;
++#endif
+ #endif
+     muse_passcode_set_supported(s_home);   /* the passcode lock on the v1.0 home's panels (Settings > Passcode) */
+     if (s_home) {
