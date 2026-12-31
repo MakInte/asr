@@ -1,0 +1,4 @@
+# The Muse Gadget SDK this project builds, and the ESP-IDF it needs.
+SDK_URL=https://github.com/meta/muse-gadget-sdk.git
+SDK_COMMIT=bbded79c94d50ed3dfe5b0e4bce882c88d849507
+IDF_TAG=v6.0.3

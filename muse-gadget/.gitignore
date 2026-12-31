@@ -1,0 +1,10 @@
+# Meta's SDK (setup.sh downloads it, pinned) and everything built from it.
+# A build can hold your SDK token: never commit or share one.
+/sdk/
+/.venv/
+/out/
+*.wasm
+sdkconfig*
+!/config/*
+# Your other boards' serial numbers
+/config/keep-off.txt

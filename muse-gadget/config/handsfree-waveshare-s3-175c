@@ -1,0 +1,9 @@
+# Added to the hands-free ("Hey Muse") build of the Waveshare 1.75C.
+# setup.sh copies it into the SDK as
+# devices/sdkconfig.muse-waveshare-s3-175c-wakeword, which board.sh loads.
+#
+# The wake word takes 14 KB of internal RAM. On the SenseCAP Watcher Meta found
+# that this leaves too little for the link to Muse, which then stays Offline,
+# and lowered Wi-Fi's static TX buffers from 8 to 5 to get it back. The 1.75C
+# starts from the same 8, so it gets the same cure. Not measured on a 1.75C.
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=5
